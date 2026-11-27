@@ -1,0 +1,90 @@
+// Shapes stored in revision slots. Everything here is part of the persisted format:
+// renaming a field is a data migration, not a refactor.
+
+export type PropType =
+  | 'text' | 'number' | 'checkbox' | 'date' | 'url'
+  | 'select' | 'multi_select' | 'files' | 'relation'
+
+export const PROP_TYPE_LABEL: Record<PropType, string> = {
+  text: '文本', number: '数字', checkbox: '勾选', date: '日期', url: '链接',
+  select: '单选', multi_select: '多选', files: '文件', relation: '关联',
+}
+
+export interface SelectOption { id: string, name: string, color: string }
+
+export interface PropertyDef {
+  id: string
+  name: string
+  type: PropType
+  /** Hidden from the CMS API. */
+  internal?: boolean
+  options?: SelectOption[]
+  /** relation: target collection page id */
+  target?: string
+  /** relation: allow more than one target */
+  multiple?: boolean
+}
+
+export interface CollectionSchema { properties: PropertyDef[] }
+
+export type FilterOp = 'is' | 'is_not' | 'contains' | 'empty' | 'not_empty' | 'gt' | 'lt'
+export interface ViewFilter { property: string, op: FilterOp, value?: unknown }
+export interface ViewSort { property: string, direction: 'asc' | 'desc' }
+
+export interface ViewDef {
+  id: string
+  name: string
+  type: 'table' | 'gallery'
+  filters: ViewFilter[]
+  sorts: ViewSort[]
+  /** Visible property ids in order; sys.title is always shown first. */
+  columns: string[]
+  /** gallery: a files property used as the card cover */
+  cover?: string
+}
+
+export type DateValue = { start: string, end?: string }
+export type PropValue = string | number | boolean | string[] | DateValue | null
+
+/** props slot: property id → value. System properties use the reserved `sys.` prefix. */
+export type Props = Record<string, PropValue>
+
+export const SYS = {
+  title: 'sys.title',
+  slug: 'sys.slug',
+  published: 'sys.published',
+} as const
+
+export const SLOT_ROLES = ['main', 'props', 'schema', 'views'] as const
+export type SlotRole = typeof SLOT_ROLES[number]
+
+export interface SlotsPayload {
+  main?: string
+  props?: Props
+  schema?: CollectionSchema
+  views?: ViewDef[]
+}
+
+export const OPTION_COLORS = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'] as const
+
+/** Coalescing window for consecutive edits by the same user. */
+export const COALESCE_MS = 10 * 60 * 1000
+
+// Keys are sorted so the same props always hash to the same content row.
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map(k => [k, sortKeys((value as Record<string, unknown>)[k])]))
+  }
+  return value
+}
+
+export function encodeSlot(role: SlotRole, value: unknown): string {
+  if (role === 'main') return value as string
+  return JSON.stringify(sortKeys(value), null, 1)
+}
+
+export function decodeSlot(role: SlotRole, body: string): unknown {
+  if (role === 'main') return body
+  return JSON.parse(body)
+}

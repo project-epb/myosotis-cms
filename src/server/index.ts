@@ -1,0 +1,176 @@
+import { Hono, type Context } from 'hono'
+import { desc, eq } from 'drizzle-orm'
+import { ulid } from 'ulid'
+import { getDb, type DB } from './db'
+import * as t from './db/schema'
+import { createAuth } from './auth'
+import {
+  HttpError, backlinks, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
+  loadRevision, movePage, pageTitles, parentCollection, rollback, savePage,
+} from './core/pages'
+import { findViewCollection, queryView } from './core/collections'
+import { deleteOrphans, listOrphans, serveFile, sweep, uploadFile } from './core/files'
+import { cmsCollection, cmsPage } from './core/cms'
+import { importBundle } from './core/import'
+
+interface Env {
+  DB: D1Database
+  FILES: R2Bucket
+  ASSETS: Fetcher
+  BETTER_AUTH_SECRET: string
+  DEV_IMPORT: string
+}
+
+type Vars = { db: DB, userId: string }
+type C = Context<{ Bindings: Env, Variables: Vars }>
+
+const app = new Hono<{ Bindings: Env, Variables: Vars }>()
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) return c.json({ error: err.message, ...(err.body as object ?? {}) }, err.status as 400)
+  console.error(err)
+  return c.json({ error: '服务器内部错误' }, 500)
+})
+
+app.use('*', async (c, next) => { c.set('db', getDb(c.env.DB)); await next() })
+
+app.on(['GET', 'POST'], '/api/auth/*', c => createAuth(c.var.db, c.env.BETTER_AUTH_SECRET).handler(c.req.raw))
+
+app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.req.param('id')))
+
+// ---- CMS (public, token) ----
+
+async function tokenHash(token: string) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+const cms = new Hono<{ Bindings: Env, Variables: Vars }>()
+cms.use('*', async (c, next) => {
+  const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
+  if (!token) return c.json({ error: 'Missing token' }, 401)
+  const [row] = await c.var.db.select().from(t.apiToken).where(eq(t.apiToken.tokenHash, await tokenHash(token)))
+  if (!row) return c.json({ error: 'Invalid token' }, 401)
+  c.executionCtx.waitUntil(c.var.db.update(t.apiToken).set({ lastUsedAt: Date.now() }).where(eq(t.apiToken.id, row.id)))
+  await next()
+})
+cms.get('/pages/:id', async c => c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin)))
+cms.get('/collections/:id', async c => c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin)))
+app.route('/api/cms', cms)
+
+// ---- admin (session) ----
+
+const api = new Hono<{ Bindings: Env, Variables: Vars }>()
+api.use('*', async (c, next) => {
+  const session = await createAuth(c.var.db, c.env.BETTER_AUTH_SECRET).api.getSession({ headers: c.req.raw.headers })
+  if (!session) return c.json({ error: '未登录' }, 401)
+  c.set('userId', session.user.id)
+  await next()
+})
+
+api.get('/me', async c => {
+  const [u] = await c.var.db.select().from(t.user).where(eq(t.user.id, c.var.userId))
+  return c.json({ id: u.id, name: u.name, email: u.email })
+})
+
+api.get('/tree', async c => c.json(await listTree(c.var.db)))
+
+api.post('/pages', async c => {
+  const body = await c.req.json<{ parentId: string | null, kind: 'page' | 'collection', title?: string }>()
+  const id = await createPage(c.var.db, { userId: c.var.userId, parentId: body.parentId, kind: body.kind, title: body.title ?? '' })
+  return c.json({ id })
+})
+
+async function pagePayload(c: C, id: string) {
+  const db = c.var.db
+  const loaded = await loadPage(db, id)
+  const col = await parentCollection(db, loaded.page)
+  const schema = col ? await getCollectionSchema(db, col.id) : null
+  return { ...loaded, collection: col ? { id: col.id, title: col.title, schema } : null }
+}
+
+api.get('/pages/:id', async c => c.json(await pagePayload(c, c.req.param('id'))))
+
+api.put('/pages/:id', async c => {
+  const body = await c.req.json<{ base: Record<string, string>, slots: Record<string, unknown>, comment?: string }>()
+  return c.json(await savePage(c.var.db, c.req.param('id'), { userId: c.var.userId, base: body.base, slots: body.slots, comment: body.comment }))
+})
+
+api.post('/pages/:id/move', async c => {
+  const { parentId } = await c.req.json<{ parentId: string | null }>()
+  await movePage(c.var.db, c.req.param('id'), parentId)
+  return c.json({ ok: true })
+})
+
+api.delete('/pages/:id', async c => c.json({ deleted: await deletePage(c.var.db, c.req.param('id')) }))
+
+api.get('/pages/:id/backlinks', async c => c.json(await backlinks(c.var.db, c.req.param('id'))))
+api.get('/pages/:id/revisions', async c => c.json(await listRevisions(c.var.db, c.req.param('id'))))
+api.get('/revisions/:id', async c => c.json(await loadRevision(c.var.db, c.req.param('id'))))
+api.post('/pages/:id/rollback', async c => {
+  const { revId } = await c.req.json<{ revId: string }>()
+  return c.json(await rollback(c.var.db, c.req.param('id'), revId, c.var.userId))
+})
+
+api.post('/titles', async c => {
+  const { ids } = await c.req.json<{ ids: string[] }>()
+  return c.json(await pageTitles(c.var.db, ids))
+})
+
+api.get('/collections/:id/rows', async c => c.json(await queryView(c.var.db, c.req.param('id'), c.req.query('view'), c.req.query('raw') === '1')))
+api.get('/views/:id', async c => {
+  const colId = await findViewCollection(c.var.db, c.req.param('id'))
+  if (!colId) throw new HttpError(404, 'view 不存在')
+  return c.json(await queryView(c.var.db, colId, c.req.param('id')))
+})
+
+api.post('/files', async c => {
+  const form = await c.req.formData()
+  const f = form.get('file')
+  if (!f || typeof f === 'string') throw new HttpError(400, '缺少文件')
+  return c.json(await uploadFile(c.var.db, c.env.FILES, await f.arrayBuffer(), f.name, f.type))
+})
+api.post('/files/info', async c => {
+  const { ids } = await c.req.json<{ ids: string[] }>()
+  const out: Record<string, unknown> = {}
+  for (const id of new Set(ids)) {
+    const [row] = await c.var.db.select().from(t.file).where(eq(t.file.id, id))
+    if (row) out[id] = row
+  }
+  return c.json(out)
+})
+
+api.get('/orphans', async c => c.json(await listOrphans(c.var.db)))
+api.post('/orphans/sweep', async c => c.json(await sweep(c.var.db)))
+api.post('/orphans/delete', async c => {
+  const { ids } = await c.req.json<{ ids: string[] }>()
+  return c.json({ deleted: await deleteOrphans(c.var.db, c.env.FILES, ids) })
+})
+
+api.get('/tokens', async c => c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt }).from(t.apiToken).orderBy(desc(t.apiToken.createdAt))))
+api.post('/tokens', async c => {
+  const { name } = await c.req.json<{ name: string }>()
+  const raw = new Uint8Array(32)
+  crypto.getRandomValues(raw)
+  const token = 'sili_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
+  await c.var.db.insert(t.apiToken).values({ id: ulid(), name: name || '未命名', tokenHash: await tokenHash(token), createdAt: Date.now() })
+  return c.json({ token })
+})
+api.delete('/tokens/:id', async c => {
+  await c.var.db.delete(t.apiToken).where(eq(t.apiToken.id, c.req.param('id')))
+  return c.json({ ok: true })
+})
+
+api.post('/dev/import', async c => {
+  if (c.env.DEV_IMPORT !== '1') throw new HttpError(404, 'Not found')
+  return c.json(await importBundle(c.var.db, c.env.FILES, c.var.userId, await c.req.json()))
+})
+
+app.route('/api', api)
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_event: ScheduledController, env: Env) {
+    await sweep(getDb(env.DB))
+  },
+} satisfies ExportedHandler<Env>

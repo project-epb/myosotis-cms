@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, ApiError, type PageData, type SaveResult, type SlotShas } from './api'
+import type { SlotRole, SlotsPayload } from '@/shared/model'
+
+// Autosave with a local safety net: unsent edits sit in IndexedDB until the server accepts them,
+// so a dropped connection or a closed tab loses nothing. Every save names the content it was based
+// on; the server answers 409 when that is stale, and the user picks a side — never a silent overwrite.
+
+interface Pending { pageId: string, base: SlotShas, slots: SlotsPayload, at: number }
+
+let dbPromise: Promise<IDBDatabase> | null = null
+function idb(): Promise<IDBDatabase> {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open('sili', 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('pending', { keyPath: 'pageId' })
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  return dbPromise
+}
+async function idbGet(pageId: string): Promise<Pending | undefined> {
+  const db = await idb()
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('pending').objectStore('pending').get(pageId)
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+async function idbPut(p: Pending) {
+  const db = await idb()
+  db.transaction('pending', 'readwrite').objectStore('pending').put(p)
+}
+async function idbDelete(pageId: string) {
+  const db = await idb()
+  db.transaction('pending', 'readwrite').objectStore('pending').delete(pageId)
+}
+
+export type SaveStatus = 'loading' | 'saved' | 'dirty' | 'saving' | 'offline' | 'conflict' | 'error'
+
+export interface Conflict { server: PageData, mine: SlotsPayload }
+
+const DEBOUNCE_MS = 1200
+
+export function usePageDraft(pageId: string) {
+  const [data, setData] = useState<PageData | null>(null)
+  const [draft, setDraft] = useState<SlotsPayload>({})
+  const [status, setStatus] = useState<SaveStatus>('loading')
+  const [error, setError] = useState('')
+  const [conflict, setConflict] = useState<Conflict | null>(null)
+  const [notFound, setNotFound] = useState(false)
+
+  const base = useRef<SlotShas>({})
+  const dirty = useRef<Set<SlotRole>>(new Set())
+  const draftRef = useRef<SlotsPayload>({})
+  const version = useRef(0)
+  const inFlight = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const persistPending = useCallback(() => {
+    if (!dirty.current.size) return idbDelete(pageId)
+    const slots: SlotsPayload = {}
+    const pbase: SlotShas = {}
+    for (const role of dirty.current) {
+      (slots as Record<string, unknown>)[role] = draftRef.current[role]
+      pbase[role] = base.current[role]
+    }
+    return idbPut({ pageId, base: pbase, slots, at: Date.now() })
+  }, [pageId])
+
+  const save = useCallback(async () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null }
+    if (inFlight.current || !dirty.current.size) return
+    if (!navigator.onLine) { setStatus('offline'); return }
+    inFlight.current = true
+    setStatus('saving')
+    const roles = [...dirty.current]
+    const sentVersion = version.current
+    const slots: SlotsPayload = {}
+    const sentBase: SlotShas = {}
+    for (const role of roles) { (slots as Record<string, unknown>)[role] = draftRef.current[role]; sentBase[role] = base.current[role] }
+    try {
+      const res = await api<SaveResult>(`/api/pages/${pageId}`, { method: 'PUT', body: { base: sentBase, slots } })
+      base.current = { ...base.current, ...res.shas }
+      // Edits typed while the request was in flight stay dirty and go out next round.
+      if (version.current === sentVersion) dirty.current.clear()
+      await persistPending()
+      setError('')
+      setStatus(dirty.current.size ? 'dirty' : 'saved')
+      if (dirty.current.size) timer.current = setTimeout(() => void save(), DEBOUNCE_MS)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && err.body?.conflict) {
+        const server = await api<PageData>(`/api/pages/${pageId}`)
+        setConflict({ server, mine: slots })
+        setStatus('conflict')
+      } else if (err instanceof ApiError) {
+        setError(err.message)
+        setStatus('error')
+      } else {
+        setStatus('offline')
+      }
+    } finally {
+      inFlight.current = false
+    }
+  }, [pageId, persistPending])
+
+  const load = useCallback(async () => {
+    setStatus('loading')
+    setConflict(null)
+    setNotFound(false)
+    let server: PageData
+    try {
+      server = await api<PageData>(`/api/pages/${pageId}`)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) setNotFound(true)
+      setStatus('error')
+      return
+    }
+    base.current = { ...server.shas }
+    dirty.current = new Set()
+    let next: SlotsPayload = { ...server.slots }
+    const pending = await idbGet(pageId).catch(() => undefined)
+    if (pending) {
+      const stale = (Object.keys(pending.slots) as SlotRole[]).some(r => (pending.base[r] ?? null) !== (server.shas[r] ?? null))
+      if (stale) {
+        setConflict({ server, mine: pending.slots })
+        draftRef.current = next
+        setDraft(next)
+        setData(server)
+        setStatus('conflict')
+        return
+      }
+      next = { ...next, ...pending.slots }
+      for (const r of Object.keys(pending.slots) as SlotRole[]) dirty.current.add(r)
+    }
+    draftRef.current = next
+    // Data and draft land in the same render: consumers must never see a page with an empty draft.
+    setDraft(next)
+    setData(server)
+    setStatus(dirty.current.size ? 'dirty' : 'saved')
+    if (dirty.current.size) void save()
+  }, [pageId, save])
+
+  useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    const online = () => { if (dirty.current.size) void save() }
+    const offline = () => { if (dirty.current.size) setStatus('offline') }
+    const beforeUnload = (e: BeforeUnloadEvent) => { if (dirty.current.size) e.preventDefault() }
+    window.addEventListener('online', online)
+    window.addEventListener('offline', offline)
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => {
+      window.removeEventListener('online', online)
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('beforeunload', beforeUnload)
+      // Leaving the page: push what is pending; IndexedDB keeps it if this fails.
+      if (dirty.current.size) void save()
+    }
+  }, [save])
+
+  const update = useCallback(<R extends SlotRole>(role: R, value: SlotsPayload[R]) => {
+    draftRef.current = { ...draftRef.current, [role]: value }
+    setDraft(draftRef.current)
+    dirty.current.add(role)
+    version.current++
+    setStatus(s => s === 'conflict' ? s : navigator.onLine ? 'dirty' : 'offline')
+    void persistPending()
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => void save(), DEBOUNCE_MS)
+  }, [persistPending, save])
+
+  const resolveConflict = useCallback(async (keep: 'mine' | 'theirs') => {
+    if (!conflict) return
+    if (keep === 'theirs') {
+      await idbDelete(pageId)
+      await load()
+      return
+    }
+    // Keep mine: rebase onto the server's current content and send again.
+    base.current = { ...conflict.server.shas }
+    setData(conflict.server)
+    const next = { ...conflict.server.slots, ...draftRef.current, ...conflict.mine }
+    draftRef.current = next
+    setDraft(next)
+    for (const r of Object.keys(conflict.mine) as SlotRole[]) dirty.current.add(r)
+    setConflict(null)
+    version.current++
+    await save()
+  }, [conflict, load, pageId, save])
+
+  return { data, draft, status, error, conflict, notFound, update, save, reload: load, resolveConflict }
+}

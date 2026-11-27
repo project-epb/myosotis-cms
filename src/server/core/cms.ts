@@ -1,0 +1,108 @@
+import { and, eq, isNull } from 'drizzle-orm'
+import type { DB } from '../db'
+import * as t from '../db/schema'
+import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection } from './pages'
+import { collectionRows, type Row } from './collections'
+import { extractRefs, renderHtml } from '@/shared/markdown'
+import { SYS, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+
+// The public read model. Only published pages leave through here, and internal properties never do.
+
+type Titles = Awaited<ReturnType<typeof pageTitles>>
+
+function publicRef(id: string, titles: Titles) {
+  const p = titles[id]
+  return p && p.published ? { id: p.id, title: p.title, slug: p.slug } : null
+}
+
+function resolveProps(props: Props, schema: CollectionSchema | null, titles: Titles, origin: string, files: Map<string, typeof t.file.$inferSelect>) {
+  const out: Record<string, unknown> = {}
+  for (const def of schema?.properties ?? []) {
+    if (def.internal) continue
+    out[def.name] = resolveValue(def, props[def.id], titles, origin, files)
+  }
+  return out
+}
+
+function resolveValue(def: PropertyDef, v: unknown, titles: Titles, origin: string, files: Map<string, typeof t.file.$inferSelect>) {
+  if (v === undefined) return null
+  switch (def.type) {
+    case 'select': return def.options?.find(o => o.id === v)?.name ?? null
+    case 'multi_select': return ((v as string[]) ?? []).map(id => def.options?.find(o => o.id === id)?.name).filter(Boolean)
+    case 'relation': return ((v as string[]) ?? []).map(id => publicRef(id, titles)).filter(Boolean)
+    case 'files': return ((v as string[]) ?? []).map(id => {
+      const f = files.get(id)
+      return f ? { id, url: `${origin}/files/${id}`, name: f.name, mime: f.mime } : null
+    }).filter(Boolean)
+    default: return v
+  }
+}
+
+async function fileRows(db: DB, ids: string[]) {
+  const map = new Map<string, typeof t.file.$inferSelect>()
+  for (const id of new Set(ids)) {
+    const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
+    if (row) map.set(id, row)
+  }
+  return map
+}
+
+function relationIds(props: Props, schema: CollectionSchema | null) {
+  return (schema?.properties ?? []).filter(p => p.type === 'relation').flatMap(p => (props[p.id] as string[] | undefined) ?? [])
+}
+function fileIds(props: Props, schema: CollectionSchema | null) {
+  return (schema?.properties ?? []).filter(p => p.type === 'files').flatMap(p => (props[p.id] as string[] | undefined) ?? [])
+}
+
+export async function cmsPage(db: DB, id: string, origin: string) {
+  const loaded = await loadPage(db, id)
+  if (!loaded.page.published || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
+  const col = await parentCollection(db, loaded.page)
+  const schema = col ? await getCollectionSchema(db, col.id) : null
+  const props = loaded.slots.props ?? {}
+  const body = loaded.slots.main ?? ''
+  const refs = extractRefs(body)
+  const titles = await pageTitles(db, [...refs.pages, ...relationIds(props, schema)])
+  const files = await fileRows(db, fileIds(props, schema))
+  const html = renderHtml(body, {
+    page: pid => { const r = publicRef(pid, titles); return r ? { title: r.title, href: `sili:page/${r.id}` } : null },
+    file: fid => `${origin}/files/${fid}`,
+  })
+  const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
+    .from(t.page).where(and(eq(t.page.parentId, id), isNull(t.page.deletedAt), eq(t.page.published, true))).orderBy(t.page.sortKey)
+  const back = await backlinks(db, id)
+  const backTitles = await pageTitles(db, [...back.links.map(l => l.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
+  return {
+    id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug,
+    parent: loaded.page.parentId, collection: col?.id ?? null,
+    updatedAt: loaded.page.updatedAt,
+    properties: resolveProps(props, schema, titles, origin, files),
+    markdown: body,
+    html,
+    children,
+    backlinks: back.links.map(l => publicRef(l.id, backTitles)).filter(Boolean),
+    referencedBy: back.relations.map(r => ({
+      collection: r.collectionId, property: r.propertyName,
+      pages: r.pages.map(p => publicRef(p.id, backTitles)).filter(Boolean),
+    })).filter(r => r.pages.length),
+  }
+}
+
+export async function cmsCollection(db: DB, id: string, origin: string) {
+  const loaded = await loadPage(db, id)
+  if (loaded.page.kind !== 'collection' || !loaded.page.published || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
+  const schema = loaded.slots.schema ?? { properties: [] }
+  const rows: Row[] = await collectionRows(db, id, { publishedOnly: true })
+  const titles = await pageTitles(db, rows.flatMap(r => relationIds(r.props, schema)))
+  const files = await fileRows(db, rows.flatMap(r => fileIds(r.props, schema)))
+  return {
+    id, title: loaded.page.title, slug: loaded.page.slug,
+    properties: schema.properties.filter(p => !p.internal).map(p => ({ name: p.name, type: p.type, ...(p.options ? { options: p.options.map(o => o.name) } : {}) })),
+    pages: rows.map(r => ({
+      id: r.id, title: r.title, slug: r.slug, updatedAt: r.updatedAt,
+      properties: resolveProps(r.props, schema, titles, origin, files),
+    })),
+  }
+}
+
+export const CMS_SYS = SYS

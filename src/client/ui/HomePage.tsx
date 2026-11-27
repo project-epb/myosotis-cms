@@ -1,0 +1,23 @@
+import { Link } from 'react-router'
+import { FileText, Table2 } from 'lucide-react'
+import { useTree } from '../store'
+
+export function HomePage() {
+  const tree = useTree()
+  const roots = tree.filter(n => !n.parentId)
+  return (
+    <div className="max-w-3xl mx-auto px-10 pt-24 pb-20">
+      <h1 className="font-serif text-3xl font-semibold tracking-wide mb-2">sili</h1>
+      <p className="text-muted mb-12">按 <kbd className="px-1.5 py-0.5 rounded bg-sunken text-xs">⌘K</kbd> 搜索页面。</p>
+      <div className="grid grid-cols-2 gap-3">
+        {roots.map(n => (
+          <Link key={n.id} to={`/p/${n.id}`} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 hover:border-line-strong transition-colors">
+            {n.kind === 'collection' ? <Table2 size={16} className="text-muted" /> : <FileText size={16} className="text-muted" />}
+            <span className="truncate">{n.title || '未命名'}</span>
+            <span className="ml-auto text-xs text-muted">{tree.filter(c => c.parentId === n.id).length} 项</span>
+          </Link>
+        ))}
+      </div>
+    </div>
+  )
+}

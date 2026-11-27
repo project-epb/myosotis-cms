@@ -1,0 +1,119 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { diffLines } from 'diff'
+import { ArrowLeft, RotateCcw } from 'lucide-react'
+import { api, type PageData } from '../api'
+import { refreshTree } from '../store'
+import { PROP_TYPE_LABEL, SYS, type CollectionSchema, type Props, type SlotRole, type SlotsPayload } from '@/shared/model'
+import { Button, Modal, formatTime, cx } from './primitives'
+
+interface Rev { id: string, parentRevId: string | null, userId: string, comment: string, createdAt: number, updatedAt: number }
+interface RevData { rev: Rev, shas: Record<string, string>, slots: SlotsPayload }
+
+const ROLE_LABEL: Record<SlotRole, string> = { main: '正文', props: '属性', schema: '属性定义', views: '视图' }
+
+export function HistoryPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const [revs, setRevs] = useState<Rev[] | null>(null)
+  const [page, setPage] = useState<PageData | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [a, setA] = useState<RevData | null>(null)
+  const [b, setB] = useState<RevData | null>(null)
+  const [confirm, setConfirm] = useState(false)
+
+  useEffect(() => {
+    void api<Rev[]>(`/api/pages/${id}/revisions`).then(r => { setRevs(r); setSelected(r[0]?.id ?? null) })
+    void api<PageData>(`/api/pages/${id}`).then(setPage)
+  }, [id])
+
+  useEffect(() => {
+    if (!selected || !revs) return
+    const idx = revs.findIndex(r => r.id === selected)
+    const prev = revs[idx + 1]
+    void api<RevData>(`/api/revisions/${selected}`).then(setB)
+    if (prev) void api<RevData>(`/api/revisions/${prev.id}`).then(setA)
+    else setA(null)
+  }, [selected, revs])
+
+  const schema = page?.collection?.schema ?? null
+  const rollback = async () => {
+    setConfirm(false)
+    await api(`/api/pages/${id}/rollback`, { body: { revId: selected } })
+    await refreshTree()
+    navigate(`/p/${id}`)
+  }
+
+  return (
+    <div className="min-h-full">
+      <div className="sticky top-0 z-20 h-12 flex items-center gap-2 px-4 pl-12 bg-paper/85 backdrop-blur">
+        <Link to={`/p/${id}`} className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} /> {page?.page.title || '未命名'}</Link>
+        <span className="text-[13px] text-ink-soft">· 历史版本</span>
+      </div>
+      <div className="flex gap-8 max-w-6xl mx-auto px-10 pt-8 pb-24">
+        <ul className="w-64 shrink-0 space-y-0.5">
+          {revs?.map((r, i) => (
+            <li key={r.id}>
+              <button onClick={() => setSelected(r.id)} className={cx('w-full text-left rounded-md px-3 py-2', selected === r.id ? 'bg-accent-soft' : 'hover:bg-sunken')}>
+                <div className="text-[13px] tabular-nums">{formatTime(r.updatedAt)}{i === 0 && <span className="ml-2 text-[11px] text-accent">当前</span>}</div>
+                <div className="text-xs text-muted truncate">{r.comment || '编辑'}{r.updatedAt - r.createdAt > 60000 ? ` · 合并了 ${Math.round((r.updatedAt - r.createdAt) / 60000)} 分钟内的编辑` : ''}</div>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="flex-1 min-w-0">
+          {b && (
+            <>
+              <div className="flex items-center gap-3 mb-4">
+                <div className="text-sm text-ink-soft">{a ? `与上一版本（${formatTime(a.rev.updatedAt)}）对比` : '这是最早的版本'}</div>
+                {revs && selected !== revs[0]?.id && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConfirm(true)}><RotateCcw size={13} /> 回滚到这个版本</Button>}
+              </div>
+              {(['props', 'main', 'schema', 'views'] as SlotRole[]).filter(role => b.slots[role] !== undefined).map(role => (
+                <SlotDiff key={role} role={role} before={a?.slots[role]} after={b.slots[role]} schema={role === 'props' ? schema : null} same={a?.shas[role] === b.shas[role]} />
+              ))}
+            </>
+          )}
+        </div>
+      </div>
+      <Modal open={confirm} onClose={() => setConfirm(false)} title="回滚到这个版本？">
+        <div className="px-5 pb-4 text-sm text-ink-soft">正文和属性会一起恢复。回滚本身会生成一个新版本，当前内容仍可在历史中找回。</div>
+        <div className="px-5 pb-4 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setConfirm(false)}>取消</Button>
+          <Button variant="solid" onClick={() => void rollback()}>回滚</Button>
+        </div>
+      </Modal>
+    </div>
+  )
+}
+
+function propsToText(props: Props | undefined, schema: CollectionSchema | null): string {
+  if (!props) return ''
+  const name = (k: string) => k === SYS.title ? '标题' : k === SYS.slug ? 'slug' : k === SYS.published ? '已发布' : schema?.properties.find(p => p.id === k)?.name ?? `（已删除属性 ${k}）`
+  const fmt = (k: string, v: unknown) => {
+    const def = schema?.properties.find(p => p.id === k)
+    if (def?.type === 'select') return def.options?.find(o => o.id === v)?.name ?? String(v)
+    if (def?.type === 'multi_select' && Array.isArray(v)) return v.map(x => def.options?.find(o => o.id === x)?.name ?? x).join('、')
+    if (typeof v === 'object') return JSON.stringify(v)
+    return String(v)
+  }
+  return Object.keys(props).sort().map(k => `${name(k)}${schema?.properties.find(p => p.id === k) ? `（${PROP_TYPE_LABEL[schema!.properties.find(p => p.id === k)!.type]}）` : ''}: ${fmt(k, props[k])}`).join('\n') + '\n'
+}
+
+function SlotDiff({ role, before, after, schema, same }: { role: SlotRole, before: unknown, after: unknown, schema: CollectionSchema | null, same: boolean }) {
+  const toText = (v: unknown) => v === undefined ? '' : role === 'main' ? String(v) : role === 'props' ? propsToText(v as Props, schema) : JSON.stringify(v, null, 2)
+  const parts = useMemo(() => diffLines(toText(before), toText(after)), [before, after])
+  return (
+    <section className="mb-6">
+      <div className="text-xs text-muted mb-1.5">{ROLE_LABEL[role]}{same && before !== undefined ? ' · 无变化' : ''}</div>
+      {!(same && before !== undefined) && (
+        <pre className="rounded-lg border border-line bg-surface text-[13px] leading-6 font-mono whitespace-pre-wrap break-words overflow-hidden">
+          {parts.map((p, i) => (
+            <div key={i} className={cx('px-3', p.added && 'bg-[#5f9361]/15', p.removed && 'bg-[#c25a4a]/15 line-through decoration-[#c25a4a]/40')}>
+              {p.value.replace(/\n$/, '').split('\n').map((line, j) => <div key={j}><span className="select-none text-muted mr-2">{p.added ? '+' : p.removed ? '−' : ' '}</span>{line || ' '}</div>)}
+            </div>
+          ))}
+        </pre>
+      )}
+    </section>
+  )
+}

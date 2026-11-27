@@ -1,0 +1,113 @@
+import { Fragment, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { ArrowDown, ArrowUp } from 'lucide-react'
+import { patchProps, type ViewRow } from '../../api'
+import { SYS, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
+import { PropEditor, PropValueView } from '../props/PropEditor'
+import { useClickOutside, cx } from '../primitives'
+
+export function TableView({ rows, schema, view, collectionId, onRowsChange, onViewChange, readOnly }: {
+  rows: ViewRow[]
+  schema: CollectionSchema
+  view: ViewDef
+  collectionId: string
+  onRowsChange?: () => void
+  onViewChange?: (v: ViewDef) => void
+  readOnly?: boolean
+}) {
+  const navigate = useNavigate()
+  const defs = view.columns.map(id => schema.properties.find(p => p.id === id)).filter((d): d is PropertyDef => !!d)
+  const sortOf = (prop: string) => view.sorts.find(s => s.property === prop)?.direction
+
+  const toggleSort = (prop: string) => {
+    if (!onViewChange) return
+    const cur = sortOf(prop)
+    const sorts = cur === 'asc' ? [{ property: prop, direction: 'desc' as const }] : cur === 'desc' ? [] : [{ property: prop, direction: 'asc' as const }]
+    onViewChange({ ...view, sorts })
+  }
+
+  const head = (label: string, prop: string, cls?: string) => (
+    <th className={cx('text-left font-normal text-muted text-[13px] px-2.5 h-9 border-b border-line whitespace-nowrap', cls)}>
+      <button onClick={() => toggleSort(prop)} className={cx('inline-flex items-center gap-1', onViewChange && 'hover:text-ink')}>
+        {label}
+        {sortOf(prop) === 'asc' && <ArrowUp size={12} />}
+        {sortOf(prop) === 'desc' && <ArrowDown size={12} />}
+      </button>
+    </th>
+  )
+
+  return (
+    <div className="overflow-x-auto scroll-thin">
+      <table className="w-full border-collapse text-[14px]">
+        <thead>
+          <tr>
+            {head('标题', SYS.title, 'min-w-48')}
+            {defs.map(d => <Fragment key={d.id}>{head(d.name, d.id)}</Fragment>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.id} className="group hover:bg-sunken/50">
+              <td className="px-2.5 h-9 border-b border-line">
+                <button onClick={() => navigate(`/p/${r.id}`)} className="text-left font-medium hover:text-accent truncate max-w-80 block">{r.title || <span className="text-muted">未命名</span>}</button>
+              </td>
+              {defs.map(d => (
+                <td key={d.id} className="border-b border-line p-0 max-w-72">
+                  {readOnly
+                    ? <div className="px-2.5 h-9 flex items-center overflow-hidden"><PropValueView def={d} value={r.props[d.id]} compact /></div>
+                    : <Cell def={d} row={r} collectionId={collectionId} onSaved={onRowsChange} />}
+                </td>
+              ))}
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={defs.length + 1} className="px-2.5 py-6 text-sm text-muted">没有内容</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** Click to edit; the value is written when the editor closes (checkbox writes immediately). */
+function Cell({ def, row, collectionId, onSaved }: { def: PropertyDef, row: ViewRow, collectionId: string, onSaved?: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [local, setLocal] = useState<PropValue | undefined>(row.props[def.id])
+  const [err, setErr] = useState('')
+  const ref = useRef<HTMLDivElement>(null)
+  const value = editing ? local : row.props[def.id]
+
+  const commit = async (v: PropValue | undefined) => {
+    if (JSON.stringify(v) === JSON.stringify(row.props[def.id])) return
+    try {
+      await patchProps(row.id, { [def.id]: v ?? null })
+      row.props[def.id] = v ?? null
+      setErr('')
+      onSaved?.()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : '保存失败')
+    }
+  }
+  const close = () => { if (editing) { setEditing(false); void commit(local) } }
+  useClickOutside(ref, close, editing)
+
+  if (def.type === 'checkbox') {
+    return (
+      <div className="px-2.5 h-9 flex items-center">
+        <input type="checkbox" checked={row.props[def.id] === true} onChange={e => void commit(e.target.checked)} className="accent-[var(--accent)]" />
+      </div>
+    )
+  }
+
+  return (
+    <div ref={ref} className="relative" title={err}>
+      <div onClick={() => { setLocal(row.props[def.id]); setEditing(true) }} className={cx('px-2.5 h-9 flex items-center overflow-hidden cursor-text', err && 'ring-1 ring-danger')}>
+        <PropValueView def={def} value={value} compact />
+      </div>
+      {editing && (
+        <div className="absolute left-0 top-0 z-30 min-w-64 w-max max-w-96 rounded-lg border border-line bg-surface shadow-lg p-2"
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && def.type !== 'text') close() }}>
+          <PropEditor def={def} value={local} collectionId={collectionId} onChange={setLocal} />
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { Plus, Settings2, Table2, LayoutGrid, X } from 'lucide-react'
+import { api, newId, type ViewData, type ViewRow } from '../../api'
+import { refreshTree } from '../../store'
+import { applyView } from '@/shared/view'
+import type { ViewDef } from '@/shared/model'
+import type { Draft } from '../PageRoute'
+import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
+import { BodyEditor } from '../doc/BodyEditor'
+import { Button, cx } from '../primitives'
+import { TableView } from './TableView'
+import { GalleryView } from './GalleryView'
+import { ViewToolbar } from './ViewToolbar'
+import { SchemaEditor } from './SchemaEditor'
+
+export function CollectionPage({ draft }: { draft: Draft }) {
+  const colId = draft.data!.page.id
+  const schema = draft.draft.schema ?? { properties: [] }
+  const views = draft.draft.views ?? []
+  const [viewId, setViewId] = useState<string | null>(() => localStorage.getItem(`view:${colId}`))
+  const view = views.find(v => v.id === viewId) ?? views[0]
+  const [rows, setRows] = useState<ViewRow[] | null>(null)
+  const [schemaOpen, setSchemaOpen] = useState(false)
+  const [showDesc, setShowDesc] = useState(() => !!(draft.draft.main ?? '').trim())
+  const navigate = useNavigate()
+
+  const loadRows = useCallback(async () => {
+    const data = await api<ViewData>(`/api/collections/${colId}/rows?raw=1`)
+    setRows(data.rows)
+  }, [colId])
+  useEffect(() => { void loadRows() }, [loadRows])
+  useEffect(() => { if (view) localStorage.setItem(`view:${colId}`, view.id) }, [colId, view])
+
+  // Filters and sorts are evaluated locally so unsaved view edits preview instantly.
+  const shown = useMemo(() => rows ? applyView(rows, schema, view) : null, [rows, schema, view])
+
+  const updateView = (next: ViewDef) => draft.update('views', views.map(v => v.id === next.id ? next : v))
+  const addView = (type: ViewDef['type']) => {
+    const v: ViewDef = { id: newId('v_'), name: type === 'table' ? '表格' : '画廊', type, filters: [], sorts: [], columns: schema.properties.slice(0, 6).map(p => p.id),
+      ...(type === 'gallery' ? { cover: schema.properties.find(p => p.type === 'files')?.id } : {}) }
+    draft.update('views', [...views, v])
+    setViewId(v.id)
+  }
+  const removeView = (id: string) => {
+    if (views.length <= 1) return
+    draft.update('views', views.filter(v => v.id !== id))
+    setViewId(null)
+  }
+  const addRow = async () => {
+    const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: colId, kind: 'page', title: '' } })
+    await refreshTree()
+    navigate(`/p/${id}`)
+  }
+
+  return (
+    <div className="min-h-full">
+      <TopBar draft={draft} />
+      <ConflictBanner draft={draft} />
+      <div className="max-w-[min(100%,90rem)] mx-auto px-10 pt-14 pb-32">
+        <div className="max-w-3xl">
+          <TitleInput draft={draft} placeholder="未命名集合" />
+          <div className="mt-2 mb-4 flex items-center gap-3">
+            <PublishRow draft={draft} />
+            {!showDesc && <button onClick={() => setShowDesc(true)} className="text-[13px] text-muted hover:text-ink">+ 描述</button>}
+          </div>
+          {showDesc && <div className="mb-8"><BodyEditor value={draft.draft.main ?? ''} onChange={v => draft.update('main', v)} onSave={() => void draft.save()} emptyHint="集合描述…" /></div>}
+        </div>
+
+        <div className="flex items-center gap-1 border-b border-line mb-1">
+          {views.map(v => (
+            <div key={v.id} className={cx('group flex items-center h-9 px-2 -mb-px border-b-2 text-[13.5px] cursor-pointer', v.id === view?.id ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink')}
+              onClick={() => setViewId(v.id)}>
+              {v.type === 'table' ? <Table2 size={14} className="mr-1.5" /> : <LayoutGrid size={14} className="mr-1.5" />}
+              {v.id === view?.id
+                ? <input value={v.name} onChange={e => updateView({ ...v, name: e.target.value })} className="bg-transparent outline-none w-[6em]" />
+                : v.name}
+              {views.length > 1 && v.id === view?.id && <button onClick={e => { e.stopPropagation(); removeView(v.id) }} className="ml-1 text-muted hover:text-danger opacity-0 group-hover:opacity-100"><X size={12} /></button>}
+            </div>
+          ))}
+          <Button size="sm" className="ml-1" onClick={() => addView('table')} title="新建表格视图"><Plus size={13} /><Table2 size={13} /></Button>
+          <Button size="sm" onClick={() => addView('gallery')} title="新建画廊视图"><Plus size={13} /><LayoutGrid size={13} /></Button>
+          <div className="ml-auto flex items-center gap-1">
+            {view && <ViewToolbar view={view} schema={schema} onChange={updateView} />}
+            <Button size="sm" onClick={() => setSchemaOpen(true)}><Settings2 size={14} /> 属性</Button>
+            <Button size="sm" variant="solid" onClick={() => void addRow()}><Plus size={14} /> 新建</Button>
+          </div>
+        </div>
+
+        {!shown && <div className="py-10 text-sm text-muted">加载中…</div>}
+        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onRowsChange={loadRows} onViewChange={updateView} />}
+        {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} />}
+        {shown && <div className="mt-2 text-xs text-muted">{shown.length} 项{rows && shown.length !== rows.length ? ` · 共 ${rows.length} 项` : ''}</div>}
+      </div>
+      <SchemaEditor open={schemaOpen} onClose={() => setSchemaOpen(false)} schema={schema} collectionId={colId}
+        onChange={next => {
+          draft.update('schema', next)
+          // New properties appear in the current view right away.
+          if (view) {
+            const added = next.properties.filter(p => !schema.properties.some(o => o.id === p.id)).map(p => p.id)
+            const removed = new Set(schema.properties.filter(p => !next.properties.some(n => n.id === p.id)).map(p => p.id))
+            if (added.length || removed.size) {
+              draft.update('views', views.map(v => ({
+                ...v,
+                columns: [...v.columns.filter(c => !removed.has(c)), ...(v.id === view.id ? added : [])],
+                filters: v.filters.filter(f => !removed.has(f.property)),
+                sorts: v.sorts.filter(s => !removed.has(s.property)),
+              })))
+            }
+          }
+        }} />
+    </div>
+  )
+}

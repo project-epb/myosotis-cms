@@ -1,0 +1,88 @@
+import type { CollectionSchema, Props, SlotRole, SlotsPayload, ViewDef } from '@/shared/model'
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly body: any) { super(message) }
+}
+
+export async function api<T = any>(path: string, init: { method?: string, body?: unknown, form?: FormData } = {}): Promise<T> {
+  const res = await fetch(path, {
+    method: init.method ?? (init.body !== undefined || init.form ? 'POST' : 'GET'),
+    headers: init.form ? undefined : { 'content-type': 'application/json' },
+    body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
+    credentials: 'same-origin',
+  })
+  const data: any = await res.json().catch(() => null)
+  if (res.status === 401 && !path.startsWith('/api/auth')) {
+    if (location.pathname !== '/login') location.href = '/login'
+  }
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? `HTTP ${res.status}`, data)
+  return data as T
+}
+
+export type SlotShas = Partial<Record<SlotRole, string>>
+
+export interface PageRow {
+  id: string
+  parentId: string | null
+  kind: 'page' | 'collection'
+  title: string
+  slug: string | null
+  published: boolean
+  sortKey: string
+  latestRevId: string | null
+  createdAt: number
+  updatedAt: number
+  deletedAt: number | null
+}
+
+export interface PageData {
+  page: PageRow
+  revId: string | null
+  shas: SlotShas
+  slots: SlotsPayload
+  collection: { id: string, title: string, schema: CollectionSchema | null } | null
+}
+
+export interface TreeNode { id: string, parentId: string | null, kind: 'page' | 'collection', title: string, sortKey: string, published: boolean }
+
+export interface ViewRow { id: string, title: string, slug: string | null, published: boolean, createdAt: number, updatedAt: number, props: Props }
+export interface ViewData {
+  collection: { id: string, title: string }
+  schema: CollectionSchema
+  views: ViewDef[]
+  view: ViewDef | undefined
+  rows: ViewRow[]
+  titles: Record<string, { id: string, title: string }>
+}
+
+export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
+
+export interface FileRow { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null }
+
+export async function uploadFile(file: File): Promise<FileRow> {
+  const form = new FormData()
+  form.append('file', file)
+  return api<FileRow>('/api/files', { form })
+}
+
+/** Read-modify-write of one page's props with conflict detection (used by table cells and inline option creation). */
+export async function patchProps(pageId: string, patch: Props): Promise<SaveResult> {
+  const p = await api<PageData>(`/api/pages/${pageId}`)
+  return api<SaveResult>(`/api/pages/${pageId}`, { method: 'PUT', body: { base: { props: p.shas.props }, slots: { props: { ...p.slots.props, ...patch } } } })
+}
+
+export async function patchCollection(colId: string, fn: (slots: { schema: CollectionSchema, views: ViewDef[] }) => { schema?: CollectionSchema, views?: ViewDef[] }): Promise<SaveResult> {
+  const p = await api<PageData>(`/api/pages/${colId}`)
+  const next = fn({ schema: p.slots.schema ?? { properties: [] }, views: p.slots.views ?? [] })
+  const slots: SlotsPayload = {}
+  const base: SlotShas = {}
+  if (next.schema) { slots.schema = next.schema; base.schema = p.shas.schema }
+  if (next.views) { slots.views = next.views; base.views = p.shas.views }
+  return api<SaveResult>(`/api/pages/${colId}`, { method: 'PUT', body: { base, slots } })
+}
+
+export function newId(prefix: string) {
+  const bytes = new Uint8Array(6)
+  crypto.getRandomValues(bytes)
+  return prefix + [...bytes].map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 10)
+}

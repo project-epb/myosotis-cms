@@ -1,0 +1,19 @@
+import { useParams } from 'react-router'
+import { usePageDraft } from '../draft'
+import { DocPage } from './doc/DocPage'
+import { CollectionPage } from './collection/CollectionPage'
+
+export function PageRoute() {
+  const { id } = useParams()
+  return <PageInner key={id} id={id!} />
+}
+
+function PageInner({ id }: { id: string }) {
+  const draft = usePageDraft(id)
+  if (draft.notFound) return <div className="max-w-3xl mx-auto px-10 pt-24 text-muted">页面不存在，或已被删除。</div>
+  if (!draft.data) return <div className="max-w-3xl mx-auto px-10 pt-24 text-muted text-sm">加载中…</div>
+  if (draft.data.page.deletedAt) return <div className="max-w-3xl mx-auto px-10 pt-24 text-muted">这个页面已被删除。</div>
+  return draft.data.page.kind === 'collection' ? <CollectionPage draft={draft} /> : <DocPage draft={draft} />
+}
+
+export type Draft = ReturnType<typeof usePageDraft>

@@ -1,0 +1,84 @@
+import { useEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react'
+
+export function cx(...parts: (string | false | null | undefined)[]) {
+  return parts.filter(Boolean).join(' ')
+}
+
+export function Button({ variant = 'ghost', size = 'md', className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'ghost' | 'solid' | 'outline' | 'danger', size?: 'sm' | 'md' }) {
+  return (
+    <button
+      {...rest}
+      className={cx(
+        'inline-flex items-center gap-1.5 rounded-md transition-colors disabled:opacity-40 disabled:pointer-events-none select-none whitespace-nowrap',
+        size === 'sm' ? 'h-7 px-2 text-[13px]' : 'h-8 px-3 text-sm',
+        variant === 'ghost' && 'text-ink-soft hover:bg-sunken hover:text-ink',
+        variant === 'solid' && 'bg-accent text-surface hover:opacity-90',
+        variant === 'outline' && 'border border-line-strong text-ink-soft hover:bg-sunken',
+        variant === 'danger' && 'text-danger hover:bg-sunken',
+        className,
+      )}
+    />
+  )
+}
+
+export function IconButton({ className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button {...rest} className={cx('inline-flex items-center justify-center size-6 rounded text-muted hover:bg-sunken hover:text-ink transition-colors', className)} />
+}
+
+export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOutside: () => void, active = true) {
+  useEffect(() => {
+    if (!active) return
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onOutside()
+    }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onOutside() }
+    document.addEventListener('mousedown', handler)
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('mousedown', handler); document.removeEventListener('keydown', key) }
+  }, [ref, onOutside, active])
+}
+
+/** Anchored popover: renders below its trigger, closes on outside click / Escape. */
+export function Popover({ open, onClose, children, className, align = 'left' }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right' }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useClickOutside(ref, onClose, open)
+  if (!open) return null
+  return (
+    <div ref={ref} className={cx('absolute top-full mt-1 z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1', align === 'right' ? 'right-0' : 'left-0', className)}>
+      {children}
+    </div>
+  )
+}
+
+export function Modal({ open, onClose, children, title, wide }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useClickOutside(ref, onClose, open)
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-50 bg-black/20 flex items-start justify-center pt-[12vh] px-4">
+      <div ref={ref} className={cx('w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', wide ? 'max-w-3xl' : 'max-w-lg')}>
+        {title && <div className="px-5 pt-4 pb-2 text-[15px] font-medium">{title}</div>}
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function OptionChip({ name, color, onRemove }: { name: string, color: string, onRemove?: () => void }) {
+  return (
+    <span className={cx('inline-flex items-center gap-1 rounded px-1.5 py-px text-[13px] leading-5 text-ink', `opt-${color}`)}>
+      {name}
+      {onRemove && <button className="text-muted hover:text-ink" onClick={e => { e.stopPropagation(); onRemove() }}>×</button>}
+    </span>
+  )
+}
+
+export function Spinner() {
+  return <span className="inline-block size-3.5 rounded-full border-2 border-line-strong border-t-accent animate-spin" />
+}
+
+export function formatTime(ms: number) {
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}

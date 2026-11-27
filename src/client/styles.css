@@ -1,0 +1,145 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/* Calm, paper-like palette for long writing sessions. Colors live in CSS variables so dark mode is a swap. */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+}
+
+:root {
+  --paper: #f6f3ec;
+  --surface: #fdfbf7;
+  --sunken: #efebe2;
+  --ink: #2c2a26;
+  --ink-soft: #4a4740;
+  --muted: #8c867a;
+  --line: #e6e0d4;
+  --line-strong: #d6cebf;
+  --accent: #4f6f8f;
+  --accent-soft: #e3e9ef;
+  --danger: #b04a3c;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1c1c1e;
+    --surface: #232325;
+    --sunken: #18181a;
+    --ink: #e7e3db;
+    --ink-soft: #c9c4ba;
+    --muted: #8d887f;
+    --line: #333336;
+    --line-strong: #444448;
+    --accent: #8fb0cf;
+    --accent-soft: #2a3440;
+    --danger: #e08070;
+    color-scheme: dark;
+  }
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+
+/* Rendered page body */
+.prose-sili {
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  line-height: 1.9;
+  color: var(--ink);
+  max-width: none;
+  --tw-prose-body: var(--ink);
+  --tw-prose-headings: var(--ink);
+  --tw-prose-links: var(--accent);
+  --tw-prose-bold: var(--ink);
+  --tw-prose-quotes: var(--ink-soft);
+  --tw-prose-quote-borders: var(--line-strong);
+  --tw-prose-code: var(--ink);
+  --tw-prose-hr: var(--line);
+  --tw-prose-th-borders: var(--line-strong);
+  --tw-prose-td-borders: var(--line);
+  --tw-prose-bullets: var(--muted);
+  --tw-prose-counters: var(--muted);
+  --tw-prose-captions: var(--muted);
+}
+.prose-sili :where(h1, h2, h3, h4) { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.01em; }
+.prose-sili :where(h1) { font-size: 1.6em; margin-top: 1.6em; margin-bottom: 0.6em; }
+.prose-sili :where(h2) { font-size: 1.32em; margin-top: 1.5em; margin-bottom: 0.5em; }
+.prose-sili :where(h3) { font-size: 1.12em; }
+.prose-sili :where(blockquote) { font-style: normal; }
+.prose-sili :where(blockquote p::before, blockquote p::after) { content: none; }
+.prose-sili :where(code)::before, .prose-sili :where(code)::after { content: none; }
+.prose-sili :where(code) { background: var(--sunken); padding: 0.1em 0.35em; border-radius: 4px; font-weight: 400; font-size: 0.88em; }
+.prose-sili :where(pre) { background: var(--sunken); color: var(--ink); border: 1px solid var(--line); }
+.prose-sili :where(pre code) { background: transparent; padding: 0; }
+.prose-sili :where(img) { border-radius: 6px; max-height: 38rem; width: auto; margin-left: auto; margin-right: auto; }
+.prose-sili :where(table) { font-family: var(--font-sans); font-size: 0.9em; }
+.prose-sili details { border: 1px solid var(--line); border-radius: 6px; padding: 0.25rem 0.9rem; margin: 1em 0; }
+.prose-sili summary { cursor: pointer; font-weight: 500; }
+.prose-sili rt { font-size: 0.6em; color: var(--muted); }
+
+.prose-sili .page-mention {
+  text-decoration: none;
+  color: var(--accent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  padding: 0 0.1em;
+}
+.prose-sili .page-mention:hover { background: var(--accent-soft); border-radius: 3px; }
+.prose-sili .page-mention.red-link { color: var(--danger); border-bottom-style: dashed; border-color: var(--danger); }
+
+.prose-sili .callout {
+  background: var(--sunken);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 0.4rem 1rem;
+  margin: 1.2em 0;
+}
+.prose-sili .callout-warning { border-left-color: #c58a3a; }
+.prose-sili .directive-unknown { outline: 1px dashed var(--line-strong); border-radius: 3px; }
+.prose-sili .view-embed { font-family: var(--font-sans); margin: 1.5em 0; }
+
+/* Writing surface */
+.editor-textarea {
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  line-height: 1.9;
+  color: var(--ink);
+  background: transparent;
+  caret-color: var(--accent);
+  tab-size: 2;
+}
+.editor-textarea:focus { outline: none; }
+
+.scroll-thin { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+
+/* select option colors */
+.opt-gray { background: color-mix(in srgb, #8c867a 18%, transparent); }
+.opt-brown { background: color-mix(in srgb, #9a6b4a 20%, transparent); }
+.opt-orange { background: color-mix(in srgb, #d0813a 22%, transparent); }
+.opt-yellow { background: color-mix(in srgb, #c9a227 24%, transparent); }
+.opt-green { background: color-mix(in srgb, #5f9361 22%, transparent); }
+.opt-blue { background: color-mix(in srgb, #4f7fb0 22%, transparent); }
+.opt-purple { background: color-mix(in srgb, #8a67b0 22%, transparent); }
+.opt-pink { background: color-mix(in srgb, #c0698f 22%, transparent); }
+.opt-red { background: color-mix(in srgb, #c25a4a 22%, transparent); }

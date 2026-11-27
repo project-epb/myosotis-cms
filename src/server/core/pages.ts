@@ -1,0 +1,353 @@
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { ulid } from 'ulid'
+import { chunk, type DB } from '../db'
+import * as t from '../db/schema'
+import { extractRefs } from '@/shared/markdown'
+import {
+  COALESCE_MS, SYS, decodeSlot, encodeSlot,
+  type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
+} from '@/shared/model'
+
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string, readonly body?: unknown) { super(message) }
+}
+
+async function sha1(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text))
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+export type SlotShas = Partial<Record<SlotRole, string>>
+
+export interface LoadedPage {
+  page: typeof t.page.$inferSelect
+  revId: string | null
+  shas: SlotShas
+  slots: SlotsPayload
+}
+
+export async function getSlotShas(db: DB, revId: string): Promise<SlotShas> {
+  const rows = await db.select().from(t.slot).where(eq(t.slot.revId, revId))
+  return Object.fromEntries(rows.map(r => [r.role, r.contentSha1]))
+}
+
+export async function readSlots(db: DB, shas: SlotShas): Promise<SlotsPayload> {
+  const list = Object.values(shas)
+  if (!list.length) return {}
+  const rows = await db.select().from(t.content).where(inArray(t.content.sha1, list))
+  const bySha = new Map(rows.map(r => [r.sha1, r.body]))
+  const out: Record<string, unknown> = {}
+  for (const [role, sha] of Object.entries(shas)) {
+    const body = bySha.get(sha!)
+    if (body !== undefined) out[role] = decodeSlot(role as SlotRole, body)
+  }
+  return out as SlotsPayload
+}
+
+export async function loadPage(db: DB, id: string): Promise<LoadedPage> {
+  const [page] = await db.select().from(t.page).where(eq(t.page.id, id))
+  if (!page) throw new HttpError(404, '页面不存在')
+  const shas = page.latestRevId ? await getSlotShas(db, page.latestRevId) : {}
+  return { page, revId: page.latestRevId, shas, slots: await readSlots(db, shas) }
+}
+
+export async function getCollectionSchema(db: DB, collectionId: string): Promise<CollectionSchema | null> {
+  const [col] = await db.select().from(t.page).where(eq(t.page.id, collectionId))
+  if (!col || col.kind !== 'collection' || !col.latestRevId) return null
+  const shas = await getSlotShas(db, col.latestRevId)
+  const slots = await readSlots(db, { schema: shas.schema })
+  return slots.schema ?? { properties: [] }
+}
+
+/** The collection a page belongs to: its parent, when the parent is a collection. */
+export async function parentCollection(db: DB, page: typeof t.page.$inferSelect) {
+  if (!page.parentId) return null
+  const [parent] = await db.select().from(t.page).where(eq(t.page.id, page.parentId))
+  return parent?.kind === 'collection' ? parent : null
+}
+
+// ---- writing ----
+
+async function storeContents(db: DB, slots: SlotsPayload): Promise<SlotShas> {
+  const shas: SlotShas = {}
+  const now = Date.now()
+  for (const [role, value] of Object.entries(slots)) {
+    if (value === undefined) continue
+    const body = encodeSlot(role as SlotRole, value)
+    const sha = await sha1(body)
+    shas[role as SlotRole] = sha
+    const inserted = await db.insert(t.content).values({ sha1: sha, size: body.length, body, createdAt: now })
+      .onConflictDoNothing().returning({ sha1: t.content.sha1 })
+    if (inserted.length) await indexFileRefs(db, sha, role as SlotRole, value)
+  }
+  return shas
+}
+
+async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: unknown) {
+  let candidates: string[] = []
+  if (role === 'main') candidates = extractRefs(value as string).files
+  else if (role === 'props') {
+    // props carry no type info, so any string that is a known file id counts as a reference.
+    for (const v of Object.values(value as Props)) {
+      if (Array.isArray(v)) candidates.push(...v.filter(x => typeof x === 'string'))
+    }
+  }
+  if (!candidates.length) return
+  const known: { id: string }[] = []
+  for (const c of chunk([...new Set(candidates)], 1)) known.push(...await db.select({ id: t.file.id }).from(t.file).where(inArray(t.file.id, c)))
+  if (!known.length) return
+  for (const c of chunk(known, 2)) {
+    await db.insert(t.fileRef).values(c.map(k => ({ contentSha1: sha, fileId: k.id }))).onConflictDoNothing()
+    await db.update(t.file).set({ orphanSince: null }).where(inArray(t.file.id, c.map(k => k.id)))
+  }
+}
+
+export interface SaveInput {
+  userId: string
+  /** sha1 of each slot the client based its edit on */
+  base: SlotShas
+  slots: SlotsPayload
+  comment?: string
+  /** Skip the coalescing window (rollback, explicit milestones). */
+  forceNew?: boolean
+}
+
+export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
+
+export async function savePage(db: DB, id: string, input: SaveInput): Promise<SaveResult> {
+  const current = await loadPage(db, id)
+  if (current.page.deletedAt) throw new HttpError(409, '页面已删除')
+
+  const conflicts = (Object.keys(input.slots) as SlotRole[]).filter(role => (input.base[role] ?? null) !== (current.shas[role] ?? null))
+  if (conflicts.length) {
+    throw new HttpError(409, '页面已被其他地方修改', { conflict: true, roles: conflicts, revId: current.revId, shas: current.shas, slots: current.slots })
+  }
+  if (input.slots.props) await assertSlugFree(db, current.page, input.slots.props)
+  if (input.slots.schema) validateSchema(input.slots.schema)
+
+  const newShas = await storeContents(db, input.slots)
+  const changed = (Object.keys(newShas) as SlotRole[]).filter(role => newShas[role] !== current.shas[role])
+  if (!changed.length && current.revId) return { revId: current.revId, shas: current.shas, merged: true }
+
+  const now = Date.now()
+  const [latest] = current.revId ? await db.select().from(t.revision).where(eq(t.revision.id, current.revId)) : []
+  const canMerge = !input.forceNew && latest && latest.userId === input.userId && now - latest.updatedAt < COALESCE_MS
+  const shas = { ...current.shas, ...newShas }
+
+  let revId: string
+  if (canMerge) {
+    revId = latest.id
+    await db.batch([
+      db.update(t.revision).set({ updatedAt: now, ...(input.comment ? { comment: input.comment } : {}) }).where(eq(t.revision.id, revId)),
+      ...changed.map(role => db.insert(t.slot).values({ revId, role, contentSha1: newShas[role]! })
+        .onConflictDoUpdate({ target: [t.slot.revId, t.slot.role], set: { contentSha1: newShas[role]! } })),
+    ])
+  } else {
+    revId = ulid()
+    await db.batch([
+      db.insert(t.revision).values({ id: revId, pageId: id, parentRevId: current.revId, userId: input.userId, comment: input.comment ?? '', createdAt: now, updatedAt: now }),
+      db.insert(t.slot).values(Object.entries(shas).map(([role, sha]) => ({ revId, role, contentSha1: sha! }))),
+      db.update(t.page).set({ latestRevId: revId }).where(eq(t.page.id, id)),
+    ])
+  }
+  await db.update(t.page).set({ updatedAt: now }).where(eq(t.page.id, id))
+  await materialize(db, id)
+  if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id)
+  return { revId, shas, merged: !!canMerge }
+}
+
+async function assertSlugFree(db: DB, page: typeof t.page.$inferSelect, props: Props) {
+  const slug = typeof props[SYS.slug] === 'string' ? (props[SYS.slug] as string).trim() : ''
+  if (!slug) return
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u.test(slug)) throw new HttpError(400, 'slug 只能包含字母、数字、- 和 _')
+  const clash = await db.select({ id: t.page.id }).from(t.page).where(and(
+    page.parentId ? eq(t.page.parentId, page.parentId) : isNull(t.page.parentId),
+    eq(t.page.slug, slug), isNull(t.page.deletedAt), sql`${t.page.id} != ${page.id}`,
+  ))
+  if (clash.length) throw new HttpError(400, `同级页面里已经有 slug「${slug}」了`)
+}
+
+function validateSchema(schema: CollectionSchema) {
+  const ids = new Set<string>()
+  for (const p of schema.properties) {
+    if (!p.id || p.id.startsWith('sys.')) throw new HttpError(400, '属性 id 无效')
+    if (ids.has(p.id)) throw new HttpError(400, '属性 id 重复')
+    ids.add(p.id)
+  }
+}
+
+export interface CreateInput {
+  userId: string
+  parentId: string | null
+  kind: 'page' | 'collection'
+  title: string
+  main?: string
+  props?: Props
+  schema?: CollectionSchema
+  views?: ViewDef[]
+  id?: string
+  createdAt?: number
+}
+
+export async function createPage(db: DB, input: CreateInput): Promise<string> {
+  const id = input.id ?? ulid()
+  const now = input.createdAt ?? Date.now()
+  if (input.parentId) {
+    const [parent] = await db.select().from(t.page).where(eq(t.page.id, input.parentId))
+    if (!parent || parent.deletedAt) throw new HttpError(400, '父页面不存在')
+  }
+  await db.insert(t.page).values({ id, parentId: input.parentId, kind: input.kind, title: input.title, sortKey: ulid(now), createdAt: now, updatedAt: now })
+  const slots: SlotsPayload = {
+    main: input.main ?? '',
+    props: { ...input.props, [SYS.title]: input.title },
+  }
+  if (input.kind === 'collection') {
+    slots.schema = input.schema ?? { properties: [] }
+    slots.views = input.views ?? [{ id: ulid(), name: '表格', type: 'table', filters: [], sorts: [], columns: (input.schema?.properties ?? []).map(p => p.id) }]
+  }
+  await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: '创建页面' })
+  return id
+}
+
+// ---- derived tables ----
+
+function sortText(value: PropValue, def: { type: string, options?: { id: string, name: string }[] } | undefined): { text: string | null, num: number | null } {
+  if (value === null || value === undefined) return { text: null, num: null }
+  if (typeof value === 'number') return { text: null, num: value }
+  if (typeof value === 'boolean') return { text: null, num: value ? 1 : 0 }
+  if (typeof value === 'string') {
+    if (def?.type === 'select') return { text: def.options?.find(o => o.id === value)?.name ?? null, num: null }
+    return { text: value, num: null }
+  }
+  if (Array.isArray(value)) {
+    if (def?.type === 'multi_select') return { text: value.map(v => def.options?.find(o => o.id === v)?.name ?? '').join(','), num: null }
+    return { text: null, num: value.length }
+  }
+  if (typeof value === 'object' && 'start' in value) return { text: value.start, num: null }
+  return { text: null, num: null }
+}
+
+export async function materialize(db: DB, pageId: string) {
+  const { page, slots } = await loadPage(db, pageId)
+  const props = slots.props ?? {}
+  const col = await parentCollection(db, page)
+  const schema = col ? await getCollectionSchema(db, col.id) : null
+  const defs = new Map(schema?.properties.map(p => [p.id, p]) ?? [])
+
+  const slug = typeof props[SYS.slug] === 'string' && (props[SYS.slug] as string).trim() ? (props[SYS.slug] as string).trim() : null
+  const values = Object.entries(props).filter(([k]) => k.startsWith('sys.') || defs.has(k)).map(([k, v]) => {
+    const st = sortText(v, defs.get(k))
+    return { pageId, propertyId: k, valueJson: JSON.stringify(v), valueText: st.text, valueNum: st.num }
+  })
+  const relations = [...defs.values()].filter(d => d.type === 'relation').flatMap(d => {
+    const v = props[d.id]
+    return Array.isArray(v) ? [...new Set(v)].map((to, i) => ({ fromPage: pageId, propertyId: d.id, toPage: to, position: i })) : []
+  })
+  const links = extractRefs(slots.main ?? '').pages.map(to => ({ fromPage: pageId, toPage: to }))
+
+  await db.batch([
+    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, published: props[SYS.published] === true }).where(eq(t.page.id, pageId)),
+    db.delete(t.propValue).where(eq(t.propValue.pageId, pageId)),
+    ...chunk(values, 5).map(c => db.insert(t.propValue).values(c)),
+    db.delete(t.relation).where(eq(t.relation.fromPage, pageId)),
+    ...chunk(relations, 4).map(c => db.insert(t.relation).values(c)),
+    db.delete(t.pageLink).where(eq(t.pageLink.fromPage, pageId)),
+    ...chunk(links, 2).map(c => db.insert(t.pageLink).values(c).onConflictDoNothing()),
+  ])
+}
+
+async function rematerializeMembers(db: DB, collectionId: string) {
+  const members = await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt)))
+  for (const m of members) await materialize(db, m.id)
+}
+
+// ---- history ----
+
+export async function listRevisions(db: DB, pageId: string) {
+  return db.select().from(t.revision).where(eq(t.revision.pageId, pageId)).orderBy(desc(t.revision.createdAt))
+}
+
+export async function loadRevision(db: DB, revId: string) {
+  const [rev] = await db.select().from(t.revision).where(eq(t.revision.id, revId))
+  if (!rev) throw new HttpError(404, '版本不存在')
+  const shas = await getSlotShas(db, revId)
+  return { rev, shas, slots: await readSlots(db, shas) }
+}
+
+export async function rollback(db: DB, pageId: string, revId: string, userId: string) {
+  const target = await loadRevision(db, revId)
+  if (target.rev.pageId !== pageId) throw new HttpError(400, '版本不属于这个页面')
+  const current = await loadPage(db, pageId)
+  return savePage(db, pageId, { userId, base: current.shas, slots: target.slots, forceNew: true, comment: `回滚到 ${revId}` })
+}
+
+// ---- tree & lifecycle ----
+
+export async function listTree(db: DB) {
+  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, published: t.page.published })
+    .from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.sortKey)
+}
+
+export async function deletePage(db: DB, id: string) {
+  const all = await db.select({ id: t.page.id, parentId: t.page.parentId }).from(t.page).where(isNull(t.page.deletedAt))
+  const doomed = new Set([id])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const p of all) if (p.parentId && doomed.has(p.parentId) && !doomed.has(p.id)) { doomed.add(p.id); grew = true }
+  }
+  const at = Date.now()
+  for (const c of chunk([...doomed], 1)) await db.update(t.page).set({ deletedAt: at }).where(inArray(t.page.id, c))
+  return [...doomed]
+}
+
+export async function movePage(db: DB, id: string, parentId: string | null) {
+  if (parentId) {
+    let cursor: string | null = parentId
+    const all = await db.select({ id: t.page.id, parentId: t.page.parentId }).from(t.page)
+    const parents = new Map(all.map(p => [p.id, p.parentId]))
+    while (cursor) {
+      if (cursor === id) throw new HttpError(400, '不能把页面移动到它自己的子页面下')
+      cursor = parents.get(cursor) ?? null
+    }
+  }
+  await db.update(t.page).set({ parentId, sortKey: ulid() }).where(eq(t.page.id, id))
+  await materialize(db, id)
+}
+
+// ---- references ----
+
+export async function backlinks(db: DB, pageId: string) {
+  const links = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind })
+    .from(t.pageLink).innerJoin(t.page, eq(t.page.id, t.pageLink.fromPage))
+    .where(and(eq(t.pageLink.toPage, pageId), isNull(t.page.deletedAt)))
+  const rels = await db.select({ id: t.page.id, title: t.page.title, parentId: t.page.parentId, propertyId: t.relation.propertyId })
+    .from(t.relation).innerJoin(t.page, eq(t.page.id, t.relation.fromPage))
+    .where(and(eq(t.relation.toPage, pageId), isNull(t.page.deletedAt)))
+  // Group inbound relations by (source collection, property) so the UI can label them.
+  const groups = new Map<string, { collectionId: string, collectionTitle: string, propertyId: string, propertyName: string, pages: { id: string, title: string }[] }>()
+  const schemaCache = new Map<string, CollectionSchema | null>()
+  for (const r of rels) {
+    const colId = r.parentId!
+    if (!schemaCache.has(colId)) schemaCache.set(colId, await getCollectionSchema(db, colId))
+    const key = `${colId}/${r.propertyId}`
+    if (!groups.has(key)) {
+      const [col] = await db.select({ title: t.page.title }).from(t.page).where(eq(t.page.id, colId))
+      const name = schemaCache.get(colId)?.properties.find(p => p.id === r.propertyId)?.name ?? '已删除属性'
+      groups.set(key, { collectionId: colId, collectionTitle: col?.title ?? '', propertyId: r.propertyId, propertyName: name, pages: [] })
+    }
+    groups.get(key)!.pages.push({ id: r.id, title: r.title })
+  }
+  return { links, relations: [...groups.values()] }
+}
+
+/** Titles for mention rendering and relation chips. Deleted pages come back as missing. */
+export async function pageTitles(db: DB, ids: string[]) {
+  if (!ids.length) return {}
+  const rows = []
+  for (const c of chunk([...new Set(ids)], 1)) {
+    rows.push(...await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind, published: t.page.published, parentId: t.page.parentId })
+      .from(t.page).where(and(inArray(t.page.id, c), isNull(t.page.deletedAt))))
+  }
+  return Object.fromEntries(rows.map(r => [r.id, r]))
+}

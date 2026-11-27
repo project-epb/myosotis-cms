@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { FileText, Plus, Table2 } from 'lucide-react'
+import { api } from '../../api'
+import { refreshTree, useTree } from '../../store'
+import type { Draft } from '../PageRoute'
+import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
+import { BodyEditor } from './BodyEditor'
+import { PropertyPanel } from './PropertyPanel'
+
+export function DocPage({ draft }: { draft: Draft }) {
+  const data = draft.data!
+  return (
+    <div className="min-h-full">
+      <TopBar draft={draft} />
+      <ConflictBanner draft={draft} />
+      <article className="max-w-3xl mx-auto px-10 pt-14 pb-32">
+        <TitleInput draft={draft} />
+        <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
+        {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
+        <BodyEditor value={draft.draft.main ?? ''} onChange={v => draft.update('main', v)} onSave={() => void draft.save()} />
+        <ChildPages pageId={data.page.id} />
+        <Backlinks pageId={data.page.id} />
+      </article>
+    </div>
+  )
+}
+
+function ChildPages({ pageId }: { pageId: string }) {
+  const tree = useTree()
+  const navigate = useNavigate()
+  const kids = tree.filter(n => n.parentId === pageId)
+  const add = async (kind: 'page' | 'collection') => {
+    const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: pageId, kind, title: '' } })
+    await refreshTree()
+    navigate(`/p/${id}`)
+  }
+  return (
+    <section className="mt-16">
+      <div className="flex items-center gap-2 mb-2 text-xs text-muted uppercase tracking-wider">
+        <span>子页面</span>
+        <button onClick={() => void add('page')} className="inline-flex items-center gap-0.5 normal-case tracking-normal hover:text-ink"><Plus size={12} /> 页面</button>
+        <button onClick={() => void add('collection')} className="inline-flex items-center gap-0.5 normal-case tracking-normal hover:text-ink"><Plus size={12} /> 集合</button>
+      </div>
+      {kids.length > 0 && (
+        <ul className="grid grid-cols-2 gap-x-6">
+          {kids.map(k => (
+            <li key={k.id}>
+              <Link to={`/p/${k.id}`} className="flex items-center gap-2 py-1 text-[14px] text-ink-soft hover:text-ink">
+                {k.kind === 'collection' ? <Table2 size={14} className="text-muted" /> : <FileText size={14} className="text-muted" />}
+                <span className="truncate">{k.title || '未命名'}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+interface BacklinkData {
+  links: { id: string, title: string }[]
+  relations: { collectionId: string, collectionTitle: string, propertyName: string, pages: { id: string, title: string }[] }[]
+}
+
+function Backlinks({ pageId }: { pageId: string }) {
+  const [data, setData] = useState<BacklinkData | null>(null)
+  useEffect(() => { api<BacklinkData>(`/api/pages/${pageId}/backlinks`).then(setData).catch(() => {}) }, [pageId])
+  if (!data || (!data.links.length && !data.relations.length)) return null
+  return (
+    <section className="mt-12 border-t border-line pt-6 space-y-5">
+      {data.relations.map(r => (
+        <div key={r.collectionId + r.propertyName}>
+          <div className="text-xs text-muted mb-1.5">被「{r.collectionTitle}」的「{r.propertyName}」引用</div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {r.pages.map(p => <Link key={p.id} to={`/p/${p.id}`} className="text-[14px] text-ink-soft hover:text-accent">{p.title || '未命名'}</Link>)}
+          </div>
+        </div>
+      ))}
+      {data.links.length > 0 && (
+        <div>
+          <div className="text-xs text-muted mb-1.5">反向链接</div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {data.links.map(p => <Link key={p.id} to={`/p/${p.id}`} className="text-[14px] text-ink-soft hover:text-accent">{p.title || '未命名'}</Link>)}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}

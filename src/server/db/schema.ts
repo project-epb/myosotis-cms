@@ -1,0 +1,148 @@
+import { sql } from 'drizzle-orm'
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+
+const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
+
+// ---- better-auth ----
+
+export const user = sqliteTable('user', {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  email: text().notNull(),
+  emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
+  image: text(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(now),
+}, t => [uniqueIndex('user_email_unique').on(t.email)])
+
+export const account = sqliteTable('account', {
+  id: text().primaryKey(),
+  accountId: text('account_id').notNull(),
+  providerId: text('provider_id').notNull(),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  accessToken: text('access_token'),
+  refreshToken: text('refresh_token'),
+  idToken: text('id_token'),
+  accessTokenExpiresAt: integer('access_token_expires_at', { mode: 'timestamp_ms' }),
+  refreshTokenExpiresAt: integer('refresh_token_expires_at', { mode: 'timestamp_ms' }),
+  scope: text(),
+  password: text(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(now),
+}, t => [index('account_user_id_idx').on(t.userId)])
+
+export const session = sqliteTable('session', {
+  id: text().primaryKey(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  token: text().notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(now),
+  ipAddress: text('ip_address'),
+  userAgent: text('user_agent'),
+  userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
+}, t => [uniqueIndex('session_token_unique').on(t.token), index('session_user_id_idx').on(t.userId)])
+
+export const verification = sqliteTable('verification', {
+  id: text().primaryKey(),
+  identifier: text().notNull(),
+  value: text().notNull(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(now),
+}, t => [index('verification_identifier_idx').on(t.identifier)])
+
+// ---- content (MediaWiki MCR style) ----
+
+export const page = sqliteTable('page', {
+  id: text().primaryKey(),
+  parentId: text('parent_id'),
+  kind: text({ enum: ['page', 'collection'] }).notNull(),
+  // title / slug / published are materialized from the props slot (sys.*); the slot is the truth.
+  title: text().notNull().default(''),
+  slug: text(),
+  published: integer({ mode: 'boolean' }).notNull().default(false),
+  sortKey: text('sort_key').notNull(),
+  latestRevId: text('latest_rev_id'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  deletedAt: integer('deleted_at'),
+}, t => [
+  index('page_parent_idx').on(t.parentId, t.sortKey),
+  uniqueIndex('page_parent_slug_unique').on(t.parentId, t.slug).where(sql`slug is not null and deleted_at is null`),
+])
+
+export const revision = sqliteTable('revision', {
+  id: text().primaryKey(),
+  pageId: text('page_id').notNull(),
+  parentRevId: text('parent_rev_id'),
+  userId: text('user_id').notNull(),
+  comment: text().notNull().default(''),
+  createdAt: integer('created_at').notNull(),
+  // Last write inside the coalescing window; equals createdAt for a revision written once.
+  updatedAt: integer('updated_at').notNull(),
+}, t => [index('revision_page_idx').on(t.pageId, t.createdAt)])
+
+export const slot = sqliteTable('slot', {
+  revId: text('rev_id').notNull(),
+  role: text().notNull(),
+  contentSha1: text('content_sha1').notNull(),
+}, t => [primaryKey({ columns: [t.revId, t.role] }), index('slot_content_idx').on(t.contentSha1)])
+
+// Content is addressed by its sha1, so identical bodies share one row.
+export const content = sqliteTable('content', {
+  sha1: text().primaryKey(),
+  size: integer().notNull(),
+  body: text().notNull(),
+  createdAt: integer('created_at').notNull(),
+})
+
+// ---- derived tables (rebuildable from slots) ----
+
+export const propValue = sqliteTable('prop_value', {
+  pageId: text('page_id').notNull(),
+  propertyId: text('property_id').notNull(),
+  valueJson: text('value_json').notNull(),
+  valueText: text('value_text'),
+  valueNum: real('value_num'),
+}, t => [primaryKey({ columns: [t.pageId, t.propertyId] })])
+
+export const relation = sqliteTable('relation', {
+  fromPage: text('from_page').notNull(),
+  propertyId: text('property_id').notNull(),
+  toPage: text('to_page').notNull(),
+  position: integer().notNull().default(0),
+}, t => [primaryKey({ columns: [t.fromPage, t.propertyId, t.toPage] }), index('relation_to_idx').on(t.toPage)])
+
+export const pageLink = sqliteTable('page_link', {
+  fromPage: text('from_page').notNull(),
+  toPage: text('to_page').notNull(),
+}, t => [primaryKey({ columns: [t.fromPage, t.toPage] }), index('page_link_to_idx').on(t.toPage)])
+
+// ---- files ----
+
+export const file = sqliteTable('file', {
+  id: text().primaryKey(),
+  r2Key: text('r2_key').notNull(),
+  sha256: text().notNull(),
+  size: integer().notNull(),
+  mime: text().notNull(),
+  name: text().notNull(),
+  createdAt: integer('created_at').notNull(),
+  orphanSince: integer('orphan_since'),
+}, t => [uniqueIndex('file_sha256_unique').on(t.sha256)])
+
+// Which content rows mention which files. Content is immutable, so this is written once per content.
+export const fileRef = sqliteTable('file_ref', {
+  contentSha1: text('content_sha1').notNull(),
+  fileId: text('file_id').notNull(),
+}, t => [primaryKey({ columns: [t.contentSha1, t.fileId] }), index('file_ref_file_idx').on(t.fileId)])
+
+// ---- CMS ----
+
+export const apiToken = sqliteTable('api_token', {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  tokenHash: text('token_hash').notNull(),
+  createdAt: integer('created_at').notNull(),
+  lastUsedAt: integer('last_used_at'),
+}, t => [uniqueIndex('api_token_hash_unique').on(t.tokenHash)])
