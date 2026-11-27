@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { patchProps, type ViewRow } from '../../api'
@@ -88,6 +88,12 @@ function Cell({ def, row, collectionId, onSaved }: { def: PropertyDef, row: View
   }
   const close = () => { if (editing) { setEditing(false); void commit(local) } }
   useClickOutside(ref, close, editing)
+  useEffect(() => {
+    if (!editing) return
+    const el = ref.current?.querySelector<HTMLElement>('.absolute input, .absolute textarea, .absolute button')
+    el?.focus()
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select()
+  }, [editing])
 
   if (def.type === 'checkbox') {
     return (
