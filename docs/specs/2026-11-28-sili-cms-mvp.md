@@ -77,21 +77,26 @@
 21. view 是 collection 下的独立对象：`view_id`、类型、筛选、排序、显示列、画廊封面属性。view 定义存在 collection 页面的 `views` slot 里，改动也有历史。同一个 view 可以在多个页面里嵌入，所有嵌入共享同一个定义。
     Why：同一个数据源要能"到处嵌入"，这正是 AFFiNE 没做好的地方。
     Rejected：把 view 定义内联在指令参数里——复杂筛选难读，也做不到改一处、所有嵌入同步更新。
-22. 第一版的 view 类型只有表格和画廊。
+22. 第一版的 view 类型只有表格和画廊。画廊封面可以是某个 `files` 属性的第一张图，也可以是正文里第一张上传的图片：后者在保存时物化到 `page.cover_file` 列。
+    Why：现有设定集的立绘都放在正文里，没有专门的封面属性。
+23. view 的筛选和排序在服务端（CMS、嵌入）和管理后台共用同一份实现；后台集合页在本地计算，所以还没保存的 view 改动也能立即预览。
 
 ### 文件
 
-23. 文件上传到专用 R2 bucket，D1 的 `file` 表记录 `file_id`、R2 key、sha256、大小、MIME、上传时间；同一 sha256 只存一份。`files` 属性存 `file_id`；正文里写作标准图片语法 `![说明](file:<file_id>)`，读取时解析成实际 URL。
+24. 文件上传到专用 R2 bucket，D1 的 `file` 表记录 `file_id`、R2 key、sha256、大小、MIME、上传时间；同一 sha256 只存一份。`files` 属性存 `file_id`；正文里写作标准图片语法 `![说明](file:<file_id>)`，读取时解析成实际 URL。
    Why：正文保持标准 md 写法；换存储或 CDN 时只需改解析逻辑。
-24. 文件引用是派生数据：从所有 revision 的 slot（包括历史版本）里提取 `file_id`。只有当前版本和所有历史版本都不再引用的文件，才算孤儿。cron 定期标记孤儿，后台提供孤儿列表，可以预览，手动批量删除。不自动删除，第一版也不做完整的文件管理器。
+25. 文件引用是派生数据：从所有 revision 的 slot（包括历史版本）里提取 `file_id`。只有当前版本和所有历史版本都不再引用的文件，才算孤儿。cron 定期标记孤儿，后台提供孤儿列表，可以预览，手动批量删除。不自动删除，第一版也不做完整的文件管理器。
    Why：历史 revision 回滚时还要用到旧文件；自动删除一旦出错就无法挽回。
+
+26. `/files/<file_id>` 不需要登录就能读取，带长期缓存。
+    Why：CMS 输出的图片 URL 要能直接给网站用；file_id 是不可猜测的 ULID。
 
 ### 鉴权与 CMS
 
-25. 用 better-auth 管理账号和会话。第一版只有一个管理员账号，关闭注册，账号由命令行脚本创建。revision 记录 `user_id`。
+27. 用 better-auth 管理账号和会话。第一版只有一个管理员账号，关闭注册，账号由命令行脚本创建。revision 记录 `user_id`。
     Why：用户选择自管账号，为以后扩展留余地。
     Rejected：Cloudflare Access + service binding。
-26. CMS 是公开的只读 HTTP API，用 API token 鉴权，token 独立于用户账号。API 只返回 `published` 的页面和集合成员，不输出 `internal` 属性，提供页面、集合成员列表（支持筛选和排序）、渲染结果、反向 relation 等内容。
+28. CMS 是公开的只读 HTTP API，用 API token 鉴权，token 独立于用户账号。API 只返回 `published` 的页面和集合成员，不输出 `internal` 属性。正文以 markdown 和渲染后的 HTML 两种形式输出；HTML 里指向已发布页面的链接写成 `sili:page/<id>`，由网站自己映射成路由，指向未发布页面的链接不带标题，提供页面、集合成员列表（支持筛选和排序）、渲染结果、反向 relation 等内容。
 
 ## Acceptance
 

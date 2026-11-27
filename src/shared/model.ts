@@ -39,9 +39,11 @@ export interface ViewDef {
   sorts: ViewSort[]
   /** Visible property ids in order; sys.title is always shown first. */
   columns: string[]
-  /** gallery: a files property used as the card cover */
+  /** gallery: a files property id, or COVER_FROM_BODY for the first image in the body */
   cover?: string
 }
+
+export const COVER_FROM_BODY = 'sys.body_image'
 
 export type DateValue = { start: string, end?: string }
 export type PropValue = string | number | boolean | string[] | DateValue | null

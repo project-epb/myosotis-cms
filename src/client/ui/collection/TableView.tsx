@@ -54,7 +54,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
               {defs.map(d => (
                 <td key={d.id} className="border-b border-line p-0 max-w-72">
                   {readOnly
-                    ? <div className="px-2.5 h-9 flex items-center overflow-hidden"><PropValueView def={d} value={r.props[d.id]} compact /></div>
+                    ? <div className="px-2.5 h-9 flex items-center overflow-hidden whitespace-nowrap"><PropValueView def={d} value={r.props[d.id]} compact /></div>
                     : <Cell def={d} row={r} collectionId={collectionId} onSaved={onRowsChange} />}
                 </td>
               ))}
@@ -99,7 +99,7 @@ function Cell({ def, row, collectionId, onSaved }: { def: PropertyDef, row: View
 
   return (
     <div ref={ref} className="relative" title={err}>
-      <div onClick={() => { setLocal(row.props[def.id]); setEditing(true) }} className={cx('px-2.5 h-9 flex items-center overflow-hidden cursor-text', err && 'ring-1 ring-danger')}>
+      <div onClick={() => { setLocal(row.props[def.id]); setEditing(true) }} className={cx('px-2.5 h-9 flex items-center overflow-hidden whitespace-nowrap cursor-text', err && 'ring-1 ring-danger')}>
         <PropValueView def={def} value={value} compact />
       </div>
       {editing && (

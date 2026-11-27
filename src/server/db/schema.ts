@@ -63,6 +63,8 @@ export const page = sqliteTable('page', {
   published: integer({ mode: 'boolean' }).notNull().default(false),
   sortKey: text('sort_key').notNull(),
   latestRevId: text('latest_rev_id'),
+  // First uploaded image in the body; gallery views can use it as the card cover.
+  coverFile: text('cover_file'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
   deletedAt: integer('deleted_at'),

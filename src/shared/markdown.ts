@@ -46,6 +46,14 @@ export function extractRefs(md: string): { pages: string[], files: string[] } {
   return { pages: [...pages], files: [...files] }
 }
 
+export function firstImageFile(md: string): string | null {
+  let found: string | null = null
+  walk(parseMd(md), node => {
+    if (!found && node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) found = node.url.slice(5)
+  })
+  return found
+}
+
 export interface RenderResolver {
   page(id: string): { title: string, href: string } | null
   file(id: string): string

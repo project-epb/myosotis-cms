@@ -27,7 +27,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
       </span>
     )
     case 'relation': return (
-      <span className="inline-flex flex-wrap gap-x-2 gap-y-0.5">
+      <span className={cx('inline-flex gap-x-2 gap-y-0.5', compact ? 'flex-nowrap' : 'flex-wrap')}>
         {(value as string[]).map(id => {
           const title = titleOf(id)
           return (

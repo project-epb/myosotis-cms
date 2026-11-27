@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { extractRefs } from '@/shared/markdown'
+import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
   COALESCE_MS, SYS, decodeSlot, encodeSlot,
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
@@ -246,7 +246,7 @@ export async function materialize(db: DB, pageId: string) {
   const links = extractRefs(slots.main ?? '').pages.map(to => ({ fromPage: pageId, toPage: to }))
 
   await db.batch([
-    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, published: props[SYS.published] === true }).where(eq(t.page.id, pageId)),
+    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, published: props[SYS.published] === true, coverFile: firstImageFile(slots.main ?? '') }).where(eq(t.page.id, pageId)),
     db.delete(t.propValue).where(eq(t.propValue.pageId, pageId)),
     ...chunk(values, 5).map(c => db.insert(t.propValue).values(c)),
     db.delete(t.relation).where(eq(t.relation.fromPage, pageId)),

@@ -4,7 +4,7 @@ import { Plus, Settings2, Table2, LayoutGrid, X } from 'lucide-react'
 import { api, newId, type ViewData, type ViewRow } from '../../api'
 import { refreshTree } from '../../store'
 import { applyView } from '@/shared/view'
-import type { ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
 import { BodyEditor } from '../doc/BodyEditor'
@@ -38,7 +38,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const updateView = (next: ViewDef) => draft.update('views', views.map(v => v.id === next.id ? next : v))
   const addView = (type: ViewDef['type']) => {
     const v: ViewDef = { id: newId('v_'), name: type === 'table' ? '表格' : '画廊', type, filters: [], sorts: [], columns: schema.properties.slice(0, 6).map(p => p.id),
-      ...(type === 'gallery' ? { cover: schema.properties.find(p => p.type === 'files')?.id } : {}) }
+      ...(type === 'gallery' ? { cover: schema.properties.find(p => p.type === 'files')?.id ?? COVER_FROM_BODY } : {}) }
     draft.update('views', [...views, v])
     setViewId(v.id)
   }

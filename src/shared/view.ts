@@ -10,6 +10,7 @@ export interface Row {
   createdAt: number
   updatedAt: number
   props: Props
+  coverFile?: string | null
 }
 
 function isEmpty(v: PropValue | undefined) {
