@@ -9,7 +9,7 @@ import rehypeStringify from 'rehype-stringify'
 import { iconProblem } from './model'
 
 // Body syntax (see spec): CommonMark + GFM + directives + whitelisted raw HTML.
-//   :page{#<id>} / :page[text]{#<id>}   page mention
+//   :page{#<id>} / :page[text]{#<id>}   page mention; [text](page:<id>) is accepted as the same thing
 //   ::view{#<id>}                        embedded collection view
 //   :::callout{type=note} … :::          callout container
 //   ![alt](file:<id>)                    uploaded file
@@ -47,6 +47,7 @@ export function extractRefs(md: string): { pages: string[], files: string[] } {
       const id = directiveId(node)
       if (id) pages.add(id)
     }
+    if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('page:')) pages.add(node.url.slice(5))
     if ((node.type === 'image' || node.type === 'link') && typeof node.url === 'string' && node.url.startsWith('file:')) {
       files.add(node.url.slice(5))
     }
@@ -91,6 +92,17 @@ function directivesToHast(resolver: RenderResolver) {
     walk(tree, node => {
       if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) {
         node.url = resolver.file(node.url.slice(5))
+      }
+      // [text](file:<id>) downloads; [text](page:<id>) is the same as :page[text]{#<id>}.
+      if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('file:')) {
+        node.url = resolver.file(node.url.slice(5))
+      }
+      if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('page:')) {
+        const id = node.url.slice(5)
+        const target = resolver.page(id)
+        node.url = target ? target.href : '#'
+        node.data = { hProperties: { className: target ? ['page-mention'] : ['page-mention', 'red-link'], dataPageId: id } }
+        if (!node.children?.length) node.children = [{ type: 'text', value: target ? (target.title || '未命名') : `${id}（不存在）` }]
       }
       if (node.type === 'textDirective' && node.name === 'page') {
         const id = directiveId(node) ?? ''

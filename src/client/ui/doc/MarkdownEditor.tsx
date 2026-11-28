@@ -26,6 +26,8 @@ const LINE_PREFIX = /^(#{1,6} |[-*+] \[[ x]\] |[-*+] |\d+\. |> )/
 
 // Same grammar as src/shared/markdown.ts: `:page{#id}` or `:page[label]{#id}`, `![alt](file:id)`.
 const MENTION_RE = /:page(?:\[([^\]\n]*)\])?\{#([^}\s]+)\}/g
+// [text](page:<id>), the markdown-link spelling of a mention. Not after `!` (that would be an image).
+const PAGE_LINK_RE = /(?<!!)\[([^\]\n]*)\]\(page:([^)\s]+)\)/g
 const FILE_IMAGE_RE = /!\[[^\]\n]*\]\(file:([^)\s]+)\)/g
 const DIRECTIVE_LINE_RE = /^\s*:{2,}/
 
@@ -70,9 +72,14 @@ function buildDecorations(state: EditorState): { inline: DecorationSet, blocks: 
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n)
     if (DIRECTIVE_LINE_RE.test(line.text)) inline.add(line.from, line.from, Decoration.line({ class: 'cm-directive-line' }))
-    for (const m of line.text.matchAll(MENTION_RE)) {
+    // Both spellings, in document order (RangeSetBuilder needs sorted ranges).
+    const mentions = [...line.text.matchAll(MENTION_RE), ...line.text.matchAll(PAGE_LINK_RE)].sort((a, b) => a.index - b.index)
+    let lastEnd = -1
+    for (const m of mentions) {
+      if (m.index < lastEnd) continue
       const from = line.from + m.index
-      inline.add(from, from + m[0].length, Decoration.replace({ widget: new MentionWidget(m[2], m[1] ?? null) }))
+      inline.add(from, from + m[0].length, Decoration.replace({ widget: new MentionWidget(m[2], m[1] || null) }))
+      lastEnd = m.index + m[0].length
     }
     const images = [...line.text.matchAll(FILE_IMAGE_RE)]
     for (const m of images) blocks.add(line.to, line.to, Decoration.widget({ widget: new ImageWidget(m[1]), block: true, side: 1 }))

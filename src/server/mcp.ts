@@ -19,7 +19,7 @@ import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 const INSTRUCTIONS = `sili-cms is a knowledge base of pages with markdown bodies. Pages nest; a "collection" page holds member pages that share typed properties (Notion-style database).
 
 Before writing any body, read the resource sili://docs/syntax. Essentials:
-- Link to a page with :page{#<page id>} (never a URL); search or list_children gives ids.
+- Link to a page with :page{#<page id>} (shows its live title) or [text](page:<page id>); never a URL. search or list_children gives ids.
 - Extensions are remark directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}.
 - Images and files you cannot upload; keep existing ![](file:<id>) references intact.
 
