@@ -55,7 +55,7 @@ export const SYS = {
   title: 'sys.title',
   /** Addresses: the first is canonical, the rest are aliases that redirect to it. */
   slugs: 'sys.slugs',
-  /** Legacy flag from before visibility levels; read as an explicit `public`. */
+  /** Legacy flag from before visibility levels; ignored (pages inherit), dropped on the next visibility change. */
   published: 'sys.published',
   /** Own visibility setting; absent means inherit from the parent. */
   visibility: 'sys.visibility',
@@ -90,8 +90,7 @@ export const atLeast = (v: Visibility, min: Visibility) => VISIBILITY.indexOf(v)
 /** The page's own setting, or undefined to inherit. */
 export function ownVisibility(props: Props): Visibility | undefined {
   const v = props['sys.visibility']
-  if (typeof v === 'string' && (VISIBILITY as readonly string[]).includes(v)) return v as Visibility
-  return props['sys.published'] === true ? 'public' : undefined
+  return typeof v === 'string' && (VISIBILITY as readonly string[]).includes(v) ? v as Visibility : undefined
 }
 
 export const normalizeSlug = (raw: string) => raw.normalize('NFC').trim()
