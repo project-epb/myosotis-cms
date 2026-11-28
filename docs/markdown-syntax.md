@@ -25,19 +25,31 @@
 
 ## 块
 
+编辑器工具栏的「插入」菜单可以直接插入下面这些块。下面每个示例左边是写法，右边是效果。
+
+```sili
+文字可以有 :span[颜色]{.c-red}、:span[背景]{.bg-yellow}，也可以 :span[叠加]{.c-teal .bg-purple}。
 ```
+
+```sili
 :::callout{icon="💡" color="gray_background"}
 标注内容；icon 也可以是 file:<id> 或图片地址
 :::
+```
 
-:::toggle[可折叠的标题]
-折叠内容
+```sili
+:::toggle[点击展开]
+折叠的内容
 :::
+```
 
-:::toggle[折叠标题]{heading=2}
-可折叠的二级标题（heading 取 1–4）
+```sili
+:::toggle[可折叠的二级标题]{heading=2}
+heading 取 1–4
 :::
+```
 
+```sili
 ::::columns
 :::column{ratio=0.4}
 左栏
@@ -47,7 +59,9 @@
 右栏
 :::
 ::::
+```
 
+```sili
 ::::tabs
 :::tab[标签一]
 内容一
@@ -57,13 +71,26 @@
 内容二
 :::
 ::::
+```
 
+```sili
 :::table{row-header=true}
-| 首列加粗作表头 | A |
+| 名字 | 等级 |
 | --- | --- |
-| 行 | 值 |
+| 首列 | 加粗作表头 |
 :::
 ```
+
+```sili
+::bookmark{url="https://universe.epb.wiki" title="万界大百科" description="书签卡片"}
+```
+
+````sili
+```mermaid
+flowchart LR
+  写作 --> 发布
+```
+````
 
 | 写法 | 效果 |
 |---|---|

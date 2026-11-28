@@ -14,6 +14,7 @@ import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { cmsCollection, cmsPage } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
+import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 
 interface Env {
   DB: D1Database
@@ -177,6 +178,9 @@ api.post('/dev/rematerialize', async c => {
   const { offset, limit } = await c.req.json<{ offset: number, limit: number }>()
   return c.json(await rematerializeAll(c.var.db, offset, limit))
 })
+
+// Body syntax reference as markdown, for people and agents alike (same file the editor's help shows).
+app.get('/api/docs/syntax', c => c.text(syntaxDoc, 200, { 'content-type': 'text/markdown; charset=utf-8' }))
 
 app.route('/api', api)
 

@@ -11,7 +11,18 @@ import { getTree, titleOf, useTree } from '../../store'
 export interface MarkdownEditorHandle {
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
   insert: (text: string, replaceBefore?: number) => void
+  /** Wrap the selection; with nothing selected, insert `placeholder` wrapped and select it. */
+  wrap: (before: string, after: string, placeholder: string) => void
+  /** Toggle a prefix on every selected line (`# `, `- `, `> `…); other known prefixes are replaced. */
+  linePrefix: (prefix: string) => void
+  /**
+   * Insert a block on its own paragraph. `select` marks a placeholder inside `text` to select afterwards;
+   * otherwise the selection, if any, replaces `{sel}`.
+   */
+  block: (text: string, select?: string) => void
 }
+
+const LINE_PREFIX = /^(#{1,6} |[-*+] \[[ x]\] |[-*+] |\d+\. |> )/
 
 // Same grammar as src/shared/markdown.ts: `:page{#id}` or `:page[label]{#id}`, `![alt](file:id)`.
 const MENTION_RE = /:page(?:\[([^\]\n]*)\])?\{#([^}\s]+)\}/g
@@ -208,6 +219,52 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       const { from, to } = v.state.selection.main
       const start = Math.max(0, from - replaceBefore)
       v.dispatch({ changes: { from: start, to, insert: text }, selection: { anchor: start + text.length }, scrollIntoView: true })
+      v.focus()
+    },
+    wrap(before, after, placeholder) {
+      const v = view.current
+      if (!v) return
+      const { from, to } = v.state.selection.main
+      const inner = from === to ? placeholder : v.state.sliceDoc(from, to)
+      v.dispatch({
+        changes: { from, to, insert: before + inner + after },
+        selection: { anchor: from + before.length, head: from + before.length + inner.length },
+        scrollIntoView: true,
+      })
+      v.focus()
+    },
+    linePrefix(prefix) {
+      const v = view.current
+      if (!v) return
+      const { from, to } = v.state.selection.main
+      const first = v.state.doc.lineAt(from).number, last = v.state.doc.lineAt(to).number
+      const lines = Array.from({ length: last - first + 1 }, (_, i) => v.state.doc.line(first + i))
+      // Applying the prefix every line already has removes it (toggle); otherwise it replaces theirs.
+      const allHave = lines.every(l => l.text.startsWith(prefix))
+      const changes = lines.map((l, i) => {
+        const old = LINE_PREFIX.exec(l.text)?.[0] ?? ''
+        const numbered = /^\d+\. $/.test(prefix) ? `${i + 1}. ` : prefix
+        return { from: l.from, to: l.from + old.length, insert: allHave ? '' : numbered }
+      })
+      v.dispatch({ changes, scrollIntoView: true })
+      v.focus()
+    },
+    block(text, select) {
+      const v = view.current
+      if (!v) return
+      const { from, to } = v.state.selection.main
+      const selected = v.state.sliceDoc(from, to)
+      const body = text.includes('{sel}') ? text.replace('{sel}', selected || (select ?? '')) : text
+      const doc = v.state.doc
+      const before = doc.sliceString(Math.max(0, from - 2), from)
+      const after = doc.sliceString(to, Math.min(doc.length, to + 2))
+      const lead = from === 0 ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+      const trail = to === doc.length ? '\n' : after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n'
+      const insert = lead + body + trail
+      const at = select ? body.indexOf(selected && text.includes('{sel}') ? selected : select) : -1
+      const anchor = at >= 0 ? from + lead.length + at : from + lead.length + body.length
+      const head = at >= 0 ? anchor + (selected && text.includes('{sel}') ? selected.length : select!.length) : anchor
+      v.dispatch({ changes: { from, to, insert }, selection: { anchor, head }, scrollIntoView: true })
       v.focus()
     },
   }), [])
