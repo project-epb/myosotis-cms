@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
-import { ChevronRight, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu } from 'lucide-react'
+import { ChevronRight, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Trash2 } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { refreshTree, setLocalPosition, useTree, useTreeLoaded } from '../store'
 import { draggedId, endDrag, neighbours, startDrag } from './dnd'
@@ -49,7 +49,10 @@ export function Layout() {
         </nav>
         <div className="border-t border-line p-2 flex items-center gap-1 shrink-0">
           <NewTopLevel />
-          <NavLink to="/settings" className={({ isActive }) => cx('ml-auto inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
+          <NavLink to="/trash" title="回收站" className={({ isActive }) => cx('ml-auto inline-flex items-center h-7 px-2 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
+            <Trash2 size={14} />
+          </NavLink>
+          <NavLink to="/settings" className={({ isActive }) => cx('inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
             <Settings size={14} /> 设置
           </NavLink>
         </div>
@@ -62,7 +65,7 @@ export function Layout() {
         )}
         <Outlet />
       </main>
-      <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} placeholder="搜索页面…" />
+      <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} placeholder="搜索标题和正文…" fullText />
     </div>
   )
 }
