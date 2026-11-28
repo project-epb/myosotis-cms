@@ -146,3 +146,81 @@ body {
 .opt-purple { background: color-mix(in srgb, #8a67b0 22%, transparent); }
 .opt-pink { background: color-mix(in srgb, #c0698f 22%, transparent); }
 .opt-red { background: color-mix(in srgb, #c25a4a 22%, transparent); }
+
+/* Notion palette: text colour (c-*) and background (bg-*). Backgrounds mix with the paper so dark mode stays readable. */
+.prose-sili .c-gray { color: #787774; }
+.prose-sili .bg-gray, .prose-sili .callout-gray { background: color-mix(in srgb, #787774 14%, transparent); }
+.prose-sili .c-brown { color: #9f6b53; }
+.prose-sili .bg-brown, .prose-sili .callout-brown { background: color-mix(in srgb, #9f6b53 14%, transparent); }
+.prose-sili .c-orange { color: #d9730d; }
+.prose-sili .bg-orange, .prose-sili .callout-orange { background: color-mix(in srgb, #d9730d 14%, transparent); }
+.prose-sili .c-yellow { color: #cb912f; }
+.prose-sili .bg-yellow, .prose-sili .callout-yellow { background: color-mix(in srgb, #cb912f 14%, transparent); }
+.prose-sili .c-green { color: #448361; }
+.prose-sili .bg-green, .prose-sili .callout-green { background: color-mix(in srgb, #448361 14%, transparent); }
+.prose-sili .c-teal { color: #2b8a8a; }
+.prose-sili .bg-teal, .prose-sili .callout-teal { background: color-mix(in srgb, #2b8a8a 14%, transparent); }
+.prose-sili .c-blue { color: #337ea9; }
+.prose-sili .bg-blue, .prose-sili .callout-blue { background: color-mix(in srgb, #337ea9 14%, transparent); }
+.prose-sili .c-purple { color: #9065b0; }
+.prose-sili .bg-purple, .prose-sili .callout-purple { background: color-mix(in srgb, #9065b0 14%, transparent); }
+.prose-sili .c-pink { color: #c14c8a; }
+.prose-sili .bg-pink, .prose-sili .callout-pink { background: color-mix(in srgb, #c14c8a 14%, transparent); }
+.prose-sili .c-red { color: #d44c47; }
+.prose-sili .bg-red, .prose-sili .callout-red { background: color-mix(in srgb, #d44c47 14%, transparent); }
+.prose-sili .bg-gray, .prose-sili .bg-brown, .prose-sili .bg-orange, .prose-sili .bg-yellow, .prose-sili .bg-green, .prose-sili .bg-teal,
+.prose-sili .bg-blue, .prose-sili .bg-purple, .prose-sili .bg-pink, .prose-sili .bg-red { border-radius: 3px; padding: 0 0.15em; }
+.prose-sili .callout { display: flex; flex-direction: column; }
+.prose-sili .callout-icon { font-size: 1.2em; margin: 0.4em 0 -0.4em; display: block; }
+
+.prose-sili details.toggle { margin: 0.8em 0; }
+.prose-sili details.toggle > summary { cursor: pointer; font-weight: 500; }
+.prose-sili details.toggle > summary.toggle-h1 { font-size: 1.6em; font-weight: 600; }
+.prose-sili details.toggle > summary.toggle-h2 { font-size: 1.35em; font-weight: 600; }
+.prose-sili details.toggle > summary.toggle-h3 { font-size: 1.15em; font-weight: 600; }
+.prose-sili details.toggle > summary.toggle-h4 { font-weight: 600; }
+.prose-sili details.toggle > :not(summary) { margin-left: 1.25em; }
+
+.prose-sili .columns { display: flex; gap: 1.5rem; margin: 1em 0; }
+.prose-sili .column { flex: 1 1 0; min-width: 0; }
+.prose-sili .column > :first-child { margin-top: 0; }
+@media (max-width: 640px) { .prose-sili .columns { flex-direction: column; gap: 0; } }
+
+.prose-sili .column.fr-1 { flex-grow: 1; }
+.prose-sili .column.fr-2 { flex-grow: 2; }
+.prose-sili .column.fr-3 { flex-grow: 3; }
+.prose-sili .column.fr-4 { flex-grow: 4; }
+.prose-sili .column.fr-5 { flex-grow: 5; }
+.prose-sili .column.fr-6 { flex-grow: 6; }
+.prose-sili .column.fr-7 { flex-grow: 7; }
+.prose-sili .column.fr-8 { flex-grow: 8; }
+.prose-sili .column.fr-9 { flex-grow: 9; }
+.prose-sili .column.fr-10 { flex-grow: 10; }
+.prose-sili .column.fr-11 { flex-grow: 11; }
+.prose-sili .column.fr-12 { flex-grow: 12; }
+.prose-sili .column.fr-13 { flex-grow: 13; }
+.prose-sili .column.fr-14 { flex-grow: 14; }
+.prose-sili .column.fr-15 { flex-grow: 15; }
+.prose-sili .column.fr-16 { flex-grow: 16; }
+.prose-sili .column.fr-17 { flex-grow: 17; }
+.prose-sili .column.fr-18 { flex-grow: 18; }
+.prose-sili .column.fr-19 { flex-grow: 19; }
+.prose-sili .column.fr-20 { flex-grow: 20; }
+
+.prose-sili .tabs { border: 1px solid var(--line); border-radius: 8px; margin: 1em 0; }
+.prose-sili .tab { padding: 0.2em 1em 0.6em; }
+.prose-sili .tab + .tab { border-top: 1px solid var(--line); }
+.prose-sili .tab-title { font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); margin: 0.6em 0 0; }
+
+.prose-sili a.bookmark { display: flex; flex-direction: column; gap: 0.15em; text-decoration: none; border: 1px solid var(--line); border-radius: 8px; padding: 0.7em 1em; margin: 1em 0; font-family: var(--font-sans); }
+.prose-sili a.bookmark:hover { background: var(--sunken); }
+.prose-sili .bookmark-title { color: var(--ink); font-size: 0.95em; }
+.prose-sili .bookmark-desc { color: var(--ink-soft); font-size: 0.82em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.prose-sili .bookmark-host { color: var(--muted); font-size: 0.75em; word-break: break-all; }
+.prose-sili video { max-width: 100%; border-radius: 6px; }
+.prose-sili .unsupported { font-family: var(--font-sans); font-size: 0.85em; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: 6px; padding: 0.5em 0.9em; margin: 1em 0; }
+.prose-sili .table-wrap.row-header td:first-child { font-weight: 600; background: var(--sunken); }
+.prose-sili code[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); margin-bottom: 0.5em; }
+
+.prose-sili img.emoji { display: inline; height: 1.25em; width: auto; margin: 0 0.05em; vertical-align: -0.25em; border: 0; border-radius: 0; }
+.prose-sili .unsupported-inline { color: var(--muted); border-bottom: 1px dashed var(--line-strong); cursor: help; }

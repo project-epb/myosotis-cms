@@ -12,6 +12,13 @@ import rehypeStringify from 'rehype-stringify'
 //   ::view{#<id>}                        embedded collection view
 //   :::callout{type=note} … :::          callout container
 //   ![alt](file:<id>)                    uploaded file
+//   :span[text]{.c-red .bg-blue}         text colour / background (Notion palette)
+//   :::toggle[summary]{heading=2} … :::  collapsible block, optionally a toggle heading
+//   ::::columns / :::column{ratio=0.5}   side-by-side columns
+//   ::::tabs / :::tab[title]             tab group (rendered stacked for now)
+//   ::bookmark{url title description}    link card;  ::video{src}  ::embed{src}  ::toc
+//   :emoji[name]{src}                    custom emoji image
+//   ::notion{type id} / :notion[‣]{…}    Notion content without a sili equivalent; data kept, shown as unsupported
 
 interface Node { type: string, children?: Node[], [key: string]: unknown }
 
@@ -39,8 +46,11 @@ export function extractRefs(md: string): { pages: string[], files: string[] } {
       const id = directiveId(node)
       if (id) pages.add(id)
     }
-    if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) {
+    if ((node.type === 'image' || node.type === 'link') && typeof node.url === 'string' && node.url.startsWith('file:')) {
       files.add(node.url.slice(5))
+    }
+    if (node.type.endsWith('Directive')) {
+      for (const v of Object.values((node.attributes ?? {}) as Record<string, string>)) if (typeof v === 'string' && v.startsWith('file:')) files.add(v.slice(5))
     }
   })
   return { pages: [...pages], files: [...files] }
@@ -61,13 +71,15 @@ export interface RenderResolver {
 
 const schema = {
   ...defaultSchema,
-  tagNames: [...(defaultSchema.tagNames ?? []), 'ruby', 'rt', 'rp', 'details', 'summary', 'kbd', 'sup', 'sub', 'aside', 'mark', 'u'],
+  tagNames: [...(defaultSchema.tagNames ?? []), 'ruby', 'rt', 'rp', 'details', 'summary', 'kbd', 'sup', 'sub', 'aside', 'mark', 'u', 'video', 'section'],
   attributes: {
     ...defaultSchema.attributes,
     '*': [...(defaultSchema.attributes?.['*'] ?? []), 'className'],
     // The default schema pins a's className to footnote values; replace it so mention classes survive.
     a: [...(defaultSchema.attributes?.a ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), 'className', 'dataPageId'],
     div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId'],
+    video: ['src', 'controls', 'preload'],
+    code: [...(defaultSchema.attributes?.code ?? []), 'dataTitle'],
   },
 }
 
@@ -94,7 +106,70 @@ function directivesToHast(resolver: RenderResolver) {
         node.data = { hName: 'div', hProperties: { className: ['view-embed'], dataViewId: directiveId(node) ?? '' }, hChildren: [] }
       } else if (node.type === 'containerDirective' && node.name === 'callout') {
         const attrs = (node.attributes ?? {}) as Record<string, string>
-        node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${attrs.type || 'note'}`] } }
+        const color = /^[a-z]+(_background)?$/.test(attrs.color ?? '') ? attrs.color.replace('_background', '') : ''
+        node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${attrs.type || 'note'}`, ...(color && color !== 'default' ? [`callout-${color}`] : [])] } }
+        if (attrs.icon) node.children = [{ type: 'paragraph', data: { hName: 'span', hProperties: { className: ['callout-icon'] } }, children: [{ type: 'text', value: attrs.icon }] }, ...(node.children ?? [])]
+      } else if (node.type === 'textDirective' && node.name === 'span') {
+        const cls = String(((node.attributes ?? {}) as Record<string, string>).class ?? '').split(/\s+/).filter(c => /^(c|bg)-[a-z]+$/.test(c))
+        node.data = { hName: 'span', hProperties: { className: cls } }
+      } else if (node.type === 'containerDirective' && node.name === 'toggle') {
+        const attrs = (node.attributes ?? {}) as Record<string, string>
+        const kids = node.children ?? []
+        const label = kids[0]?.data && (kids[0].data as Record<string, unknown>).directiveLabel ? kids.shift() : null
+        const heading = Number(attrs.heading)
+        node.data = { hName: 'details', hProperties: { className: ['toggle'] } }
+        node.children = [
+          { type: 'paragraph', data: { hName: 'summary', hProperties: { className: heading >= 1 && heading <= 4 ? [`toggle-h${heading}`] : [] } }, children: label?.children ?? [] },
+          ...kids,
+        ]
+      } else if (node.type === 'containerDirective' && node.name === 'columns') {
+        node.data = { hName: 'div', hProperties: { className: ['columns'] } }
+      } else if (node.type === 'containerDirective' && node.name === 'column') {
+        // Ratios become flex-grow classes (fr-1 … fr-20); style attributes stay out of the sanitizer.
+        const ratio = Number(((node.attributes ?? {}) as Record<string, string>).ratio)
+        const fr = ratio > 0 ? Math.min(20, Math.max(1, Math.round(ratio * 20))) : 0
+        node.data = { hName: 'div', hProperties: { className: ['column', ...(fr ? [`fr-${fr}`] : [])] } }
+      } else if (node.type === 'containerDirective' && node.name === 'tabs') {
+        node.data = { hName: 'div', hProperties: { className: ['tabs'] } }
+      } else if (node.type === 'containerDirective' && node.name === 'tab') {
+        const kids = node.children ?? []
+        const label = kids[0]?.data && (kids[0].data as Record<string, unknown>).directiveLabel ? kids.shift() : null
+        node.data = { hName: 'section', hProperties: { className: ['tab'] } }
+        node.children = [{ type: 'paragraph', data: { hName: 'div', hProperties: { className: ['tab-title'] } }, children: label?.children ?? [] }, ...kids]
+      } else if (node.type === 'containerDirective' && node.name === 'table') {
+        const rowHeader = ((node.attributes ?? {}) as Record<string, string>)['row-header'] === 'true'
+        node.data = { hName: 'div', hProperties: { className: ['table-wrap', ...(rowHeader ? ['row-header'] : [])] } }
+      } else if (node.type === 'leafDirective' && node.name === 'bookmark') {
+        const a = (node.attributes ?? {}) as Record<string, string>
+        let host = ''
+        try { host = new URL(a.url ?? '').host } catch { /* not a URL */ }
+        node.data = {
+          hName: 'a', hProperties: { className: ['bookmark'], href: a.url ?? '#' },
+          hChildren: [
+            { type: 'element', tagName: 'span', properties: { className: ['bookmark-title'] }, children: [{ type: 'text', value: a.title || a.url || '' }] },
+            ...(a.description ? [{ type: 'element', tagName: 'span', properties: { className: ['bookmark-desc'] }, children: [{ type: 'text', value: a.description }] }] : []),
+            { type: 'element', tagName: 'span', properties: { className: ['bookmark-host'] }, children: [{ type: 'text', value: host }] },
+          ],
+        }
+      } else if (node.type === 'leafDirective' && node.name === 'video') {
+        const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
+        node.data = { hName: 'video', hProperties: { src: src.startsWith('file:') ? resolver.file(src.slice(5)) : src, controls: true, preload: 'metadata' }, hChildren: [] }
+      } else if (node.type === 'leafDirective' && node.name === 'embed') {
+        const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
+        node.data = { hName: 'a', hProperties: { className: ['bookmark'], href: src }, hChildren: [{ type: 'element', tagName: 'span', properties: { className: ['bookmark-title'] }, children: [{ type: 'text', value: '嵌入内容（暂不支持预览）' }] }, { type: 'element', tagName: 'span', properties: { className: ['bookmark-host'] }, children: [{ type: 'text', value: src }] }] }
+      } else if (node.type === 'textDirective' && node.name === 'emoji') {
+        const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
+        const name = (node.children ?? []).map(c => (c as { value?: string }).value ?? '').join('')
+        node.data = { hName: 'img', hProperties: { className: ['emoji'], src: src.startsWith('file:') ? resolver.file(src.slice(5)) : src, alt: `:${name}:`, title: name }, hChildren: [] }
+      } else if (node.type === 'textDirective' && node.name === 'notion') {
+        const type = String(((node.attributes ?? {}) as Record<string, string>).type ?? '')
+        node.data = { hName: 'span', hProperties: { className: ['unsupported-inline'], title: `暂不支持的 Notion 内容（${type}）` }, hChildren: [{ type: 'text', value: '‣' }] }
+      } else if (node.type === 'leafDirective' && (node.name === 'notion' || node.name === 'toc')) {
+        const type = node.name === 'toc' ? 'table_of_contents' : String(((node.attributes ?? {}) as Record<string, string>).type ?? '')
+        node.data = { hName: 'div', hProperties: { className: ['unsupported'] }, hChildren: [{ type: 'text', value: `暂不支持的 Notion 内容（${type}）` }] }
+      } else if (node.type === 'code' && typeof node.meta === 'string') {
+        const title = /title="((?:[^"\\]|\\.)*)"/.exec(node.meta)?.[1]
+        if (title) node.data = { hProperties: { dataTitle: title.replace(/\\(.)/g, '$1') } }
       } else if (node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective') {
         // Unknown directive: keep it visible instead of silently dropping text.
         const name = node.name as string
