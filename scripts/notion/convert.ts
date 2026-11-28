@@ -175,6 +175,13 @@ function rich(segs: Json[] | undefined): string {
   return out
 }
 const plain = (segs: Json[] | undefined) => (segs ?? []).map(s => s[0]).join('')
+/** Page/callout icon: emoji text, a downloaded custom emoji or upload (`file:…`), or a public URL. */
+function iconValue(icon: string, uploadKey: string): string | undefined {
+  const ce = /^notion:\/\/custom_emoji\/[0-9a-f-]+\/([0-9a-f-]+)$/.exec(icon)
+  if (ce) { const k = emoji[ce[1]] ? fileRef(`emoji.${ce[1]}`) : null; return k ? `file:${k}` : undefined }
+  if (/attachment:|secure\.notion-static|prod-files-secure/.test(icon)) { const k = fileRef(uploadKey); return k ? `file:${k}` : undefined }
+  return icon.startsWith('/') ? 'https://www.notion.so' + icon : icon
+}
 /** Plain text for text properties, keeping page mentions as `:page{#id}` tokens (or the title when outside). */
 function textWithMentions(segs: Json[] | undefined): string {
   return (segs ?? []).map(seg => {
@@ -249,7 +256,7 @@ function one(b: Json, ctx: Ctx, listIndex: number): string | null {
     case 'to_do': { const k = kids(); return `- [${b.properties?.checked?.[0]?.[0] === 'Yes' ? 'x' : ' '}] ${title}` + (k ? '\n' + indent(k, '  ') : '') }
     case 'toggle': return container('toggle', kids(), { label: title })
     case 'quote': { const body = [title, kids()].filter(Boolean).join('\n\n'); return body.split('\n').map(l => '> ' + l).join('\n') }
-    case 'callout': return container('callout', [title, kids()].filter(Boolean).join('\n\n'), { attrs: { icon: b.format?.page_icon, color: b.format?.block_color } })
+    case 'callout': return container('callout', [title, kids()].filter(Boolean).join('\n\n'), { attrs: { icon: b.format?.page_icon ? iconValue(b.format.page_icon, `${b.id}.icon`) : undefined, color: b.format?.block_color } })
     case 'divider': return '---'
     case 'image': return file(b, 'image')
     case 'video': return file(b, 'video')
@@ -268,7 +275,8 @@ function one(b: Json, ctx: Ctx, listIndex: number): string | null {
       const caption = plain(b.properties?.caption)
       return `${ticks}${LANG[lang] ?? lang.replace(/\s+/g, '')}${caption ? ` title=${attr(caption)}` : ''}\n${code}\n${ticks}`
     }
-    case 'equation': return `$$\n${plain(b.properties?.title)}\n$$`
+    // A fenced block keeps TeX verbatim; `$$` blocks get mangled by setext headings when a line is just `=`.
+    case 'equation': return '```math\n' + plain(b.properties?.title) + '\n```'
     case 'table': {
       const order: string[] = b.format?.table_block_column_order ?? []
       const rows = (b.content ?? []).map((rid: string) => block.get(rid)).filter(Boolean)
@@ -470,9 +478,8 @@ const iconProps = (b: Json) => {
   const p: Record<string, unknown> = { 'sys.published': true }
   const icon = b.format?.page_icon
   if (icon) {
-    // Emoji stay as text; uploaded icons were downloaded by crawl.ts as `<page>.icon`; Notion's own icon set is public.
-    const key = /attachment:|secure\.notion-static|prod-files-secure/.test(icon) ? fileRef(`${b.id}.icon`) : null
-    p['sys.icon'] = key ? `file:${key}` : icon.startsWith('/') ? 'https://www.notion.so' + icon : icon
+    const v = iconValue(icon, `${b.id}.icon`)
+    if (v) p['sys.icon'] = v
   }
   const cover = b.format?.page_cover
   if (cover) {

@@ -195,6 +195,10 @@ for (const id of seen) {
   if (!existsSync(path)) continue
   const rm = JSON.parse(readFileSync(path, 'utf8'))
   for (const w of Object.values<Json>(rm.block ?? {})) {
+    // Page and callout icons can be custom emoji too: notion://custom_emoji/<space>/<id>
+    const icon: string = unwrap(w)?.format?.page_icon ?? ''
+    const m = /^notion:\/\/custom_emoji\/([0-9a-f-]+)\/([0-9a-f-]+)$/.exec(icon)
+    if (m) emojiIds.add(`${m[2]}|${m[1]}`)
     for (const val of Object.values<Json>(unwrap(w)?.properties ?? {})) {
       if (!Array.isArray(val)) continue
       for (const seg of val) for (const d of seg?.[1] ?? []) if (d?.[0] === 'ce' && typeof d[1] === 'string') emojiIds.add(`${d[1]}|${d[2] ?? ''}`)
