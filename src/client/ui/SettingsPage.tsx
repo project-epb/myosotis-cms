@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { Copy, KeyRound, Trash2, LogOut, Globe } from 'lucide-react'
+import { Copy, KeyRound, Trash2, LogOut, Globe, Search } from 'lucide-react'
 import { api } from '../api'
 import { Button, Spinner, cx, formatTime } from './primitives'
 import { ROLES, ROLE_HINT, ROLE_LABEL, aliasProblem, type Role } from '@/shared/model'
 import { useTree } from '../store'
+import { PagePicker } from './PagePicker'
 
 interface Token { id: string, name: string, scope: Role, rootId: string | null, createdAt: number, lastUsedAt: number | null }
 
@@ -117,6 +118,7 @@ function SiteRow({ root, tree }: { root: { id: string, title: string, visibility
   const [site, setSite] = useState<SiteSettings | null>(null)
   const [seg, setSeg] = useState(root.id)
   const [saving, setSaving] = useState(false)
+  const [picking, setPicking] = useState(false)
   const [alias, setAlias] = useState<string | null>(null)
   const [aliasInput, setAliasInput] = useState('')
   const [aliasError, setAliasError] = useState('')
@@ -146,6 +148,7 @@ function SiteRow({ root, tree }: { root: { id: string, title: string, visibility
     walk(tree.find(n => n.id === root.id)!)
     return out
   }, [tree, root.id])
+  const publicIds = useMemo(() => new Set(publicPages.map(p => p.id)), [publicPages])
   const save = async (next: SiteSettings) => {
     setSite(next); setSaving(true)
     try {
@@ -173,13 +176,15 @@ function SiteRow({ root, tree }: { root: { id: string, title: string, visibility
         {aliasError && <span className="text-xs text-danger">{aliasError}</span>}
         {!aliasError && <span className="text-[11px] text-muted">全站唯一，先到先得；每个工作区一个</span>}
       </div>
-      <label className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted shrink-0">首页</span>
-        <select value={site.home ?? ''} onChange={e => void save({ ...site, home: e.target.value || undefined })} className="h-8 flex-1 min-w-0 rounded-md border border-line bg-surface px-2 text-sm outline-none">
-          <option value="">{root.title || '未命名'}（工作区根页面）</option>
-          {publicPages.filter(p => p.id !== root.id).map(p => <option key={p.id} value={p.id}>{p.title || '未命名'}</option>)}
-        </select>
-      </label>
+        <Button size="sm" variant="outline" onClick={() => setPicking(true)} title="从这个工作区的公开页面中搜索">
+          <Search size={13} /> {site.home ? (tree.find(n => n.id === site.home)?.title || '未命名') : `${root.title || '未命名'}（根页面）`}
+        </Button>
+        {site.home && <Button size="sm" onClick={() => void save({ ...site, home: undefined })}>恢复为根页面</Button>}
+        <PagePicker open={picking} onClose={() => setPicking(false)} placeholder="搜索这个工作区的公开页面…"
+          filter={n => publicIds.has(n.id)} onPick={id => { setPicking(false); void save({ ...site, home: id === root.id ? undefined : id }) }} />
+      </div>
       <input defaultValue={site.canonical ?? ''} onBlur={e => { if (e.target.value !== (site.canonical ?? '')) void save({ ...site, canonical: e.target.value.trim() || undefined }) }}
         placeholder="canonical 地址模板，可选，如 https://universe.epb.wiki/wiki/{slug}" className="w-full h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-mono outline-none focus:border-accent" />
       <div className="flex flex-wrap items-center gap-3 text-xs">

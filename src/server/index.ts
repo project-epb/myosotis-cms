@@ -17,6 +17,7 @@ import { cmsCollection, cmsPage, cmsSlug } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { getAlias, releaseAlias, renderSharedPage, renderSitePage, renderSitemap, setAlias } from './site'
+import { bumpEpoch, cached } from './cache'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
 interface Env {
@@ -70,12 +71,17 @@ cms.use('*', async (c, next) => {
 const cmsScope = async (c: { var: { db: DB, tokenRoot: string | null } }, pageId: string) => {
   if (c.var.tokenRoot && await rootOf(c.var.db, pageId) !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
 }
-cms.get('/pages/:id', async c => { await cmsScope(c, c.req.param('id')); return c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1' })) })
-cms.get('/spaces/:rootId/slugs/:slug', async c => {
+// Cached per epoch; the key includes the token's workspace binding because it changes what is visible.
+const cmsCached = (c: { var: { db: DB, tokenRoot: string | null }, req: { url: string } }, build: () => Promise<Response>) => {
+  const url = new URL(c.req.url)
+  return cached(c.var.db, url.origin, ['cms', c.var.tokenRoot ?? '-', url.pathname + url.search], build)
+}
+cms.get('/pages/:id', c => cmsCached(c, async () => { await cmsScope(c, c.req.param('id')); return c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1' })) }))
+cms.get('/spaces/:rootId/slugs/:slug', c => cmsCached(c, async () => {
   if (c.var.tokenRoot && c.req.param('rootId') !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
   return c.json(await cmsSlug(c.var.db, c.req.param('rootId'), decodeURIComponent(c.req.param('slug'))))
-})
-cms.get('/collections/:id', async c => { await cmsScope(c, c.req.param('id')); return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin)) })
+}))
+cms.get('/collections/:id', c => cmsCached(c, async () => { await cmsScope(c, c.req.param('id')); return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin)) }))
 app.route('/api/cms', cms)
 
 // ---- MCP and /api/v1: one set of operations, permissions checked per operation by token role ----
@@ -93,9 +99,10 @@ app.all('/mcp', async c => {
   return handleMcp(c.req.raw, ctx)
 })
 // ---- public site ----
-app.get('/share/:token', c => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token')))
-app.get('/s/:space/sitemap.xml', c => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space')))
-app.get('/s/:space/:page?', c => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined))
+// Revoking a share link bumps the epoch, so a cached share page dies with it.
+app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token')], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'))))
+app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
+app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined)))
 
 app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin)))
 app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin)))
@@ -158,9 +165,10 @@ api.post('/pages/:id/shares', async c => {
   crypto.getRandomValues(raw)
   const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_')
   await c.var.db.insert(t.shareLink).values({ token, pageId: c.req.param('id'), createdAt: Date.now() })
+  await bumpEpoch(c.var.db)
   return c.json({ token })
 })
-api.delete('/shares/:token', async c => { await c.var.db.delete(t.shareLink).where(eq(t.shareLink.token, c.req.param('token'))); return c.json({ ok: true }) })
+api.delete('/shares/:token', async c => { await c.var.db.delete(t.shareLink).where(eq(t.shareLink.token, c.req.param('token'))); await bumpEpoch(c.var.db); return c.json({ ok: true }) })
 
 api.get('/workspaces/:id/alias', async c => c.json(await getAlias(c.var.db, c.req.param('id'))))
 api.put('/workspaces/:id/alias', async c => c.json(await setAlias(c.var.db, c.req.param('id'), (await c.req.json<{ alias: string }>()).alias ?? '')))

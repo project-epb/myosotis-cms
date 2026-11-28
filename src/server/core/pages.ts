@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import { keyBetween } from '@/shared/order'
+import { bumpEpoch } from '../cache'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
@@ -328,6 +329,7 @@ export async function materialize(db: DB, pageId: string) {
     ...(root ? chunk(slugs.map((s, i) => ({ rootId: root, slug: s, pageId, position: i })), 4).map(c => db.insert(t.pageSlug).values(c).onConflictDoNothing()) : []),
   ])
   if (visibility !== page.visibility) await propagateVisibility(db, pageId, visibility)
+  await bumpEpoch(db)
   // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
   await db.run(sql`delete from page_fts where page_id = ${pageId}`)
   await db.run(sql`insert into page_fts (page_id, title, body) values (${pageId}, ${String(props[SYS.title] ?? '')}, ${searchBody})`)
@@ -403,6 +405,7 @@ export async function deletePage(db: DB, id: string) {
   for (const c of chunk([...doomed], 1)) await db.update(t.page).set({ deletedAt: at }).where(inArray(t.page.id, c))
   // Trashed pages give their addresses back; restoring re-claims whichever are still free.
   for (const c of chunk([...doomed], 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
+  await bumpEpoch(db)
   return [...doomed]
 }
 
@@ -436,6 +439,8 @@ export async function movePage(db: DB, id: string, to: { parentId: string | null
   }
   if (prev !== null && next !== null && prev >= next) throw new HttpError(400, '相邻页面顺序不对')
   const set = { parentId: to.parentId, sortKey: keyBetween(prev, next, ulid()) }
+  // Sibling order shows on the public site, so even a pure reorder is a content change.
+  await bumpEpoch(db)
   const rootBefore = await rootOf(db, id)
   await db.update(t.page).set(set).where(eq(t.page.id, id))
   if (self.parentId !== to.parentId) {

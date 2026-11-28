@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import type { DB } from './db'
 import * as t from './db/schema'
 import { HttpError, loadPage, rootOf } from './core/pages'
+import { bumpEpoch } from './cache'
 import { cmsCollection, cmsPage } from './core/cms'
 import { collectionRows, findViewCollection } from './core/collections'
 import { applyView } from '@/shared/view'
@@ -21,7 +22,7 @@ export interface SiteSettings {
 }
 export const siteSettings = (props: Props): SiteSettings => (props['sys.site'] && typeof props['sys.site'] === 'object' ? props['sys.site'] as SiteSettings : {})
 
-const CACHE_SECONDS = 300
+const CACHE_SECONDS = 60
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 /** The admin build's stylesheet, found once in index.html; the dev server serves the source instead. */
@@ -182,12 +183,6 @@ interface RenderMode { hrefOf: HrefOf, siteTitle: string, home: string | null, i
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind }).from(t.page).where(eq(t.page.id, pageId))
 
-  // Cache by page revision; other pages' changes (titles, rows) show up within CACHE_SECONDS.
-  const cacheKey = new Request(`${url.origin}${url.pathname}?rev=${meta.latestRevId}`)
-  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default
-  const cached = await cache?.match(cacheKey)
-  if (cached) return cached
-
   const page = await cmsPage(db, pageId, url.origin, { force: mode.force, html: true })
   let body = await relink(mode.hrefOf, page.html ?? '')
   // Embedded views become static tables / galleries.
@@ -235,11 +230,10 @@ ${back.length ? `<section class="site-section">引用这一页的页面<ul>${bac
 </main>${ENHANCE}</body></html>`
   const res = new Response(html, { headers: {
     'content-type': 'text/html; charset=utf-8',
+    // Browsers revalidate quickly; the edge cache (see cache.ts) carries the load.
     'cache-control': `${mode.force ? 'private' : 'public'}, max-age=${CACHE_SECONDS}`,
     ...(mode.index ? {} : { 'x-robots-tag': 'noindex, nofollow' }),
   } })
-  // Shared pages are not cached: revoking a link must take effect at once.
-  if (!mode.force) await cache?.put(cacheKey, res.clone())
   return res
 }
 
@@ -272,10 +266,12 @@ export async function setAlias(db: DB, rootId: string, raw: string) {
     db.delete(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, rootId)),
     db.insert(t.workspaceAlias).values({ alias, rootId, createdAt: Date.now() }),
   ])
+  await bumpEpoch(db)
   return { alias }
 }
 
 export async function releaseAlias(db: DB, rootId: string) {
   await db.delete(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, rootId))
+  await bumpEpoch(db)
   return { alias: null }
 }

@@ -4,6 +4,7 @@ import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError } from './pages'
 import { imageSize } from './imagesize'
+import { bumpEpoch } from '../cache'
 
 const MAX_SIZE = 50 * 1024 * 1024
 
@@ -137,6 +138,7 @@ export async function renameFile(db: DB, id: string, name: string) {
   const clean = name.trim().replace(/[\\/]/g, '_').slice(0, 200)
   if (!clean) throw new HttpError(400, '文件名不能为空')
   await db.update(t.file).set({ name: clean }).where(eq(t.file.id, id))
+  await bumpEpoch(db)
   return { id, name: clean }
 }
 
@@ -149,6 +151,7 @@ export async function deleteFile(db: DB, bucket: R2Bucket, id: string, force: bo
   if (usage.pages.length && !force) throw new HttpError(409, '文件仍被页面使用', { pages: usage.pages })
   await bucket.delete(usage.file.r2Key)
   await db.batch([db.delete(t.fileRef).where(eq(t.fileRef.fileId, id)), db.delete(t.file).where(eq(t.file.id, id))])
+  await bumpEpoch(db)
   return { deleted: id, brokenPages: usage.pages }
 }
 

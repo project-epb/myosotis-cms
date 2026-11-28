@@ -71,6 +71,12 @@ export const pageSlug = sqliteTable('page_slug', {
   position: integer().notNull(),
 }, t => [primaryKey({ columns: [t.rootId, t.slug] }), index('page_slug_page_idx').on(t.pageId)])
 
+/** Small key/value counters. `epoch` goes up on every content change; read caches key on it. */
+export const meta = sqliteTable('meta', {
+  key: text().primaryKey(),
+  value: integer().notNull(),
+})
+
 /** Short public name of a workspace for its site URL (/s/<alias>): one per workspace, globally unique. */
 export const workspaceAlias = sqliteTable('workspace_alias', {
   alias: text().primaryKey(),

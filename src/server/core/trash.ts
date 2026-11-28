@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, reconcileSlugs } from './pages'
+import { bumpEpoch } from '../cache'
 
 // deletePage stamps a whole subtree with one deleted_at, so "deleted together" = same stamp under the root.
 // A trash entry is a deleted page whose parent is alive, gone, or was deleted at another time.
@@ -75,5 +76,6 @@ export async function purgePage(db: DB, id: string) {
     ])
     await db.run(sql`delete from page_fts where page_id in (${sql.join(c.map(i => sql`${i}`), sql`, `)})`)
   }
+  await bumpEpoch(db)
   return { purged: ids }
 }
