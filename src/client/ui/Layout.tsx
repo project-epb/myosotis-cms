@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router'
 import { ChevronRight, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus } from 'lucide-react'
-import { api, type TreeNode } from '../api'
-import { refreshTree, useTree, useTreeLoaded } from '../store'
+import { api, movePage, type TreeNode } from '../api'
+import { refreshTree, setLocalPosition, useTree, useTreeLoaded } from '../store'
+import { draggedId, endDrag, neighbours, startDrag } from './dnd'
 import { IconButton, cx } from './primitives'
 import { PagePicker } from './PagePicker'
 
@@ -69,53 +70,129 @@ function NewTopLevel() {
   )
 }
 
+type Zone = 'before' | 'after' | 'inside'
+interface TreeCtx {
+  childMap: Map<string | null, TreeNode[]>
+  byId: Map<string, TreeNode>
+  open: Set<string>
+  toggle: (id: string, value?: boolean) => void
+  over: { id: string, zone: Zone } | null
+  setOver: (o: { id: string, zone: Zone } | null) => void
+  drop: (target: TreeNode, zone: Zone) => void
+}
+const TreeContext = createContext<TreeCtx>(null!)
+const DRAG_KIND = 'tree'
+
 function Tree() {
   const tree = useTree()
-  const children = useMemo(() => {
-    const map = new Map<string | null, TreeNode[]>()
+  const { childMap, byId } = useMemo(() => {
+    const childMap = new Map<string | null, TreeNode[]>()
     for (const n of tree) {
-      const list = map.get(n.parentId) ?? []
+      const list = childMap.get(n.parentId) ?? []
       list.push(n)
-      map.set(n.parentId, list)
+      childMap.set(n.parentId, list)
     }
-    return map
+    return { childMap, byId: new Map(tree.map(n => [n.id, n])) }
   }, [tree])
-  const roots = children.get(null) ?? []
+  const [open, setOpen] = useState(() => new Set<string>(JSON.parse(localStorage.getItem('tree-open') ?? '[]')))
+  const [over, setOver] = useState<TreeCtx['over']>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { localStorage.setItem('tree-open', JSON.stringify([...open])) }, [open])
+
+  const toggle = (id: string, value?: boolean) => setOpen(prev => {
+    const next = new Set(prev)
+    if (value ?? !next.has(id)) next.add(id)
+    else next.delete(id)
+    return next
+  })
+
+  const drop = async (target: TreeNode, zone: Zone) => {
+    setOver(null)
+    const dragged = draggedId(DRAG_KIND)
+    if (!dragged || dragged === target.id) return
+    const to = zone === 'inside'
+      ? { parentId: target.id }
+      : { parentId: target.parentId, ...neighbours((childMap.get(target.parentId) ?? []).map(n => n.id), dragged, target.id, zone) }
+    try {
+      const res = await movePage(dragged, to)
+      setLocalPosition(dragged, res.parentId, res.sortKey)
+      if (zone === 'inside') toggle(target.id, true)
+      setError('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '移动失败')
+      void refreshTree()
+    }
+  }
+
+  const roots = childMap.get(null) ?? []
   if (!roots.length) return <div className="px-2 py-1 text-sm text-muted">还没有页面</div>
-  return <ul>{roots.map(n => <TreeItem key={n.id} node={n} childMap={children} depth={0} />)}</ul>
+  return (
+    <TreeContext.Provider value={{ childMap, byId, open, toggle, over, setOver, drop }}>
+      {error && <div className="mx-1 mb-1 rounded bg-danger/10 px-2 py-1 text-xs text-danger">{error}</div>}
+      <ul onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}>
+        {roots.map(n => <TreeItem key={n.id} node={n} depth={0} />)}
+      </ul>
+    </TreeContext.Provider>
+  )
 }
 
-function TreeItem({ node, childMap, depth }: { node: TreeNode, childMap: Map<string | null, TreeNode[]>, depth: number }) {
+function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
+  const { childMap, byId, open: openSet, toggle, over, setOver, drop } = useContext(TreeContext)
   const { id: activeId } = useParams()
   const kids = childMap.get(node.id) ?? []
-  const storageKey = `tree-open:${node.id}`
-  const [open, setOpen] = useState(() => localStorage.getItem(storageKey) === '1')
+  const open = openSet.has(node.id)
   const navigate = useNavigate()
+  const rowRef = useRef<HTMLDivElement>(null)
   const active = activeId === node.id
   // Collection members are reached through the collection's views; listing hundreds of rows here is noise.
   const showKids = node.kind !== 'collection'
   const hasKids = showKids && kids.length > 0
-
-  useEffect(() => { localStorage.setItem(storageKey, open ? '1' : '0') }, [open, storageKey])
+  const zone = over?.id === node.id ? over.zone : null
 
   const addChild = async (e: React.MouseEvent) => {
     e.stopPropagation()
     const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: node.id, kind: 'page', title: '' } })
     await refreshTree()
-    setOpen(true)
+    toggle(node.id, true)
     navigate(`/p/${id}`)
+  }
+
+  const onDragOver = (e: React.DragEvent) => {
+    const dragged = draggedId(DRAG_KIND)
+    if (!dragged) return
+    // A page cannot land on itself or anywhere inside its own subtree.
+    for (let cur: string | null = node.id; cur; cur = byId.get(cur)?.parentId ?? null) if (cur === dragged) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const rect = e.currentTarget.getBoundingClientRect()
+    const y = (e.clientY - rect.top) / rect.height
+    // A collection holding another collection as a row has no meaning.
+    const canNest = !(node.kind === 'collection' && byId.get(dragged)?.kind === 'collection')
+    const z: Zone = y < 0.25 || (!canNest && y < 0.5) ? 'before' : y > 0.75 || !canNest ? 'after' : 'inside'
+    if (over?.id !== node.id || over.zone !== z) setOver({ id: node.id, zone: z })
   }
 
   return (
     <li>
       <div
-        className={cx('group flex items-center h-7 rounded-md pr-1 cursor-pointer text-[13.5px]', active ? 'bg-accent-soft text-ink' : 'text-ink-soft hover:bg-sunken')}
+        ref={rowRef}
+        draggable
+        onDragStart={e => startDrag(e, DRAG_KIND, node.id, rowRef.current)}
+        onDragEnd={() => { endDrag(); setOver(null) }}
+        onDragOver={onDragOver}
+        onDrop={e => { e.preventDefault(); if (zone) void drop(node, zone) }}
+        className={cx('group relative flex items-center h-7 rounded-md pr-1 cursor-pointer text-[13.5px]',
+          active ? 'bg-accent-soft text-ink' : 'text-ink-soft hover:bg-sunken',
+          zone === 'inside' && 'ring-1 ring-accent bg-accent-soft/60')}
         style={{ paddingLeft: 4 + depth * 14 }}
         onClick={() => navigate(`/p/${node.id}`)}
       >
+        {(zone === 'before' || zone === 'after') && (
+          <div className={cx('pointer-events-none absolute right-1 h-0.5 rounded bg-accent', zone === 'before' ? '-top-px' : '-bottom-px')} style={{ left: 4 + depth * 14 }} />
+        )}
         <button
           className={cx('size-5 inline-flex items-center justify-center rounded text-muted hover:bg-line/60', !hasKids && 'invisible')}
-          onClick={e => { e.stopPropagation(); setOpen(o => !o) }}
+          onClick={e => { e.stopPropagation(); toggle(node.id) }}
         >
           <ChevronRight size={13} className={cx('transition-transform', open && 'rotate-90')} />
         </button>
@@ -124,7 +201,7 @@ function TreeItem({ node, childMap, depth }: { node: TreeNode, childMap: Map<str
         {node.kind === 'collection' && kids.length > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden">{kids.length}</span>}
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 size-5" title="新建子页面" onClick={addChild}><Plus size={13} /></IconButton>}
       </div>
-      {hasKids && open && <ul>{kids.map(k => <TreeItem key={k.id} node={k} childMap={childMap} depth={depth + 1} />)}</ul>}
+      {hasKids && open && <ul>{kids.map(k => <TreeItem key={k.id} node={k} depth={depth + 1} />)}</ul>}
     </li>
   )
 }

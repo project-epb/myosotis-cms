@@ -1,21 +1,27 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowDown, ArrowUp } from 'lucide-react'
+import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
 import { patchProps, type ViewRow } from '../../api'
 import { SYS, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
 import { PropEditor, PropValueView } from '../props/PropEditor'
 import { useClickOutside, cx } from '../primitives'
+import { draggedId, endDrag, startDrag } from '../dnd'
 
-export function TableView({ rows, schema, view, collectionId, onRowsChange, onViewChange, readOnly }: {
+const DRAG_KIND = 'row'
+
+export function TableView({ rows, schema, view, collectionId, onRowsChange, onViewChange, onMove, readOnly }: {
   rows: ViewRow[]
   schema: CollectionSchema
   view: ViewDef
   collectionId: string
   onRowsChange?: () => void
   onViewChange?: (v: ViewDef) => void
+  /** Present only when manual order applies (no sorts); enables the drag handle. */
+  onMove?: (id: string, target: string, side: 'before' | 'after') => void
   readOnly?: boolean
 }) {
   const navigate = useNavigate()
+  const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
   const defs = view.columns.map(id => schema.properties.find(p => p.id === id)).filter((d): d is PropertyDef => !!d)
   const sortOf = (prop: string) => view.sorts.find(s => s.property === prop)?.direction
 
@@ -47,9 +53,36 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
         </thead>
         <tbody>
           {rows.map(r => (
-            <tr key={r.id} className="group hover:bg-sunken/50">
+            <tr key={r.id}
+              className={cx('group hover:bg-sunken/50',
+                over?.id === r.id && (over.side === 'before' ? '[&>td]:shadow-[inset_0_2px_0_var(--accent)]' : '[&>td]:shadow-[inset_0_-2px_0_var(--accent)]'))}
+              onDragOver={onMove && (e => {
+                const dragged = draggedId(DRAG_KIND)
+                if (!dragged || dragged === r.id) return
+                e.preventDefault()
+                const rect = e.currentTarget.getBoundingClientRect()
+                const side = e.clientY - rect.top < rect.height / 2 ? 'before' : 'after'
+                if (over?.id !== r.id || over.side !== side) setOver({ id: r.id, side })
+              })}
+              onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => o?.id === r.id ? null : o) }}
+              onDrop={onMove && (e => {
+                e.preventDefault()
+                const dragged = draggedId(DRAG_KIND)
+                if (dragged && over) onMove(dragged, over.id, over.side)
+                setOver(null)
+              })}>
               <td className="px-2.5 h-9 border-b border-line">
-                <button onClick={() => navigate(`/p/${r.id}`)} className="text-left font-medium hover:text-accent truncate max-w-80 block">{r.title || <span className="text-muted">未命名</span>}</button>
+                <div className="flex items-center gap-1">
+                  {onMove && (
+                    <span draggable title="拖动排序"
+                      onDragStart={e => startDrag(e, DRAG_KIND, r.id, e.currentTarget.closest('tr'))}
+                      onDragEnd={() => { endDrag(); setOver(null) }}
+                      className="-ml-2 shrink-0 cursor-grab text-muted opacity-0 group-hover:opacity-100 active:cursor-grabbing">
+                      <GripVertical size={14} />
+                    </span>
+                  )}
+                  <button onClick={() => navigate(`/p/${r.id}`)} className="text-left font-medium hover:text-accent truncate max-w-80 block">{r.title || <span className="text-muted">未命名</span>}</button>
+                </div>
               </td>
               {defs.map(d => (
                 <td key={d.id} className="border-b border-line p-0 max-w-72">

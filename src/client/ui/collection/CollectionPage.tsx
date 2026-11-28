@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Plus, Settings2, Table2, LayoutGrid, X } from 'lucide-react'
-import { api, newId, type ViewData, type ViewRow } from '../../api'
+import { api, movePage, newId, type ViewData, type ViewRow } from '../../api'
+import { neighbours, reorder } from '../dnd'
 import { refreshTree } from '../../store'
 import { applyView } from '@/shared/view'
 import { COVER_FROM_BODY, type ViewDef } from '@/shared/model'
@@ -47,6 +48,13 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     draft.update('views', views.filter(v => v.id !== id))
     setViewId(null)
   }
+  // Manual order only exists while the view has no sorts; filtered-out rows keep their keys.
+  const moveRow = async (id: string, target: string, side: 'before' | 'after') => {
+    if (!rows || !shown) return
+    const to = { parentId: colId, ...neighbours(shown.map(r => r.id), id, target, side) }
+    setRows(reorder(rows, id, target, side))
+    try { await movePage(id, to) } catch { void loadRows() }
+  }
   const addRow = async () => {
     const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: colId, kind: 'page', title: '' } })
     await refreshTree()
@@ -88,8 +96,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
         </div>
 
         {!shown && <div className="py-10 text-sm text-muted">加载中…</div>}
-        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onRowsChange={loadRows} onViewChange={updateView} />}
-        {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} />}
+        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onRowsChange={loadRows} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} />}
+        {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} onMove={view.sorts.length ? undefined : moveRow} />}
         {shown && <div className="mt-2 text-xs text-muted">{shown.length} 项{rows && shown.length !== rows.length ? ` · 共 ${rows.length} 项` : ''}</div>}
       </div>
       <SchemaEditor open={schemaOpen} onClose={() => setSchemaOpen(false)} schema={schema} collectionId={colId}

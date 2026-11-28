@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
+import { keyBetween } from '@/shared/order'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
@@ -301,18 +302,40 @@ export async function deletePage(db: DB, id: string) {
   return [...doomed]
 }
 
-export async function movePage(db: DB, id: string, parentId: string | null) {
-  if (parentId) {
-    let cursor: string | null = parentId
-    const all = await db.select({ id: t.page.id, parentId: t.page.parentId }).from(t.page)
-    const parents = new Map(all.map(p => [p.id, p.parentId]))
+/**
+ * Re-parent and/or reorder. prevId/nextId are the visible neighbours at the drop position (either may be
+ * absent); the new key is placed strictly between their keys, so only this row is written.
+ */
+export async function movePage(db: DB, id: string, to: { parentId: string | null, prevId?: string | null, nextId?: string | null }) {
+  const all = await db.select({ id: t.page.id, parentId: t.page.parentId, sortKey: t.page.sortKey, deletedAt: t.page.deletedAt }).from(t.page)
+  const byId = new Map(all.map(p => [p.id, p]))
+  const self = byId.get(id)
+  if (!self || self.deletedAt) throw new HttpError(404, '页面不存在')
+  if (to.parentId) {
+    let cursor: string | null = to.parentId
     while (cursor) {
       if (cursor === id) throw new HttpError(400, '不能把页面移动到它自己的子页面下')
-      cursor = parents.get(cursor) ?? null
+      cursor = byId.get(cursor)?.parentId ?? null
     }
   }
-  await db.update(t.page).set({ parentId, sortKey: ulid() }).where(eq(t.page.id, id))
-  await materialize(db, id)
+  const neighbour = (nid: string | null | undefined) => {
+    if (!nid) return null
+    const n = byId.get(nid)
+    if (!n || n.deletedAt || n.parentId !== to.parentId || nid === id) throw new HttpError(400, '相邻页面不在目标位置')
+    return n.sortKey
+  }
+  let prev = neighbour(to.prevId)
+  const next = neighbour(to.nextId)
+  // No neighbours given: append after the last sibling.
+  if (!to.prevId && !to.nextId) {
+    prev = all.filter(p => p.parentId === to.parentId && !p.deletedAt && p.id !== id).map(p => p.sortKey).sort().at(-1) ?? null
+  }
+  if (prev !== null && next !== null && prev >= next) throw new HttpError(400, '相邻页面顺序不对')
+  const set = { parentId: to.parentId, sortKey: keyBetween(prev, next, ulid()) }
+  await db.update(t.page).set(set).where(eq(t.page.id, id))
+  // Changing parent may change collection membership, which changes how props are indexed.
+  if (self.parentId !== to.parentId) await materialize(db, id)
+  return set
 }
 
 // ---- references ----

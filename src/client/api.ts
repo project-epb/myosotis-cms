@@ -86,3 +86,8 @@ export function newId(prefix: string) {
   crypto.getRandomValues(bytes)
   return prefix + [...bytes].map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 10)
 }
+
+export interface MoveTarget { parentId: string | null, prevId?: string | null, nextId?: string | null }
+export function movePage(id: string, to: MoveTarget) {
+  return api<{ parentId: string | null, sortKey: string }>(`/api/pages/${id}/move`, { body: to })
+}

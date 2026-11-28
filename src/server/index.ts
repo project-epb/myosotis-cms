@@ -97,9 +97,8 @@ api.put('/pages/:id', async c => {
 })
 
 api.post('/pages/:id/move', async c => {
-  const { parentId } = await c.req.json<{ parentId: string | null }>()
-  await movePage(c.var.db, c.req.param('id'), parentId)
-  return c.json({ ok: true })
+  const body = await c.req.json<{ parentId: string | null, prevId?: string | null, nextId?: string | null }>()
+  return c.json(await movePage(c.var.db, c.req.param('id'), body))
 })
 
 api.delete('/pages/:id', async c => c.json({ deleted: await deletePage(c.var.db, c.req.param('id')) }))

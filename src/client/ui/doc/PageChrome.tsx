@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock } from 'lucide-react'
-import { api } from '../../api'
+import { api, movePage } from '../../api'
 import { ancestors, refreshTree, setLocalTitle } from '../../store'
 import { SYS, type Props } from '@/shared/model'
 import type { Draft } from '../PageRoute'
@@ -23,7 +23,7 @@ export function TopBar({ draft }: { draft: Draft }) {
   }
   const move = async (parentId: string | null) => {
     setMoving(false)
-    await api(`/api/pages/${page.id}/move`, { body: { parentId } })
+    await movePage(page.id, { parentId })
     await refreshTree()
     await draft.reload()
   }

@@ -20,6 +20,12 @@ export function setLocalTitle(id: string, title: string) {
   emit()
 }
 
+/** Apply a server-confirmed move locally; the tree is kept in sortKey order. */
+export function setLocalPosition(id: string, parentId: string | null, sortKey: string) {
+  tree = tree.map(n => n.id === id ? { ...n, parentId, sortKey } : n).sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0)
+  emit()
+}
+
 function subscribe(fn: () => void) {
   listeners.add(fn)
   return () => listeners.delete(fn)
