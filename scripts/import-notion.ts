@@ -23,7 +23,8 @@ function ntn(path: string, body?: unknown): Json {
   if (body !== undefined) argv.push('-X', 'POST', '--data', JSON.stringify(body))
   for (let attempt = 0; ; attempt++) {
     try {
-      return JSON.parse(execFileSync('ntn', argv, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }))
+      // ntn reads stdin when it is not a TTY; an inherited pipe makes every call hang forever.
+      return JSON.parse(execFileSync('ntn', argv, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }))
     } catch (e) {
       if (attempt >= 3) throw e
       execFileSync('sleep', [String(2 * (attempt + 1))])
