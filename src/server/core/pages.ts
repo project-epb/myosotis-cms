@@ -5,7 +5,7 @@ import { keyBetween } from '@/shared/order'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
-  COALESCE_MS, SYS, coverProblem, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
+  COALESCE_MS, SYS, coverProblem, ownVisibility, type Visibility, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
 } from '@/shared/model'
 
@@ -296,6 +296,8 @@ export async function materialize(db: DB, pageId: string) {
 
   const slugs = slugsOf(props)
   const slug = slugs[0] ?? null
+  const [parentRow] = page.parentId ? await db.select({ visibility: t.page.visibility }).from(t.page).where(eq(t.page.id, page.parentId)) : []
+  const visibility: Visibility = ownVisibility(props) ?? parentRow?.visibility ?? 'private'
   const root = slugs.length ? await rootOf(db, pageId) : null
   const values = Object.entries(props).filter(([k]) => k.startsWith('sys.') || defs.has(k)).map(([k, v]) => {
     const st = sortText(v, defs.get(k))
@@ -313,7 +315,7 @@ export async function materialize(db: DB, pageId: string) {
   ].join('\n')
 
   await db.batch([
-    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, published: props[SYS.published] === true, coverFile: firstImageFile(slots.main ?? ''), icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
+    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, visibility, published: visibility === 'public', coverFile: firstImageFile(slots.main ?? ''), icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
     db.delete(t.propValue).where(eq(t.propValue.pageId, pageId)),
     ...chunk(values, 5).map(c => db.insert(t.propValue).values(c)),
     db.delete(t.relation).where(eq(t.relation.fromPage, pageId)),
@@ -323,9 +325,36 @@ export async function materialize(db: DB, pageId: string) {
     db.delete(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
     ...(root ? chunk(slugs.map((s, i) => ({ rootId: root, slug: s, pageId, position: i })), 4).map(c => db.insert(t.pageSlug).values(c).onConflictDoNothing()) : []),
   ])
+  if (visibility !== page.visibility) await propagateVisibility(db, pageId, visibility)
   // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
   await db.run(sql`delete from page_fts where page_id = ${pageId}`)
   await db.run(sql`insert into page_fts (page_id, title, body) values (${pageId}, ${String(props[SYS.title] ?? '')}, ${searchBody})`)
+}
+
+/** Push an effective visibility down to descendants that inherit it (those without their own setting). */
+async function propagateVisibility(db: DB, pageId: string, visibility: Visibility) {
+  let frontier: { id: string, visibility: Visibility }[] = [{ id: pageId, visibility }]
+  while (frontier.length) {
+    const next: typeof frontier = []
+    for (const parent of frontier) {
+      const kids = await db.select({ id: t.page.id, visibility: t.page.visibility }).from(t.page).where(and(eq(t.page.parentId, parent.id), isNull(t.page.deletedAt)))
+      if (!kids.length) continue
+      const own = new Map<string, Props>()
+      for (const c of chunk(kids.map(k => k.id), 1)) {
+        const rows = await db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson }).from(t.propValue)
+          .where(and(inArray(t.propValue.pageId, c), inArray(t.propValue.propertyId, [SYS.visibility, SYS.published])))
+        for (const r of rows) own.set(r.pageId, { ...own.get(r.pageId), [r.propertyId]: JSON.parse(r.valueJson) })
+      }
+      for (const k of kids) {
+        if (ownVisibility(own.get(k.id) ?? {})) continue
+        // Already equal means its subtree is consistent too; stop there.
+        if (k.visibility === parent.visibility) continue
+        await db.update(t.page).set({ visibility: parent.visibility, published: parent.visibility === 'public' }).where(eq(t.page.id, k.id))
+        next.push({ id: k.id, visibility: parent.visibility })
+      }
+    }
+    frontier = next
+  }
 }
 
 async function rematerializeMembers(db: DB, collectionId: string) {
@@ -356,7 +385,7 @@ export async function rollback(db: DB, pageId: string, revId: string, userId: st
 // ---- tree & lifecycle ----
 
 export async function listTree(db: DB) {
-  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, published: t.page.published, icon: t.page.icon })
+  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, published: t.page.published, visibility: t.page.visibility, icon: t.page.icon })
     .from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.sortKey)
 }
 

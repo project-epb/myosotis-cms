@@ -81,6 +81,8 @@ export const page = sqliteTable('page', {
   title: text().notNull().default(''),
   slug: text(),
   published: integer({ mode: 'boolean' }).notNull().default(false),
+  /** Effective visibility: own sys.visibility, else inherited from the parent; `published` mirrors `public`. */
+  visibility: text({ enum: ['private', 'workspace', 'workspace_edit', 'public'] }).notNull().default('private'),
   sortKey: text('sort_key').notNull(),
   latestRevId: text('latest_rev_id'),
   // First uploaded image in the body; gallery views can use it as the card cover.

@@ -511,8 +511,9 @@ const out = new Map<string, OutPage>()
 const linkedViewsByCollection = new Map<string, Set<string>>()
 
 const iconProps = (b: Json) => {
-  // Everything crawled was readable anonymously, i.e. published to the web in Notion.
-  const p: Record<string, unknown> = { 'sys.published': true }
+  // Everything crawled was readable anonymously (published to the web in Notion): the root is public and
+  // every other page inherits that.
+  const p: Record<string, unknown> = b.id === crawl.roots[0] ? { 'sys.visibility': 'public' } : {}
   const icon = b.format?.page_icon
   if (icon) {
     const v = iconValue(icon, `${b.id}.icon`)
@@ -573,7 +574,7 @@ for (const [cid, place] of colPlace) {
   const { defs } = schemaOf(cid)
   out.set(place.id, {
     id: place.id, notionId: place.create === 'inline' ? place.host : c.parent_id, parentId: place.parent, kind: 'collection', title: plain(c.name) || '未命名集合',
-    main: rich(c.description), schema: { properties: defs }, views: views(cid, host?.view_ids ?? []), createdAt: host?.created_time, props: { 'sys.published': true },
+    main: rich(c.description), schema: { properties: defs }, views: views(cid, host?.view_ids ?? []), createdAt: host?.created_time,
   })
 }
 // Views defined on linked database blocks join the original collection, so their embeds resolve.

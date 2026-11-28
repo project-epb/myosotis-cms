@@ -9,7 +9,7 @@ import { HttpError, createPage, deletePage, getCollectionSchema, loadPage, moveP
 import { ulid } from 'ulid'
 import { collectionRows } from './core/collections'
 import { search } from './core/search'
-import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, slugsOf, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, VISIBILITY, ownVisibility, slugsOf, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
@@ -187,7 +187,8 @@ function buildServer(ctx: Ctx) {
     const schema = col ? await getCollectionSchema(db, col.id) : null
     return {
       id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, page_id),
-      published: p.page.published, slugs: slugsOf(p.slots.props ?? {}), collection: col?.id ?? null,
+      visibility: p.page.visibility, visibility_setting: ownVisibility(p.slots.props ?? {}) ?? 'inherit',
+      slugs: slugsOf(p.slots.props ?? {}), collection: col?.id ?? null,
       icon: (p.slots.props ?? {})[SYS.icon] ?? null, cover: (p.slots.props ?? {})[SYS.cover] ?? null,
       properties: await propsOut(db, schema, p.slots.props ?? {}, ctx.origin),
       ...(p.page.kind === 'collection' ? { property_definitions: (p.slots.schema?.properties ?? []).map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })) } : {}),
@@ -228,12 +229,12 @@ function buildServer(ctx: Ctx) {
       markdown: z.string().optional(),
       properties: z.record(z.string(), z.any()).optional(),
       slugs: z.array(z.string()).optional().describe('Replaces all addresses: first is canonical, the rest are aliases that redirect to it'),
-      published: z.boolean().optional().describe('Visible to the website through the CMS API'),
+      visibility: z.enum(['inherit', ...VISIBILITY]).optional().describe('Who can see the page; "inherit" follows the parent. public = readable by the website (CMS) and the public site'),
       icon: z.string().nullable().optional().describe('An emoji, an image URL, or file:<id>; null removes it'),
       cover: z.string().nullable().optional().describe('An image URL or file:<id>; null removes it'),
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
     },
-  }, ({ page_id, base, title, edits, markdown, properties, slugs, published, icon, cover, create_missing_options }) => run(async () => {
+  }, ({ page_id, base, title, edits, markdown, properties, slugs, visibility, icon, cover, create_missing_options }) => run(async () => {
     if (edits && markdown !== undefined) throw new ToolError('Give either "edits" or "markdown", not both.')
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
@@ -244,12 +245,15 @@ function buildServer(ctx: Ctx) {
     const sys: Props = {
       ...(title !== undefined ? { [SYS.title]: title } : {}),
       ...(slugs !== undefined ? { [SYS.slugs]: slugs } : {}),
-      ...(published !== undefined ? { [SYS.published]: published } : {}),
     }
-    if (Object.keys(sys).length || icon !== undefined || cover !== undefined || (properties && Object.keys(properties).length)) {
+    if (Object.keys(sys).length || icon !== undefined || cover !== undefined || visibility !== undefined || (properties && Object.keys(properties).length)) {
       const props: Props = { ...applyProps(edit, p.slots.props ?? {}, properties), ...sys }
       if (icon === null) delete props[SYS.icon]; else if (icon !== undefined) props[SYS.icon] = icon
       if (cover === null) delete props[SYS.cover]; else if (cover !== undefined) props[SYS.cover] = cover
+      if (visibility !== undefined) {
+        delete props[SYS.published]
+        if (visibility === 'inherit') delete props[SYS.visibility]; else props[SYS.visibility] = visibility
+      }
       slots.props = props
     }
     if (edit?.changed) await saveSchema(ctx, col!.id, edit.schema, '新增选项')

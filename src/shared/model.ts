@@ -55,7 +55,10 @@ export const SYS = {
   title: 'sys.title',
   /** Addresses: the first is canonical, the rest are aliases that redirect to it. */
   slugs: 'sys.slugs',
+  /** Legacy flag from before visibility levels; read as an explicit `public`. */
   published: 'sys.published',
+  /** Own visibility setting; absent means inherit from the parent. */
+  visibility: 'sys.visibility',
   /** An emoji, an image URL, or `file:<id>`. */
   icon: 'sys.icon',
   /** An image URL or `file:<id>`. */
@@ -67,6 +70,18 @@ export const COVER_FROM_PAGE = 'sys.cover'
 
 /** Page mentions inside plain-text property values use the body's token, `:page{#<id>}`. */
 export const TEXT_MENTION = /:page\{#([^}\s]+)\}/g
+
+/** Visibility levels, lowest first. */
+export const VISIBILITY = ['private', 'workspace', 'workspace_edit', 'public'] as const
+export type Visibility = typeof VISIBILITY[number]
+export const VISIBILITY_LABEL: Record<Visibility, string> = { private: '私人', workspace: '工作区可读', workspace_edit: '工作区可编辑', public: '公开' }
+export const atLeast = (v: Visibility, min: Visibility) => VISIBILITY.indexOf(v) >= VISIBILITY.indexOf(min)
+/** The page's own setting, or undefined to inherit. */
+export function ownVisibility(props: Props): Visibility | undefined {
+  const v = props['sys.visibility']
+  if (typeof v === 'string' && (VISIBILITY as readonly string[]).includes(v)) return v as Visibility
+  return props['sys.published'] === true ? 'public' : undefined
+}
 
 export const normalizeSlug = (raw: string) => raw.normalize('NFC').trim()
 /** Error message for an unusable slug, or null. Same rules as epb-universe so migrated slugs stay valid. */

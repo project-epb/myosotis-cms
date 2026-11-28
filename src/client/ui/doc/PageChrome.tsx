@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown } from 'lucide-react'
 import { api, movePage } from '../../api'
-import { ancestors, refreshTree, setLocalTitle } from '../../store'
-import { SYS, normalizeSlug, slugProblem, slugsOf, type Props } from '@/shared/model'
+import { ancestors, refreshTree, setLocalTitle, useTree } from '../../store'
+import { SYS, VISIBILITY, VISIBILITY_LABEL, normalizeSlug, ownVisibility, slugProblem, slugsOf, type Props, type Visibility } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { Button, Modal, Popover, Spinner, cx } from '../primitives'
 import { PagePicker } from '../PagePicker'
@@ -115,7 +115,23 @@ export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?:
 /** Publication controls: sys.published and sys.slugs (first canonical, the rest aliases). */
 export function PublishRow({ draft }: { draft: Draft }) {
   const props = draft.draft.props ?? {}
-  const published = props[SYS.published] === true
+  const own = ownVisibility(props)
+  const tree = useTree()
+  const parentId = draft.data!.page.parentId
+  const inherited: Visibility = (parentId ? tree.find(n => n.id === parentId)?.visibility : undefined) ?? 'private'
+  const effective = own ?? inherited
+  const [visOpen, setVisOpen] = useState(false)
+  const setVisibility = (v: Visibility | null) => {
+    // Writing the new key retires the legacy sys.published flag.
+    const next: Props = { ...props }
+    delete next[SYS.published]
+    if (v) next[SYS.visibility] = v
+    else delete next[SYS.visibility]
+    draft.update('props', next)
+    setVisOpen(false)
+    // Descendants inherit the change server-side once autosave lands; refresh the tree after that.
+    setTimeout(() => void refreshTree(), 3000)
+  }
   const slugs = slugsOf(props)
   const [input, setInput] = useState('')
   const [problem, setProblem] = useState('')
@@ -132,10 +148,26 @@ export function PublishRow({ draft }: { draft: Draft }) {
   }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted">
-      <button onClick={() => set({ [SYS.published]: !published })}
-        className={cx('inline-flex items-center gap-1 h-6 px-2 rounded-full border', published ? 'border-accent/40 text-accent bg-accent-soft' : 'border-line hover:bg-sunken')}>
-        {published ? <Globe size={12} /> : <Lock size={12} />}{published ? '已发布' : '未发布'}
-      </button>
+      <div className="relative">
+        <button onClick={() => setVisOpen(o => !o)} title="可见性：谁能看到这个页面"
+          className={cx('inline-flex items-center gap-1 h-6 px-2 rounded-full border', effective === 'public' ? 'border-accent/40 text-accent bg-accent-soft' : 'border-line hover:bg-sunken')}>
+          {effective === 'public' ? <Globe size={12} /> : effective === 'private' ? <Lock size={12} /> : <Users size={12} />}
+          {VISIBILITY_LABEL[effective]}{!own && <span className="text-muted/80">（继承）</span>}
+          <ChevronDown size={11} />
+        </button>
+        <Popover open={visOpen} onClose={() => setVisOpen(false)} className="w-60 p-1">
+          <button onClick={() => setVisibility(null)} className={cx('w-full text-left px-2.5 py-1.5 rounded text-sm hover:bg-sunken', !own && 'bg-accent-soft')}>
+            继承上级<span className="text-xs text-muted ml-1.5">当前：{VISIBILITY_LABEL[inherited]}</span>
+          </button>
+          {VISIBILITY.map(v => (
+            <button key={v} onClick={() => setVisibility(v)} className={cx('w-full text-left px-2.5 py-1.5 rounded text-sm hover:bg-sunken', own === v && 'bg-accent-soft')}>
+              {VISIBILITY_LABEL[v]}
+              <span className="block text-[11px] text-muted">{{ private: '只有你能看到', workspace: '工作区成员可读', workspace_edit: '工作区成员可读写', public: '任何人可读：网站（CMS）与公开站点' }[v]}</span>
+            </button>
+          ))}
+          <div className="px-2.5 pt-1.5 pb-1 text-[11px] text-muted border-t border-line mt-1">子页面默认继承这里的设置。</div>
+        </Popover>
+      </div>
       <div className="inline-flex flex-wrap items-center gap-1">
         <span className="mr-0.5">slug</span>
         {slugs.map((s, i) => (

@@ -1,4 +1,4 @@
-import type { CollectionSchema, Props, SlotRole, SlotsPayload, ViewDef } from '@/shared/model'
+import type { CollectionSchema, Props, SlotRole, SlotsPayload, ViewDef, Visibility } from '@/shared/model'
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly body: any) { super(message) }
@@ -43,7 +43,7 @@ export interface PageData {
   collection: { id: string, title: string, schema: CollectionSchema | null } | null
 }
 
-export interface TreeNode { id: string, parentId: string | null, kind: 'page' | 'collection', title: string, sortKey: string, published: boolean, icon: string | null }
+export interface TreeNode { id: string, parentId: string | null, kind: 'page' | 'collection', title: string, sortKey: string, published: boolean, visibility: Visibility, icon: string | null }
 
 export interface ViewRow { id: string, title: string, slug: string | null, published: boolean, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null }
 export interface ViewData {
