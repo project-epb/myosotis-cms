@@ -9,7 +9,7 @@ import { COVER_FROM_BODY, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
 import { BodyEditor } from '../doc/BodyEditor'
-import { Button, cx } from '../primitives'
+import { Button, Spinner, cx, useOnce } from '../primitives'
 import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
 import { ViewToolbar } from './ViewToolbar'
@@ -55,11 +55,11 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     setRows(reorder(rows, id, target, side))
     try { await movePage(id, to) } catch { void loadRows() }
   }
-  const addRow = async () => {
+  const [addRow, adding] = useOnce(async () => {
     const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: colId, kind: 'page', title: '' } })
     await refreshTree()
     navigate(`/p/${id}`)
-  }
+  })
 
   return (
     <div className="min-h-full">
@@ -91,7 +91,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
           <div className="ml-auto flex flex-wrap items-center gap-1 max-sm:w-full max-sm:justify-end max-sm:py-1">
             {view && <ViewToolbar view={view} schema={schema} onChange={updateView} />}
             <Button size="sm" onClick={() => setSchemaOpen(true)}><Settings2 size={14} /> 属性</Button>
-            <Button size="sm" variant="solid" onClick={() => void addRow()}><Plus size={14} /> 新建</Button>
+            <Button size="sm" variant="solid" disabled={adding} onClick={() => void addRow()}>{adding ? <Spinner /> : <Plus size={14} />} 新建</Button>
           </div>
         </div>
 

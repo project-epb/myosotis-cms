@@ -4,7 +4,7 @@ import { ChevronRight, FileText, Table2, Plus, Settings, Search, PanelLeftClose,
 import { api, movePage, type TreeNode } from '../api'
 import { refreshTree, setLocalPosition, useTree, useTreeLoaded } from '../store'
 import { draggedId, endDrag, neighbours, startDrag } from './dnd'
-import { IconButton, cx, useMediaQuery } from './primitives'
+import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
 
 export function Layout() {
@@ -72,15 +72,15 @@ export function Layout() {
 
 function NewTopLevel() {
   const navigate = useNavigate()
-  const create = async (kind: 'page' | 'collection') => {
+  const [create, busy] = useOnce(async (kind: 'page' | 'collection') => {
     const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: null, kind, title: '' } })
     await refreshTree()
     navigate(`/p/${id}`)
-  }
+  })
   return (
     <>
-      <button onClick={() => create('page')} className="inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink"><Plus size={14} /> 新页面</button>
-      <IconButton title="新集合" onClick={() => create('collection')}><FolderPlus size={14} /></IconButton>
+      <button disabled={busy} onClick={() => void create('page')} className="inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink disabled:opacity-60">{busy ? <Spinner /> : <Plus size={14} />} 新页面</button>
+      <IconButton title="新集合" disabled={busy} onClick={() => void create('collection')}><FolderPlus size={14} /></IconButton>
     </>
   )
 }
@@ -166,13 +166,12 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
   const hasKids = showKids && kids.length > 0
   const zone = over?.id === node.id ? over.zone : null
 
-  const addChild = async (e: React.MouseEvent) => {
-    e.stopPropagation()
+  const [addChild, adding] = useOnce(async () => {
     const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: node.id, kind: 'page', title: '' } })
     await refreshTree()
     toggle(node.id, true)
     navigate(`/p/${id}`)
-  }
+  })
 
   const onDragOver = (e: React.DragEvent) => {
     const dragged = draggedId(DRAG_KIND)
@@ -216,7 +215,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
         {node.kind === 'collection' ? <Table2 size={14} className="shrink-0 text-muted mr-1.5" /> : <FileText size={14} className="shrink-0 text-muted mr-1.5" />}
         <span className={cx('truncate flex-1', !node.title && 'text-muted')}>{node.title || '未命名'}</span>
         {node.kind === 'collection' && kids.length > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{kids.length}</span>}
-        {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" onClick={addChild}><Plus size={13} /></IconButton>}
+        {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
       </div>
       {hasKids && open && <ul>{kids.map(k => <TreeItem key={k.id} node={k} depth={depth + 1} />)}</ul>}
     </li>

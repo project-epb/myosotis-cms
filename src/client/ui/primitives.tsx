@@ -85,6 +85,22 @@ export function OptionChip({ name, color, onRemove }: { name: string, color: str
   )
 }
 
+/**
+ * Wraps an async action so repeated clicks are ignored until it settles; `busy` drives button feedback.
+ * Creating a page takes a second or two on D1, and without this every impatient click made another page.
+ */
+export function useOnce<A extends unknown[]>(fn: (...args: A) => Promise<unknown>) {
+  const [busy, setBusy] = useState(false)
+  const lock = useRef(false)
+  const run = async (...args: A) => {
+    if (lock.current) return
+    lock.current = true
+    setBusy(true)
+    try { await fn(...args) } finally { lock.current = false; setBusy(false) }
+  }
+  return [run, busy] as const
+}
+
 export function Spinner() {
   return <span className="inline-block size-3.5 rounded-full border-2 border-line-strong border-t-accent animate-spin" />
 }

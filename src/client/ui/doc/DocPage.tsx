@@ -6,6 +6,7 @@ import { refreshTree, useTree } from '../../store'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
 import { BodyEditor } from './BodyEditor'
+import { useOnce } from '../primitives'
 import { PropertyPanel } from './PropertyPanel'
 
 export function DocPage({ draft }: { draft: Draft }) {
@@ -30,17 +31,17 @@ function ChildPages({ pageId }: { pageId: string }) {
   const tree = useTree()
   const navigate = useNavigate()
   const kids = tree.filter(n => n.parentId === pageId)
-  const add = async (kind: 'page' | 'collection') => {
+  const [add, busy] = useOnce(async (kind: 'page' | 'collection') => {
     const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: pageId, kind, title: '' } })
     await refreshTree()
     navigate(`/p/${id}`)
-  }
+  })
   return (
     <section className="mt-16">
       <div className="flex items-center gap-2 mb-2 text-xs text-muted uppercase tracking-wider">
         <span>子页面</span>
-        <button onClick={() => void add('page')} className="inline-flex items-center gap-0.5 normal-case tracking-normal hover:text-ink"><Plus size={12} /> 页面</button>
-        <button onClick={() => void add('collection')} className="inline-flex items-center gap-0.5 normal-case tracking-normal hover:text-ink"><Plus size={12} /> 集合</button>
+        <button disabled={busy} onClick={() => void add('page')} className="disabled:opacity-50 inline-flex items-center gap-0.5 normal-case tracking-normal hover:text-ink"><Plus size={12} /> 页面</button>
+        <button disabled={busy} onClick={() => void add('collection')} className="disabled:opacity-50 inline-flex items-center gap-0.5 normal-case tracking-normal hover:text-ink"><Plus size={12} /> 集合</button>
       </div>
       {kids.length > 0 && (
         <ul className="grid grid-cols-2 gap-x-6">
