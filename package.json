@@ -10,6 +10,14 @@
     "db:migrate:local": "wrangler d1 migrations apply sili-cms-db --local"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.2",
     "better-auth": "^1.7.28",
     "diff": "^9.0.0",
     "drizzle-orm": "^0.45.4",

@@ -1,29 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import { AtSign, ImagePlus, LayoutGrid } from 'lucide-react'
 import { uploadFile } from '../../api'
-import { useTree } from '../../store'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
 import { ViewPicker } from '../collection/ViewPicker'
 import { Button, cx, useMediaQuery } from '../primitives'
+import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor'
 
 export type BodyMode = 'write' | 'read' | 'split'
 
 /**
- * Plain textarea editor (MVP). `[[` opens the page picker and inserts a mention; pasted or dropped
- * images upload and insert `![](file:<id>)`.
+ * Body with read / write / split modes. Writing uses the CodeMirror editor: `[[` completes page
+ * mentions, pasted or dropped files upload and insert `![](file:<id>)`.
  */
 export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: string, onChange: (v: string) => void, onSave: () => void, emptyHint?: string }) {
   // Pages with content open for reading, empty ones for writing.
   const [mode, setMode] = useState<BodyMode>(() => value.trim() ? 'read' : 'write')
-  const [picker, setPicker] = useState<null | 'mention' | 'mention-bracket'>(null)
+  const [picker, setPicker] = useState(false)
   const [viewPicker, setViewPicker] = useState(false)
   const [uploading, setUploading] = useState(0)
-  const ta = useRef<HTMLTextAreaElement>(null)
+  const editor = useRef<MarkdownEditorHandle>(null)
   // Side-by-side needs width; on narrow screens split falls back to plain writing.
   const narrow = useMediaQuery('(max-width: 1023px)')
   const fileInput = useRef<HTMLInputElement>(null)
-  useTree()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -34,26 +33,7 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
     return () => window.removeEventListener('keydown', onKey)
   }, [onSave])
 
-  const autosize = () => {
-    const el = ta.current
-    if (!el) return
-    el.style.height = '0'
-    el.style.height = Math.max(el.scrollHeight, 320) + 'px'
-  }
-  useEffect(autosize, [value, mode])
-
-  const insert = (text: string, replaceBefore = 0) => {
-    const el = ta.current
-    const start = el ? el.selectionStart - replaceBefore : value.length
-    const end = el ? el.selectionEnd : value.length
-    const next = value.slice(0, start) + text + value.slice(end)
-    onChange(next)
-    requestAnimationFrame(() => {
-      if (!el) return
-      el.focus()
-      el.selectionStart = el.selectionEnd = start + text.length
-    })
-  }
+  const insert = (text: string) => editor.current?.insert(text)
 
   const uploadAndInsert = async (files: File[]) => {
     for (const f of files) {
@@ -68,30 +48,8 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
   }
 
   const textarea = (
-    <textarea
-      ref={ta}
-      value={value}
-      placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，可直接粘贴图片'}
-      onChange={e => {
-        const v = e.target.value
-        onChange(v)
-        const pos = e.target.selectionStart
-        if (v.slice(pos - 2, pos) === '[[') setPicker('mention-bracket')
-      }}
-      onPaste={e => {
-        const files = [...e.clipboardData.files]
-        if (files.length) { e.preventDefault(); void uploadAndInsert(files) }
-      }}
-      onDrop={e => {
-        const files = [...e.dataTransfer.files]
-        if (files.length) { e.preventDefault(); void uploadAndInsert(files) }
-      }}
-      onKeyDown={e => {
-        if (e.key === 'Tab') { e.preventDefault(); insert('  ') }
-      }}
-      spellCheck={false}
-      className="editor-textarea w-full resize-none overflow-hidden placeholder:text-muted/50"
-    />
+    <MarkdownEditor ref={editor} value={value} onChange={onChange} onFiles={files => void uploadAndInsert(files)}
+      placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，可直接粘贴图片'} />
   )
 
   return (
@@ -105,7 +63,7 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
           ))}
         </div>
         {mode !== 'read' && <>
-          <Button size="sm" onClick={() => setPicker('mention')} title="插入页面链接（也可以输入 [[）"><AtSign size={14} /><span className="max-sm:hidden">链接</span></Button>
+          <Button size="sm" onClick={() => setPicker(true)} title="插入页面链接（也可以输入 [[）"><AtSign size={14} /><span className="max-sm:hidden">链接</span></Button>
           <Button size="sm" onClick={() => fileInput.current?.click()}><ImagePlus size={14} /><span className="max-sm:hidden">图片</span></Button>
           <Button size="sm" onClick={() => setViewPicker(true)}><LayoutGrid size={14} /><span className="max-sm:hidden">嵌入视图</span></Button>
           {uploading > 0 && <span className="text-xs">上传中…</span>}
@@ -125,9 +83,9 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
       )}
 
       <PagePicker
-        open={picker !== null}
-        onClose={() => setPicker(null)}
-        onPick={id => { insert(`:page{#${id}}`, picker === 'mention-bracket' ? 2 : 0); setPicker(null) }}
+        open={picker}
+        onClose={() => setPicker(false)}
+        onPick={id => { setPicker(false); insert(`:page{#${id}}`) }}
         placeholder="链接到哪个页面？"
       />
       <ViewPicker open={viewPicker} onClose={() => setViewPicker(false)} onPick={viewId => { setViewPicker(false); insert(`\n::view{#${viewId}}\n`) }} />
