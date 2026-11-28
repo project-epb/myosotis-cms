@@ -22,7 +22,7 @@ Before writing any body, read the resource sili://docs/syntax. Essentials:
 - Extensions are remark directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}.
 - Images and files you cannot upload; keep existing ![](file:<id>) references intact.
 
-Editing: read_page returns "base"; pass it to update_page unchanged. A conflict means the owner edited meanwhile — re-read and merge, never retry blindly. Prefer small, targeted edits; every change is kept in history.`
+Editing: read_page returns "base"; pass it to update_page unchanged. Prefer "edits" (exact find-and-replace) over rewriting the whole markdown. A conflict means the owner edited meanwhile — re-read and merge, never retry blindly. Prefer small, targeted edits; every change is kept in history.`
 
 type Ctx = { db: DB, userId: string, source: string, origin: string }
 
@@ -93,6 +93,19 @@ function applyProps(schema: CollectionSchema | null, current: Props, patch: Reco
     else next[def.id] = v
   }
   return next
+}
+
+/** Exact find-and-replace over the body; any miss or ambiguous match aborts the whole edit. */
+function applyEdits(body: string, edits: { old_text: string, new_text: string, replace_all?: boolean }[]) {
+  let out = body
+  edits.forEach((e, i) => {
+    const count = out.split(e.old_text).length - 1
+    const which = edits.length > 1 ? `Edit ${i + 1}: ` : ''
+    if (count === 0) throw new ToolError(`${which}old_text not found in the body (after earlier edits). Re-read the page and copy the text exactly.`)
+    if (count > 1 && !e.replace_all) throw new ToolError(`${which}old_text occurs ${count} times. Include more surrounding text to make it unique, or set replace_all.`)
+    out = e.replace_all ? out.split(e.old_text).join(e.new_text) : out.replace(e.old_text, () => e.new_text)
+  })
+  return out
 }
 
 async function propsOut(db: DB, schema: CollectionSchema | null, props: Props, origin: string) {
@@ -176,19 +189,32 @@ function buildServer(ctx: Ctx) {
   }))
 
   server.registerTool('update_page', {
-    description: 'Edit a page. Pass "base" from read_page unchanged. Only given fields change: markdown replaces the whole body; properties are merged by name (null clears one).',
-    inputSchema: { page_id: z.string(), base: z.record(z.string(), z.string()), title: z.string().optional(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional() },
-  }, ({ page_id, base, title, markdown, properties }) => run(async () => {
+    description: 'Edit a page. Pass "base" from read_page unchanged. Change the body with "edits" (exact find-and-replace, preferred) or "markdown" (replaces the whole body), not both. Properties merge by name (null clears one). Only given fields change.',
+    inputSchema: {
+      page_id: z.string(),
+      base: z.record(z.string(), z.string()),
+      title: z.string().optional(),
+      edits: z.array(z.object({
+        old_text: z.string().min(1).describe('Exact text currently in the body; must occur exactly once unless replace_all'),
+        new_text: z.string(),
+        replace_all: z.boolean().optional(),
+      })).optional().describe('Applied in order; all succeed or nothing changes'),
+      markdown: z.string().optional(),
+      properties: z.record(z.string(), z.any()).optional(),
+    },
+  }, ({ page_id, base, title, edits, markdown, properties }) => run(async () => {
+    if (edits && markdown !== undefined) throw new ToolError('Give either "edits" or "markdown", not both.')
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
     const schema = col ? await getCollectionSchema(db, col.id) : null
     const slots: Record<string, unknown> = {}
     if (markdown !== undefined) slots.main = markdown
+    if (edits?.length) slots.main = applyEdits(p.slots.main ?? '', edits)
     if (title !== undefined || (properties && Object.keys(properties).length)) {
       const props = applyProps(schema, p.slots.props ?? {}, properties)
       slots.props = title !== undefined ? { ...props, [SYS.title]: title } : props
     }
-    if (!Object.keys(slots).length) throw new ToolError('Nothing to change: give markdown, title or properties.')
+    if (!Object.keys(slots).length) throw new ToolError('Nothing to change: give edits, markdown, title or properties.')
     const res = await savePage(db, page_id, { userId: ctx.userId, base, slots, source: ctx.source })
     return { ok: true, base: res.shas }
   }))
