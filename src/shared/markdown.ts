@@ -6,6 +6,7 @@ import remarkRehype from 'remark-rehype'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
+import { iconProblem } from './model'
 
 // Body syntax (see spec): CommonMark + GFM + directives + whitelisted raw HTML.
 //   :page{#<id>} / :page[text]{#<id>}   page mention
@@ -110,7 +111,8 @@ function directivesToHast(resolver: RenderResolver) {
         const attrs = (node.attributes ?? {}) as Record<string, string>
         const color = /^[a-z]+(_background)?$/.test(attrs.color ?? '') ? attrs.color.replace('_background', '') : ''
         node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${attrs.type || 'note'}`, ...(color && color !== 'default' ? [`callout-${color}`] : [])] } }
-        if (attrs.icon) {
+        // Same rule as page icons; a bad value (e.g. a combining-mark bomb) is simply not shown.
+        if (attrs.icon && !iconProblem(attrs.icon)) {
           const image = attrs.icon.startsWith('file:') || /^https?:\/\//.test(attrs.icon)
           const icon = image
             ? { type: 'paragraph', data: { hName: 'img', hProperties: { className: ['callout-icon', 'callout-icon-img'], src: attrs.icon.startsWith('file:') ? resolver.file(attrs.icon.slice(5)) : attrs.icon, alt: '' }, hChildren: [] }, children: [] }

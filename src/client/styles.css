@@ -171,7 +171,7 @@ body {
 .prose-sili .bg-gray, .prose-sili .bg-brown, .prose-sili .bg-orange, .prose-sili .bg-yellow, .prose-sili .bg-green, .prose-sili .bg-teal,
 .prose-sili .bg-blue, .prose-sili .bg-purple, .prose-sili .bg-pink, .prose-sili .bg-red { border-radius: 3px; padding: 0 0.15em; }
 .prose-sili .callout { display: flex; flex-direction: column; }
-.prose-sili .callout-icon { font-size: 1.2em; margin: 0.4em 0 -0.4em; display: block; }
+.prose-sili .callout-icon { font-size: 1.2em; margin: 0.4em 0 -0.4em; display: block; max-height: 1.6em; overflow: hidden; }
 
 .prose-sili details.toggle { margin: 0.8em 0; }
 .prose-sili details.toggle > summary { cursor: pointer; font-weight: 500; }

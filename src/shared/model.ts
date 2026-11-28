@@ -85,6 +85,24 @@ export function slugsOf(props: Props): string[] {
 export const isImageRef = (v: string) => v.startsWith('file:') || /^https?:\/\//.test(v)
 export const refUrl = (v: string, file: (id: string) => string) => v.startsWith('file:') ? file(v.slice(5)) : v
 
+// Longest real emoji ZWJ sequences (couples with two skin tones) are 10 code points; anything heavier is
+// a combining-mark "bomb" that would spill over its box.
+const MAX_EMOJI_CODE_POINTS = 10
+const MAX_IMAGE_REF = 2048
+const graphemes = (s: string) => [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].length
+
+/** Error message for an unusable icon (single emoji, or an image reference), or null. */
+export function iconProblem(v: string): string | null {
+  if (isImageRef(v)) return v.length > MAX_IMAGE_REF ? '图标地址太长' : null
+  if (graphemes(v) !== 1 || [...v].length > MAX_EMOJI_CODE_POINTS) return '图标只能是一个 emoji，或图片地址'
+  return null
+}
+/** Error message for an unusable cover (image reference only), or null. */
+export function coverProblem(v: string): string | null {
+  if (!isImageRef(v)) return '封面只能是图片地址或上传的文件'
+  return v.length > MAX_IMAGE_REF ? '封面地址太长' : null
+}
+
 export const SLOT_ROLES = ['main', 'props', 'schema', 'views'] as const
 export type SlotRole = typeof SLOT_ROLES[number]
 

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ImagePlus, Smile, Trash2, Link2, Move } from 'lucide-react'
-import { SYS, isImageRef, refUrl, type Props } from '@/shared/model'
+import { SYS, coverProblem, iconProblem, isImageRef, refUrl, type Props } from '@/shared/model'
 import { uploadFile } from '../../api'
 import type { Draft } from '../PageRoute'
 import { setLocalIcon } from '../../store'
@@ -14,7 +14,7 @@ export function PageIcon({ icon, size = 16, className }: { icon: string | null |
   if (isImageRef(icon)) {
     return <img src={refUrl(icon, fileUrl)} alt="" className={cx('shrink-0 object-contain rounded-[3px]', className)} style={{ width: size, height: size }} />
   }
-  return <span className={cx('shrink-0 inline-flex items-center justify-center leading-none', className)} style={{ width: size, height: size, fontSize: size * 0.9 }}>{icon}</span>
+  return <span className={cx('shrink-0 inline-flex items-center justify-center leading-none overflow-hidden', className)} style={{ width: size, height: size, fontSize: size * 0.9 }}>{icon}</span>
 }
 
 /** Vertical focus of the cover, Notion's convention: 0 shows the bottom of the image, 1 the top. */
@@ -107,7 +107,8 @@ function MediaPicker({ draft, field, label, trigger }: { draft: Draft, field: ty
   const submitText = () => {
     const v = text.trim()
     if (!v) return
-    if (!isIcon && !/^https?:\/\//.test(v)) { setError('请填写图片地址'); return }
+    const problem = isIcon ? iconProblem(v) : coverProblem(v)
+    if (problem) { setError(problem); return }
     set(v)
   }
   return (

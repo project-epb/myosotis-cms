@@ -5,7 +5,7 @@ import { keyBetween } from '@/shared/order'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
-  COALESCE_MS, SYS, decodeSlot, encodeSlot, slugProblem, slugsOf,
+  COALESCE_MS, SYS, coverProblem, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
 } from '@/shared/model'
 
@@ -127,7 +127,10 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   if (conflicts.length) {
     throw new HttpError(409, '页面已被其他地方修改', { conflict: true, roles: conflicts, revId: current.revId, shas: current.shas, slots: current.slots })
   }
-  if (input.slots.props) await assertSlugsFree(db, current.page, input.slots.props)
+  if (input.slots.props) {
+    await assertSlugsFree(db, current.page, input.slots.props)
+    assertMedia(input.slots.props)
+  }
   if (input.slots.schema) validateSchema(input.slots.schema)
 
   const newShas = await storeContents(db, input.slots)
@@ -206,6 +209,18 @@ export async function reconcileSlugs(db: DB, ids: string[], userId: string, reas
     } else {
       await materialize(db, id)
     }
+  }
+}
+
+function assertMedia(props: Props) {
+  const icon = props[SYS.icon], cover = props[SYS.cover]
+  if (icon !== undefined && icon !== null) {
+    const problem = typeof icon === 'string' ? iconProblem(icon) : '图标格式不对'
+    if (problem) throw new HttpError(400, problem)
+  }
+  if (cover !== undefined && cover !== null) {
+    const problem = typeof cover === 'string' ? coverProblem(cover) : '封面格式不对'
+    if (problem) throw new HttpError(400, problem)
   }
 }
 
