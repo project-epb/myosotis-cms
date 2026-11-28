@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Copy, KeyRound, Trash2, LogOut, Globe } from 'lucide-react'
 import { api } from '../api'
@@ -95,59 +95,75 @@ function Tokens() {
 }
 
 
-interface SiteSettings { enabled?: boolean, index?: boolean, canonical?: string }
+interface SiteSettings { home?: string, index?: boolean, canonical?: string }
 
-/** Per-workspace public site switches, stored as sys.site on the workspace's root page. */
+/** Per-workspace public site settings, stored as sys.site on the workspace's root page. */
 function PublicSites() {
-  const workspaces = useTree().filter(n => !n.parentId)
+  const tree = useTree()
+  const workspaces = tree.filter(n => !n.parentId)
   return (
     <section>
       <h2 className="text-[15px] font-medium mb-1 flex items-center gap-2"><Globe size={15} /> 公开站点</h2>
       <p className="text-[13px] text-muted mb-4">
-        启用后，工作区里「公开」的页面可以在 <code className="font-mono text-xs">/s/&lt;工作区&gt;/&lt;页面 slug&gt;</code> 直接访问（只读，服务端渲染）。
-        默认不让搜索引擎收录；如果这些页面在你自己的网站上也有，填上 canonical 地址模板，搜索引擎会把权重算给你的网站。
+        可见性为「公开」的页面可以在 <code className="font-mono text-xs">/s/&lt;工作区&gt;/&lt;页面 slug&gt;</code> 直接浏览（只读）。这里设置工作区的首页，
+        以及是否允许搜索引擎收录（默认不允许）；如果这些页面在你自己的网站上也有，填上 canonical 地址模板，搜索引擎会把权重算给你的网站。
       </p>
-      <div className="space-y-3">{workspaces.map(w => <SiteRow key={w.id} id={w.id} title={w.title} visibility={w.visibility} />)}</div>
+      <div className="space-y-3">{workspaces.map(w => <SiteRow key={w.id} root={w} tree={tree} />)}</div>
     </section>
   )
 }
 
-function SiteRow({ id, title, visibility }: { id: string, title: string, visibility: string }) {
+function SiteRow({ root, tree }: { root: { id: string, title: string, visibility: string }, tree: { id: string, parentId: string | null, title: string, visibility: string }[] }) {
   const [site, setSite] = useState<SiteSettings | null>(null)
-  const [seg, setSeg] = useState(id)
+  const [seg, setSeg] = useState(root.id)
   const [saving, setSaving] = useState(false)
   useEffect(() => {
-    void api<{ page: { slug: string | null }, slots: { props?: Record<string, unknown> } }>(`/api/pages/${id}`).then(d => {
+    void api<{ page: { slug: string | null }, slots: { props?: Record<string, unknown> } }>(`/api/pages/${root.id}`).then(d => {
       setSite((d.slots.props?.['sys.site'] as SiteSettings) ?? {})
-      setSeg(d.page.slug ?? id)
+      setSeg(d.page.slug ?? root.id)
     })
-  }, [id])
+  }, [root.id])
+  // Public pages of this workspace, the candidates for its home page.
+  const publicPages = useMemo(() => {
+    const kids = new Map<string | null, typeof tree>()
+    for (const n of tree) kids.set(n.parentId, [...(kids.get(n.parentId) ?? []), n])
+    const out: typeof tree = []
+    const walk = (n: typeof tree[number]) => { if (n.visibility === 'public') out.push(n); (kids.get(n.id) ?? []).forEach(walk) }
+    walk(tree.find(n => n.id === root.id)!)
+    return out
+  }, [tree, root.id])
   const save = async (next: SiteSettings) => {
     setSite(next); setSaving(true)
     try {
-      const d = await api<{ shas: Record<string, string>, slots: { props?: Record<string, unknown> } }>(`/api/pages/${id}`)
-      await api(`/api/pages/${id}`, { method: 'PUT', body: { base: d.shas, slots: { props: { ...d.slots.props, 'sys.site': next } } } })
+      const d = await api<{ shas: Record<string, string>, slots: { props?: Record<string, unknown> } }>(`/api/pages/${root.id}`)
+      await api(`/api/pages/${root.id}`, { method: 'PUT', body: { base: d.shas, slots: { props: { ...d.slots.props, 'sys.site': next } } } })
     } finally { setSaving(false) }
   }
   if (!site) return null
+  const homeId = site.home ?? root.id
+  const homeOk = publicPages.some(p => p.id === homeId)
   return (
     <div className="rounded-lg border border-line p-3 text-sm space-y-2">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="font-medium mr-auto">{title || '未命名'}</span>
-        <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={!!site.enabled} onChange={e => void save({ ...site, enabled: e.target.checked })} className="accent-[var(--accent)]" /> 启用</label>
-        <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={!!site.index} disabled={!site.enabled} onChange={e => void save({ ...site, index: e.target.checked })} className="accent-[var(--accent)]" /> 允许搜索引擎收录</label>
+        <span className="font-medium mr-auto">{root.title || '未命名'}</span>
+        <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={!!site.index} onChange={e => void save({ ...site, index: e.target.checked })} className="accent-[var(--accent)]" /> 允许搜索引擎收录</label>
         {saving && <Spinner />}
       </div>
-      {site.enabled && (
-        <>
-          <input defaultValue={site.canonical ?? ''} onBlur={e => { if (e.target.value !== (site.canonical ?? '')) void save({ ...site, canonical: e.target.value.trim() || undefined }) }}
-            placeholder="canonical 地址模板，可选，如 https://universe.epb.wiki/wiki/{slug}" className="w-full h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-mono outline-none focus:border-accent" />
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <a href={`/s/${encodeURIComponent(seg)}`} target="_blank" className="text-accent hover:underline">{location.origin}/s/{seg}</a>
-            {visibility !== 'public' && <span className="text-[#c58a3a]">这个工作区的根页面不是「公开」，站点上还看不到任何内容</span>}
-          </div>
-        </>
-      )}
+      <label className="flex items-center gap-2">
+        <span className="text-xs text-muted shrink-0">首页</span>
+        <select value={site.home ?? ''} onChange={e => void save({ ...site, home: e.target.value || undefined })} className="h-8 flex-1 min-w-0 rounded-md border border-line bg-surface px-2 text-sm outline-none">
+          <option value="">{root.title || '未命名'}（工作区根页面）</option>
+          {publicPages.filter(p => p.id !== root.id).map(p => <option key={p.id} value={p.id}>{p.title || '未命名'}</option>)}
+        </select>
+      </label>
+      <input defaultValue={site.canonical ?? ''} onBlur={e => { if (e.target.value !== (site.canonical ?? '')) void save({ ...site, canonical: e.target.value.trim() || undefined }) }}
+        placeholder="canonical 地址模板，可选，如 https://universe.epb.wiki/wiki/{slug}" className="w-full h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-mono outline-none focus:border-accent" />
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        {homeOk
+          ? <a href={`/s/${encodeURIComponent(seg)}`} target="_blank" className="text-accent hover:underline">{location.origin}/s/{seg}</a>
+          : <span className="text-[#c58a3a]">首页不是公开页面，打开站点首页会是 404；其他公开页面仍可通过各自地址访问</span>}
+        <span className="text-muted">{publicPages.length} 个公开页面</span>
+      </div>
     </div>
   )
 }

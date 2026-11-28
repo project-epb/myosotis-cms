@@ -7,11 +7,18 @@ import { collectionRows, findViewCollection } from './core/collections'
 import { applyView } from '@/shared/view'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, slugsOf, type CollectionSchema, type Props, type ViewDef } from '@/shared/model'
 
-// Read-only public site: server-rendered pages of workspaces that turned it on (sys.site on the root
-// page). Only `public` pages render; links to anything else become plain text. Data comes from the CMS
-// read model so the site and the CMS API can never disagree about what is public.
+// Read-only public site, like Notion's "publish to web": every `public` page is readable under
+// /s/<workspace>/<page>. Workspace settings (sys.site on the root page) only pick the home page, search
+// indexing and canonical URLs. Data comes from the CMS read model, so the site and the CMS API always
+// agree about what is public.
 
-export interface SiteSettings { enabled?: boolean, index?: boolean, /** e.g. https://universe.epb.wiki/wiki/{slug} */ canonical?: string }
+export interface SiteSettings {
+  /** Page shown at /s/<workspace>; defaults to the workspace root. Must be public to show. */
+  home?: string
+  index?: boolean
+  /** e.g. https://universe.epb.wiki/wiki/{slug} */
+  canonical?: string
+}
 export const siteSettings = (props: Props): SiteSettings => (props['sys.site'] && typeof props['sys.site'] === 'object' ? props['sys.site'] as SiteSettings : {})
 
 const CACHE_SECONDS = 300
@@ -27,7 +34,7 @@ async function stylesheetHref(assets: Fetcher, origin: string) {
   return href ?? '/src/client/styles.css?direct'
 }
 
-interface Space { rootId: string, seg: string, title: string, settings: SiteSettings }
+interface Space { rootId: string, homeId: string, seg: string, title: string, settings: SiteSettings }
 
 async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   // The workspace segment is the root page's canonical slug or its id.
@@ -37,12 +44,17 @@ async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   const [root] = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, slug: t.page.slug, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, id))
   if (!root || root.parentId || root.deletedAt) return null
   const settings = siteSettings((await loadPage(db, root.id)).slots.props ?? {})
-  if (!settings.enabled) return null
-  return { rootId: root.id, seg: root.slug ?? root.id, title: root.title, settings }
+  const homeId = settings.home ?? root.id
+  // A private root's title is not shown; the home page's title names the site instead.
+  const visible = async (id: string) => (await db.select({ v: t.page.visibility, title: t.page.title }).from(t.page).where(eq(t.page.id, id)))[0]
+  const rootRow = await visible(root.id)
+  const homeRow = homeId === root.id ? rootRow : await visible(homeId)
+  const title = rootRow?.v === 'public' ? root.title : homeRow?.v === 'public' ? homeRow.title : ''
+  return { rootId: root.id, homeId, seg: root.slug ?? root.id, title, settings }
 }
 
 async function pageHref(db: DB, space: Space, pageId: string) {
-  if (pageId === space.rootId) return `/s/${encodeURIComponent(space.seg)}`
+  if (pageId === space.homeId) return `/s/${encodeURIComponent(space.seg)}`
   const [p] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, pageId))
   return `/s/${encodeURIComponent(space.seg)}/${encodeURIComponent(p?.slug ?? pageId)}`
 }
@@ -128,7 +140,7 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
   const space = await resolveSpace(db, spaceSeg)
   if (!space) throw new HttpError(404, 'Not found')
   // Page segment: a slug in this workspace (aliases redirect to the canonical one) or a page id.
-  let pageId = space.rootId
+  let pageId = space.homeId
   if (pageSeg) {
     const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
       .where(and(eq(t.pageSlug.rootId, space.rootId), eq(t.pageSlug.slug, pageSeg)))
