@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Copy, KeyRound, Trash2, RefreshCw, LogOut } from 'lucide-react'
-import { api, type FileRow } from '../api'
+import { Link } from 'react-router'
+import { Copy, KeyRound, Trash2, LogOut } from 'lucide-react'
+import { api } from '../api'
 import { Button, cx, formatTime } from './primitives'
 
 interface Token { id: string, name: string, scope: 'cms' | 'agent', createdAt: number, lastUsedAt: number | null }
@@ -10,7 +11,10 @@ export function SettingsPage() {
     <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-8 sm:pt-16 pb-24 space-y-14">
       <h1 className="font-serif text-2xl font-semibold tracking-wide">设置</h1>
       <Tokens />
-      <Orphans />
+      <section>
+        <h2 className="text-[15px] font-medium mb-1">文件</h2>
+        <p className="text-[13px] text-muted">上传的图片和附件、孤儿文件清理都在<Link to="/files" className="text-accent hover:underline">文件管理</Link>里。</p>
+      </section>
       <section>
         <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
       </section>
@@ -76,33 +80,3 @@ function Tokens() {
   )
 }
 
-function Orphans() {
-  const [files, setFiles] = useState<FileRow[]>([])
-  const [picked, setPicked] = useState<Set<string>>(new Set())
-  const [busy, setBusy] = useState(false)
-  const load = () => api<FileRow[]>('/api/orphans').then(f => { setFiles(f); setPicked(new Set()) })
-  useEffect(() => { void load() }, [])
-
-  return (
-    <section>
-      <h2 className="text-[15px] font-medium mb-1">孤儿文件</h2>
-      <p className="text-[13px] text-muted mb-4">当前版本和所有历史版本都不再引用的文件。系统只负责列出，不会自动删除。刚上传、还没保存进页面的文件一小时内不算孤儿。</p>
-      <div className="flex gap-2 mb-4">
-        <Button variant="outline" disabled={busy} onClick={async () => { setBusy(true); await api('/api/orphans/sweep', { body: {} }); await load(); setBusy(false) }}><RefreshCw size={13} /> 立即扫描</Button>
-        <Button variant="danger" disabled={!picked.size} onClick={async () => { await api('/api/orphans/delete', { body: { ids: [...picked] } }); void load() }}><Trash2 size={13} /> 删除所选（{picked.size}）</Button>
-      </div>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3">
-        {files.map(f => (
-          <label key={f.id} className="rounded-lg border border-line bg-surface overflow-hidden cursor-pointer">
-            <div className="aspect-square bg-sunken">{f.mime.startsWith('image/') && <img src={`/files/${f.id}`} className="w-full h-full object-cover" alt="" />}</div>
-            <div className="px-2 py-1.5 text-xs flex items-center gap-1.5">
-              <input type="checkbox" checked={picked.has(f.id)} onChange={() => setPicked(s => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })} className="accent-[var(--accent)]" />
-              <span className="truncate">{f.name}</span>
-            </div>
-          </label>
-        ))}
-      </div>
-      {!files.length && <div className="text-sm text-muted">没有孤儿文件</div>}
-    </section>
-  )
-}

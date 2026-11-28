@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
@@ -87,4 +87,65 @@ export async function deleteOrphans(db: DB, bucket: R2Bucket, ids: string[]) {
     deleted.push(id)
   }
   return deleted
+}
+
+// ---- file manager ----
+
+/**
+ * Live pages whose current revision references the file (body or properties). Written as raw SQL with
+ * qualified names: drizzle leaves columns unqualified inside sql``, and content_sha1 exists in two tables.
+ */
+const currentUse = sql`(select count(distinct p.id) from file_ref r
+  join slot s on s.content_sha1 = r.content_sha1
+  join page p on p.latest_rev_id = s.rev_id and p.deleted_at is null
+  where r.file_id = "file"."id")`
+
+export interface FileQuery { q?: string, kind?: 'image' | 'other' | 'orphan' | 'unused', sort?: 'new' | 'old' | 'big' | 'name', offset?: number, limit?: number }
+
+export async function listFiles(db: DB, query: FileQuery) {
+  const where = and(
+    query.q ? sql`${t.file.name} like ${'%' + query.q.replace(/[\\%_]/g, m => '\\' + m) + '%'} escape '\\'` : undefined,
+    query.kind === 'image' ? sql`${t.file.mime} like 'image/%'` : undefined,
+    query.kind === 'other' ? sql`${t.file.mime} not like 'image/%'` : undefined,
+    query.kind === 'orphan' ? isNotNull(t.file.orphanSince) : undefined,
+    // Not used by any current page, though history may still point at it.
+    query.kind === 'unused' ? sql`${currentUse} = 0` : undefined,
+  )
+  const order = { new: desc(t.file.createdAt), old: t.file.createdAt, big: desc(t.file.size), name: t.file.name }[query.sort ?? 'new']
+  const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince, pages: currentUse.mapWith(Number) })
+    .from(t.file).where(where).orderBy(order).limit(query.limit ?? 60).offset(query.offset ?? 0)
+  const [total] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(where)
+  const [all] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file)
+  return { files: rows, matched: total.n, total: all }
+}
+
+/** Where a file is used: pages whose current revision has it, and whether older revisions also do. */
+export async function fileUsage(db: DB, id: string) {
+  const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
+  if (!row) throw new HttpError(404, '文件不存在')
+  const current = await db.selectDistinct({ id: t.page.id, title: t.page.title }).from(t.fileRef)
+    .innerJoin(t.slot, eq(t.slot.contentSha1, t.fileRef.contentSha1))
+    .innerJoin(t.page, and(eq(t.page.latestRevId, t.slot.revId), isNull(t.page.deletedAt)))
+    .where(eq(t.fileRef.fileId, id))
+  const [hist] = await db.select({ n: sql<number>`count(*)` }).from(t.fileRef).where(eq(t.fileRef.fileId, id))
+  return { file: row, pages: current, inHistory: hist.n > 0 }
+}
+
+export async function renameFile(db: DB, id: string, name: string) {
+  const clean = name.trim().replace(/[\\/]/g, '_').slice(0, 200)
+  if (!clean) throw new HttpError(400, '文件名不能为空')
+  await db.update(t.file).set({ name: clean }).where(eq(t.file.id, id))
+  return { id, name: clean }
+}
+
+/**
+ * Delete a file outright. Pages still showing it would get broken images, so that needs `force`; the
+ * affected pages are returned either way. References from old revisions are dropped with it.
+ */
+export async function deleteFile(db: DB, bucket: R2Bucket, id: string, force: boolean) {
+  const usage = await fileUsage(db, id)
+  if (usage.pages.length && !force) throw new HttpError(409, '文件仍被页面使用', { pages: usage.pages })
+  await bucket.delete(usage.file.r2Key)
+  await db.batch([db.delete(t.fileRef).where(eq(t.fileRef.fileId, id)), db.delete(t.file).where(eq(t.file.id, id))])
+  return { deleted: id, brokenPages: usage.pages }
 }

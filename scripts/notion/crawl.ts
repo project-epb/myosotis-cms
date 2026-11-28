@@ -129,7 +129,9 @@ async function downloadFiles(rm: Json, pageId: string) {
           return r
         })
         writeFileSync(path, Buffer.from(await res.arrayBuffer()))
-        writeFileSync(path + '.json', JSON.stringify({ name: decodeURIComponent(w.name), mime: res.headers.get('content-type') ?? 'application/octet-stream' }))
+        // Notion attachment references look like attachment:<uuid>:<file name>.
+    const name = decodeURIComponent(w.name).replace(/^attachment:[0-9a-f-]+:/i, '')
+    writeFileSync(path + '.json', JSON.stringify({ name, mime: res.headers.get('content-type') ?? 'application/octet-stream' }))
         got++
       } catch (e) { console.warn('download failed', w.key, String(e).slice(0, 120)) }
     }
@@ -224,7 +226,8 @@ for (let i = 0; i < list.length; i += 50) {
       const r = await fetch(v.url, { headers: { 'user-agent': UA } })
       if (!r.ok) { console.warn('emoji download failed', id, r.status); continue }
       writeFileSync(path, Buffer.from(await r.arrayBuffer()))
-      writeFileSync(path + '.json', JSON.stringify({ name: `${v.name}.${(r.headers.get('content-type') ?? 'image/png').split('/')[1]}`, mime: r.headers.get('content-type') ?? 'image/png' }))
+      const mime = r.headers.get('content-type') ?? 'image/png'
+      writeFileSync(path + '.json', JSON.stringify({ name: `${v.name}.${mime.split('/')[1].split('+')[0]}`, mime }))
     }
   } catch (e) { console.warn('custom emoji fetch failed', String(e).slice(0, 120)) }
 }

@@ -9,7 +9,7 @@ import {
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage,
 } from './core/pages'
 import { findViewCollection, queryView } from './core/collections'
-import { deleteOrphans, listOrphans, serveFile, sweep, uploadFile } from './core/files'
+import { deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { cmsCollection, cmsPage, cmsSlug } from './core/cms'
@@ -165,6 +165,13 @@ api.post('/files/info', async c => {
   return c.json(out)
 })
 
+api.get('/files', async c => {
+  const q = c.req.query()
+  return c.json(await listFiles(c.var.db, { q: q.q, kind: q.kind as FileQuery['kind'], sort: q.sort as FileQuery['sort'], offset: Number(q.offset ?? 0), limit: Math.min(200, Number(q.limit ?? 60)) }))
+})
+api.get('/files/:id/usage', async c => c.json(await fileUsage(c.var.db, c.req.param('id'))))
+api.patch('/files/:id', async c => c.json(await renameFile(c.var.db, c.req.param('id'), (await c.req.json<{ name: string }>()).name)))
+api.delete('/files/:id', async c => c.json(await deleteFile(c.var.db, c.env.FILES, c.req.param('id'), c.req.query('force') === '1')))
 api.get('/orphans', async c => c.json(await listOrphans(c.var.db)))
 api.post('/orphans/sweep', async c => c.json(await sweep(c.var.db)))
 api.post('/orphans/delete', async c => {
