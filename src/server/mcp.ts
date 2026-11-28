@@ -1,0 +1,224 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker-provider.js'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { z } from 'zod'
+import type { DB } from './db'
+import * as t from './db/schema'
+import { HttpError, createPage, deletePage, getCollectionSchema, loadPage, pageTitles, parentCollection, savePage } from './core/pages'
+import { collectionRows } from './core/collections'
+import { search } from './core/search'
+import { SYS, type CollectionSchema, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import syntaxDoc from '../../docs/markdown-syntax.md?raw'
+
+// MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
+// Properties are exchanged by *name* with readable values; ids stay internal, so agents cannot
+// mistype a random property id or silently invent select options.
+
+const INSTRUCTIONS = `sili-cms is a knowledge base of pages with markdown bodies. Pages nest; a "collection" page holds member pages that share typed properties (Notion-style database).
+
+Before writing any body, read the resource sili://docs/syntax. Essentials:
+- Link to a page with :page{#<page id>} (never a URL); search or list_children gives ids.
+- Extensions are remark directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}.
+- Images and files you cannot upload; keep existing ![](file:<id>) references intact.
+
+Editing: read_page returns "base"; pass it to update_page unchanged. A conflict means the owner edited meanwhile — re-read and merge, never retry blindly. Prefer small, targeted edits; every change is kept in history.`
+
+type Ctx = { db: DB, userId: string, source: string, origin: string }
+
+class ToolError extends Error {}
+const ok = (data: unknown) => ({ content: [{ type: 'text' as const, text: typeof data === 'string' ? data : JSON.stringify(data, null, 1) }] })
+const fail = (e: unknown) => ({ isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] })
+async function run(fn: () => Promise<unknown>) {
+  try { return ok(await fn()) } catch (e) {
+    if (e instanceof HttpError && e.status === 409 && (e.body as { conflict?: boolean } | undefined)?.conflict) {
+      return fail(new Error('Conflict: the page changed since you read it. Call read_page again, merge your edit into the new content, and retry with the new base.'))
+    }
+    return fail(e)
+  }
+}
+
+// ---- property values: readable out, validated in ----
+
+function readable(def: PropertyDef, v: PropValue | undefined, titles: Map<string, string>, origin: string): unknown {
+  if (v === undefined || v === null) return null
+  switch (def.type) {
+    case 'select': return def.options?.find(o => o.id === v)?.name ?? null
+    case 'multi_select': return (v as string[]).map(id => def.options?.find(o => o.id === id)?.name).filter(Boolean)
+    case 'relation': return (v as string[]).map(id => ({ id, title: titles.get(id) ?? null }))
+    case 'files': return (v as string[]).map(id => ({ id, url: `${origin}/files/${id}` }))
+    default: return v
+  }
+}
+
+function parseValue(def: PropertyDef, input: unknown): PropValue | undefined {
+  if (input === null) return undefined
+  const err = (msg: string) => new ToolError(`Property "${def.name}" (${def.type}): ${msg}`)
+  switch (def.type) {
+    case 'text': case 'url': if (typeof input !== 'string') throw err('expected a string'); return input
+    case 'number': if (typeof input !== 'number') throw err('expected a number'); return input
+    case 'checkbox': if (typeof input !== 'boolean') throw err('expected true or false'); return input
+    case 'date': {
+      if (typeof input === 'string') return { start: input }
+      const d = input as { start?: unknown, end?: unknown }
+      if (typeof d?.start !== 'string') throw err('expected "YYYY-MM-DD" or { start, end }')
+      return { start: d.start, ...(typeof d.end === 'string' ? { end: d.end } : {}) }
+    }
+    case 'select': case 'multi_select': {
+      const names = def.type === 'select' ? [input] : input
+      if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw err(def.type === 'select' ? 'expected an option name' : 'expected an array of option names')
+      const ids = (names as string[]).map(n => {
+        const o = def.options?.find(o => o.name === n)
+        if (!o) throw err(`no option "${n}". Options: ${(def.options ?? []).map(o => o.name).join(', ') || '(none)'}`)
+        return o.id
+      })
+      return def.type === 'select' ? ids[0] : ids
+    }
+    case 'relation': case 'files': {
+      if (!Array.isArray(input) || input.some(x => typeof x !== 'string')) throw err(`expected an array of ${def.type === 'relation' ? 'page' : 'file'} ids`)
+      return input as string[]
+    }
+  }
+}
+
+function applyProps(schema: CollectionSchema | null, current: Props, patch: Record<string, unknown> | undefined): Props {
+  if (!patch || !Object.keys(patch).length) return current
+  if (!schema) throw new ToolError('This page is not in a collection, so it has no properties.')
+  const next = { ...current }
+  for (const [name, value] of Object.entries(patch)) {
+    const def = schema.properties.find(p => p.name === name)
+    if (!def) throw new ToolError(`No property "${name}". Properties: ${schema.properties.map(p => p.name).join(', ')}`)
+    const v = parseValue(def, value)
+    if (v === undefined) delete next[def.id]
+    else next[def.id] = v
+  }
+  return next
+}
+
+async function propsOut(db: DB, schema: CollectionSchema | null, props: Props, origin: string) {
+  if (!schema) return null
+  const relIds = schema.properties.filter(p => p.type === 'relation').flatMap(p => (props[p.id] as string[] | undefined) ?? [])
+  const titles = new Map(Object.entries(await pageTitles(db, relIds)).map(([id, r]) => [id, r.title]))
+  return Object.fromEntries(schema.properties.map(p => [p.name, readable(p, props[p.id], titles, origin)]))
+}
+
+async function path(db: DB, id: string) {
+  const out: string[] = []
+  let cur: string | null = id
+  for (let guard = 0; cur && guard < 50; guard++) {
+    const [p] = await db.select({ title: t.page.title, parentId: t.page.parentId }).from(t.page).where(eq(t.page.id, cur))
+    if (!p) break
+    out.unshift(p.title || '未命名')
+    cur = p.parentId
+  }
+  return out.join(' / ')
+}
+
+// ---- server ----
+
+function buildServer(ctx: Ctx) {
+  const { db } = ctx
+  const server = new McpServer({ name: 'sili-cms', version: '1.0.0' }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
+
+  server.registerResource('syntax', 'sili://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
+    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: syntaxDoc }] }))
+
+  server.registerTool('search', {
+    description: 'Full-text search over page titles, bodies and text properties. Returns ids, titles, paths and a snippet.',
+    inputSchema: { query: z.string().min(1) },
+    annotations: { readOnlyHint: true },
+  }, ({ query }) => run(async () => Promise.all((await search(db, query, 20)).map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, h.id), snippet: h.snippet })))))
+
+  server.registerTool('list_children', {
+    description: 'List the child pages of a page (omit page_id for the top level). Collections list their member pages.',
+    inputSchema: { page_id: z.string().optional() },
+    annotations: { readOnlyHint: true },
+  }, ({ page_id }) => run(async () => {
+    const kids = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind }).from(t.page)
+      .where(and(page_id ? eq(t.page.parentId, page_id) : isNull(t.page.parentId), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
+    const counts = kids.length ? await db.select({ parentId: t.page.parentId, n: sql<number>`count(*)` }).from(t.page)
+      .where(and(inArray(t.page.parentId, kids.map(k => k.id)), isNull(t.page.deletedAt))).groupBy(t.page.parentId) : []
+    const n = new Map(counts.map(c => [c.parentId, c.n]))
+    return kids.map(k => ({ ...k, children: n.get(k.id) ?? 0 }))
+  }))
+
+  server.registerTool('read_page', {
+    description: 'Read a page: title, path, properties by name, markdown body, and the "base" to pass to update_page. For a collection, also its property definitions.',
+    inputSchema: { page_id: z.string() },
+    annotations: { readOnlyHint: true },
+  }, ({ page_id }) => run(async () => {
+    const p = await loadPage(db, page_id)
+    if (p.page.deletedAt) throw new ToolError('This page is in the trash.')
+    const col = await parentCollection(db, p.page)
+    const schema = col ? await getCollectionSchema(db, col.id) : null
+    return {
+      id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, page_id),
+      published: p.page.published, collection: col?.id ?? null,
+      properties: await propsOut(db, schema, p.slots.props ?? {}, ctx.origin),
+      ...(p.page.kind === 'collection' ? { property_definitions: (p.slots.schema?.properties ?? []).map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })) } : {}),
+      markdown: p.slots.main ?? '',
+      base: p.shas,
+    }
+  }))
+
+  server.registerTool('create_page', {
+    description: 'Create a page under parent_id (null for top level). Under a collection, the page becomes a member and may take properties by name.',
+    inputSchema: { parent_id: z.string().nullable(), title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional() },
+  }, ({ parent_id, title, markdown, properties }) => run(async () => {
+    let schema: CollectionSchema | null = null
+    if (parent_id) {
+      const parent = await loadPage(db, parent_id)
+      if (parent.page.kind === 'collection') schema = parent.slots.schema ?? { properties: [] }
+    }
+    const props = applyProps(schema, {}, properties)
+    const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
+    return { id, title }
+  }))
+
+  server.registerTool('update_page', {
+    description: 'Edit a page. Pass "base" from read_page unchanged. Only given fields change: markdown replaces the whole body; properties are merged by name (null clears one).',
+    inputSchema: { page_id: z.string(), base: z.record(z.string(), z.string()), title: z.string().optional(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional() },
+  }, ({ page_id, base, title, markdown, properties }) => run(async () => {
+    const p = await loadPage(db, page_id)
+    const col = await parentCollection(db, p.page)
+    const schema = col ? await getCollectionSchema(db, col.id) : null
+    const slots: Record<string, unknown> = {}
+    if (markdown !== undefined) slots.main = markdown
+    if (title !== undefined || (properties && Object.keys(properties).length)) {
+      const props = applyProps(schema, p.slots.props ?? {}, properties)
+      slots.props = title !== undefined ? { ...props, [SYS.title]: title } : props
+    }
+    if (!Object.keys(slots).length) throw new ToolError('Nothing to change: give markdown, title or properties.')
+    const res = await savePage(db, page_id, { userId: ctx.userId, base, slots, source: ctx.source })
+    return { ok: true, base: res.shas }
+  }))
+
+  server.registerTool('query_collection', {
+    description: 'List the members of a collection with readable property values. Optional "where" keeps rows whose property equals (or, for lists, contains) the given value.',
+    inputSchema: { collection_id: z.string(), where: z.record(z.string(), z.any()).optional(), limit: z.number().int().positive().max(500).optional() },
+    annotations: { readOnlyHint: true },
+  }, ({ collection_id, where, limit }) => run(async () => {
+    const schema = await getCollectionSchema(db, collection_id)
+    if (!schema) throw new ToolError('Not a collection.')
+    const rows = await collectionRows(db, collection_id)
+    const out = await Promise.all(rows.map(async r => ({ id: r.id, title: r.title, properties: await propsOut(db, schema, r.props, ctx.origin) as Record<string, unknown> })))
+    const matches = (v: unknown, want: unknown): boolean => Array.isArray(v) ? v.some(x => matches(x, want)) : (v && typeof v === 'object' && 'title' in v) ? (v as { title: unknown }).title === want : v === want
+    const filtered = out.filter(r => Object.entries(where ?? {}).every(([k, want]) => k === 'title' ? r.title === want : matches(r.properties[k], want)))
+    return { properties: schema.properties.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total: filtered.length, rows: filtered.slice(0, limit ?? 100) }
+  }))
+
+  server.registerTool('trash_page', {
+    description: 'Move a page (and its children) to the trash. The owner can restore it; there is no permanent delete.',
+    inputSchema: { page_id: z.string() },
+    annotations: { destructiveHint: true },
+  }, ({ page_id }) => run(async () => ({ trashed: await deletePage(db, page_id) })))
+
+  return server
+}
+
+export async function handleMcp(req: Request, ctx: Ctx) {
+  const server = buildServer(ctx)
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+  await server.connect(transport)
+  return transport.handleRequest(req)
+}

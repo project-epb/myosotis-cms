@@ -7,7 +7,7 @@ import { refreshTree } from '../store'
 import { PROP_TYPE_LABEL, SYS, type CollectionSchema, type Props, type SlotRole, type SlotsPayload } from '@/shared/model'
 import { Button, Modal, formatTime, cx } from './primitives'
 
-interface Rev { id: string, parentRevId: string | null, userId: string, comment: string, createdAt: number, updatedAt: number }
+interface Rev { id: string, parentRevId: string | null, userId: string, comment: string, source: string, createdAt: number, updatedAt: number }
 interface RevData { rev: Rev, shas: Record<string, string>, slots: SlotsPayload }
 
 const ROLE_LABEL: Record<SlotRole, string> = { main: '正文', props: '属性', schema: '属性定义', views: '视图' }
@@ -56,7 +56,7 @@ export function HistoryPage() {
             <li key={r.id}>
               <button onClick={() => setSelected(r.id)} className={cx('w-full text-left rounded-md px-3 py-2', selected === r.id ? 'bg-accent-soft' : 'hover:bg-sunken')}>
                 <div className="text-[13px] tabular-nums">{formatTime(r.updatedAt)}{i === 0 && <span className="ml-2 text-[11px] text-accent">当前</span>}</div>
-                <div className="text-xs text-muted truncate">{r.comment || '编辑'}{r.updatedAt - r.createdAt > 60000 ? ` · 合并了 ${Math.round((r.updatedAt - r.createdAt) / 60000)} 分钟内的编辑` : ''}</div>
+                <div className="text-xs text-muted truncate">{r.source?.startsWith('agent:') && <span className="mr-1 px-1 rounded bg-accent-soft text-accent">AI · {r.source.slice(6)}</span>}{r.comment || '编辑'}{r.updatedAt - r.createdAt > 60000 ? ` · 合并了 ${Math.round((r.updatedAt - r.createdAt) / 60000)} 分钟内的编辑` : ''}</div>
               </button>
             </li>
           ))}

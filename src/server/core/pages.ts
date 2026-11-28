@@ -113,6 +113,8 @@ export interface SaveInput {
   comment?: string
   /** Skip the coalescing window (rollback, explicit milestones). */
   forceNew?: boolean
+  /** Defaults to `web`; agent edits never merge into the owner's editor revisions. */
+  source?: string
 }
 
 export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
@@ -134,7 +136,8 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
 
   const now = Date.now()
   const [latest] = current.revId ? await db.select().from(t.revision).where(eq(t.revision.id, current.revId)) : []
-  const canMerge = !input.forceNew && latest && latest.userId === input.userId && now - latest.updatedAt < COALESCE_MS
+  const source = input.source ?? 'web'
+  const canMerge = !input.forceNew && latest && latest.userId === input.userId && latest.source === source && now - latest.updatedAt < COALESCE_MS
   const shas = { ...current.shas, ...newShas }
 
   let revId: string
@@ -148,7 +151,7 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   } else {
     revId = ulid()
     await db.batch([
-      db.insert(t.revision).values({ id: revId, pageId: id, parentRevId: current.revId, userId: input.userId, comment: input.comment ?? '', createdAt: now, updatedAt: now }),
+      db.insert(t.revision).values({ id: revId, pageId: id, parentRevId: current.revId, userId: input.userId, comment: input.comment ?? '', source, createdAt: now, updatedAt: now }),
       db.insert(t.slot).values(Object.entries(shas).map(([role, sha]) => ({ revId, role, contentSha1: sha! }))),
       db.update(t.page).set({ latestRevId: revId }).where(eq(t.page.id, id)),
     ])
@@ -192,6 +195,7 @@ export interface CreateInput {
   createdAt?: number
   /** Position among siblings; defaults to the end. */
   sortKey?: string
+  source?: string
 }
 
 export async function createPage(db: DB, input: CreateInput): Promise<string> {
@@ -210,7 +214,7 @@ export async function createPage(db: DB, input: CreateInput): Promise<string> {
     slots.schema = input.schema ?? { properties: [] }
     slots.views = input.views ?? [{ id: ulid(), name: '表格', type: 'table', filters: [], sorts: [], columns: (input.schema?.properties ?? []).map(p => p.id) }]
   }
-  await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: '创建页面' })
+  await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: '创建页面', source: input.source })
   return id
 }
 

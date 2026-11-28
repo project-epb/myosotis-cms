@@ -42,3 +42,13 @@ bunx tsx scripts/import-notion.ts bundle.json <data_source_id>... --rows 40
 - 部署命令：`bun run deploy`（先对远端 D1 执行迁移，再 `wrangler deploy`）
 
 D1、R2 和 `BETTER_AUTH_SECRET` 密钥已经建好了。管理员账号用 `ADMIN_PASSWORD=… bunx tsx scripts/reset-admin.ts <email> <name> --remote` 接管。
+
+## AI 助手（MCP）
+
+在「设置」里创建「AI 助手」类型的 token，然后在 Claude Code 里：
+
+```sh
+claude mcp add --transport http sili https://cms.epb.wiki/mcp --header "Authorization: Bearer <token>"
+```
+
+工具：`search`、`list_children`、`read_page`、`create_page`、`update_page`、`query_collection`、`trash_page`；正文语法指南是资源 `sili://docs/syntax`。agent 的修改在历史里标为「AI · token 名」，不会和网页编辑合并。设计见 `docs/specs/2026-11-28-mcp.md`。

@@ -90,6 +90,8 @@ export const revision = sqliteTable('revision', {
   parentRevId: text('parent_rev_id'),
   userId: text('user_id').notNull(),
   comment: text().notNull().default(''),
+  /** Who wrote it: `web` for the editor, `agent:<token name>` for MCP. Only same-source edits coalesce. */
+  source: text().notNull().default('web'),
   createdAt: integer('created_at').notNull(),
   // Last write inside the coalescing window; equals createdAt for a revision written once.
   updatedAt: integer('updated_at').notNull(),
@@ -156,6 +158,8 @@ export const apiToken = sqliteTable('api_token', {
   id: text().primaryKey(),
   name: text().notNull(),
   tokenHash: text('token_hash').notNull(),
+  /** `cms`: read-only published content for websites. `agent`: full read/write through MCP. */
+  scope: text({ enum: ['cms', 'agent'] }).notNull().default('cms'),
   createdAt: integer('created_at').notNull(),
   lastUsedAt: integer('last_used_at'),
 }, t => [uniqueIndex('api_token_hash_unique').on(t.tokenHash)])

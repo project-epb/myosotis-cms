@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import { desc, eq } from 'drizzle-orm'
+import { desc, eq, asc } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { getDb, type DB } from './db'
 import * as t from './db/schema'
@@ -15,6 +15,7 @@ import { search } from './core/search'
 import { cmsCollection, cmsPage } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
+import { handleMcp } from './mcp'
 
 interface Env {
   DB: D1Database
@@ -48,18 +49,33 @@ async function tokenHash(token: string) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
+async function findToken(db: DB, token: string, ctx: { waitUntil(p: Promise<unknown>): void }) {
+  const [row] = await db.select().from(t.apiToken).where(eq(t.apiToken.tokenHash, await tokenHash(token)))
+  if (row) ctx.waitUntil(db.update(t.apiToken).set({ lastUsedAt: Date.now() }).where(eq(t.apiToken.id, row.id)))
+  return row ?? null
+}
+
 const cms = new Hono<{ Bindings: Env, Variables: Vars }>()
 cms.use('*', async (c, next) => {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
   if (!token) return c.json({ error: 'Missing token' }, 401)
-  const [row] = await c.var.db.select().from(t.apiToken).where(eq(t.apiToken.tokenHash, await tokenHash(token)))
-  if (!row) return c.json({ error: 'Invalid token' }, 401)
-  c.executionCtx.waitUntil(c.var.db.update(t.apiToken).set({ lastUsedAt: Date.now() }).where(eq(t.apiToken.id, row.id)))
+  // Both scopes may read the CMS; agent tokens are a superset.
+  if (!await findToken(c.var.db, token, c.executionCtx)) return c.json({ error: 'Invalid token' }, 401)
   await next()
 })
 cms.get('/pages/:id', async c => c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin)))
 cms.get('/collections/:id', async c => c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin)))
 app.route('/api/cms', cms)
+
+// ---- MCP (agent tokens) ----
+app.all('/mcp', async c => {
+  const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
+  const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
+  if (!row || row.scope !== 'agent') return c.json({ error: 'An agent-scoped API token is required' }, 401)
+  // Agents act as the single owner; `source` keeps their revisions apart from the owner's own edits.
+  const [owner] = await c.var.db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
+  return handleMcp(c.req.raw, { db: c.var.db, userId: owner.id, source: `agent:${row.name}`, origin: new URL(c.req.url).origin })
+})
 
 // ---- admin (session) ----
 
@@ -155,13 +171,13 @@ api.post('/orphans/delete', async c => {
   return c.json({ deleted: await deleteOrphans(c.var.db, c.env.FILES, ids) })
 })
 
-api.get('/tokens', async c => c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt }).from(t.apiToken).orderBy(desc(t.apiToken.createdAt))))
+api.get('/tokens', async c => c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, scope: t.apiToken.scope, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt }).from(t.apiToken).orderBy(desc(t.apiToken.createdAt))))
 api.post('/tokens', async c => {
-  const { name } = await c.req.json<{ name: string }>()
+  const { name, scope } = await c.req.json<{ name: string, scope?: 'cms' | 'agent' }>()
   const raw = new Uint8Array(32)
   crypto.getRandomValues(raw)
   const token = 'sili_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
-  await c.var.db.insert(t.apiToken).values({ id: ulid(), name: name || '未命名', tokenHash: await tokenHash(token), createdAt: Date.now() })
+  await c.var.db.insert(t.apiToken).values({ id: ulid(), name: name || '未命名', scope: scope === 'agent' ? 'agent' : 'cms', tokenHash: await tokenHash(token), createdAt: Date.now() })
   return c.json({ token })
 })
 api.delete('/tokens/:id', async c => {
