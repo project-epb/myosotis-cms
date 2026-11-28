@@ -2,12 +2,16 @@
 
 这些地方在设定集规模下都没问题，数据量上去之后统一处理。
 
+D1 按读取的行数计费，全表扫描就是直接的成本，所以优先处理会扫全表的地方。一个查询读了多少行，可以看 D1 返回结果里的 `meta.rows_read`。
+
 ## 服务端
 
 - **嵌入视图定位**：`findViewCollection` 会逐个加载所有集合的 `views` 槽来找 view id。应该维护一张 `view_id → collection_id` 派生表，在 materialize 时写入。
 - **整表扫描**：`movePage`（防环检查、找相邻页面）和 `deletePage`（收集子树）都会读出整个 `page` 表。应该改成递归 CTE，只查祖先链或子树，相邻页面按 id 直接查。
 - **成员重新物化**：改集合属性定义后，`rematerializeMembers` 会对每个成员串行调用 `materialize`，导入时也一样。应该批量读取 slot，再用 `db.batch` 一起写。
 - **集合查询不分页**：`collectionRows` 会读出全部成员和全部 `prop_value`，筛选和排序在 JS 里做（`applyView`）。CMS 的集合接口也不分页。应该把筛选和排序下推成 SQL，CMS 加分页参数。
+
+- **短关键词搜索**：全文搜索用的是 trigram 索引，3 个字及以上的 `LIKE` 能走索引；1 到 2 个字会扫描整个 `page_fts` 表。可以在 1 到 2 个字时只搜标题，或者限制扫描范围。
 
 ## 前端
 
