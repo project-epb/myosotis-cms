@@ -5,10 +5,10 @@ import * as schema from './db/schema'
 
 export function createAuth(db: DB, secret: string) {
   return betterAuth({
-    database: drizzleAdapter(db, { provider: 'sqlite', schema: { user: schema.user, account: schema.account, session: schema.session, verification: schema.verification } }),
+    database: drizzleAdapter(db, { provider: 'sqlite', schema: { user: schema.user, account: schema.account, session: schema.session, verification: schema.verification, rateLimit: schema.rateLimit } }),
     // No baseURL: better-auth derives the origin from each request, so any dev port works.
     secret,
-    // Sign-up stays closed; the single admin account is created by scripts/create-admin.ts.
+    // Sign-up stays closed; the admin account is created or taken over by scripts/reset-admin.ts.
     emailAndPassword: { enabled: true, disableSignUp: true },
     advanced: {
       // Without baseURL, better-auth would fall back to NODE_ENV (undefined in workerd) and ship
@@ -16,7 +16,12 @@ export function createAuth(db: DB, secret: string) {
       useSecureCookies: !import.meta.env.DEV,
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
     },
-    rateLimit: { enabled: !import.meta.env.DEV },
+    rateLimit: {
+      enabled: !import.meta.env.DEV,
+      storage: 'database',
+      // The default sign-in rule (3 per 10 s) still allows ~26k guesses a day.
+      customRules: { '/sign-in/email': { window: 600, max: 10 } },
+    },
     session: { expiresIn: 60 * 60 * 24 * 30 },
     // The missing-baseURL warning is expected (see above) and fires on every request.
     logger: { level: 'error' },

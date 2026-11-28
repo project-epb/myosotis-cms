@@ -21,16 +21,24 @@ export async function uploadFile(db: DB, bucket: R2Bucket, data: ArrayBuffer, na
   return row
 }
 
+// Types a browser may show in place; everything else downloads.
+const INLINE_MIME = /^(image|video|audio)\//
+
 export async function serveFile(db: DB, bucket: R2Bucket, id: string): Promise<Response> {
   const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
   if (!row) return new Response('Not found', { status: 404 })
   const obj = await bucket.get(row.r2Key)
   if (!obj) return new Response('Not found', { status: 404 })
+  const inline = INLINE_MIME.test(row.mime)
   return new Response(obj.body, {
     headers: {
       'content-type': row.mime,
       'cache-control': 'public, max-age=31536000, immutable',
-      'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+      // Files are served from the admin origin. An uploaded SVG or HTML opened directly would otherwise
+      // run script with the admin session; sandbox gives the document an opaque origin, no scripts.
+      'content-security-policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'; sandbox",
+      'x-content-type-options': 'nosniff',
     },
   })
 }

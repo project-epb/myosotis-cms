@@ -10,7 +10,7 @@
 bun install
 # .dev.vars 需要 BETTER_AUTH_SECRET；DEV_IMPORT=1 打开开发用导入接口
 wrangler d1 migrations apply sili-cms-db --local
-ADMIN_PASSWORD=… bunx tsx scripts/create-admin.ts <email> <name>   # 注册是关闭的，管理员只能这样创建
+ADMIN_PASSWORD=… bunx tsx scripts/reset-admin.ts <email> <name>    # 注册是关闭的；接管第一个用户（没有就创建），忘记密码也用它
 bun run dev                                                          # http://localhost:5188
 ```
 

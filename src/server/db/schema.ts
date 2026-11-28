@@ -51,6 +51,15 @@ export const verification = sqliteTable('verification', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull().default(now),
 }, t => [index('verification_identifier_idx').on(t.identifier)])
 
+// better-auth rate limiting. Kept in D1 because Worker isolates do not share memory, so the default
+// in-memory counter would let a brute-forcer spread attempts across isolates.
+export const rateLimit = sqliteTable('rate_limit', {
+  id: text().primaryKey(),
+  key: text().notNull().unique(),
+  count: integer().notNull(),
+  lastRequest: integer('last_request').notNull(),
+})
+
 // ---- content (MediaWiki MCR style) ----
 
 export const page = sqliteTable('page', {

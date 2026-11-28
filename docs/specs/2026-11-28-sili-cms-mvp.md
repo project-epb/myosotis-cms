@@ -102,7 +102,7 @@
 
 ### 鉴权与 CMS
 
-27. 用 better-auth 管理账号和会话。第一版只有一个管理员账号，关闭注册，账号由命令行脚本创建。revision 记录 `user_id`。
+27. 用 better-auth 管理账号和会话。第一版只有一个管理员账号，线上永远关闭注册。管理员账号由命令行脚本接管：脚本找到最早创建的那个用户，覆盖它的邮箱、名字和密码，并清掉它的其他登录方式和会话；还没有用户时就新建一个。忘记密码时也用同一个脚本。登录限流的计数存在 D1，因为 Worker 各个实例之间不共享内存。revision 记录 `user_id`。
     Why：用户选择自管账号，为以后扩展留余地。
     Rejected：Cloudflare Access + service binding。
 28. CMS 是公开的只读 HTTP API，用 API token 鉴权，token 独立于用户账号。API 只返回 `published` 的页面和集合成员，不输出 `internal` 属性。正文以 markdown 和渲染后的 HTML 两种形式输出；HTML 里指向已发布页面的链接写成 `sili:page/<id>`，由网站自己映射成路由，指向未发布页面的链接不带标题，提供页面、集合成员列表（支持筛选和排序）、渲染结果、反向 relation 等内容。

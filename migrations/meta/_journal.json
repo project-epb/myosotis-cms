@@ -15,6 +15,20 @@
       "when": 1795814460696,
       "tag": "0001_tiny_apocalypse",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795851193875,
+      "tag": "0002_classy_arclight",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795851293138,
+      "tag": "0003_page_fts",
+      "breakpoints": true
     }
   ]
 }
