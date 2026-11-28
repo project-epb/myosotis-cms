@@ -50,8 +50,8 @@ export function HistoryPage() {
         <Link to={`/p/${id}`} className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} /> {page?.page.title || '未命名'}</Link>
         <span className="text-[13px] text-ink-soft">· 历史版本</span>
       </div>
-      <div className="flex gap-8 max-w-6xl mx-auto px-10 pt-8 pb-24">
-        <ul className="w-64 shrink-0 space-y-0.5">
+      <div className="flex max-md:flex-col gap-4 md:gap-8 max-w-6xl mx-auto px-4 sm:px-10 pt-4 sm:pt-8 pb-24">
+        <ul className="md:w-64 shrink-0 space-y-0.5 max-md:max-h-[35dvh] max-md:overflow-y-auto max-md:border-b max-md:border-line max-md:pb-2">
           {revs?.map((r, i) => (
             <li key={r.id}>
               <button onClick={() => setSelected(r.id)} className={cx('w-full text-left rounded-md px-3 py-2', selected === r.id ? 'bg-accent-soft' : 'hover:bg-sunken')}>

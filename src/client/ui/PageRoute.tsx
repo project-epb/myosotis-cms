@@ -10,9 +10,9 @@ export function PageRoute() {
 
 function PageInner({ id }: { id: string }) {
   const draft = usePageDraft(id)
-  if (draft.notFound) return <div className="max-w-3xl mx-auto px-10 pt-24 text-muted">页面不存在，或已被删除。</div>
-  if (!draft.data) return <div className="max-w-3xl mx-auto px-10 pt-24 text-muted text-sm">加载中…</div>
-  if (draft.data.page.deletedAt) return <div className="max-w-3xl mx-auto px-10 pt-24 text-muted">这个页面已被删除。</div>
+  if (draft.notFound) return <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 text-muted">页面不存在，或已被删除。</div>
+  if (!draft.data) return <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 text-muted text-sm">加载中…</div>
+  if (draft.data.page.deletedAt) return <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 text-muted">这个页面已被删除。</div>
   return draft.data.page.kind === 'collection' ? <CollectionPage draft={draft} /> : <DocPage draft={draft} />
 }
 

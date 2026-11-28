@@ -1,17 +1,25 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { NavLink, Outlet, useNavigate, useParams } from 'react-router'
-import { ChevronRight, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus } from 'lucide-react'
+import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
+import { ChevronRight, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { refreshTree, setLocalPosition, useTree, useTreeLoaded } from '../store'
 import { draggedId, endDrag, neighbours, startDrag } from './dnd'
-import { IconButton, cx } from './primitives'
+import { IconButton, cx, useMediaQuery } from './primitives'
 import { PagePicker } from './PagePicker'
 
 export function Layout() {
   const loaded = useTreeLoaded()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar') === 'closed')
   const [search, setSearch] = useState(false)
+  // Phones get an overlay drawer instead of the docked sidebar; it closes on every navigation.
+  const mobile = useMediaQuery('(max-width: 767px)')
+  const [drawer, setDrawer] = useState(false)
+  const location = useLocation()
   const navigate = useNavigate()
+  useEffect(() => { setDrawer(false) }, [location.pathname])
+  const hidden = mobile ? !drawer : collapsed
+  const hide = () => mobile ? setDrawer(false) : setCollapsed(true)
+  const show = () => mobile ? setDrawer(true) : setCollapsed(false)
 
   useEffect(() => { refreshTree().catch(() => {}) }, [])
   useEffect(() => { localStorage.setItem('sidebar', collapsed ? 'closed' : 'open') }, [collapsed])
@@ -26,11 +34,15 @@ export function Layout() {
 
   return (
     <div className="flex h-full">
-      <aside className={cx('shrink-0 border-r border-line bg-sunken/60 flex flex-col transition-[width] duration-200 overflow-hidden', collapsed ? 'w-0 border-r-0' : 'w-64')}>
+      {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25" onClick={() => setDrawer(false)} />}
+      <aside className={cx('shrink-0 border-r border-line flex flex-col overflow-hidden',
+        mobile
+          ? cx('fixed inset-y-0 left-0 z-50 w-[82vw] max-w-80 bg-paper shadow-2xl transition-transform duration-200', !drawer && '-translate-x-full')
+          : cx('bg-sunken/60 transition-[width] duration-200', collapsed ? 'w-0 border-r-0' : 'w-64'))}>
         <div className="h-12 flex items-center gap-1 px-3 shrink-0">
           <NavLink to="/" className="font-serif text-[15px] font-semibold tracking-wide text-ink mr-auto pl-1">sili</NavLink>
           <IconButton title="搜索 (⌘K)" onClick={() => setSearch(true)}><Search size={15} /></IconButton>
-          <IconButton title="收起侧边栏 (⌘\)" onClick={() => setCollapsed(true)}><PanelLeftClose size={15} /></IconButton>
+          <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>
         </div>
         <nav className="flex-1 overflow-y-auto scroll-thin px-2 pb-4">
           {loaded ? <Tree /> : <div className="px-2 text-sm text-muted">加载中…</div>}
@@ -43,9 +55,9 @@ export function Layout() {
         </div>
       </aside>
       <main className="flex-1 min-w-0 overflow-y-auto scroll-thin relative">
-        {collapsed && (
-          <IconButton className="fixed top-3 left-3 z-30 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={() => setCollapsed(false)}>
-            <PanelLeftOpen size={15} />
+        {hidden && (
+          <IconButton className="fixed top-2.5 left-2.5 z-30 size-8 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={show}>
+            {mobile ? <Menu size={17} /> : <PanelLeftOpen size={15} />}
           </IconButton>
         )}
         <Outlet />
@@ -143,6 +155,8 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
   const open = openSet.has(node.id)
   const navigate = useNavigate()
   const rowRef = useRef<HTMLDivElement>(null)
+  // HTML5 drag needs a mouse; on touch a long press would start a drag instead of scrolling.
+  const coarse = useMediaQuery('(pointer: coarse)')
   const active = activeId === node.id
   // Collection members are reached through the collection's views; listing hundreds of rows here is noise.
   const showKids = node.kind !== 'collection'
@@ -176,12 +190,12 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
     <li>
       <div
         ref={rowRef}
-        draggable
+        draggable={!coarse}
         onDragStart={e => startDrag(e, DRAG_KIND, node.id, rowRef.current)}
         onDragEnd={() => { endDrag(); setOver(null) }}
         onDragOver={onDragOver}
         onDrop={e => { e.preventDefault(); if (zone) void drop(node, zone) }}
-        className={cx('group relative flex items-center h-7 rounded-md pr-1 cursor-pointer text-[13.5px]',
+        className={cx('group relative flex items-center h-7 pointer-coarse:h-9 rounded-md pr-1 cursor-pointer text-[13.5px]',
           active ? 'bg-accent-soft text-ink' : 'text-ink-soft hover:bg-sunken',
           zone === 'inside' && 'ring-1 ring-accent bg-accent-soft/60')}
         style={{ paddingLeft: 4 + depth * 14 }}
@@ -198,8 +212,8 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
         </button>
         {node.kind === 'collection' ? <Table2 size={14} className="shrink-0 text-muted mr-1.5" /> : <FileText size={14} className="shrink-0 text-muted mr-1.5" />}
         <span className={cx('truncate flex-1', !node.title && 'text-muted')}>{node.title || '未命名'}</span>
-        {node.kind === 'collection' && kids.length > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden">{kids.length}</span>}
-        {showKids && <IconButton className="opacity-0 group-hover:opacity-100 size-5" title="新建子页面" onClick={addChild}><Plus size={13} /></IconButton>}
+        {node.kind === 'collection' && kids.length > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{kids.length}</span>}
+        {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" onClick={addChild}><Plus size={13} /></IconButton>}
       </div>
       {hasKids && open && <ul>{kids.map(k => <TreeItem key={k.id} node={k} depth={depth + 1} />)}</ul>}
     </li>

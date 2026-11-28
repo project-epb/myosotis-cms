@@ -15,7 +15,7 @@ export function PropertyPanel({ draft, collection }: { draft: Draft, collection:
   const defs = showEmpty ? all : all.filter(d => !initiallyEmpty.has(d.id))
   const hidden = all.length - defs.length
   return (
-    <div className="mb-10 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5 text-[14px] border-y border-line py-3">
+    <div className="mb-10 grid grid-cols-[6.5rem_1fr] sm:grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5 text-[14px] border-y border-line py-3">
       {defs.map(def => (
         <div key={def.id} className="contents">
           <div className="flex items-start gap-1 py-1 text-muted truncate" title={`${def.name} · ${PROP_TYPE_LABEL[def.type]}${def.internal ? ' · 内部' : ''}`}>

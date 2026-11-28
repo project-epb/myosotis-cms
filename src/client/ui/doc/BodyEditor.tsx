@@ -5,7 +5,7 @@ import { useTree } from '../../store'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
 import { ViewPicker } from '../collection/ViewPicker'
-import { Button, cx } from '../primitives'
+import { Button, cx, useMediaQuery } from '../primitives'
 
 export type BodyMode = 'write' | 'read' | 'split'
 
@@ -20,6 +20,8 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
   const [viewPicker, setViewPicker] = useState(false)
   const [uploading, setUploading] = useState(0)
   const ta = useRef<HTMLTextAreaElement>(null)
+  // Side-by-side needs width; on narrow screens split falls back to plain writing.
+  const narrow = useMediaQuery('(max-width: 1023px)')
   const fileInput = useRef<HTMLInputElement>(null)
   useTree()
 
@@ -94,18 +96,18 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
 
   return (
     <div>
-      <div className="flex items-center gap-1 mb-3 -ml-2 text-muted">
+      <div className={cx('flex flex-wrap items-center gap-1 mb-3 -ml-2 text-muted', mode !== 'read' && 'sticky top-12 z-10 py-1 bg-paper/90 backdrop-blur')}>
         <div className="inline-flex rounded-md bg-sunken p-0.5 mr-2">
-          {(['read', 'write', 'split'] as BodyMode[]).map(m => (
+          {(narrow ? ['read', 'write'] as BodyMode[] : ['read', 'write', 'split'] as BodyMode[]).map(m => (
             <button key={m} onClick={() => setMode(m)} className={cx('h-6 px-2.5 rounded text-xs', mode === m ? 'bg-surface text-ink shadow-sm' : 'hover:text-ink')}>
               {{ read: '阅读', write: '写作', split: '对照' }[m]}
             </button>
           ))}
         </div>
         {mode !== 'read' && <>
-          <Button size="sm" onClick={() => setPicker('mention')} title="插入页面链接（也可以输入 [[）"><AtSign size={14} /> 链接</Button>
-          <Button size="sm" onClick={() => fileInput.current?.click()}><ImagePlus size={14} /> 图片</Button>
-          <Button size="sm" onClick={() => setViewPicker(true)}><LayoutGrid size={14} /> 嵌入视图</Button>
+          <Button size="sm" onClick={() => setPicker('mention')} title="插入页面链接（也可以输入 [[）"><AtSign size={14} /><span className="max-sm:hidden">链接</span></Button>
+          <Button size="sm" onClick={() => fileInput.current?.click()}><ImagePlus size={14} /><span className="max-sm:hidden">图片</span></Button>
+          <Button size="sm" onClick={() => setViewPicker(true)}><LayoutGrid size={14} /><span className="max-sm:hidden">嵌入视图</span></Button>
           {uploading > 0 && <span className="text-xs">上传中…</span>}
         </>}
         <input ref={fileInput} type="file" multiple hidden onChange={e => { void uploadAndInsert([...(e.target.files ?? [])]); e.target.value = '' }} />
@@ -114,8 +116,8 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
       {mode === 'read' && (value.trim()
         ? <div onDoubleClick={() => setMode('write')}><Markdown md={value} /></div>
         : <button onClick={() => setMode('write')} className="text-muted/70 font-serif text-[1.0625rem]">空白页面，点击开始写作</button>)}
-      {mode === 'write' && textarea}
-      {mode === 'split' && (
+      {(mode === 'write' || (mode === 'split' && narrow)) && textarea}
+      {mode === 'split' && !narrow && (
         <div className="grid grid-cols-2 gap-8">
           <div className="border-r border-line pr-8">{textarea}</div>
           <div><Markdown md={value} /></div>

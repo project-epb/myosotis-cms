@@ -6,7 +6,7 @@ export function HomePage() {
   const tree = useTree()
   const roots = tree.filter(n => !n.parentId)
   return (
-    <div className="max-w-3xl mx-auto px-10 pt-24 pb-20">
+    <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 pb-20">
       <h1 className="font-serif text-3xl font-semibold tracking-wide mb-2">sili</h1>
       <p className="text-muted mb-12">按 <kbd className="px-1.5 py-0.5 rounded bg-sunken text-xs">⌘K</kbd> 搜索页面。</p>
       <div className="grid grid-cols-2 gap-3">

@@ -65,7 +65,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     <div className="min-h-full">
       <TopBar draft={draft} />
       <ConflictBanner draft={draft} />
-      <div className="max-w-[min(100%,90rem)] mx-auto px-10 pt-14 pb-32">
+      <div className="max-w-[min(100%,90rem)] mx-auto px-5 sm:px-10 pt-6 sm:pt-14 pb-32">
         <div className="max-w-3xl">
           <TitleInput draft={draft} placeholder="未命名集合" />
           <div className="mt-2 mb-4 flex items-center gap-3">
@@ -75,7 +75,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
           {showDesc && <div className="mb-8"><BodyEditor value={draft.draft.main ?? ''} onChange={v => draft.update('main', v)} onSave={() => void draft.save()} emptyHint="集合描述…" /></div>}
         </div>
 
-        <div className="flex items-center gap-1 border-b border-line mb-1">
+        <div className="flex flex-wrap items-center gap-1 border-b border-line mb-1">
           {views.map(v => (
             <div key={v.id} className={cx('group flex items-center h-9 px-2 -mb-px border-b-2 text-[13.5px] cursor-pointer', v.id === view?.id ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink')}
               onClick={() => setViewId(v.id)}>
@@ -83,12 +83,12 @@ export function CollectionPage({ draft }: { draft: Draft }) {
               {v.id === view?.id
                 ? <input value={v.name} onChange={e => updateView({ ...v, name: e.target.value })} className="bg-transparent outline-none w-[6em]" />
                 : v.name}
-              {views.length > 1 && v.id === view?.id && <button onClick={e => { e.stopPropagation(); removeView(v.id) }} className="ml-1 text-muted hover:text-danger opacity-0 group-hover:opacity-100"><X size={12} /></button>}
+              {views.length > 1 && v.id === view?.id && <button onClick={e => { e.stopPropagation(); removeView(v.id) }} className="ml-1 text-muted hover:text-danger opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100"><X size={12} /></button>}
             </div>
           ))}
           <Button size="sm" className="ml-1" onClick={() => addView('table')} title="新建表格视图"><Plus size={13} /><Table2 size={13} /></Button>
           <Button size="sm" onClick={() => addView('gallery')} title="新建画廊视图"><Plus size={13} /><LayoutGrid size={13} /></Button>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex flex-wrap items-center gap-1 max-sm:w-full max-sm:justify-end max-sm:py-1">
             {view && <ViewToolbar view={view} schema={schema} onChange={updateView} />}
             <Button size="sm" onClick={() => setSchemaOpen(true)}><Settings2 size={14} /> 属性</Button>
             <Button size="sm" variant="solid" onClick={() => void addRow()}><Plus size={14} /> 新建</Button>

@@ -14,7 +14,7 @@ export function DocPage({ draft }: { draft: Draft }) {
     <div className="min-h-full">
       <TopBar draft={draft} />
       <ConflictBanner draft={draft} />
-      <article className="max-w-3xl mx-auto px-10 pt-14 pb-32">
+      <article className="max-w-3xl mx-auto px-5 sm:px-10 pt-6 sm:pt-14 pb-32">
         <TitleInput draft={draft} />
         <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
         {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}

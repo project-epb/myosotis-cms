@@ -2,7 +2,12 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      // iOS Safari zooms into any focused input under 16px. maximum-scale stops that there while
+      // pinch zoom keeps working; elsewhere it would block pinch zoom, so it is iOS-only.
+      if (/iPhone|iPad|iPod/.test(navigator.userAgent)) document.querySelector('meta[name=viewport]').content += ', maximum-scale=1'
+    </script>
     <title>sili-cms</title>
   </head>
   <body>

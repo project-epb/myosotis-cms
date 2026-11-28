@@ -7,7 +7,7 @@ interface Token { id: string, name: string, createdAt: number, lastUsedAt: numbe
 
 export function SettingsPage() {
   return (
-    <div className="max-w-3xl mx-auto px-10 pt-16 pb-24 space-y-14">
+    <div className="max-w-3xl mx-auto px-5 sm:px-4 sm:px-10 pt-4 sm:pt-8 sm:pt-16 pb-24 space-y-14">
       <h1 className="font-serif text-2xl font-semibold tracking-wide">设置</h1>
       <Tokens />
       <Orphans />

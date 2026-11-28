@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ')
@@ -28,23 +28,35 @@ export function IconButton({ className, ...rest }: ButtonHTMLAttributes<HTMLButt
 export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOutside: () => void, active = true) {
   useEffect(() => {
     if (!active) return
-    const handler = (e: MouseEvent) => {
+    const handler = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onOutside()
     }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onOutside() }
-    document.addEventListener('mousedown', handler)
+    document.addEventListener('pointerdown', handler)
     document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('mousedown', handler); document.removeEventListener('keydown', key) }
+    return () => { document.removeEventListener('pointerdown', handler); document.removeEventListener('keydown', key) }
   }, [ref, onOutside, active])
 }
 
-/** Anchored popover: renders below its trigger, closes on outside click / Escape. */
+export function useMediaQuery(query: string) {
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const on = () => setMatch(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [query])
+  return match
+}
+
+/** Anchored popover below its trigger; on phones it becomes a bottom sheet so it never runs off-screen. */
 export function Popover({ open, onClose, children, className, align = 'left' }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right' }) {
   const ref = useRef<HTMLDivElement>(null)
   useClickOutside(ref, onClose, open)
   if (!open) return null
   return (
-    <div ref={ref} className={cx('absolute top-full mt-1 z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1', align === 'right' ? 'right-0' : 'left-0', className)}>
+    <div ref={ref} className={cx('absolute top-full mt-1 z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1', align === 'right' ? 'right-0' : 'left-0', className,
+      'max-sm:fixed max-sm:inset-x-2 max-sm:top-auto max-sm:bottom-2 max-sm:w-auto max-sm:min-w-0 max-sm:max-h-[70dvh] max-sm:overflow-y-auto max-sm:rounded-xl max-sm:shadow-2xl max-sm:p-2')}>
       {children}
     </div>
   )

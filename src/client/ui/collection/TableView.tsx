@@ -77,7 +77,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
                     <span draggable title="拖动排序"
                       onDragStart={e => startDrag(e, DRAG_KIND, r.id, e.currentTarget.closest('tr'))}
                       onDragEnd={() => { endDrag(); setOver(null) }}
-                      className="-ml-2 shrink-0 cursor-grab text-muted opacity-0 group-hover:opacity-100 active:cursor-grabbing">
+                      className="-ml-2 shrink-0 cursor-grab text-muted opacity-0 group-hover:opacity-100 pointer-coarse:hidden active:cursor-grabbing">
                       <GripVertical size={14} />
                     </span>
                   )}
@@ -142,7 +142,7 @@ function Cell({ def, row, collectionId, onSaved }: { def: PropertyDef, row: View
         <PropValueView def={def} value={value} compact />
       </div>
       {editing && (
-        <div className="absolute left-0 top-0 z-30 min-w-64 w-max max-w-96 rounded-lg border border-line bg-surface shadow-lg p-2"
+        <div className="absolute left-0 top-0 z-30 min-w-64 w-max max-w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface shadow-lg p-2"
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && def.type !== 'text') close() }}>
           <PropEditor def={def} value={local} collectionId={collectionId} onChange={setLocal} />
         </div>

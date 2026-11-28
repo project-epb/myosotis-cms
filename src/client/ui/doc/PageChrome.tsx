@@ -29,10 +29,10 @@ export function TopBar({ draft }: { draft: Draft }) {
   }
 
   return (
-    <div className="sticky top-0 z-20 h-12 flex items-center gap-2 px-4 pl-12 bg-paper/85 backdrop-blur border-b border-transparent">
+    <div className="sticky top-0 z-20 h-12 flex items-center gap-2 px-2 sm:px-4 pl-12 bg-paper/85 backdrop-blur border-b border-transparent">
       <div className="flex items-center gap-1 text-[13px] text-muted min-w-0">
         {crumbs.map(c => (
-          <span key={c.id} className="flex items-center gap-1 min-w-0">
+          <span key={c.id} className="hidden sm:flex items-center gap-1 min-w-0">
             <Link to={`/p/${c.id}`} className="truncate max-w-40 hover:text-ink">{c.title || '未命名'}</Link>
             <span className="text-line-strong">/</span>
           </span>
@@ -41,8 +41,8 @@ export function TopBar({ draft }: { draft: Draft }) {
       </div>
       <div className="ml-auto flex items-center gap-1">
         <SaveIndicator draft={draft} />
-        <Button size="sm" variant="ghost" onClick={() => void draft.save()} disabled={draft.status === 'saving'} title="立即保存 (⌘S)">保存</Button>
-        <Link to={`/p/${page.id}/history`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[13px] text-ink-soft hover:bg-sunken"><History size={14} /> 历史</Link>
+        <Button size="sm" variant="ghost" onClick={() => void draft.save()} disabled={draft.status === 'saving'} title="立即保存 (⌘S)" className="max-sm:hidden">保存</Button>
+        <Link to={`/p/${page.id}/history`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[13px] text-ink-soft hover:bg-sunken" title="历史"><History size={14} /><span className="hidden sm:inline">历史</span></Link>
         <div className="relative">
           <Button size="sm" onClick={() => setMenu(true)}><MoreHorizontal size={15} /></Button>
           <Popover open={menu} onClose={() => setMenu(false)} align="right">
@@ -73,7 +73,9 @@ function SaveIndicator({ draft }: { draft: Draft }) {
     conflict: { icon: <AlertTriangle size={13} />, text: '有冲突', cls: 'text-danger' },
     error: { icon: <AlertTriangle size={13} />, text: draft.error || '保存失败', cls: 'text-danger' },
   }[draft.status]
-  return <span className={cx('inline-flex items-center gap-1.5 text-xs mr-1', map.cls)} title={draft.error}>{map.icon}{map.text}</span>
+  // On phones the quiet states show only their icon; anything needing attention keeps its text.
+  const quiet = draft.status === 'saved' || draft.status === 'loading' || draft.status === 'saving' || draft.status === 'dirty'
+  return <span className={cx('inline-flex items-center gap-1.5 text-xs mr-1 shrink-0', map.cls)} title={draft.error || map.text}>{map.icon}<span className={cx(quiet && 'hidden sm:inline')}>{map.text}</span></span>
 }
 
 export function ConflictBanner({ draft }: { draft: Draft }) {
@@ -105,7 +107,7 @@ export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?:
         setLocalTitle(draft.data!.page.id, v)
       }}
       ref={el => { if (el) { el.style.height = '0'; el.style.height = el.scrollHeight + 'px' } }}
-      className="w-full resize-none overflow-hidden bg-transparent outline-none font-serif text-[2.1rem] leading-tight font-semibold tracking-wide placeholder:text-muted/50"
+      className="w-full resize-none overflow-hidden bg-transparent outline-none font-serif text-[1.7rem] sm:text-[2.1rem] leading-tight font-semibold tracking-wide placeholder:text-muted/50"
     />
   )
 }
@@ -117,7 +119,7 @@ export function PublishRow({ draft }: { draft: Draft }) {
   const slug = (props[SYS.slug] as string) ?? ''
   const set = (patch: Props) => draft.update('props', { ...props, ...patch })
   return (
-    <div className="flex items-center gap-3 text-[13px] text-muted">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
       <button onClick={() => set({ [SYS.published]: !published })}
         className={cx('inline-flex items-center gap-1 h-6 px-2 rounded-full border', published ? 'border-accent/40 text-accent bg-accent-soft' : 'border-line hover:bg-sunken')}>
         {published ? <Globe size={12} /> : <Lock size={12} />}{published ? '已发布' : '未发布'}

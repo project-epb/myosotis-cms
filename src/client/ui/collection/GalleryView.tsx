@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import type { ViewRow } from '../../api'
 import { COVER_FROM_BODY, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
 import { PropValueView } from '../props/PropEditor'
-import { cx } from '../primitives'
+import { cx, useMediaQuery } from '../primitives'
 import { draggedId, endDrag, startDrag } from '../dnd'
 
 const DRAG_KIND = 'row'
@@ -14,15 +14,17 @@ export function GalleryView({ rows, schema, view, onMove }: {
   onMove?: (id: string, target: string, side: 'before' | 'after') => void
 }) {
   const navigate = useNavigate()
+  // Touch browsers turn a long press into a native drag; keep long press for scrolling and context.
+  const coarse = useMediaQuery('(pointer: coarse)')
   const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
   const defs = view.columns.map(id => schema.properties.find(p => p.id === id)).filter((d): d is PropertyDef => !!d && d.type !== 'files').slice(0, 3)
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-4 pt-3">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 sm:gap-4 pt-3">
       {rows.map(r => {
         const cover = view.cover === COVER_FROM_BODY ? r.coverFile : view.cover ? (r.props[view.cover] as string[] | undefined)?.[0] : undefined
         return (
           <button key={r.id} onClick={() => navigate(`/p/${r.id}`)}
-            draggable={!!onMove}
+            draggable={!!onMove && !coarse}
             onDragStart={e => startDrag(e, DRAG_KIND, r.id)}
             onDragEnd={() => { endDrag(); setOver(null) }}
             onDragOver={onMove && (e => {

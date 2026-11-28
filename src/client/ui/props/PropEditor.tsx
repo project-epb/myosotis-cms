@@ -236,7 +236,7 @@ function FilesEditor({ value, onChange }: { value: string[], onChange: (v: strin
         <span key={id} className="relative group">
           <a href={`/files/${id}`} target="_blank" rel="noopener"><img src={`/files/${id}`} className="size-16 rounded-md object-cover bg-sunken border border-line" alt="" /></a>
           <button onClick={() => onChange(value.filter(v => v !== id))}
-            className="absolute -top-1.5 -right-1.5 size-5 rounded-full bg-surface border border-line text-muted hover:text-danger hidden group-hover:inline-flex items-center justify-center"><X size={11} /></button>
+            className="absolute -top-1.5 -right-1.5 size-5 rounded-full bg-surface border border-line text-muted hover:text-danger hidden group-hover:inline-flex pointer-coarse:inline-flex items-center justify-center"><X size={11} /></button>
         </span>
       ))}
       <button onClick={() => input.current?.click()} disabled={busy}
