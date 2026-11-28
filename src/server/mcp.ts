@@ -5,10 +5,11 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DB } from './db'
 import * as t from './db/schema'
-import { HttpError, createPage, deletePage, getCollectionSchema, loadPage, pageTitles, parentCollection, savePage } from './core/pages'
+import { HttpError, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
+import { ulid } from 'ulid'
 import { collectionRows } from './core/collections'
 import { search } from './core/search'
-import { SYS, slugsOf, type CollectionSchema, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, slugsOf, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
@@ -51,7 +52,10 @@ function readable(def: PropertyDef, v: PropValue | undefined, titles: Map<string
   }
 }
 
-function parseValue(def: PropertyDef, input: unknown): PropValue | undefined {
+/** Collects schema additions made while parsing (new select options), saved before the page itself. */
+interface SchemaEdit { schema: CollectionSchema, changed: boolean, createOptions: boolean }
+
+function parseValue(def: PropertyDef, input: unknown, edit?: SchemaEdit): PropValue | undefined {
   if (input === null) return undefined
   const err = (msg: string) => new ToolError(`Property "${def.name}" (${def.type}): ${msg}`)
   switch (def.type) {
@@ -69,8 +73,13 @@ function parseValue(def: PropertyDef, input: unknown): PropValue | undefined {
       if (!Array.isArray(names) || names.some(n => typeof n !== 'string')) throw err(def.type === 'select' ? 'expected an option name' : 'expected an array of option names')
       const ids = (names as string[]).map(n => {
         const o = def.options?.find(o => o.name === n)
-        if (!o) throw err(`no option "${n}". Options: ${(def.options ?? []).map(o => o.name).join(', ') || '(none)'}`)
-        return o.id
+        if (o) return o.id
+        if (!edit?.createOptions) throw err(`no option "${n}". Options: ${(def.options ?? []).map(o => o.name).join(', ') || '(none)'}. Pass create_missing_options: true to add it.`)
+        // Same id and colour scheme as options created in the editor.
+        const created = { id: 'o_' + ulid().toLowerCase(), name: n, color: OPTION_COLORS[(def.options?.length ?? 0) % OPTION_COLORS.length] }
+        def.options = [...(def.options ?? []), created]
+        edit.changed = true
+        return created.id
       })
       return def.type === 'select' ? ids[0] : ids
     }
@@ -81,14 +90,14 @@ function parseValue(def: PropertyDef, input: unknown): PropValue | undefined {
   }
 }
 
-function applyProps(schema: CollectionSchema | null, current: Props, patch: Record<string, unknown> | undefined): Props {
+function applyProps(edit: SchemaEdit | null, current: Props, patch: Record<string, unknown> | undefined): Props {
   if (!patch || !Object.keys(patch).length) return current
-  if (!schema) throw new ToolError('This page is not in a collection, so it has no properties.')
+  if (!edit) throw new ToolError('This page is not in a collection, so it has no properties.')
   const next = { ...current }
   for (const [name, value] of Object.entries(patch)) {
-    const def = schema.properties.find(p => p.name === name)
-    if (!def) throw new ToolError(`No property "${name}". Properties: ${schema.properties.map(p => p.name).join(', ')}`)
-    const v = parseValue(def, value)
+    const def = edit.schema.properties.find(p => p.name === name)
+    if (!def) throw new ToolError(`No property "${name}". Properties: ${edit.schema.properties.map(p => p.name).join(', ')}. Use add_property to create one.`)
+    const v = parseValue(def, value, edit)
     if (v === undefined) delete next[def.id]
     else next[def.id] = v
   }
@@ -106,6 +115,18 @@ function applyEdits(body: string, edits: { old_text: string, new_text: string, r
     out = e.replace_all ? out.split(e.old_text).join(e.new_text) : out.replace(e.old_text, () => e.new_text)
   })
   return out
+}
+
+async function schemaEdit(db: DB, collectionId: string | null | undefined, createOptions: boolean): Promise<SchemaEdit | null> {
+  if (!collectionId) return null
+  const schema = await getCollectionSchema(db, collectionId)
+  return schema ? { schema: structuredClone(schema), changed: false, createOptions } : null
+}
+
+/** Persist schema additions on the collection as its own revision, before the member page is saved. */
+async function saveSchema(ctx: Ctx, collectionId: string, schema: CollectionSchema, comment: string) {
+  const col = await loadPage(ctx.db, collectionId)
+  await savePage(ctx.db, collectionId, { userId: ctx.userId, base: col.shas, slots: { schema }, source: ctx.source, comment })
 }
 
 async function propsOut(db: DB, schema: CollectionSchema | null, props: Props, origin: string) {
@@ -167,6 +188,7 @@ function buildServer(ctx: Ctx) {
     return {
       id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, page_id),
       published: p.page.published, slugs: slugsOf(p.slots.props ?? {}), collection: col?.id ?? null,
+      icon: (p.slots.props ?? {})[SYS.icon] ?? null, cover: (p.slots.props ?? {})[SYS.cover] ?? null,
       properties: await propsOut(db, schema, p.slots.props ?? {}, ctx.origin),
       ...(p.page.kind === 'collection' ? { property_definitions: (p.slots.schema?.properties ?? []).map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })) } : {}),
       markdown: p.slots.main ?? '',
@@ -176,14 +198,18 @@ function buildServer(ctx: Ctx) {
 
   server.registerTool('create_page', {
     description: 'Create a page under parent_id (null for top level). Under a collection, the page becomes a member and may take properties by name.',
-    inputSchema: { parent_id: z.string().nullable(), title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional() },
-  }, ({ parent_id, title, markdown, properties }) => run(async () => {
-    let schema: CollectionSchema | null = null
+    inputSchema: {
+      parent_id: z.string().nullable(), title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional(),
+      create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
+    },
+  }, ({ parent_id, title, markdown, properties, create_missing_options }) => run(async () => {
+    let edit: SchemaEdit | null = null
     if (parent_id) {
       const parent = await loadPage(db, parent_id)
-      if (parent.page.kind === 'collection') schema = parent.slots.schema ?? { properties: [] }
+      if (parent.page.kind === 'collection') edit = await schemaEdit(db, parent_id, !!create_missing_options)
     }
-    const props = applyProps(schema, {}, properties)
+    const props = applyProps(edit, {}, properties)
+    if (edit?.changed) await saveSchema(ctx, parent_id!, edit.schema, '新增选项')
     const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
     return { id, title }
   }))
@@ -202,20 +228,32 @@ function buildServer(ctx: Ctx) {
       markdown: z.string().optional(),
       properties: z.record(z.string(), z.any()).optional(),
       slugs: z.array(z.string()).optional().describe('Replaces all addresses: first is canonical, the rest are aliases that redirect to it'),
+      published: z.boolean().optional().describe('Visible to the website through the CMS API'),
+      icon: z.string().nullable().optional().describe('An emoji, an image URL, or file:<id>; null removes it'),
+      cover: z.string().nullable().optional().describe('An image URL or file:<id>; null removes it'),
+      create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
     },
-  }, ({ page_id, base, title, edits, markdown, properties, slugs }) => run(async () => {
+  }, ({ page_id, base, title, edits, markdown, properties, slugs, published, icon, cover, create_missing_options }) => run(async () => {
     if (edits && markdown !== undefined) throw new ToolError('Give either "edits" or "markdown", not both.')
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
-    const schema = col ? await getCollectionSchema(db, col.id) : null
+    const edit = await schemaEdit(db, col?.id, !!create_missing_options)
     const slots: Record<string, unknown> = {}
     if (markdown !== undefined) slots.main = markdown
     if (edits?.length) slots.main = applyEdits(p.slots.main ?? '', edits)
-    if (title !== undefined || slugs !== undefined || (properties && Object.keys(properties).length)) {
-      const props = applyProps(schema, p.slots.props ?? {}, properties)
-      slots.props = { ...props, ...(title !== undefined ? { [SYS.title]: title } : {}), ...(slugs !== undefined ? { [SYS.slugs]: slugs } : {}) }
+    const sys: Props = {
+      ...(title !== undefined ? { [SYS.title]: title } : {}),
+      ...(slugs !== undefined ? { [SYS.slugs]: slugs } : {}),
+      ...(published !== undefined ? { [SYS.published]: published } : {}),
     }
-    if (!Object.keys(slots).length) throw new ToolError('Nothing to change: give edits, markdown, title or properties.')
+    if (Object.keys(sys).length || icon !== undefined || cover !== undefined || (properties && Object.keys(properties).length)) {
+      const props: Props = { ...applyProps(edit, p.slots.props ?? {}, properties), ...sys }
+      if (icon === null) delete props[SYS.icon]; else if (icon !== undefined) props[SYS.icon] = icon
+      if (cover === null) delete props[SYS.cover]; else if (cover !== undefined) props[SYS.cover] = cover
+      slots.props = props
+    }
+    if (edit?.changed) await saveSchema(ctx, col!.id, edit.schema, '新增选项')
+    if (!Object.keys(slots).length) throw new ToolError('Nothing to change.')
     const res = await savePage(db, page_id, { userId: ctx.userId, base, slots, source: ctx.source })
     return { ok: true, base: res.shas }
   }))
@@ -232,6 +270,55 @@ function buildServer(ctx: Ctx) {
     const matches = (v: unknown, want: unknown): boolean => Array.isArray(v) ? v.some(x => matches(x, want)) : (v && typeof v === 'object' && 'title' in v) ? (v as { title: unknown }).title === want : v === want
     const filtered = out.filter(r => Object.entries(where ?? {}).every(([k, want]) => k === 'title' ? r.title === want : matches(r.properties[k], want)))
     return { properties: schema.properties.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total: filtered.length, rows: filtered.slice(0, limit ?? 100) }
+  }))
+
+  server.registerTool('add_property', {
+    description: `Add a property to a collection. Additive only: properties cannot be renamed, retyped or removed through this API. Types: ${Object.keys(PROP_TYPE_LABEL).join(', ')}.`,
+    inputSchema: {
+      collection_id: z.string(),
+      name: z.string().min(1),
+      type: z.enum(Object.keys(PROP_TYPE_LABEL) as [PropType, ...PropType[]]),
+      options: z.array(z.string()).optional().describe('select / multi_select: initial option names'),
+      target_collection_id: z.string().optional().describe('relation: the collection it points to'),
+      multiple: z.boolean().optional().describe('relation: allow several targets (default true)'),
+    },
+  }, ({ collection_id, name, type, options, target_collection_id, multiple }) => run(async () => {
+    const col = await loadPage(db, collection_id)
+    if (col.page.kind !== 'collection') throw new ToolError('Not a collection.')
+    const schema = structuredClone(col.slots.schema ?? { properties: [] })
+    if (schema.properties.some(p => p.name === name)) throw new ToolError(`Property "${name}" already exists.`)
+    if (type === 'relation') {
+      if (!target_collection_id) throw new ToolError('A relation needs target_collection_id.')
+      if (!(await getCollectionSchema(db, target_collection_id))) throw new ToolError('target_collection_id is not a collection.')
+    }
+    const def: PropertyDef = {
+      id: 'p_' + ulid().toLowerCase(), name, type,
+      ...(type === 'select' || type === 'multi_select' ? { options: [...new Set(options ?? [])].map((n, i) => ({ id: 'o_' + ulid().toLowerCase(), name: n, color: OPTION_COLORS[i % OPTION_COLORS.length] })) } : {}),
+      ...(type === 'relation' ? { target: target_collection_id, multiple: multiple ?? true } : {}),
+    }
+    schema.properties.push(def)
+    // Show it in every view, as adding a property in the editor shows it in the current one.
+    const views = (col.slots.views ?? []).map(v => ({ ...v, columns: [...v.columns, def.id] }))
+    await savePage(db, collection_id, { userId: ctx.userId, base: col.shas, slots: { schema, views }, source: ctx.source, comment: `新增属性「${name}」` })
+    return { added: { name, type } }
+  }))
+
+  server.registerTool('move_page', {
+    description: 'Move a page under another parent (null for top level), optionally right after a sibling. Moving into another workspace drops slugs that are taken there.',
+    inputSchema: { page_id: z.string(), parent_id: z.string().nullable(), after_id: z.string().optional().describe('Place right after this sibling; default is the end') },
+  }, ({ page_id, parent_id, after_id }) => run(async () => {
+    let prevId: string | null = null, nextId: string | null = null
+    if (after_id) {
+      const sibs = await db.select({ id: t.page.id }).from(t.page)
+        .where(and(parent_id ? eq(t.page.parentId, parent_id) : isNull(t.page.parentId), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
+      const list = sibs.map(s => s.id).filter(id => id !== page_id)
+      const at = list.indexOf(after_id)
+      if (at < 0) throw new ToolError('after_id is not a child of parent_id.')
+      prevId = after_id
+      nextId = list[at + 1] ?? null
+    }
+    await movePage(db, page_id, { parentId: parent_id, prevId, nextId }, ctx.userId)
+    return { moved: page_id, parent_id, path: await path(db, page_id) }
   }))
 
   server.registerTool('trash_page', {

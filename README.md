@@ -51,4 +51,4 @@ D1、R2 和 `BETTER_AUTH_SECRET` 密钥已经建好了。管理员账号用 `ADM
 claude mcp add --transport http sili https://cms.epb.wiki/mcp --header "Authorization: Bearer <token>"
 ```
 
-工具：`search`、`list_children`、`read_page`、`create_page`、`update_page`、`query_collection`、`trash_page`；正文语法指南是资源 `sili://docs/syntax`。agent 的修改在历史里标为「AI · token 名」，不会和网页编辑合并。设计见 `docs/specs/2026-11-28-mcp.md`。
+工具：`search`、`list_children`、`read_page`、`create_page`、`update_page`、`query_collection`、`add_property`、`move_page`、`trash_page`；正文语法指南是资源 `sili://docs/syntax`。agent 的修改在历史里标为「AI · token 名」，不会和网页编辑合并。设计见 `docs/specs/2026-11-28-mcp.md`。
