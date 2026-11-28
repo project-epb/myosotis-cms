@@ -2,15 +2,23 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Table2 } from 'lucide-react'
 import { useTree, ancestors } from '../store'
 import { Modal, cx } from './primitives'
+import { api } from '../api'
 
-/** Fuzzy-ish title search over the whole tree. Used for ⌘K and for inserting page mentions. */
-export function PagePicker({ open, onClose, onPick, placeholder, filter }: {
+interface Hit { id: string, title: string, kind: string, snippet?: string }
+
+/**
+ * Title search over the local tree, used for ⌘K, mentions and moving. With `fullText`, body matches
+ * from the server follow the title matches.
+ */
+export function PagePicker({ open, onClose, onPick, placeholder, filter, fullText }: {
   open: boolean
   onClose: () => void
   onPick: (id: string) => void
   placeholder?: string
   filter?: (node: { id: string, parentId: string | null, kind: string }) => boolean
+  fullText?: boolean
 }) {
+  const [bodyHits, setBodyHits] = useState<Hit[]>([])
   const tree = useTree()
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
@@ -27,8 +35,23 @@ export function PagePicker({ open, onClose, onPick, placeholder, filter }: {
       return { n, score }
     }).filter(x => x.score > 0)
     scored.sort((a, b) => b.score - a.score)
-    return scored.slice(0, 50).map(x => x.n)
-  }, [q, tree, filter])
+    const titleHits: Hit[] = scored.slice(0, 50).map(x => x.n)
+    const seen = new Set(titleHits.map(h => h.id))
+    return [...titleHits, ...bodyHits.filter(h => !seen.has(h.id))]
+  }, [q, tree, filter, bodyHits])
+
+  useEffect(() => {
+    setBodyHits([])
+    const needle = q.trim()
+    if (!fullText || !open || !needle) return
+    let stale = false
+    const timer = setTimeout(() => {
+      api<{ id: string, title: string, kind: string, snippet: string }[]>(`/api/search?q=${encodeURIComponent(needle)}`)
+        .then(r => { if (!stale) setBodyHits(r.filter(h => h.snippet)) })
+        .catch(() => {})
+    }, 200)
+    return () => { stale = true; clearTimeout(timer) }
+  }, [q, fullText, open])
 
   return (
     <Modal open={open} onClose={onClose}>
@@ -53,11 +76,14 @@ export function PagePicker({ open, onClose, onPick, placeholder, filter }: {
                 <button
                   onMouseEnter={() => setSel(i)}
                   onClick={() => onPick(n.id)}
-                  className={cx('w-full text-left flex items-center gap-2 px-3 py-1.5 rounded-md', i === sel ? 'bg-accent-soft' : 'hover:bg-sunken')}
+                  className={cx('w-full text-left px-3 py-1.5 rounded-md', i === sel ? 'bg-accent-soft' : 'hover:bg-sunken')}
                 >
-                  {n.kind === 'collection' ? <Table2 size={14} className="text-muted shrink-0" /> : <FileText size={14} className="text-muted shrink-0" />}
-                  <span className="truncate text-sm">{n.title || '未命名'}</span>
-                  {path && <span className="ml-auto truncate text-xs text-muted max-w-[45%]">{path}</span>}
+                  <span className="flex items-center gap-2">
+                    {n.kind === 'collection' ? <Table2 size={14} className="text-muted shrink-0" /> : <FileText size={14} className="text-muted shrink-0" />}
+                    <span className="truncate text-sm">{n.title || '未命名'}</span>
+                    {path && <span className="ml-auto truncate text-xs text-muted max-w-[45%]">{path}</span>}
+                  </span>
+                  {n.snippet && <Snippet text={n.snippet} needle={q.trim()} />}
                 </button>
               </li>
             )
@@ -66,5 +92,14 @@ export function PagePicker({ open, onClose, onPick, placeholder, filter }: {
         </ul>
       </div>
     </Modal>
+  )
+}
+
+function Snippet({ text, needle }: { text: string, needle: string }) {
+  const at = text.toLowerCase().indexOf(needle.toLowerCase())
+  return (
+    <span className="block mt-0.5 pl-[22px] text-xs text-muted line-clamp-2">
+      {at < 0 ? text : <>{text.slice(0, at)}<mark className="bg-accent-soft text-ink rounded-sm">{text.slice(at, at + needle.length)}</mark>{text.slice(at + needle.length)}</>}
+    </span>
   )
 }

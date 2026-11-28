@@ -245,6 +245,11 @@ export async function materialize(db: DB, pageId: string) {
     return Array.isArray(v) ? [...new Set(v)].map((to, i) => ({ fromPage: pageId, propertyId: d.id, toPage: to, position: i })) : []
   })
   const links = extractRefs(slots.main ?? '').pages.map(to => ({ fromPage: pageId, toPage: to }))
+  // Search text: the body without directive ids and file targets, plus text-like property values.
+  const searchBody = [
+    (slots.main ?? '').replace(/\{#[^}\s]*\}/g, '').replace(/\]\(file:[^)\s]*\)/g, ']'),
+    ...values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => v.valueText),
+  ].join('\n')
 
   await db.batch([
     db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, published: props[SYS.published] === true, coverFile: firstImageFile(slots.main ?? '') }).where(eq(t.page.id, pageId)),
@@ -255,6 +260,9 @@ export async function materialize(db: DB, pageId: string) {
     db.delete(t.pageLink).where(eq(t.pageLink.fromPage, pageId)),
     ...chunk(links, 2).map(c => db.insert(t.pageLink).values(c).onConflictDoNothing()),
   ])
+  // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
+  await db.run(sql`delete from page_fts where page_id = ${pageId}`)
+  await db.run(sql`insert into page_fts (page_id, title, body) values (${pageId}, ${String(props[SYS.title] ?? '')}, ${searchBody})`)
 }
 
 async function rematerializeMembers(db: DB, collectionId: string) {

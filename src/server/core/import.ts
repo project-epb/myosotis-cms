@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import * as t from '../db/schema'
 import { createPage, materialize } from './pages'
@@ -27,6 +28,7 @@ export interface ImportBundle {
 export async function importBundle(db: DB, bucket: R2Bucket, userId: string, bundle: ImportBundle) {
   if (bundle.reset) {
     for (const table of [t.page, t.revision, t.slot, t.content, t.propValue, t.relation, t.pageLink, t.fileRef]) await db.delete(table)
+    await db.run(sql`delete from page_fts`)
   }
   const keyToId = new Map<string, string>()
   for (const f of bundle.files) {

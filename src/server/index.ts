@@ -10,6 +10,8 @@ import {
 } from './core/pages'
 import { findViewCollection, queryView } from './core/collections'
 import { deleteOrphans, listOrphans, serveFile, sweep, uploadFile } from './core/files'
+import { listTrash, purgePage, restorePage } from './core/trash'
+import { search } from './core/search'
 import { cmsCollection, cmsPage } from './core/cms'
 import { importBundle } from './core/import'
 
@@ -102,6 +104,12 @@ api.post('/pages/:id/move', async c => {
 })
 
 api.delete('/pages/:id', async c => c.json({ deleted: await deletePage(c.var.db, c.req.param('id')) }))
+
+api.get('/search', async c => c.json(await search(c.var.db, c.req.query('q') ?? '')))
+
+api.get('/trash', async c => c.json(await listTrash(c.var.db)))
+api.post('/trash/:id/restore', async c => c.json(await restorePage(c.var.db, c.req.param('id'))))
+api.delete('/trash/:id', async c => c.json(await purgePage(c.var.db, c.req.param('id'))))
 
 api.get('/pages/:id/backlinks', async c => c.json(await backlinks(c.var.db, c.req.param('id'))))
 api.get('/pages/:id/revisions', async c => c.json(await listRevisions(c.var.db, c.req.param('id'))))
