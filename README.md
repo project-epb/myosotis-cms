@@ -33,3 +33,12 @@ bunx tsx scripts/import-notion.ts bundle.json <data_source_id>... --rows 40
 - `GET /api/cms/pages/:id`：页面、解析后的属性、markdown 与 HTML 正文、子页面、反链、反向关联
 - `GET /api/cms/collections/:id`：集合属性定义与已发布成员
 - `GET /files/:id`：文件（公开）
+
+## 部署
+
+线上地址是 `cms.epb.wiki`，用 Cloudflare Workers Builds 从 `master` 分支自动部署：
+
+- 构建命令：`bun run build`
+- 部署命令：`bun run deploy`（先对远端 D1 执行迁移，再 `wrangler deploy`）
+
+D1、R2 和 `BETTER_AUTH_SECRET` 密钥已经建好了。管理员账号用 `ADMIN_PASSWORD=… bunx tsx scripts/reset-admin.ts <email> <name> --remote` 接管。

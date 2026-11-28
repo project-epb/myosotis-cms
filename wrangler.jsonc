@@ -10,10 +10,10 @@
     "run_worker_first": ["/api/*", "/files/*"]
   },
   "d1_databases": [
-    // Local-only until the first deploy; replace database_id with the real one then.
-    { "binding": "DB", "database_name": "sili-cms-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "sili-cms-db", "database_id": "62ec5af0-f0d6-4e99-8be8-9b9197dc40f8", "migrations_dir": "migrations" }
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "sili-cms-files" }],
   "vars": { "DEV_IMPORT": "0" },
+  "routes": [{ "pattern": "cms.epb.wiki", "custom_domain": true }],
   "triggers": { "crons": ["0 4 * * *"] }
 }
