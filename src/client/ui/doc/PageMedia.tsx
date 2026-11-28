@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ImagePlus, Smile, Trash2, Link2 } from 'lucide-react'
+import { ImagePlus, Smile, Trash2, Link2, Move } from 'lucide-react'
 import { SYS, isImageRef, refUrl, type Props } from '@/shared/model'
 import { uploadFile } from '../../api'
 import type { Draft } from '../PageRoute'
@@ -17,16 +17,48 @@ export function PageIcon({ icon, size = 16, className }: { icon: string | null |
   return <span className={cx('shrink-0 inline-flex items-center justify-center leading-none', className)} style={{ width: size, height: size, fontSize: size * 0.9 }}>{icon}</span>
 }
 
-/** Full-width cover banner above the page; hover to change or remove. */
+/** Vertical focus of the cover, Notion's convention: 0 shows the bottom of the image, 1 the top. */
+const COVER_POSITION = 'sys.cover_position'
+
+/** Full-width cover banner above the page; hover to change, remove or reposition it. */
 export function PageCover({ draft }: { draft: Draft }) {
   const props = draft.draft.props ?? {}
   const cover = typeof props[SYS.cover] === 'string' ? props[SYS.cover] as string : ''
+  const saved = typeof props[COVER_POSITION] === 'number' ? props[COVER_POSITION] as number : 0.5
+  const [editing, setEditing] = useState<number | null>(null)
+  const drag = useRef<{ y: number, start: number, height: number } | null>(null)
   if (!cover || !isImageRef(cover)) return null
+  const pos = editing ?? saved
+  const save = () => {
+    if (editing !== null) draft.update('props', { ...(draft.draft.props ?? {}), [COVER_POSITION]: Math.round(editing * 1000) / 1000 })
+    setEditing(null)
+  }
   return (
-    <div className="group relative h-40 sm:h-56 w-full overflow-hidden bg-sunken">
-      <img src={refUrl(cover, fileUrl)} alt="" className="w-full h-full object-cover" />
-      <div className="absolute right-3 bottom-3 opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 transition">
-        <MediaPicker draft={draft} field={SYS.cover} label="更换封面" />
+    <div className={cx('group relative h-40 sm:h-56 w-full overflow-hidden bg-sunken select-none', editing !== null && 'cursor-ns-resize touch-none')}
+      onPointerDown={e => {
+        if (editing === null) return
+        drag.current = { y: e.clientY, start: editing, height: e.currentTarget.clientHeight }
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }}
+      onPointerMove={e => {
+        const d = drag.current
+        if (!d || editing === null) return
+        // Dragging the picture down reveals more of its top, i.e. a higher position.
+        setEditing(Math.min(1, Math.max(0, d.start + (e.clientY - d.y) / (d.height * 2))))
+      }}
+      onPointerUp={() => { drag.current = null }}>
+      <img src={refUrl(cover, fileUrl)} alt="" draggable={false} className="w-full h-full object-cover pointer-events-none" style={{ objectPosition: `center ${(1 - pos) * 100}%` }} />
+      {editing !== null && <div className="absolute inset-x-0 top-3 text-center text-xs text-white/90 drop-shadow pointer-events-none">上下拖动调整封面位置</div>}
+      <div className={cx('absolute right-3 bottom-3 flex gap-1 transition', editing !== null ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100')}>
+        {editing !== null
+          ? <>
+              <Button size="sm" className="bg-surface/90 backdrop-blur" onClick={() => setEditing(null)}>取消</Button>
+              <Button size="sm" variant="solid" onClick={save}>保存位置</Button>
+            </>
+          : <>
+              <Button size="sm" className="bg-surface/90 backdrop-blur" onClick={() => setEditing(saved)}><Move size={13} /> 调整位置</Button>
+              <MediaPicker draft={draft} field={SYS.cover} label="更换封面" />
+            </>}
       </div>
     </div>
   )

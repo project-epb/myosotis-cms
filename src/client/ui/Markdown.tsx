@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { renderHtml } from '@/shared/markdown'
 import { useTree } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
+import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
 
 /** Rendered body. Mentions resolve against the live tree, so renames show up immediately. */
 export function Markdown({ md, className }: { md: string, className?: string }) {
@@ -24,6 +25,8 @@ export function Markdown({ md, className }: { md: string, className?: string }) 
     const root = ref.current
     if (!root) return
     setMounts([...root.querySelectorAll('.view-embed')].map(el => ({ el, viewId: el.getAttribute('data-view-id') ?? '' })))
+    enhanceCodeBlocks(root)
+    enhanceTabs(root)
   }, [html])
 
   const onClick = (e: React.MouseEvent) => {

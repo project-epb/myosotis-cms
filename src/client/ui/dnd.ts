@@ -32,3 +32,89 @@ export function reorder<T extends { id: string }>(items: T[], dragged: string, t
   const at = rest.findIndex(i => i.id === target) + (side === 'after' ? 1 : 0)
   return [...rest.slice(0, at), item, ...rest.slice(at)]
 }
+
+// ---- touch: long-press drag ----
+// Native HTML5 drag does not work with touch, so touch devices get a long press instead. Drop targets are
+// elements carrying data-drop-kind / data-drop-id; each kind registers how to compute a zone and drop.
+
+export interface TouchDropHandler {
+  /** Zone for the pointer over a target, or null when that target cannot take the dragged item. */
+  zone: (el: HTMLElement, x: number, y: number, dragged: string) => string | null
+  over: (target: string | null, zone: string | null) => void
+  drop: (dragged: string, target: string, zone: string) => void
+}
+const touchHandlers = new Map<string, TouchDropHandler>()
+export function registerTouchDrop(kind: string, h: TouchDropHandler) {
+  touchHandlers.set(kind, h)
+  return () => { if (touchHandlers.get(kind) === h) touchHandlers.delete(kind) }
+}
+
+const LONG_PRESS_MS = 450
+const MOVE_TOLERANCE = 8
+
+/** Props for an element that can be long-pressed and dragged on touch screens. */
+export function touchDragProps(kind: string, id: string, ghostOf?: () => Element | null) {
+  return {
+    onTouchStart: (e: React.TouchEvent) => {
+      if (e.touches.length !== 1) return
+      const t0 = e.touches[0]
+      const source = (ghostOf?.() ?? e.currentTarget) as HTMLElement
+      let started = false
+      let ghost: HTMLElement | null = null
+      let target: { id: string, zone: string } | null = null
+      const handler = () => touchHandlers.get(kind)
+
+      const timer = setTimeout(() => {
+        started = true
+        dragging = { kind, id }
+        navigator.vibrate?.(10)
+        const r = source.getBoundingClientRect()
+        ghost = source.cloneNode(true) as HTMLElement
+        Object.assign(ghost.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, opacity: '0.85', pointerEvents: 'none', zIndex: '100', boxShadow: '0 8px 24px rgb(0 0 0 / 0.15)', transform: 'scale(1.02)', background: 'var(--surface)' })
+        ghost.dataset.offsetY = String(t0.clientY - r.top)
+        ghost.dataset.offsetX = String(t0.clientX - r.left)
+        document.body.appendChild(ghost)
+      }, LONG_PRESS_MS)
+
+      const move = (ev: TouchEvent) => {
+        const t = ev.touches[0]
+        if (!started) {
+          // Moving before the long press completes is a scroll, not a drag.
+          if (Math.hypot(t.clientX - t0.clientX, t.clientY - t0.clientY) > MOVE_TOLERANCE) finish(false)
+          return
+        }
+        ev.preventDefault()
+        if (ghost) { ghost.style.top = `${t.clientY - Number(ghost.dataset.offsetY)}px`; ghost.style.left = `${t.clientX - Number(ghost.dataset.offsetX)}px` }
+        const el = document.elementFromPoint(t.clientX, t.clientY)?.closest<HTMLElement>(`[data-drop-kind="${kind}"]`)
+        const h = handler()
+        const zone = el && el.dataset.dropId !== id && h ? h.zone(el, t.clientX, t.clientY, id) : null
+        target = el && zone ? { id: el.dataset.dropId!, zone } : null
+        h?.over(target?.id ?? null, target?.zone ?? null)
+      }
+      const finish = (drop: boolean) => {
+        clearTimeout(timer)
+        window.removeEventListener('touchmove', move)
+        window.removeEventListener('touchend', end)
+        window.removeEventListener('touchcancel', cancel)
+        ghost?.remove()
+        if (started) {
+          const h = handler()
+          h?.over(null, null)
+          if (drop && target && h) h.drop(id, target.id, target.zone)
+          dragging = null
+          // The release would otherwise click whatever is under the finger.
+          const swallow = (c: Event) => { c.preventDefault(); c.stopPropagation() }
+          window.addEventListener('click', swallow, { capture: true, once: true })
+          setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400)
+        }
+      }
+      const end = () => finish(true)
+      const cancel = () => finish(false)
+      window.addEventListener('touchmove', move, { passive: false })
+      window.addEventListener('touchend', end)
+      window.addEventListener('touchcancel', cancel)
+    },
+    onContextMenu: (e: React.MouseEvent) => { if (dragging) e.preventDefault() },
+    style: { WebkitTouchCallout: 'none' } as React.CSSProperties,
+  }
+}

@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-rout
 import { ChevronRight, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Trash2 } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { refreshTree, setLocalPosition, useTree, useTreeLoaded } from '../store'
-import { draggedId, endDrag, neighbours, startDrag } from './dnd'
+import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
 import { PageIcon } from './doc/PageMedia'
@@ -95,6 +95,7 @@ interface TreeCtx {
   over: { id: string, zone: Zone } | null
   setOver: (o: { id: string, zone: Zone } | null) => void
   drop: (target: TreeNode, zone: Zone) => void
+  zoneFor: (node: TreeNode, rect: DOMRect, clientY: number, dragged: string) => Zone | null
 }
 const TreeContext = createContext<TreeCtx>(null!)
 const DRAG_KIND = 'tree'
@@ -140,10 +141,25 @@ function Tree() {
     }
   }
 
+  /** Shared by mouse drag-over and touch long-press drag. */
+  const zoneFor = (node: TreeNode, rect: DOMRect, clientY: number, dragged: string): Zone | null => {
+    // A page cannot land on itself or anywhere inside its own subtree.
+    for (let cur: string | null = node.id; cur; cur = byId.get(cur)?.parentId ?? null) if (cur === dragged) return null
+    const y = (clientY - rect.top) / rect.height
+    // A collection holding another collection as a row has no meaning.
+    const canNest = !(node.kind === 'collection' && byId.get(dragged)?.kind === 'collection')
+    return y < 0.25 || (!canNest && y < 0.5) ? 'before' : y > 0.75 || !canNest ? 'after' : 'inside'
+  }
+  useEffect(() => registerTouchDrop(DRAG_KIND, {
+    zone: (el, _x, y, dragged) => { const n = byId.get(el.dataset.dropId ?? ''); return n ? zoneFor(n, el.getBoundingClientRect(), y, dragged) : null },
+    over: (target, zone) => setOver(target && zone ? { id: target, zone: zone as Zone } : null),
+    drop: (_dragged, target, zone) => { const n = byId.get(target); if (n) void drop(n, zone as Zone) },
+  }))
+
   const roots = childMap.get(null) ?? []
   if (!roots.length) return <div className="px-2 py-1 text-sm text-muted">还没有页面</div>
   return (
-    <TreeContext.Provider value={{ childMap, byId, open, toggle, over, setOver, drop }}>
+    <TreeContext.Provider value={{ childMap, byId, open, toggle, over, setOver, drop, zoneFor }}>
       {error && <div className="mx-1 mb-1 rounded bg-danger/10 px-2 py-1 text-xs text-danger">{error}</div>}
       <ul onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}>
         {roots.map(n => <TreeItem key={n.id} node={n} depth={0} />)}
@@ -153,7 +169,7 @@ function Tree() {
 }
 
 function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
-  const { childMap, byId, open: openSet, toggle, over, setOver, drop } = useContext(TreeContext)
+  const { childMap, open: openSet, toggle, over, setOver, drop, zoneFor } = useContext(TreeContext)
   const { id: activeId } = useParams()
   const kids = childMap.get(node.id) ?? []
   const open = openSet.has(node.id)
@@ -177,31 +193,31 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
   const onDragOver = (e: React.DragEvent) => {
     const dragged = draggedId(DRAG_KIND)
     if (!dragged) return
-    // A page cannot land on itself or anywhere inside its own subtree.
-    for (let cur: string | null = node.id; cur; cur = byId.get(cur)?.parentId ?? null) if (cur === dragged) return
+    const z = zoneFor(node, e.currentTarget.getBoundingClientRect(), e.clientY, dragged)
+    if (!z) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
-    const rect = e.currentTarget.getBoundingClientRect()
-    const y = (e.clientY - rect.top) / rect.height
-    // A collection holding another collection as a row has no meaning.
-    const canNest = !(node.kind === 'collection' && byId.get(dragged)?.kind === 'collection')
-    const z: Zone = y < 0.25 || (!canNest && y < 0.5) ? 'before' : y > 0.75 || !canNest ? 'after' : 'inside'
     if (over?.id !== node.id || over.zone !== z) setOver({ id: node.id, zone: z })
   }
+  const touch = coarse ? touchDragProps(DRAG_KIND, node.id) : null
 
   return (
     <li>
       <div
         ref={rowRef}
         draggable={!coarse}
+        data-drop-kind={DRAG_KIND}
+        data-drop-id={node.id}
+        onTouchStart={touch?.onTouchStart}
+        onContextMenu={touch?.onContextMenu}
         onDragStart={e => startDrag(e, DRAG_KIND, node.id, rowRef.current)}
         onDragEnd={() => { endDrag(); setOver(null) }}
         onDragOver={onDragOver}
         onDrop={e => { e.preventDefault(); if (zone) void drop(node, zone) }}
-        className={cx('group relative flex items-center h-7 pointer-coarse:h-9 rounded-md pr-1 cursor-pointer text-[13.5px]',
+        className={cx('group relative flex items-center h-7 pointer-coarse:h-9 pointer-coarse:select-none rounded-md pr-1 cursor-pointer text-[13.5px]',
           active ? 'bg-accent-soft text-ink' : 'text-ink-soft hover:bg-sunken',
           zone === 'inside' && 'ring-1 ring-accent bg-accent-soft/60')}
-        style={{ paddingLeft: 4 + depth * 14 }}
+        style={{ paddingLeft: 4 + depth * 14, ...touch?.style }}
         onClick={() => navigate(`/p/${node.id}`)}
       >
         {(zone === 'before' || zone === 'after') && (

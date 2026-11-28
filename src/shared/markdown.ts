@@ -78,6 +78,8 @@ const schema = {
     // The default schema pins a's className to footnote values; replace it so mention classes survive.
     a: [...(defaultSchema.attributes?.a ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), 'className', 'dataPageId'],
     div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId'],
+    // Same footnote pinning as on a: section's className is limited to 'footnotes' by default.
+    section: ['className'],
     video: ['src', 'controls', 'preload'],
     code: [...(defaultSchema.attributes?.code ?? []), 'dataTitle'],
   },
@@ -108,7 +110,13 @@ function directivesToHast(resolver: RenderResolver) {
         const attrs = (node.attributes ?? {}) as Record<string, string>
         const color = /^[a-z]+(_background)?$/.test(attrs.color ?? '') ? attrs.color.replace('_background', '') : ''
         node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${attrs.type || 'note'}`, ...(color && color !== 'default' ? [`callout-${color}`] : [])] } }
-        if (attrs.icon) node.children = [{ type: 'paragraph', data: { hName: 'span', hProperties: { className: ['callout-icon'] } }, children: [{ type: 'text', value: attrs.icon }] }, ...(node.children ?? [])]
+        if (attrs.icon) {
+          const image = attrs.icon.startsWith('file:') || /^https?:\/\//.test(attrs.icon)
+          const icon = image
+            ? { type: 'paragraph', data: { hName: 'img', hProperties: { className: ['callout-icon', 'callout-icon-img'], src: attrs.icon.startsWith('file:') ? resolver.file(attrs.icon.slice(5)) : attrs.icon, alt: '' }, hChildren: [] }, children: [] }
+            : { type: 'paragraph', data: { hName: 'span', hProperties: { className: ['callout-icon'] } }, children: [{ type: 'text', value: attrs.icon }] }
+          node.children = [icon, ...(node.children ?? [])]
+        }
       } else if (node.type === 'textDirective' && node.name === 'span') {
         const cls = String(((node.attributes ?? {}) as Record<string, string>).class ?? '').split(/\s+/).filter(c => /^(c|bg)-[a-z]+$/.test(c))
         node.data = { hName: 'span', hProperties: { className: cls } }

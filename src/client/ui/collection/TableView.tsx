@@ -4,8 +4,8 @@ import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
 import { patchProps, type ViewRow } from '../../api'
 import { SYS, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
 import { PropEditor, PropValueView } from '../props/PropEditor'
-import { useClickOutside, cx } from '../primitives'
-import { draggedId, endDrag, startDrag } from '../dnd'
+import { useClickOutside, useMediaQuery, cx } from '../primitives'
+import { draggedId, endDrag, registerTouchDrop, startDrag, touchDragProps } from '../dnd'
 
 const DRAG_KIND = 'row'
 
@@ -22,6 +22,15 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
 }) {
   const navigate = useNavigate()
   const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
+  const coarse = useMediaQuery('(pointer: coarse)')
+  useEffect(() => {
+    if (!onMove || !coarse) return
+    return registerTouchDrop(DRAG_KIND, {
+      zone: (el, _x, y) => { const r = el.getBoundingClientRect(); return y - r.top < r.height / 2 ? 'before' : 'after' },
+      over: (target, zone) => setOver(target && zone ? { id: target, side: zone as 'before' | 'after' } : null),
+      drop: (dragged, target, zone) => onMove(dragged, target, zone as 'before' | 'after'),
+    })
+  }, [onMove, coarse])
   const defs = view.columns.map(id => schema.properties.find(p => p.id === id)).filter((d): d is PropertyDef => !!d)
   const sortOf = (prop: string) => view.sorts.find(s => s.property === prop)?.direction
 
@@ -54,7 +63,9 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
         <tbody>
           {rows.map(r => (
             <tr key={r.id}
-              className={cx('group hover:bg-sunken/50',
+              data-drop-kind={DRAG_KIND} data-drop-id={r.id}
+              {...(onMove && coarse ? touchDragProps(DRAG_KIND, r.id) : {})}
+              className={cx('group hover:bg-sunken/50', onMove && coarse && 'select-none',
                 over?.id === r.id && (over.side === 'before' ? '[&>td]:shadow-[inset_0_2px_0_var(--accent)]' : '[&>td]:shadow-[inset_0_-2px_0_var(--accent)]'))}
               onDragOver={onMove && (e => {
                 const dragged = draggedId(DRAG_KIND)

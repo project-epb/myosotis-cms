@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { ViewRow } from '../../api'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
 import { PropValueView } from '../props/PropEditor'
 import { PageIcon } from '../doc/PageMedia'
 import { cx, useMediaQuery } from '../primitives'
-import { draggedId, endDrag, startDrag } from '../dnd'
+import { draggedId, endDrag, registerTouchDrop, startDrag, touchDragProps } from '../dnd'
 
 const DRAG_KIND = 'row'
 
@@ -18,6 +18,14 @@ export function GalleryView({ rows, schema, view, onMove }: {
   // Touch browsers turn a long press into a native drag; keep long press for scrolling and context.
   const coarse = useMediaQuery('(pointer: coarse)')
   const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
+  useEffect(() => {
+    if (!onMove || !coarse) return
+    return registerTouchDrop(DRAG_KIND, {
+      zone: (el, x) => { const r = el.getBoundingClientRect(); return x - r.left < r.width / 2 ? 'before' : 'after' },
+      over: (target, zone) => setOver(target && zone ? { id: target, side: zone as 'before' | 'after' } : null),
+      drop: (dragged, target, zone) => onMove(dragged, target, zone as 'before' | 'after'),
+    })
+  }, [onMove, coarse])
   const defs = view.columns.map(id => schema.properties.find(p => p.id === id)).filter((d): d is PropertyDef => !!d && d.type !== 'files').slice(0, 3)
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 sm:gap-4 pt-3">
@@ -30,6 +38,8 @@ export function GalleryView({ rows, schema, view, onMove }: {
         return (
           <button key={r.id} onClick={() => navigate(`/p/${r.id}`)}
             draggable={!!onMove && !coarse}
+            data-drop-kind={DRAG_KIND} data-drop-id={r.id}
+            {...(onMove && coarse ? touchDragProps(DRAG_KIND, r.id) : {})}
             onDragStart={e => startDrag(e, DRAG_KIND, r.id)}
             onDragEnd={() => { endDrag(); setOver(null) }}
             onDragOver={onMove && (e => {

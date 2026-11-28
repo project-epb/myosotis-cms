@@ -224,3 +224,25 @@ body {
 
 .prose-sili img.emoji { display: inline; height: 1.25em; width: auto; margin: 0 0.05em; vertical-align: -0.25em; border: 0; border-radius: 0; }
 .prose-sili .unsupported-inline { color: var(--muted); border-bottom: 1px dashed var(--line-strong); cursor: help; }
+
+/* shiki: both themes arrive as CSS variables; pick by colour scheme */
+.prose-sili pre.shiki { background: var(--shiki-light-bg) !important; color: var(--shiki-light); }
+.prose-sili pre.shiki span { color: var(--shiki-light); }
+@media (prefers-color-scheme: dark) {
+  .prose-sili pre.shiki { background: var(--shiki-dark-bg) !important; color: var(--shiki-dark); }
+  .prose-sili pre.shiki span { color: var(--shiki-dark); }
+}
+.prose-sili pre[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); margin-bottom: 0.6em; }
+/* pele diagrams follow the paper palette */
+.prose-sili figure.diagram { margin: 1.5em 0; overflow-x: auto; --pele-bg: transparent; --pele-fg: var(--ink); --pele-muted: var(--muted); --pele-line: var(--ink-soft); --pele-surface: var(--surface); --pele-surface-alt: var(--sunken); --pele-border: var(--line-strong); --pele-accent: var(--accent); --pele-font: var(--font-sans); }
+.prose-sili figure.diagram figcaption { text-align: center; font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); }
+.prose-sili pre.diagram-error::after { content: "流程图无法渲染：" attr(data-error); display: block; margin-top: 0.6em; font-family: var(--font-sans); font-size: 0.8em; color: var(--danger); white-space: normal; }
+.prose-sili img.callout-icon-img { width: 1.4em; height: 1.4em; object-fit: contain; margin: 0.5em 0 -0.3em; border: 0; border-radius: 0; }
+.prose-sili .tabs-live .tab + .tab { border-top: 0; }
+.prose-sili .tab-bar { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--line); padding: 0 0.5rem; overflow-x: auto; font-family: var(--font-sans); }
+.prose-sili .tab-bar button { padding: 0.55em 0.8em; font-size: 0.85em; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.prose-sili .tab-bar button:hover { color: var(--ink); }
+.prose-sili .tab-bar button.active { color: var(--ink); border-bottom-color: var(--ink); }
+.prose-sili .tabs-live .tab { padding-top: 0.6em; }
+.prose-sili pre { line-height: 1.55; }
+.prose-sili pre code { font-size: 0.85em; }

@@ -69,6 +69,8 @@ function media(props: Props, origin: string) {
   return {
     icon: !icon ? null : isImageRef(icon) ? { type: 'image' as const, url: url(icon) } : { type: 'emoji' as const, value: icon },
     cover: cover && isImageRef(cover) ? url(cover) : null,
+    /** 0 = bottom of the image, 1 = top (Notion's convention); CSS object-position y = (1 - v) * 100%. */
+    coverPosition: typeof props['sys.cover_position'] === 'number' ? props['sys.cover_position'] as number : 0.5,
   }
 }
 
