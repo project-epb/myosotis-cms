@@ -6,8 +6,9 @@ import * as t from './db/schema'
 import { createAuth } from './auth'
 import {
   HttpError, backlinks, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
-  loadRevision, movePage, pageTitles, parentCollection, rollback, savePage,
+  loadRevision, movePage, pageTitles, parentCollection, rollback, rootOf, savePage,
 } from './core/pages'
+import { ROLES, type Role } from '@/shared/model'
 import { findViewCollection, queryView } from './core/collections'
 import { deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
 import { listTrash, purgePage, restorePage } from './core/trash'
@@ -15,7 +16,7 @@ import { search } from './core/search'
 import { cmsCollection, cmsPage, cmsSlug } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
-import { handleMcp } from './mcp'
+import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
 interface Env {
   DB: D1Database
@@ -55,27 +56,47 @@ async function findToken(db: DB, token: string, ctx: { waitUntil(p: Promise<unkn
   return row ?? null
 }
 
-const cms = new Hono<{ Bindings: Env, Variables: Vars }>()
+// The CMS is the public read model: any token reads public pages, limited to its workspace if bound.
+const cms = new Hono<{ Bindings: Env, Variables: Vars & { tokenRoot: string | null } }>()
 cms.use('*', async (c, next) => {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
   if (!token) return c.json({ error: 'Missing token' }, 401)
-  // Both scopes may read the CMS; agent tokens are a superset.
-  if (!await findToken(c.var.db, token, c.executionCtx)) return c.json({ error: 'Invalid token' }, 401)
+  const row = await findToken(c.var.db, token, c.executionCtx)
+  if (!row) return c.json({ error: 'Invalid token' }, 401)
+  c.set('tokenRoot', row.rootId)
   await next()
 })
-cms.get('/pages/:id', async c => c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin)))
-cms.get('/spaces/:rootId/slugs/:slug', async c => c.json(await cmsSlug(c.var.db, c.req.param('rootId'), decodeURIComponent(c.req.param('slug')))))
-cms.get('/collections/:id', async c => c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin)))
+const cmsScope = async (c: { var: { db: DB, tokenRoot: string | null } }, pageId: string) => {
+  if (c.var.tokenRoot && await rootOf(c.var.db, pageId) !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
+}
+cms.get('/pages/:id', async c => { await cmsScope(c, c.req.param('id')); return c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin)) })
+cms.get('/spaces/:rootId/slugs/:slug', async c => {
+  if (c.var.tokenRoot && c.req.param('rootId') !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
+  return c.json(await cmsSlug(c.var.db, c.req.param('rootId'), decodeURIComponent(c.req.param('slug'))))
+})
+cms.get('/collections/:id', async c => { await cmsScope(c, c.req.param('id')); return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin)) })
 app.route('/api/cms', cms)
 
-// ---- MCP (agent tokens) ----
-app.all('/mcp', async c => {
+// ---- MCP and /api/v1: one set of operations, permissions checked per operation by token role ----
+async function opsContext(c: { req: { header(n: string): string | undefined, url: string }, var: { db: DB }, executionCtx: { waitUntil(p: Promise<unknown>): void } }): Promise<OpsCtx | null> {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
   const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
-  if (!row || row.scope !== 'agent') return c.json({ error: 'An agent-scoped API token is required' }, 401)
-  // Agents act as the single owner; `source` keeps their revisions apart from the owner's own edits.
+  if (!row) return null
+  // Tokens act on behalf of the single owner; `source` keeps their revisions apart from the owner's own edits.
   const [owner] = await c.var.db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
-  return handleMcp(c.req.raw, { db: c.var.db, userId: owner.id, source: `agent:${row.name}`, origin: new URL(c.req.url).origin })
+  return { db: c.var.db, userId: owner.id, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, principal: { role: row.scope, rootId: row.rootId } }
+}
+app.all('/mcp', async c => {
+  const ctx = await opsContext(c)
+  if (!ctx) return c.json({ error: 'A valid API token is required' }, 401)
+  return handleMcp(c.req.raw, ctx)
+})
+app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin)))
+app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin)))
+app.post('/api/v1/:op', async c => {
+  const ctx = await opsContext(c)
+  if (!ctx) return c.json({ error: 'A valid API token is required' }, 401)
+  return handleV1(c.req.raw, ctx, c.req.param('op'))
 })
 
 // ---- admin (session) ----
@@ -179,13 +200,18 @@ api.post('/orphans/delete', async c => {
   return c.json({ deleted: await deleteOrphans(c.var.db, c.env.FILES, ids) })
 })
 
-api.get('/tokens', async c => c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, scope: t.apiToken.scope, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt }).from(t.apiToken).orderBy(desc(t.apiToken.createdAt))))
+api.get('/tokens', async c => c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, scope: t.apiToken.scope, rootId: t.apiToken.rootId, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt }).from(t.apiToken).orderBy(desc(t.apiToken.createdAt))))
 api.post('/tokens', async c => {
-  const { name, scope } = await c.req.json<{ name: string, scope?: 'cms' | 'agent' }>()
+  const { name, scope, rootId } = await c.req.json<{ name: string, scope?: Role, rootId?: string | null }>()
+  const role: Role = scope && (ROLES as readonly string[]).includes(scope) ? scope : 'public_reader'
+  if (rootId) {
+    const [root] = await c.var.db.select({ parentId: t.page.parentId }).from(t.page).where(eq(t.page.id, rootId))
+    if (!root || root.parentId) throw new HttpError(400, '只能绑定到顶层页面（工作区）')
+  }
   const raw = new Uint8Array(32)
   crypto.getRandomValues(raw)
   const token = 'sili_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
-  await c.var.db.insert(t.apiToken).values({ id: ulid(), name: name || '未命名', scope: scope === 'agent' ? 'agent' : 'cms', tokenHash: await tokenHash(token), createdAt: Date.now() })
+  await c.var.db.insert(t.apiToken).values({ id: ulid(), name: name || '未命名', scope: role, rootId: rootId || null, tokenHash: await tokenHash(token), createdAt: Date.now() })
   return c.json({ token })
 })
 api.delete('/tokens/:id', async c => {

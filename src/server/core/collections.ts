@@ -21,7 +21,7 @@ export async function collectionRows(db: DB, collectionId: string, opts: { publi
     byPage.get(v.pageId)![v.propertyId] = JSON.parse(v.valueJson)
   }
   return members.map(m => ({
-    id: m.id, title: m.title, slug: m.slug, published: m.published, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
+    id: m.id, title: m.title, slug: m.slug, published: m.published, visibility: m.visibility, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
     props: byPage.get(m.id) ?? {},
   }))
 }

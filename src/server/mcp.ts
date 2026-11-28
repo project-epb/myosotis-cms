@@ -5,11 +5,11 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DB } from './db'
 import * as t from './db/schema'
-import { HttpError, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
+import { HttpError, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, rootOf, savePage } from './core/pages'
 import { ulid } from 'ulid'
 import { collectionRows } from './core/collections'
 import { search } from './core/search'
-import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, VISIBILITY, ownVisibility, slugsOf, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, VISIBILITY, atLeast, ownVisibility, slugsOf, type Role, type Visibility, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
@@ -25,18 +25,62 @@ Before writing any body, read the resource sili://docs/syntax. Essentials:
 
 Editing: read_page returns "base"; pass it to update_page unchanged. Prefer "edits" (exact find-and-replace) over rewriting the whole markdown. A conflict means the owner edited meanwhile — re-read and merge, never retry blindly. Prefer small, targeted edits; every change is kept in history.`
 
-type Ctx = { db: DB, userId: string, source: string, origin: string }
+export interface Principal { role: Role, rootId: string | null }
+export type Ctx = { db: DB, userId: string, source: string, origin: string, principal: Principal }
 
-class ToolError extends Error {}
+class ToolError extends Error { status = 400 }
+class Forbidden extends ToolError { status = 403 }
+class NotFound extends ToolError { status = 404 }
+
+/** HTTP status of a failed op, read by the /api/v1 transport (MCP only sees isError). */
+const STATUS = new WeakMap<object, number>()
 const ok = (data: unknown) => ({ content: [{ type: 'text' as const, text: typeof data === 'string' ? data : JSON.stringify(data, null, 1) }] })
-const fail = (e: unknown) => ({ isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] })
+const fail = (e: unknown, status: number) => {
+  const r = { isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] }
+  STATUS.set(r, status)
+  return r
+}
 async function run(fn: () => Promise<unknown>) {
   try { return ok(await fn()) } catch (e) {
     if (e instanceof HttpError && e.status === 409 && (e.body as { conflict?: boolean } | undefined)?.conflict) {
-      return fail(new Error('Conflict: the page changed since you read it. Call read_page again, merge your edit into the new content, and retry with the new base.'))
+      return fail(new Error('Conflict: the page changed since you read it. Call read_page again, merge your edit into the new content, and retry with the new base.'), 409)
     }
-    return fail(e)
+    return fail(e, e instanceof ToolError ? e.status : e instanceof HttpError ? e.status : 500)
   }
+}
+
+// ---- access ----
+// Readers see workspace-visible and public pages, public readers only public ones, admins everything.
+// Editors may change workspace_edit pages; structure (properties, moves, trash, visibility, new
+// workspaces) is admin-only. A token bound to a workspace sees nothing outside it.
+
+const minRead = (role: Role): Visibility => role === 'admin' ? 'private' : role === 'public_reader' ? 'public' : 'workspace'
+
+async function pageMeta(ctx: Ctx, pageId: string) {
+  const [p] = await ctx.db.select({ visibility: t.page.visibility, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))
+  if (!p || p.deletedAt) throw new NotFound('Page not found (or in the trash).')
+  return p
+}
+async function inScope(ctx: Ctx, pageId: string) {
+  return !ctx.principal.rootId || await rootOf(ctx.db, pageId) === ctx.principal.rootId
+}
+async function canRead(ctx: Ctx, pageId: string) {
+  const p = await pageMeta(ctx, pageId).catch(() => null)
+  return !!p && atLeast(p.visibility, minRead(ctx.principal.role)) && await inScope(ctx, pageId)
+}
+async function assertRead(ctx: Ctx, pageId: string) {
+  // Unreadable and missing look the same, so a token cannot probe for private pages.
+  if (!await canRead(ctx, pageId)) throw new NotFound('Page not found (or in the trash).')
+}
+async function assertWrite(ctx: Ctx, pageId: string) {
+  await assertRead(ctx, pageId)
+  const { role } = ctx.principal
+  if (role === 'admin') return
+  if (role === 'editor' && (await pageMeta(ctx, pageId)).visibility === 'workspace_edit') return
+  throw new Forbidden(role === 'editor' ? 'Editors can only change pages whose visibility is workspace_edit.' : 'This token is read-only.')
+}
+function assertAdmin(ctx: Ctx, what: string) {
+  if (ctx.principal.role !== 'admin') throw new Forbidden(`${what} needs an admin token.`)
 }
 
 // ---- property values: readable out, validated in ----
@@ -150,26 +194,37 @@ async function path(db: DB, id: string) {
 
 // ---- server ----
 
-function buildServer(ctx: Ctx) {
-  const { db } = ctx
-  const server = new McpServer({ name: 'sili-cms', version: '1.0.0' }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
+type OpResult = { content: { type: 'text', text: string }[], isError?: boolean }
+export interface Op { name: string, config: { description: string, inputSchema: Record<string, z.ZodType>, annotations?: Record<string, boolean> }, cb: (args: any) => Promise<OpResult> }
 
-  server.registerResource('syntax', 'sili://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
-    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: syntaxDoc }] }))
+/** Every operation, shared by the MCP server and the /api/v1 HTTP transport. */
+function buildOps(ctx: Ctx): Op[] {
+  const { db } = ctx
+  const ops: Op[] = []
+  const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb']) => { ops.push({ name, config, cb }) } }
 
   server.registerTool('search', {
     description: 'Full-text search over page titles, bodies and text properties. Returns ids, titles, paths and a snippet.',
     inputSchema: { query: z.string().min(1) },
     annotations: { readOnlyHint: true },
-  }, ({ query }) => run(async () => Promise.all((await search(db, query, 20)).map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, h.id), snippet: h.snippet })))))
+  }, ({ query }) => run(async () => {
+    const hits = []
+    for (const h of await search(db, query, 40)) if (await canRead(ctx, h.id)) hits.push(h)
+    return Promise.all(hits.slice(0, 20).map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, h.id), snippet: h.snippet })))
+  }))
 
   server.registerTool('list_children', {
     description: 'List the child pages of a page (omit page_id for the top level). Collections list their member pages.',
     inputSchema: { page_id: z.string().optional() },
     annotations: { readOnlyHint: true },
   }, ({ page_id }) => run(async () => {
-    const kids = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind }).from(t.page)
+    if (page_id) await assertRead(ctx, page_id)
+    const all = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind, visibility: t.page.visibility }).from(t.page)
       .where(and(page_id ? eq(t.page.parentId, page_id) : isNull(t.page.parentId), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
+    const kids = all
+      .filter(k => atLeast(k.visibility, minRead(ctx.principal.role)))
+      .filter(k => page_id || !ctx.principal.rootId || k.id === ctx.principal.rootId)
+      .map(({ visibility: _v, ...k }) => k)
     const counts = kids.length ? await db.select({ parentId: t.page.parentId, n: sql<number>`count(*)` }).from(t.page)
       .where(and(inArray(t.page.parentId, kids.map(k => k.id)), isNull(t.page.deletedAt))).groupBy(t.page.parentId) : []
     const n = new Map(counts.map(c => [c.parentId, c.n]))
@@ -181,8 +236,8 @@ function buildServer(ctx: Ctx) {
     inputSchema: { page_id: z.string() },
     annotations: { readOnlyHint: true },
   }, ({ page_id }) => run(async () => {
+    await assertRead(ctx, page_id)
     const p = await loadPage(db, page_id)
-    if (p.page.deletedAt) throw new ToolError('This page is in the trash.')
     const col = await parentCollection(db, p.page)
     const schema = col ? await getCollectionSchema(db, col.id) : null
     return {
@@ -204,6 +259,9 @@ function buildServer(ctx: Ctx) {
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
     },
   }, ({ parent_id, title, markdown, properties, create_missing_options }) => run(async () => {
+    if (parent_id) await assertWrite(ctx, parent_id)
+    else assertAdmin(ctx, 'Creating a top-level page (a new workspace)')
+    if (create_missing_options) assertAdmin(ctx, 'Creating select options')
     let edit: SchemaEdit | null = null
     if (parent_id) {
       const parent = await loadPage(db, parent_id)
@@ -236,6 +294,9 @@ function buildServer(ctx: Ctx) {
     },
   }, ({ page_id, base, title, edits, markdown, properties, slugs, visibility, icon, cover, create_missing_options }) => run(async () => {
     if (edits && markdown !== undefined) throw new ToolError('Give either "edits" or "markdown", not both.')
+    await assertWrite(ctx, page_id)
+    if (visibility !== undefined) assertAdmin(ctx, 'Changing visibility')
+    if (create_missing_options) assertAdmin(ctx, 'Creating select options')
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
     const edit = await schemaEdit(db, col?.id, !!create_missing_options)
@@ -267,9 +328,11 @@ function buildServer(ctx: Ctx) {
     inputSchema: { collection_id: z.string(), where: z.record(z.string(), z.any()).optional(), limit: z.number().int().positive().max(500).optional() },
     annotations: { readOnlyHint: true },
   }, ({ collection_id, where, limit }) => run(async () => {
+    await assertRead(ctx, collection_id)
     const schema = await getCollectionSchema(db, collection_id)
     if (!schema) throw new ToolError('Not a collection.')
-    const rows = await collectionRows(db, collection_id)
+    const min = minRead(ctx.principal.role)
+    const rows = (await collectionRows(db, collection_id)).filter(r => atLeast(r.visibility, min))
     const out = await Promise.all(rows.map(async r => ({ id: r.id, title: r.title, properties: await propsOut(db, schema, r.props, ctx.origin) as Record<string, unknown> })))
     const matches = (v: unknown, want: unknown): boolean => Array.isArray(v) ? v.some(x => matches(x, want)) : (v && typeof v === 'object' && 'title' in v) ? (v as { title: unknown }).title === want : v === want
     const filtered = out.filter(r => Object.entries(where ?? {}).every(([k, want]) => k === 'title' ? r.title === want : matches(r.properties[k], want)))
@@ -287,6 +350,8 @@ function buildServer(ctx: Ctx) {
       multiple: z.boolean().optional().describe('relation: allow several targets (default true)'),
     },
   }, ({ collection_id, name, type, options, target_collection_id, multiple }) => run(async () => {
+    assertAdmin(ctx, 'Adding properties')
+    await assertRead(ctx, collection_id)
     const col = await loadPage(db, collection_id)
     if (col.page.kind !== 'collection') throw new ToolError('Not a collection.')
     const schema = structuredClone(col.slots.schema ?? { properties: [] })
@@ -297,7 +362,7 @@ function buildServer(ctx: Ctx) {
     }
     const def: PropertyDef = {
       id: 'p_' + ulid().toLowerCase(), name, type,
-      ...(type === 'select' || type === 'multi_select' ? { options: [...new Set(options ?? [])].map((n, i) => ({ id: 'o_' + ulid().toLowerCase(), name: n, color: OPTION_COLORS[i % OPTION_COLORS.length] })) } : {}),
+      ...(type === 'select' || type === 'multi_select' ? { options: [...new Set((options as string[] | undefined) ?? [])].map((n, i) => ({ id: 'o_' + ulid().toLowerCase(), name: n, color: OPTION_COLORS[i % OPTION_COLORS.length] })) } : {}),
       ...(type === 'relation' ? { target: target_collection_id, multiple: multiple ?? true } : {}),
     }
     schema.properties.push(def)
@@ -311,6 +376,10 @@ function buildServer(ctx: Ctx) {
     description: 'Move a page under another parent (null for top level), optionally right after a sibling. Moving into another workspace drops slugs that are taken there.',
     inputSchema: { page_id: z.string(), parent_id: z.string().nullable(), after_id: z.string().optional().describe('Place right after this sibling; default is the end') },
   }, ({ page_id, parent_id, after_id }) => run(async () => {
+    assertAdmin(ctx, 'Moving pages')
+    await assertRead(ctx, page_id)
+    if (parent_id) await assertRead(ctx, parent_id)
+    else if (ctx.principal.rootId) throw new Forbidden('A workspace-bound token cannot create top-level pages.')
     let prevId: string | null = null, nextId: string | null = null
     if (after_id) {
       const sibs = await db.select({ id: t.page.id }).from(t.page)
@@ -329,9 +398,64 @@ function buildServer(ctx: Ctx) {
     description: 'Move a page (and its children) to the trash. The owner can restore it; there is no permanent delete.',
     inputSchema: { page_id: z.string() },
     annotations: { destructiveHint: true },
-  }, ({ page_id }) => run(async () => ({ trashed: await deletePage(db, page_id) })))
+  }, ({ page_id }) => run(async () => {
+    assertAdmin(ctx, 'Moving pages to the trash')
+    await assertRead(ctx, page_id)
+    return { trashed: await deletePage(db, page_id) }
+  }))
 
+  return ops
+}
+
+function buildServer(ctx: Ctx) {
+  const server = new McpServer({ name: 'sili-cms', version: '1.0.0' }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
+  server.registerResource('syntax', 'sili://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
+    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: syntaxDoc }] }))
+  for (const o of buildOps(ctx)) server.registerTool(o.name, o.config, o.cb)
   return server
+}
+
+// ---- /api/v1: the same operations as plain JSON over HTTP ----
+
+export function v1Catalog(origin: string) {
+  const ops = buildOps({ principal: { role: 'admin', rootId: null } } as Ctx)
+  return {
+    description: 'sili-cms operations. POST /api/v1/<name> with a JSON body of the parameters; Authorization: Bearer <token>. The same operations are available over MCP at /mcp.',
+    instructions: INSTRUCTIONS,
+    syntax: `${origin}/api/docs/syntax`,
+    operations: ops.map(o => ({ name: o.name, description: o.config.description, readOnly: !!o.config.annotations?.readOnlyHint, parameters: z.toJSONSchema(z.object(o.config.inputSchema)) })),
+  }
+}
+
+export function v1OpenApi(origin: string) {
+  const cat = v1Catalog(origin)
+  return {
+    openapi: '3.1.0',
+    info: { title: 'sili-cms', version: '1', description: cat.description },
+    servers: [{ url: origin }],
+    components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+    security: [{ bearer: [] }],
+    paths: Object.fromEntries(cat.operations.map(o => [`/api/v1/${o.name}`, {
+      post: {
+        operationId: o.name, summary: o.description,
+        requestBody: { required: true, content: { 'application/json': { schema: o.parameters } } },
+        responses: { 200: { description: 'Result as JSON' }, 400: { description: 'Invalid input' }, 403: { description: 'Not allowed for this token' }, 404: { description: 'Not found' }, 409: { description: 'Edit conflict' } },
+      },
+    }])),
+  }
+}
+
+export async function handleV1(req: Request, ctx: Ctx, name: string) {
+  const op = buildOps(ctx).find(o => o.name === name)
+  if (!op) return Response.json({ error: `Unknown operation "${name}". GET /api/v1 lists them.` }, { status: 404 })
+  let body: unknown
+  try { body = await req.json() } catch { body = {} }
+  const parsed = z.object(op.config.inputSchema).safeParse(body ?? {})
+  if (!parsed.success) return Response.json({ error: 'Invalid parameters', issues: parsed.error.issues }, { status: 400 })
+  const res = await op.cb(parsed.data)
+  const text = res.content[0].text
+  if (res.isError) return Response.json({ error: text }, { status: STATUS.get(res) ?? 400 })
+  return new Response(text, { headers: { 'content-type': 'application/json; charset=utf-8' } })
 }
 
 export async function handleMcp(req: Request, ctx: Ctx) {

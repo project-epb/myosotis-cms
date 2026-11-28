@@ -43,12 +43,17 @@ bunx tsx scripts/import-notion.ts bundle.json <data_source_id>... --rows 40
 
 D1、R2 和 `BETTER_AUTH_SECRET` 密钥已经建好了。管理员账号用 `ADMIN_PASSWORD=… bunx tsx scripts/reset-admin.ts <email> <name> --remote` 接管。
 
-## AI 助手（MCP）
+## 对外接口与 AI 助手
 
-在「设置」里创建「AI 助手」类型的 token，然后在 Claude Code 里：
+在「设置」里创建 API token，选择角色（公开读者 / 读者 / 编辑 / 管理员），可以限定在一个工作区。页面能否被读写由 token 角色和页面的可见性共同决定，见 `docs/specs/2026-11-28-visibility.md`。
+
+- 网站：`/api/cms/*`，任何 token 都只能读公开页面。
+- 脚本：`POST /api/v1/<操作名>`，请求体是参数 JSON；`GET /api/v1` 列出全部操作和参数，`/api/v1/openapi.json` 是 OpenAPI 文档。
+- Claude Code 等 agent：MCP，与 `/api/v1` 是同一套操作。
 
 ```sh
+curl -X POST https://cms.epb.wiki/api/v1/search -H "Authorization: Bearer <token>" -d '{"query":"…"}'
 claude mcp add --transport http sili https://cms.epb.wiki/mcp --header "Authorization: Bearer <token>"
 ```
 
-工具：`search`、`list_children`、`read_page`、`create_page`、`update_page`、`query_collection`、`add_property`、`move_page`、`trash_page`；正文语法指南是资源 `sili://docs/syntax`。agent 的修改在历史里标为「AI · token 名」，不会和网页编辑合并。设计见 `docs/specs/2026-11-28-mcp.md`。
+操作：`search`、`list_children`、`read_page`、`create_page`、`update_page`、`query_collection`、`add_property`、`move_page`、`trash_page`；正文语法指南是 MCP 资源 `sili://docs/syntax`，也在 `/api/docs/syntax`。经 token 的修改在历史里标为「AI · token 名」，不会和网页编辑合并。

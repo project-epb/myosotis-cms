@@ -71,6 +71,17 @@ export const COVER_FROM_PAGE = 'sys.cover'
 /** Page mentions inside plain-text property values use the body's token, `:page{#<id>}`. */
 export const TEXT_MENTION = /:page\{#([^}\s]+)\}/g
 
+/** API token roles, least privileged first. */
+export const ROLES = ['public_reader', 'reader', 'editor', 'admin'] as const
+export type Role = typeof ROLES[number]
+export const ROLE_LABEL: Record<Role, string> = { public_reader: '公开读者', reader: '读者', editor: '编辑', admin: '管理员' }
+export const ROLE_HINT: Record<Role, string> = {
+  public_reader: '只读公开页面，给网站用',
+  reader: '读公开与工作区可见的页面',
+  editor: '另可修改「工作区可编辑」的页面',
+  admin: '读写全部页面，包括私人页面和结构操作',
+}
+
 /** Visibility levels, lowest first. */
 export const VISIBILITY = ['private', 'workspace', 'workspace_edit', 'public'] as const
 export type Visibility = typeof VISIBILITY[number]

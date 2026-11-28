@@ -170,8 +170,10 @@ export const apiToken = sqliteTable('api_token', {
   id: text().primaryKey(),
   name: text().notNull(),
   tokenHash: text('token_hash').notNull(),
-  /** `cms`: read-only published content for websites. `agent`: full read/write through MCP. */
-  scope: text({ enum: ['cms', 'agent'] }).notNull().default('cms'),
+  /** Access role, see ROLES in shared/model. */
+  scope: text({ enum: ['public_reader', 'reader', 'editor', 'admin'] }).notNull().default('public_reader'),
+  /** Workspace (top-level page) the token is limited to; null for all. */
+  rootId: text('root_id'),
   createdAt: integer('created_at').notNull(),
   lastUsedAt: integer('last_used_at'),
 }, t => [uniqueIndex('api_token_hash_unique').on(t.tokenHash)])
