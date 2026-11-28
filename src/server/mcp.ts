@@ -325,7 +325,6 @@ function buildOps(ctx: Ctx): Op[] {
       if (icon === null) delete props[SYS.icon]; else if (icon !== undefined) props[SYS.icon] = icon
       if (cover === null) delete props[SYS.cover]; else if (cover !== undefined) props[SYS.cover] = cover
       if (visibility !== undefined) {
-        delete props[SYS.published]
         if (visibility === 'inherit') delete props[SYS.visibility]; else props[SYS.visibility] = visibility
       }
       slots.props = props

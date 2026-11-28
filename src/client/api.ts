@@ -27,7 +27,6 @@ export interface PageRow {
   kind: 'page' | 'collection'
   title: string
   slug: string | null
-  published: boolean
   sortKey: string
   latestRevId: string | null
   createdAt: number
@@ -43,9 +42,9 @@ export interface PageData {
   collection: { id: string, title: string, schema: CollectionSchema | null } | null
 }
 
-export interface TreeNode { id: string, parentId: string | null, kind: 'page' | 'collection', title: string, sortKey: string, published: boolean, visibility: Visibility, icon: string | null }
+export interface TreeNode { id: string, parentId: string | null, kind: 'page' | 'collection', title: string, sortKey: string, visibility: Visibility, icon: string | null }
 
-export interface ViewRow { id: string, title: string, slug: string | null, published: boolean, visibility: Visibility, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null }
+export interface ViewRow { id: string, title: string, slug: string | null, visibility: Visibility, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null }
 export interface ViewData {
   collection: { id: string, title: string }
   schema: CollectionSchema

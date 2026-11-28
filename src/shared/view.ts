@@ -7,7 +7,6 @@ export interface Row {
   id: string
   title: string
   slug: string | null
-  published: boolean
   visibility: Visibility
   createdAt: number
   updatedAt: number

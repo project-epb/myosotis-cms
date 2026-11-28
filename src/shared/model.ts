@@ -55,8 +55,6 @@ export const SYS = {
   title: 'sys.title',
   /** Addresses: the first is canonical, the rest are aliases that redirect to it. */
   slugs: 'sys.slugs',
-  /** Legacy flag from before visibility levels; ignored (pages inherit), dropped on the next visibility change. */
-  published: 'sys.published',
   /** Own visibility setting; absent means inherit from the parent. */
   visibility: 'sys.visibility',
   /** An emoji, an image URL, or `file:<id>`. */

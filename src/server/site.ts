@@ -76,7 +76,7 @@ async function renderView(db: DB, hrefOf: HrefOf, collectionId: string, view: Vi
   const col = await loadPage(db, collectionId)
   const schema: CollectionSchema = col.slots.schema ?? { properties: [] }
   const v = view ?? col.slots.views?.[0]
-  const rows = applyView(await collectionRows(db, collectionId, { publishedOnly: true }), schema, v)
+  const rows = applyView(await collectionRows(db, collectionId, { publicOnly: true }), schema, v)
   const readable = new Map((await cmsCollection(db, collectionId, '').catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
   const links = new Map<string, string>()
   for (const r of rows) { const h = await hrefOf(r.id); if (h) links.set(r.id, h) }

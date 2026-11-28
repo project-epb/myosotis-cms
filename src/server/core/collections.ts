@@ -8,9 +8,9 @@ import { applyView } from '@/shared/view'
 export type { Row } from '@/shared/view'
 import type { Row } from '@/shared/view'
 
-export async function collectionRows(db: DB, collectionId: string, opts: { publishedOnly?: boolean } = {}): Promise<Row[]> {
+export async function collectionRows(db: DB, collectionId: string, opts: { publicOnly?: boolean } = {}): Promise<Row[]> {
   const members = await db.select().from(t.page)
-    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...(opts.publishedOnly ? [eq(t.page.published, true)] : [])))
+    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...(opts.publicOnly ? [eq(t.page.visibility, 'public')] : [])))
     .orderBy(t.page.sortKey)
   const values = await db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson })
     .from(t.propValue).innerJoin(t.page, eq(t.page.id, t.propValue.pageId))
@@ -21,7 +21,7 @@ export async function collectionRows(db: DB, collectionId: string, opts: { publi
     byPage.get(v.pageId)![v.propertyId] = JSON.parse(v.valueJson)
   }
   return members.map(m => ({
-    id: m.id, title: m.title, slug: m.slug, published: m.published, visibility: m.visibility, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
+    id: m.id, title: m.title, slug: m.slug, visibility: m.visibility, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
     props: byPage.get(m.id) ?? {},
   }))
 }

@@ -128,6 +128,8 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
     throw new HttpError(409, '页面已被其他地方修改', { conflict: true, roles: conflicts, revId: current.revId, shas: current.shas, slots: current.slots })
   }
   if (input.slots.props) {
+    // Dead key from before visibility levels; never written again.
+    delete (input.slots.props as Props)['sys.published']
     await assertSlugsFree(db, current.page, input.slots.props)
     assertMedia(input.slots.props)
   }
@@ -315,7 +317,7 @@ export async function materialize(db: DB, pageId: string) {
   ].join('\n')
 
   await db.batch([
-    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, visibility, published: visibility === 'public', coverFile: firstImageFile(slots.main ?? ''), icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
+    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, visibility, coverFile: firstImageFile(slots.main ?? ''), icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
     db.delete(t.propValue).where(eq(t.propValue.pageId, pageId)),
     ...chunk(values, 5).map(c => db.insert(t.propValue).values(c)),
     db.delete(t.relation).where(eq(t.relation.fromPage, pageId)),
@@ -342,14 +344,14 @@ async function propagateVisibility(db: DB, pageId: string, visibility: Visibilit
       const own = new Map<string, Props>()
       for (const c of chunk(kids.map(k => k.id), 1)) {
         const rows = await db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson }).from(t.propValue)
-          .where(and(inArray(t.propValue.pageId, c), inArray(t.propValue.propertyId, [SYS.visibility, SYS.published])))
+          .where(and(inArray(t.propValue.pageId, c), eq(t.propValue.propertyId, SYS.visibility)))
         for (const r of rows) own.set(r.pageId, { ...own.get(r.pageId), [r.propertyId]: JSON.parse(r.valueJson) })
       }
       for (const k of kids) {
         if (ownVisibility(own.get(k.id) ?? {})) continue
         // Already equal means its subtree is consistent too; stop there.
         if (k.visibility === parent.visibility) continue
-        await db.update(t.page).set({ visibility: parent.visibility, published: parent.visibility === 'public' }).where(eq(t.page.id, k.id))
+        await db.update(t.page).set({ visibility: parent.visibility }).where(eq(t.page.id, k.id))
         next.push({ id: k.id, visibility: parent.visibility })
       }
     }
@@ -385,7 +387,7 @@ export async function rollback(db: DB, pageId: string, revId: string, userId: st
 // ---- tree & lifecycle ----
 
 export async function listTree(db: DB) {
-  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, published: t.page.published, visibility: t.page.visibility, icon: t.page.icon })
+  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, visibility: t.page.visibility, icon: t.page.icon })
     .from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.sortKey)
 }
 
@@ -481,7 +483,7 @@ export async function pageTitles(db: DB, ids: string[]) {
   if (!ids.length) return {}
   const rows = []
   for (const c of chunk([...new Set(ids)], 1)) {
-    rows.push(...await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind, published: t.page.published, parentId: t.page.parentId, icon: t.page.icon })
+    rows.push(...await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind, visibility: t.page.visibility, parentId: t.page.parentId, icon: t.page.icon })
       .from(t.page).where(and(inArray(t.page.id, c), isNull(t.page.deletedAt))))
   }
   return Object.fromEntries(rows.map(r => [r.id, r]))

@@ -115,7 +115,7 @@ export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?:
   )
 }
 
-/** Publication controls: sys.published and sys.slugs (first canonical, the rest aliases). */
+/** Visibility (own or inherited) and sys.slugs (first canonical, the rest aliases). */
 export function PublishRow({ draft }: { draft: Draft }) {
   const props = draft.draft.props ?? {}
   const own = ownVisibility(props)
@@ -125,9 +125,7 @@ export function PublishRow({ draft }: { draft: Draft }) {
   const effective = own ?? inherited
   const [visOpen, setVisOpen] = useState(false)
   const setVisibility = (v: Visibility | null) => {
-    // Writing the new key retires the legacy sys.published flag.
     const next: Props = { ...props }
-    delete next[SYS.published]
     if (v) next[SYS.visibility] = v
     else delete next[SYS.visibility]
     draft.update('props', next)

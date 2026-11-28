@@ -84,11 +84,10 @@ export const page = sqliteTable('page', {
   id: text().primaryKey(),
   parentId: text('parent_id'),
   kind: text({ enum: ['page', 'collection'] }).notNull(),
-  // title / slug / published are materialized from the props slot (sys.*); the slot is the truth.
+  // title / slug / visibility are materialized from the props slot (sys.*); the slot is the truth.
   title: text().notNull().default(''),
   slug: text(),
-  published: integer({ mode: 'boolean' }).notNull().default(false),
-  /** Effective visibility: own sys.visibility, else inherited from the parent; `published` mirrors `public`. */
+  /** Effective visibility: own sys.visibility, else inherited from the parent. */
   visibility: text({ enum: ['private', 'workspace', 'workspace_edit', 'public'] }).notNull().default('private'),
   sortKey: text('sort_key').notNull(),
   latestRevId: text('latest_rev_id'),

@@ -6,13 +6,13 @@ import { collectionRows, findViewCollection, type Row } from './collections'
 import { extractRefs, parseMd, renderHtml } from '@/shared/markdown'
 import { SYS, TEXT_MENTION, normalizeSlug, slugsOf, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
-// The public read model. Only published pages leave through here, and internal properties never do.
+// The public read model. Only public pages leave through here, and internal properties never do.
 
 type Titles = Awaited<ReturnType<typeof pageTitles>>
 
 function publicRef(id: string, titles: Titles) {
   const p = titles[id]
-  return p && p.published ? { id: p.id, title: p.title, slug: p.slug } : null
+  return p && p.visibility === 'public' ? { id: p.id, title: p.title, slug: p.slug } : null
 }
 
 function resolveProps(props: Props, schema: CollectionSchema | null, titles: Titles, origin: string, files: Map<string, typeof t.file.$inferSelect>) {
@@ -101,7 +101,7 @@ const fileOut = (f: typeof t.file.$inferSelect, origin: string) => ({
  */
 export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageOptions = {}) {
   const loaded = await loadPage(db, id)
-  if ((!loaded.page.published && !opts.force) || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
+  if ((loaded.page.visibility !== 'public' && !opts.force) || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
   const col = await parentCollection(db, loaded.page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
   const props = loaded.slots.props ?? {}
@@ -118,20 +118,20 @@ export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageO
   const pageRefs = Object.fromEntries(refs.pages.map(pid => {
     const p = titles[pid]
     if (!p) return [pid, { missing: true }]
-    if (!p.published) return [pid, { hidden: true }]
+    if (p.visibility !== 'public') return [pid, { hidden: true }]
     return [pid, { title: p.title, slug: p.slug, kind: p.kind, icon: p.icon && !p.icon.startsWith('file:') ? p.icon : p.icon ? `${origin}/files/${p.icon.slice(5)}` : null }]
   }))
   const viewRefs: Record<string, unknown> = {}
   for (const m of body.matchAll(/::view\{#([^}\s]+)\}/g)) {
     const colId = await findViewCollection(db, m[1])
     const col = colId ? await loadPage(db, colId) : null
-    if (!col || !col.page.published) { viewRefs[m[1]] = { hidden: true }; continue }
+    if (!col || col.page.visibility !== 'public') { viewRefs[m[1]] = { hidden: true }; continue }
     const v = col.slots.views?.find(x => x.id === m[1])
     const colSchema = col.slots.schema ?? { properties: [] }
     viewRefs[m[1]] = { collection: colId, name: v?.name, type: v?.type, columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
   }
   const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
-    .from(t.page).where(and(eq(t.page.parentId, id), isNull(t.page.deletedAt), eq(t.page.published, true))).orderBy(t.page.sortKey)
+    .from(t.page).where(and(eq(t.page.parentId, id), isNull(t.page.deletedAt), eq(t.page.visibility, 'public'))).orderBy(t.page.sortKey)
   const back = await backlinks(db, id)
   const backTitles = await pageTitles(db, [...back.links.map(l => l.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
   return {
@@ -160,7 +160,7 @@ export async function cmsSlug(db: DB, rootId: string, raw: string) {
   const slug = normalizeSlug(raw)
   const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
     .innerJoin(t.page, eq(t.page.id, t.pageSlug.pageId))
-    .where(and(eq(t.pageSlug.rootId, rootId), eq(t.pageSlug.slug, slug), isNull(t.page.deletedAt), eq(t.page.published, true)))
+    .where(and(eq(t.pageSlug.rootId, rootId), eq(t.pageSlug.slug, slug), isNull(t.page.deletedAt), eq(t.page.visibility, 'public')))
   if (!hit) throw new HttpError(404, 'Not found')
   const [page] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, hit.pageId))
   return { id: hit.pageId, slug: page.slug, redirect: hit.position > 0 }
@@ -168,9 +168,9 @@ export async function cmsSlug(db: DB, rootId: string, raw: string) {
 
 export async function cmsCollection(db: DB, id: string, origin: string) {
   const loaded = await loadPage(db, id)
-  if (loaded.page.kind !== 'collection' || !loaded.page.published || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
+  if (loaded.page.kind !== 'collection' || loaded.page.visibility !== 'public' || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
   const schema = loaded.slots.schema ?? { properties: [] }
-  const rows: Row[] = await collectionRows(db, id, { publishedOnly: true })
+  const rows: Row[] = await collectionRows(db, id, { publicOnly: true })
   const titles = await pageTitles(db, rows.flatMap(r => relationIds(r.props, schema)))
   const files = await fileRows(db, rows.flatMap(r => fileIds(r.props, schema)))
   return {
