@@ -43,7 +43,7 @@ export interface PageData {
   collection: { id: string, title: string, schema: CollectionSchema | null } | null
 }
 
-export interface TreeNode { id: string, parentId: string | null, kind: 'page' | 'collection', title: string, sortKey: string, published: boolean }
+export interface TreeNode { id: string, parentId: string | null, kind: 'page' | 'collection', title: string, sortKey: string, published: boolean, icon: string | null }
 
 export interface ViewRow { id: string, title: string, slug: string | null, published: boolean, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null }
 export interface ViewData {

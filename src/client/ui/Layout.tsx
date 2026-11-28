@@ -6,6 +6,7 @@ import { refreshTree, setLocalPosition, useTree, useTreeLoaded } from '../store'
 import { draggedId, endDrag, neighbours, startDrag } from './dnd'
 import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
+import { PageIcon } from './doc/PageMedia'
 
 export function Layout() {
   const loaded = useTreeLoaded()
@@ -212,7 +213,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
         >
           <ChevronRight size={13} className={cx('transition-transform', open && 'rotate-90')} />
         </button>
-        {node.kind === 'collection' ? <Table2 size={14} className="shrink-0 text-muted mr-1.5" /> : <FileText size={14} className="shrink-0 text-muted mr-1.5" />}
+        {node.icon ? <PageIcon icon={node.icon} size={15} className="mr-1.5" /> : node.kind === 'collection' ? <Table2 size={14} className="shrink-0 text-muted mr-1.5" /> : <FileText size={14} className="shrink-0 text-muted mr-1.5" />}
         <span className={cx('truncate flex-1', !node.title && 'text-muted')}>{node.title || '未命名'}</span>
         {node.kind === 'collection' && kids.length > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{kids.length}</span>}
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}

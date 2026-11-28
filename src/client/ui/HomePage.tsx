@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { FileText, Table2 } from 'lucide-react'
 import { useTree } from '../store'
+import { PageIcon } from './doc/PageMedia'
 
 export function HomePage() {
   const tree = useTree()
@@ -12,7 +13,7 @@ export function HomePage() {
       <div className="grid grid-cols-2 gap-3">
         {roots.map(n => (
           <Link key={n.id} to={`/p/${n.id}`} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 hover:border-line-strong transition-colors">
-            {n.kind === 'collection' ? <Table2 size={16} className="text-muted" /> : <FileText size={16} className="text-muted" />}
+            {n.icon ? <PageIcon icon={n.icon} size={17} /> : n.kind === 'collection' ? <Table2 size={16} className="text-muted" /> : <FileText size={16} className="text-muted" />}
             <span className="truncate">{n.title || '未命名'}</span>
             <span className="ml-auto text-xs text-muted">{tree.filter(c => c.parentId === n.id).length} 项</span>
           </Link>

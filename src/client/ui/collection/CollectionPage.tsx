@@ -9,6 +9,7 @@ import { COVER_FROM_BODY, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
 import { BodyEditor } from '../doc/BodyEditor'
+import { PageCover, PageIconAndActions } from '../doc/PageMedia'
 import { Button, Spinner, cx, useOnce } from '../primitives'
 import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
@@ -65,8 +66,10 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     <div className="min-h-full">
       <TopBar draft={draft} />
       <ConflictBanner draft={draft} />
-      <div className="max-w-[min(100%,90rem)] mx-auto px-5 sm:px-10 pt-6 sm:pt-14 pb-32">
+      <PageCover draft={draft} />
+      <div className="max-w-[min(100%,90rem)] mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32">
         <div className="max-w-3xl">
+          <PageIconAndActions draft={draft} />
           <TitleInput draft={draft} placeholder="未命名集合" />
           <div className="mt-2 mb-4 flex items-center gap-3">
             <PublishRow draft={draft} />

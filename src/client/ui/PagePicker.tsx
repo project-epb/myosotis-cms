@@ -3,6 +3,7 @@ import { FileText, Table2 } from 'lucide-react'
 import { useTree, ancestors } from '../store'
 import { Modal, cx } from './primitives'
 import { api } from '../api'
+import { PageIcon } from './doc/PageMedia'
 
 interface Hit { id: string, title: string, kind: string, snippet?: string }
 
@@ -20,6 +21,7 @@ export function PagePicker({ open, onClose, onPick, placeholder, filter, fullTex
 }) {
   const [bodyHits, setBodyHits] = useState<Hit[]>([])
   const tree = useTree()
+  const iconOf = useMemo(() => new Map(tree.map(n => [n.id, n.icon])), [tree])
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -79,7 +81,7 @@ export function PagePicker({ open, onClose, onPick, placeholder, filter, fullTex
                   className={cx('w-full text-left px-3 py-1.5 rounded-md', i === sel ? 'bg-accent-soft' : 'hover:bg-sunken')}
                 >
                   <span className="flex items-center gap-2">
-                    {n.kind === 'collection' ? <Table2 size={14} className="text-muted shrink-0" /> : <FileText size={14} className="text-muted shrink-0" />}
+                    {iconOf.get(n.id) ? <PageIcon icon={iconOf.get(n.id)} size={15} /> : n.kind === 'collection' ? <Table2 size={14} className="text-muted shrink-0" /> : <FileText size={14} className="text-muted shrink-0" />}
                     <span className="truncate text-sm">{n.title || '未命名'}</span>
                     {path && <span className="ml-auto truncate text-xs text-muted max-w-[45%]">{path}</span>}
                   </span>

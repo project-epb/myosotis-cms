@@ -4,7 +4,7 @@ import * as t from '../db/schema'
 import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection } from './pages'
 import { collectionRows, type Row } from './collections'
 import { extractRefs, renderHtml } from '@/shared/markdown'
-import { SYS, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+import { SYS, TEXT_MENTION, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
 // The public read model. Only published pages leave through here, and internal properties never do.
 
@@ -34,6 +34,8 @@ function resolveValue(def: PropertyDef, v: unknown, titles: Titles, origin: stri
       const f = files.get(id)
       return f ? { id, url: `${origin}/files/${id}`, name: f.name, mime: f.mime } : null
     }).filter(Boolean)
+    // Mentions in text become the target's title; the CMS has no link syntax for plain strings.
+    case 'text': return typeof v === 'string' ? v.replace(TEXT_MENTION, (_, id) => publicRef(id, titles)?.title ?? '') : v
     default: return v
   }
 }
@@ -47,11 +49,27 @@ async function fileRows(db: DB, ids: string[]) {
   return map
 }
 
+/** Page ids whose titles a resolved prop value needs: relation targets and mentions inside text. */
 function relationIds(props: Props, schema: CollectionSchema | null) {
-  return (schema?.properties ?? []).filter(p => p.type === 'relation').flatMap(p => (props[p.id] as string[] | undefined) ?? [])
+  return (schema?.properties ?? []).flatMap(p => {
+    if (p.type === 'relation') return (props[p.id] as string[] | undefined) ?? []
+    if (p.type === 'text' && typeof props[p.id] === 'string') return [...(props[p.id] as string).matchAll(TEXT_MENTION)].map(m => m[1])
+    return []
+  })
 }
 function fileIds(props: Props, schema: CollectionSchema | null) {
   return (schema?.properties ?? []).filter(p => p.type === 'files').flatMap(p => (props[p.id] as string[] | undefined) ?? [])
+}
+
+/** sys.icon / sys.cover as the CMS exposes them: emoji text or an absolute image URL. */
+function media(props: Props, origin: string) {
+  const icon = typeof props[SYS.icon] === 'string' ? props[SYS.icon] as string : ''
+  const cover = typeof props[SYS.cover] === 'string' ? props[SYS.cover] as string : ''
+  const url = (v: string) => refUrl(v, id => `${origin}/files/${id}`)
+  return {
+    icon: !icon ? null : isImageRef(icon) ? { type: 'image' as const, url: url(icon) } : { type: 'emoji' as const, value: icon },
+    cover: cover && isImageRef(cover) ? url(cover) : null,
+  }
 }
 
 export async function cmsPage(db: DB, id: string, origin: string) {
@@ -73,7 +91,7 @@ export async function cmsPage(db: DB, id: string, origin: string) {
   const back = await backlinks(db, id)
   const backTitles = await pageTitles(db, [...back.links.map(l => l.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
   return {
-    id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug,
+    id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, ...media(props, origin),
     parent: loaded.page.parentId, collection: col?.id ?? null,
     updatedAt: loaded.page.updatedAt,
     properties: resolveProps(props, schema, titles, origin, files),
@@ -96,10 +114,10 @@ export async function cmsCollection(db: DB, id: string, origin: string) {
   const titles = await pageTitles(db, rows.flatMap(r => relationIds(r.props, schema)))
   const files = await fileRows(db, rows.flatMap(r => fileIds(r.props, schema)))
   return {
-    id, title: loaded.page.title, slug: loaded.page.slug,
+    id, title: loaded.page.title, slug: loaded.page.slug, ...media(loaded.slots.props ?? {}, origin),
     properties: schema.properties.filter(p => !p.internal).map(p => ({ name: p.name, type: p.type, ...(p.options ? { options: p.options.map(o => o.name) } : {}) })),
     pages: rows.map(r => ({
-      id: r.id, title: r.title, slug: r.slug, updatedAt: r.updatedAt,
+      id: r.id, title: r.title, slug: r.slug, updatedAt: r.updatedAt, ...media(r.props, origin),
       properties: resolveProps(r.props, schema, titles, origin, files),
     })),
   }

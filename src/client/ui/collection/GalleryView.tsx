@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { ViewRow } from '../../api'
-import { COVER_FROM_BODY, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
 import { PropValueView } from '../props/PropEditor'
+import { PageIcon } from '../doc/PageMedia'
 import { cx, useMediaQuery } from '../primitives'
 import { draggedId, endDrag, startDrag } from '../dnd'
 
@@ -21,7 +22,11 @@ export function GalleryView({ rows, schema, view, onMove }: {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 sm:gap-4 pt-3">
       {rows.map(r => {
-        const cover = view.cover === COVER_FROM_BODY ? r.coverFile : view.cover ? (r.props[view.cover] as string[] | undefined)?.[0] : undefined
+        const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
+        const coverUrl = view.cover === COVER_FROM_BODY ? (r.coverFile ? `/files/${r.coverFile}` : null)
+          : view.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => `/files/${id}`) : null)
+          : view.cover ? ((r.props[view.cover] as string[] | undefined)?.[0] ? `/files/${(r.props[view.cover] as string[])[0]}` : null) : null
+        const icon = typeof r.props[SYS.icon] === 'string' ? r.props[SYS.icon] as string : null
         return (
           <button key={r.id} onClick={() => navigate(`/p/${r.id}`)}
             draggable={!!onMove && !coarse}
@@ -45,12 +50,12 @@ export function GalleryView({ rows, schema, view, onMove }: {
             className={cx('flex flex-col text-left rounded-lg border border-line bg-surface overflow-hidden hover:border-line-strong hover:shadow-sm transition',
               over?.id === r.id && (over.side === 'before' ? 'shadow-[-3px_0_0_var(--accent)]' : 'shadow-[3px_0_0_var(--accent)]'))}>
             <div className="aspect-[4/5] bg-sunken flex items-center justify-center overflow-hidden">
-              {cover
-                ? <img src={`/files/${cover}`} alt="" draggable={false} className="w-full h-full object-cover object-top" loading="lazy" />
+              {coverUrl
+                ? <img src={coverUrl} alt="" draggable={false} className="w-full h-full object-cover object-top" loading="lazy" />
                 : <span className="font-serif text-3xl text-muted/40">{(r.title || '?').slice(0, 1)}</span>}
             </div>
             <div className="px-3 py-2.5">
-              <div className="font-medium text-[14px] truncate">{r.title || <span className="text-muted">未命名</span>}</div>
+              <div className="font-medium text-[14px] truncate flex items-center gap-1.5"><PageIcon icon={icon} size={15} />{r.title || <span className="text-muted">未命名</span>}</div>
               {defs.map(d => (
                 <div key={d.id} className="text-[12.5px] text-ink-soft truncate mt-0.5 flex items-center gap-1.5">
                   <PropValueView def={d} value={r.props[d.id]} compact />

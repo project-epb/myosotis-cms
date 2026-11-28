@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowUpDown, Columns3, Filter, Plus, X, Image } from 'lucide-react'
-import { COVER_FROM_BODY, SYS, type CollectionSchema, type FilterOp, type PropertyDef, type ViewDef, type ViewFilter } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, type CollectionSchema, type FilterOp, type PropertyDef, type ViewDef, type ViewFilter } from '@/shared/model'
 import { Button, OptionChip, Popover, cx } from '../primitives'
 
 const OPS: Record<FilterOp, string> = { is: '是', is_not: '不是', contains: '包含', empty: '为空', not_empty: '不为空', gt: '大于', lt: '小于' }
@@ -77,6 +77,7 @@ export function ViewToolbar({ view, schema, onChange }: { view: ViewDef, schema:
               <select className={cx(sel, 'w-full')} value={view.cover ?? ''} onChange={e => onChange({ ...view, cover: e.target.value || undefined })}>
                 <option value="">无</option>
                 <option value={COVER_FROM_BODY}>正文第一张图</option>
+                <option value={COVER_FROM_PAGE}>页面封面</option>
                 {schema.properties.filter(p => p.type === 'files').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>

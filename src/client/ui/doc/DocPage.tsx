@@ -6,6 +6,7 @@ import { refreshTree, useTree } from '../../store'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
 import { BodyEditor } from './BodyEditor'
+import { PageCover, PageIcon, PageIconAndActions } from './PageMedia'
 import { useOnce } from '../primitives'
 import { PropertyPanel } from './PropertyPanel'
 
@@ -15,7 +16,9 @@ export function DocPage({ draft }: { draft: Draft }) {
     <div className="min-h-full">
       <TopBar draft={draft} />
       <ConflictBanner draft={draft} />
-      <article className="max-w-3xl mx-auto px-5 sm:px-10 pt-6 sm:pt-14 pb-32">
+      <PageCover draft={draft} />
+      <article className="max-w-3xl mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32">
+        <PageIconAndActions draft={draft} />
         <TitleInput draft={draft} />
         <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
         {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
@@ -48,7 +51,7 @@ function ChildPages({ pageId }: { pageId: string }) {
           {kids.map(k => (
             <li key={k.id}>
               <Link to={`/p/${k.id}`} className="flex items-center gap-2 py-1 text-[14px] text-ink-soft hover:text-ink">
-                {k.kind === 'collection' ? <Table2 size={14} className="text-muted" /> : <FileText size={14} className="text-muted" />}
+                {k.icon ? <PageIcon icon={k.icon} size={15} /> : k.kind === 'collection' ? <Table2 size={14} className="text-muted" /> : <FileText size={14} className="text-muted" />}
                 <span className="truncate">{k.title || '未命名'}</span>
               </Link>
             </li>

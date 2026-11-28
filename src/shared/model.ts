@@ -55,7 +55,21 @@ export const SYS = {
   title: 'sys.title',
   slug: 'sys.slug',
   published: 'sys.published',
+  /** An emoji, an image URL, or `file:<id>`. */
+  icon: 'sys.icon',
+  /** An image URL or `file:<id>`. */
+  cover: 'sys.cover',
 } as const
+
+/** Gallery cover taken from the page's own cover (sys.cover). */
+export const COVER_FROM_PAGE = 'sys.cover'
+
+/** Page mentions inside plain-text property values use the body's token, `:page{#<id>}`. */
+export const TEXT_MENTION = /:page\{#([^}\s]+)\}/g
+
+/** sys.icon / sys.cover values that point at an image rather than an emoji. */
+export const isImageRef = (v: string) => v.startsWith('file:') || /^https?:\/\//.test(v)
+export const refUrl = (v: string, file: (id: string) => string) => v.startsWith('file:') ? file(v.slice(5)) : v
 
 export const SLOT_ROLES = ['main', 'props', 'schema', 'views'] as const
 export type SlotRole = typeof SLOT_ROLES[number]

@@ -50,7 +50,24 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
     }
     case 'url': return <a href={value as string} target="_blank" rel="noopener" className="text-accent truncate" onClick={e => e.stopPropagation()}>{value as string}</a>
     case 'number': return <span className="tabular-nums">{String(value)}</span>
-    default: return <span className={cx(compact && 'truncate')}>{String(value)}</span>
+    default: {
+      const text = String(value)
+      if (!text.includes(':page{#')) return <span className={cx(compact && 'truncate')}>{text}</span>
+      // Split on mention tokens; odd indexes are page ids.
+      const parts = text.split(/:page\{#([^}\s]+)\}/)
+      return (
+        <span className={cx(compact && 'truncate')}>
+          {parts.map((part, i) => {
+            if (i % 2 === 0) return part
+            const title = titleOf(part)
+            return (
+              <a key={i} href={`/p/${part}`} onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(`/p/${part}`) }}
+                className={cx('text-accent hover:underline', title === null && 'text-danger')}>{title === null ? '已删除页面' : title || '未命名'}</a>
+            )
+          })}
+        </span>
+      )
+    }
   }
 }
 

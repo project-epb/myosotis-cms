@@ -74,6 +74,8 @@ export const page = sqliteTable('page', {
   latestRevId: text('latest_rev_id'),
   // First uploaded image in the body; gallery views can use it as the card cover.
   coverFile: text('cover_file'),
+  /** Mirror of sys.icon so the tree needs no join. */
+  icon: text(),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
   deletedAt: integer('deleted_at'),

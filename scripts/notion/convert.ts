@@ -175,6 +175,16 @@ function rich(segs: Json[] | undefined): string {
   return out
 }
 const plain = (segs: Json[] | undefined) => (segs ?? []).map(s => s[0]).join('')
+/** Plain text for text properties, keeping page mentions as `:page{#id}` tokens (or the title when outside). */
+function textWithMentions(segs: Json[] | undefined): string {
+  return (segs ?? []).map(seg => {
+    const p = (seg[1] ?? []).find((d: Json) => d[0] === 'p')
+    if (p) { const t = linkTarget(p[1]); return 'internal' in t ? `:page{#${t.internal}}` : (t.title || 'Notion 页面') }
+    const ce = (seg[1] ?? []).find((d: Json) => d[0] === 'ce')
+    if (ce) return emoji[ce[1]] ? `:${emoji[ce[1]].name}:` : ''
+    return seg[0] ?? ''
+  }).join('')
+}
 const attr = (v: string) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ')}"`
 
 // ---------- blocks ----------
@@ -395,7 +405,7 @@ function props(row: Json, cid: string): Record<string, unknown> {
       case 'text': {
         const txt = p.type === 'person'
           ? v.flatMap((s: Json) => (s[1] ?? []).filter((d: Json) => d[0] === 'u').map((d: Json) => users.get(d[1])?.name ?? '')).filter(Boolean).join('、')
-          : plain(v)
+          : textWithMentions(v)
         if (txt) out[def.id] = txt
         break
       }
@@ -441,7 +451,7 @@ function views(cid: string, viewIds: string[]) {
     const sorts = ((v.query2 ?? v.query)?.sort ?? []).map((s: Json) => ({ property: mapProp(s.property), direction: s.direction === 'descending' ? 'desc' : 'asc' })).filter((s: Json) => s.property)
     if ((v.query2?.filter?.filters ?? []).length) report.unsupportedFilters++
     const cover = v.type === 'gallery'
-      ? f.gallery_cover?.type === 'property' ? mapProp(f.gallery_cover.property) : 'sys.body_image'
+      ? f.gallery_cover?.type === 'property' ? mapProp(f.gallery_cover.property) : f.gallery_cover?.type === 'page_cover' ? 'sys.cover' : 'sys.body_image'
       : undefined
     return {
       id: sid(v.id), name: v.name || (v.type === 'gallery' ? '画廊' : '表格'), type: v.type === 'gallery' ? 'gallery' : 'table',
@@ -459,11 +469,16 @@ const iconProps = (b: Json) => {
   // Everything crawled was readable anonymously, i.e. published to the web in Notion.
   const p: Record<string, unknown> = { 'sys.published': true }
   const icon = b.format?.page_icon
-  if (icon) p['sys.icon'] = /^https?:|attachment:|^\//.test(icon) ? (icon.startsWith('/') ? 'https://www.notion.so' + icon : icon) : icon
+  if (icon) {
+    // Emoji stay as text; uploaded icons were downloaded by crawl.ts as `<page>.icon`; Notion's own icon set is public.
+    const key = /attachment:|secure\.notion-static|prod-files-secure/.test(icon) ? fileRef(`${b.id}.icon`) : null
+    p['sys.icon'] = key ? `file:${key}` : icon.startsWith('/') ? 'https://www.notion.so' + icon : icon
+  }
   const cover = b.format?.page_cover
   if (cover) {
     const key = /attachment:|secure\.notion-static|prod-files-secure/.test(cover) ? fileRef(b.id) : null
     p['sys.cover'] = key ? `file:${key}` : cover.startsWith('/') ? 'https://www.notion.so' + cover : cover
+    if (typeof b.format?.page_cover_position === 'number') p['sys.cover_position'] = b.format.page_cover_position
   }
   return p
 }
