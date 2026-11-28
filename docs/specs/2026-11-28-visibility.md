@@ -13,7 +13,8 @@
 2. 「已发布」并入可见性：`public` 即原来的已发布；CMS 与公开站点只读 `public` 页面。迁移时已发布的页面显式设为 `public`，其余不设（继承），保证 CMS 可读页面集合不变。`sys.published` 不再使用。
    Why：已发布本来就是"对外可见"，留两个概念只会让人困惑哪个起作用。
 3. API token 是工作区里的访问主体，带角色：`public_reader`（只读公开页面，原 `cms`）、`reader`（读工作区可见与公开）、`editor`（另可写 `workspace_edit` 页面）、`admin`（读写全部，含私人页面与结构操作，原 `agent`）。token 可选绑定一个工作区（顶层页面），绑定后只看得到该工作区。现有 token 按原权限转换。
-   Why：页面可见性和访问权限用同一套比较规则；以后真人协作者也套用"成员 + 角色"。
+   token 本质上是代表创建者的工作区成员：实际权限 = min（token 角色，创建者在该工作区的角色）；修改记在创建者名下，来源标为该 token。当前只有所有者一个用户，所以 token 角色即实际权限；有协作者后，创建者被移出或降级，其 token 随之失效或降级。
+   Why：页面可见性和访问权限用同一套比较规则；以后真人协作者也套用"成员 + 角色"，token 不会成为绕过成员权限的后门。
 4. 角色与可见性：`reader` 可读 `workspace` 及以上；`editor` 可写 `workspace_edit` 页面；私人页面只有 `admin` 与网页登录的所有者可见。结构操作（`add_property`、`move_page`、`trash_page`、改可见性）仅 `admin`。
 5. `/api/v1` 与 MCP 共用一份操作实现：`POST /api/v1/<操作名>`，请求体即参数 JSON，返回 JSON；`GET /api/v1` 列出全部操作及参数 JSON Schema（由同一份参数定义生成），并提供 OpenAPI 文档。鉴权为 `Authorization: Bearer <token>`，按角色放行。
    Why：后台接口是给界面用的底层格式，脚本难用；MCP 又不适合 curl。共用实现保证两边行为一致，新增操作两边同时获得。
