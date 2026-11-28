@@ -88,7 +88,7 @@ export function HistoryPage() {
 
 function propsToText(props: Props | undefined, schema: CollectionSchema | null): string {
   if (!props) return ''
-  const name = (k: string) => k === SYS.title ? '标题' : k === SYS.slug ? 'slug' : k === SYS.published ? '已发布' : schema?.properties.find(p => p.id === k)?.name ?? `（已删除属性 ${k}）`
+  const name = (k: string) => k === SYS.title ? '标题' : k === SYS.slugs ? 'slug' : k === SYS.published ? '已发布' : schema?.properties.find(p => p.id === k)?.name ?? `（已删除属性 ${k}）`
   const fmt = (k: string, v: unknown) => {
     const def = schema?.properties.find(p => p.id === k)
     if (def?.type === 'select') return def.options?.find(o => o.id === v)?.name ?? String(v)

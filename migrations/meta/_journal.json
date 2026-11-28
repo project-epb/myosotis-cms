@@ -43,6 +43,13 @@
       "when": 1795861179921,
       "tag": "0005_typical_la_nuit",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795874465815,
+      "tag": "0006_left_zodiak",
+      "breakpoints": true
     }
   ]
 }

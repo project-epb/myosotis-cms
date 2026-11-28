@@ -8,7 +8,7 @@ import * as t from './db/schema'
 import { HttpError, createPage, deletePage, getCollectionSchema, loadPage, pageTitles, parentCollection, savePage } from './core/pages'
 import { collectionRows } from './core/collections'
 import { search } from './core/search'
-import { SYS, type CollectionSchema, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { SYS, slugsOf, type CollectionSchema, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
@@ -166,7 +166,7 @@ function buildServer(ctx: Ctx) {
     const schema = col ? await getCollectionSchema(db, col.id) : null
     return {
       id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, page_id),
-      published: p.page.published, collection: col?.id ?? null,
+      published: p.page.published, slugs: slugsOf(p.slots.props ?? {}), collection: col?.id ?? null,
       properties: await propsOut(db, schema, p.slots.props ?? {}, ctx.origin),
       ...(p.page.kind === 'collection' ? { property_definitions: (p.slots.schema?.properties ?? []).map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })) } : {}),
       markdown: p.slots.main ?? '',
@@ -189,7 +189,7 @@ function buildServer(ctx: Ctx) {
   }))
 
   server.registerTool('update_page', {
-    description: 'Edit a page. Pass "base" from read_page unchanged. Change the body with "edits" (exact find-and-replace, preferred) or "markdown" (replaces the whole body), not both. Properties merge by name (null clears one). Only given fields change.',
+    description: 'Edit a page. Pass "base" from read_page unchanged. Change the body with "edits" (exact find-and-replace, preferred) or "markdown" (replaces the whole body), not both. Properties merge by name (null clears one). "slugs" replaces the page addresses (unique within the workspace). Only given fields change.',
     inputSchema: {
       page_id: z.string(),
       base: z.record(z.string(), z.string()),
@@ -201,8 +201,9 @@ function buildServer(ctx: Ctx) {
       })).optional().describe('Applied in order; all succeed or nothing changes'),
       markdown: z.string().optional(),
       properties: z.record(z.string(), z.any()).optional(),
+      slugs: z.array(z.string()).optional().describe('Replaces all addresses: first is canonical, the rest are aliases that redirect to it'),
     },
-  }, ({ page_id, base, title, edits, markdown, properties }) => run(async () => {
+  }, ({ page_id, base, title, edits, markdown, properties, slugs }) => run(async () => {
     if (edits && markdown !== undefined) throw new ToolError('Give either "edits" or "markdown", not both.')
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
@@ -210,9 +211,9 @@ function buildServer(ctx: Ctx) {
     const slots: Record<string, unknown> = {}
     if (markdown !== undefined) slots.main = markdown
     if (edits?.length) slots.main = applyEdits(p.slots.main ?? '', edits)
-    if (title !== undefined || (properties && Object.keys(properties).length)) {
+    if (title !== undefined || slugs !== undefined || (properties && Object.keys(properties).length)) {
       const props = applyProps(schema, p.slots.props ?? {}, properties)
-      slots.props = title !== undefined ? { ...props, [SYS.title]: title } : props
+      slots.props = { ...props, ...(title !== undefined ? { [SYS.title]: title } : {}), ...(slugs !== undefined ? { [SYS.slugs]: slugs } : {}) }
     }
     if (!Object.keys(slots).length) throw new ToolError('Nothing to change: give edits, markdown, title or properties.')
     const res = await savePage(db, page_id, { userId: ctx.userId, base, slots, source: ctx.source })

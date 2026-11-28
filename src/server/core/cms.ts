@@ -4,7 +4,7 @@ import * as t from '../db/schema'
 import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection } from './pages'
 import { collectionRows, type Row } from './collections'
 import { extractRefs, renderHtml } from '@/shared/markdown'
-import { SYS, TEXT_MENTION, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+import { SYS, TEXT_MENTION, normalizeSlug, slugsOf, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
 // The public read model. Only published pages leave through here, and internal properties never do.
 
@@ -93,7 +93,7 @@ export async function cmsPage(db: DB, id: string, origin: string) {
   const back = await backlinks(db, id)
   const backTitles = await pageTitles(db, [...back.links.map(l => l.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
   return {
-    id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, ...media(props, origin),
+    id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...media(props, origin),
     parent: loaded.page.parentId, collection: col?.id ?? null,
     updatedAt: loaded.page.updatedAt,
     properties: resolveProps(props, schema, titles, origin, files),
@@ -106,6 +106,20 @@ export async function cmsPage(db: DB, id: string, origin: string) {
       pages: r.pages.map(p => publicRef(p.id, backTitles)).filter(Boolean),
     })).filter(r => r.pages.length),
   }
+}
+
+/**
+ * Resolve an address inside a workspace. `redirect` is true when the slug is an alias: the site should
+ * 301 to the canonical slug.
+ */
+export async function cmsSlug(db: DB, rootId: string, raw: string) {
+  const slug = normalizeSlug(raw)
+  const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
+    .innerJoin(t.page, eq(t.page.id, t.pageSlug.pageId))
+    .where(and(eq(t.pageSlug.rootId, rootId), eq(t.pageSlug.slug, slug), isNull(t.page.deletedAt), eq(t.page.published, true)))
+  if (!hit) throw new HttpError(404, 'Not found')
+  const [page] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, hit.pageId))
+  return { id: hit.pageId, slug: page.slug, redirect: hit.position > 0 }
 }
 
 export async function cmsCollection(db: DB, id: string, origin: string) {

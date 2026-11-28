@@ -60,6 +60,17 @@ export const rateLimit = sqliteTable('rate_limit', {
   lastRequest: integer('last_request').notNull(),
 })
 
+/**
+ * Derived from sys.slugs: one row per address, unique within a workspace (the page's top-level ancestor).
+ * Rows of trashed pages are removed, which is what frees their slugs.
+ */
+export const pageSlug = sqliteTable('page_slug', {
+  rootId: text('root_id').notNull(),
+  slug: text().notNull(),
+  pageId: text('page_id').notNull(),
+  position: integer().notNull(),
+}, t => [primaryKey({ columns: [t.rootId, t.slug] }), index('page_slug_page_idx').on(t.pageId)])
+
 // ---- content (MediaWiki MCR style) ----
 
 export const page = sqliteTable('page', {
@@ -81,7 +92,6 @@ export const page = sqliteTable('page', {
   deletedAt: integer('deleted_at'),
 }, t => [
   index('page_parent_idx').on(t.parentId, t.sortKey),
-  uniqueIndex('page_parent_slug_unique').on(t.parentId, t.slug).where(sql`slug is not null and deleted_at is null`),
 ])
 
 export const revision = sqliteTable('revision', {

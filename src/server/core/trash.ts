@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError } from './pages'
+import { HttpError, reconcileSlugs } from './pages'
 
 // deletePage stamps a whole subtree with one deleted_at, so "deleted together" = same stamp under the root.
 // A trash entry is a deleted page whose parent is alive, gone, or was deleted at another time.
@@ -44,22 +44,16 @@ async function trashRoot(db: DB, id: string) {
 }
 
 /** Restore a trash entry with everything deleted along with it; it goes back to its parent, or to the top level. */
-export async function restorePage(db: DB, id: string) {
+export async function restorePage(db: DB, id: string, userId: string) {
   const { root, ids } = await trashRoot(db, id)
   const [parent] = root.parentId
     ? await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.id, root.parentId), isNull(t.page.deletedAt)))
     : []
-  const [self] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, id))
   const parentId = parent ? root.parentId : null
-  // A live sibling may have taken the slug meanwhile; the restored page gives it up.
-  let slug = self?.slug ?? null
-  if (slug) {
-    const [clash] = await db.select({ id: t.page.id }).from(t.page)
-      .where(and(parentId ? eq(t.page.parentId, parentId) : isNull(t.page.parentId), eq(t.page.slug, slug), isNull(t.page.deletedAt)))
-    if (clash) slug = null
-  }
-  await db.update(t.page).set({ parentId, slug }).where(eq(t.page.id, id))
+  await db.update(t.page).set({ parentId }).where(eq(t.page.id, id))
   for (const c of chunk(ids, 1)) await db.update(t.page).set({ deletedAt: null }).where(inArray(t.page.id, c))
+  // Slugs were released on delete; take back whichever are still free in the (possibly new) workspace.
+  await reconcileSlugs(db, ids, userId, '从回收站恢复')
   return { restored: ids, parentId }
 }
 

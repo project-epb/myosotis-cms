@@ -12,7 +12,7 @@ import { findViewCollection, queryView } from './core/collections'
 import { deleteOrphans, listOrphans, serveFile, sweep, uploadFile } from './core/files'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
-import { cmsCollection, cmsPage } from './core/cms'
+import { cmsCollection, cmsPage, cmsSlug } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { handleMcp } from './mcp'
@@ -64,6 +64,7 @@ cms.use('*', async (c, next) => {
   await next()
 })
 cms.get('/pages/:id', async c => c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin)))
+cms.get('/spaces/:rootId/slugs/:slug', async c => c.json(await cmsSlug(c.var.db, c.req.param('rootId'), decodeURIComponent(c.req.param('slug')))))
 cms.get('/collections/:id', async c => c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin)))
 app.route('/api/cms', cms)
 
@@ -117,7 +118,7 @@ api.put('/pages/:id', async c => {
 
 api.post('/pages/:id/move', async c => {
   const body = await c.req.json<{ parentId: string | null, prevId?: string | null, nextId?: string | null }>()
-  return c.json(await movePage(c.var.db, c.req.param('id'), body))
+  return c.json(await movePage(c.var.db, c.req.param('id'), body, c.var.userId))
 })
 
 api.delete('/pages/:id', async c => c.json({ deleted: await deletePage(c.var.db, c.req.param('id')) }))
@@ -125,7 +126,7 @@ api.delete('/pages/:id', async c => c.json({ deleted: await deletePage(c.var.db,
 api.get('/search', async c => c.json(await search(c.var.db, c.req.query('q') ?? '')))
 
 api.get('/trash', async c => c.json(await listTrash(c.var.db)))
-api.post('/trash/:id/restore', async c => c.json(await restorePage(c.var.db, c.req.param('id'))))
+api.post('/trash/:id/restore', async c => c.json(await restorePage(c.var.db, c.req.param('id'), c.var.userId)))
 api.delete('/trash/:id', async c => c.json(await purgePage(c.var.db, c.req.param('id'))))
 
 api.get('/pages/:id/backlinks', async c => c.json(await backlinks(c.var.db, c.req.param('id'))))

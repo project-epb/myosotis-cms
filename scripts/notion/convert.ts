@@ -1,4 +1,4 @@
-// Usage: bunx tsx scripts/notion/convert.ts <cacheDir> <out.json>
+// Usage: bunx tsx scripts/notion/convert.ts <cacheDir> <out.json> [--slug-db=<notion page id>]
 //
 // Stage 2 of the Notion migration: turn the recordMaps cached by crawl.ts into an import bundle.
 // Runs offline and is deterministic, so it can be rerun until the output looks right.
@@ -13,7 +13,9 @@ import { join } from 'node:path'
 import { ulid } from 'ulid'
 
 type Json = any
-const [cacheDir, outPath] = process.argv.slice(2)
+const [cacheDir, outPath] = process.argv.slice(2).filter(a => !a.startsWith('--'))
+// The Notion database epb-universe used for slug ↔ page mappings; folded into each page's sys.slugs.
+const slugDbArg = process.argv.find(a => a.startsWith('--slug-db='))?.slice('--slug-db='.length)
 if (!cacheDir || !outPath) { console.error('usage: convert.ts <cacheDir> <out.json>'); process.exit(1) }
 
 const unwrap = (w: Json) => w?.value?.value ?? w?.value
@@ -36,7 +38,7 @@ const collection = new Map<string, Json>()
 const view = new Map<string, Json>()
 const users = new Map<string, Json>()
 const queries = new Map<string, Json>() // collectionId -> { viewId -> result }
-const queryPage = new Map<string, string>() // collectionId -> first crawled page whose recordMap shows its rows
+const queryPages = new Map<string, string[]>() // collectionId -> crawled pages whose recordMap shows its rows
 for (const f of readdirSync(join(cacheDir, 'pages'))) {
   const rm = JSON.parse(readFileSync(join(cacheDir, 'pages', f), 'utf8'))
   for (const [id, w] of Object.entries<Json>(rm.block ?? {})) { const b = unwrap(w); if (b?.type && (!block.has(id) || b.content)) block.set(id, b) }
@@ -45,10 +47,11 @@ for (const f of readdirSync(join(cacheDir, 'pages'))) {
   for (const [id, w] of Object.entries<Json>(rm.notion_user ?? {})) { const x = unwrap(w); if (x) users.set(id, x) }
   for (const [cid, vs] of Object.entries<Json>(rm.collection_query ?? {})) {
     queries.set(cid, { ...queries.get(cid), ...vs })
-    if (!queryPage.has(cid)) queryPage.set(cid, f.replace(/\.json$/, ''))
+    queryPages.set(cid, [...(queryPages.get(cid) ?? []), f.replace(/\.json$/, '')])
   }
 }
 const crawled = new Set<string>(crawl.pages)
+const dash = (id: string) => { const h = hex(id); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}` }
 const emoji: Record<string, { name: string }> = existsSync(join(cacheDir, 'emoji.json')) ? JSON.parse(readFileSync(join(cacheDir, 'emoji.json'), 'utf8')) : {}
 const external: Record<string, { title: string | null }> = crawl.external ?? {}
 
@@ -106,8 +109,12 @@ function placeCollections() {
     }
     // The view block may hang off content the recordMap does not include; fall back to the page that
     // carried the collection's rows.
-    const shownOn = queryPage.get(cid)
-    if (!colPlace.has(cid) && shownOn && crawled.has(shownOn)) colPlace.set(cid, { id: sid(c.parent_id), parent: sid(shownOn), create: 'adopted', host: c.parent_id })
+    const shownOn = (queryPages.get(cid) ?? []).filter(p => crawled.has(p)).sort()[0]
+    if (!colPlace.has(cid) && shownOn) colPlace.set(cid, { id: sid(c.parent_id), parent: sid(shownOn), create: 'adopted', host: c.parent_id })
+    // Rows reachable only through pages that are not imported: keep the collection under the workspace root.
+    if (!colPlace.has(cid) && (queryPages.get(cid) ?? []).length && [...block.values()].some(b => b.parent_table === 'collection' && b.parent_id === cid && crawled.has(b.id))) {
+      colPlace.set(cid, { id: sid(c.parent_id), parent: sid(crawl.roots[0]), create: 'adopted', host: c.parent_id })
+    }
   }
 }
 const collectionPage = (cid: string) => colPlace.get(cid)?.id ?? null
@@ -468,6 +475,36 @@ function views(cid: string, viewIds: string[]) {
   })
 }
 
+// ---------- slug database → sys.slugs ----------
+// Rows map a slug to a page; the first row per page is canonical, later ones are aliases (universe's rule).
+// The database and its rows are not imported; links to them fall back to notion.so.
+const slugsByPage = new Map<string, string[]>()
+const slugReport = { slugs: 0, invalid: [] as string[], duplicate: [] as string[] }
+if (slugDbArg) {
+  const dbBlock = dash(slugDbArg)
+  const cid = [...collection.entries()].find(([, c]) => c.parent_id === dbBlock)?.[0]
+  if (!cid) throw new Error(`slug database ${slugDbArg} is not in the crawl cache`)
+  const schema = collection.get(cid).schema
+  const pageKey = Object.keys(schema).find(k => schema[k].name === '页面')
+  const res = Object.values<Json>(queries.get(cid) ?? {})[0]
+  const rowIds: string[] = res?.collection_group_results?.blockIds ?? res?.blockIds ?? []
+  const owner = new Map<string, string>()
+  for (const rid of rowIds) {
+    const row = block.get(rid)
+    const slug = plain(row?.properties?.title).normalize('NFC').trim()
+    const target = (row?.properties?.[pageKey ?? ''] ?? []).flatMap((seg: Json) => seg[1] ?? []).find((d: Json) => d[0] === 'p')?.[1]
+    if (!slug || !target) continue
+    if (/[/\\#?%]/.test(slug)) { slugReport.invalid.push(slug); continue }
+    if (owner.has(slug)) { if (owner.get(slug) !== target) slugReport.duplicate.push(slug); continue }
+    owner.set(slug, target)
+    slugsByPage.set(sid(target), [...(slugsByPage.get(sid(target)) ?? []), slug])
+    slugReport.slugs++
+  }
+  crawled.delete(dbBlock)
+  for (const rid of rowIds) crawled.delete(rid)
+  collection.delete(cid)
+}
+
 // ---------- assemble ----------
 interface OutPage { id: string, parentId: string | null, kind: 'page' | 'collection', title: string, main: string, props?: Record<string, unknown>, schema?: Json, views?: Json[], createdAt?: number, sortKey?: string, notionId: string }
 const out = new Map<string, OutPage>()
@@ -547,6 +584,11 @@ for (const [cid, viewIds] of linkedViewsByCollection) {
   page.views!.push(...views(cid, [...viewIds]).filter(v => !have.has(v.id)))
 }
 
+for (const [id, slugs] of slugsByPage) {
+  const p = out.get(id)
+  if (p) p.props = { ...(p.props ?? {}), 'sys.slugs': slugs }
+}
+
 // Sort keys: children in Notion's order (page content order; collection rows in their first view's order).
 const order = new Map<string, number>()
 for (const p of out.values()) {
@@ -580,4 +622,4 @@ visit(null)
 
 writeFileSync(outPath, JSON.stringify({ pages: sorted.map(({ notionId, ...p }) => p), files }, null, 0))
 const unreachable = Object.keys(crawl.unreachable ?? {})
-console.log(JSON.stringify({ pages: sorted.length, collections: sorted.filter(p => p.kind === 'collection').length, files: files.length, unreachable: unreachable.length, ...report }, null, 1))
+console.log(JSON.stringify({ slugs: slugReport, pages: sorted.length, collections: sorted.filter(p => p.kind === 'collection').length, files: files.length, unreachable: unreachable.length, ...report }, null, 1))

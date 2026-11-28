@@ -5,7 +5,7 @@ import { keyBetween } from '@/shared/order'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
-  COALESCE_MS, SYS, decodeSlot, encodeSlot,
+  COALESCE_MS, SYS, decodeSlot, encodeSlot, slugProblem, slugsOf,
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
 } from '@/shared/model'
 
@@ -127,7 +127,7 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   if (conflicts.length) {
     throw new HttpError(409, '页面已被其他地方修改', { conflict: true, roles: conflicts, revId: current.revId, shas: current.shas, slots: current.slots })
   }
-  if (input.slots.props) await assertSlugFree(db, current.page, input.slots.props)
+  if (input.slots.props) await assertSlugsFree(db, current.page, input.slots.props)
   if (input.slots.schema) validateSchema(input.slots.schema)
 
   const newShas = await storeContents(db, input.slots)
@@ -162,15 +162,51 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   return { revId, shas, merged: !!canMerge }
 }
 
-async function assertSlugFree(db: DB, page: typeof t.page.$inferSelect, props: Props) {
-  const slug = typeof props[SYS.slug] === 'string' ? (props[SYS.slug] as string).trim() : ''
-  if (!slug) return
-  if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]*$/u.test(slug)) throw new HttpError(400, 'slug 只能包含字母、数字、- 和 _')
-  const clash = await db.select({ id: t.page.id }).from(t.page).where(and(
-    page.parentId ? eq(t.page.parentId, page.parentId) : isNull(t.page.parentId),
-    eq(t.page.slug, slug), isNull(t.page.deletedAt), sql`${t.page.id} != ${page.id}`,
-  ))
-  if (clash.length) throw new HttpError(400, `同级页面里已经有 slug「${slug}」了`)
+/** Top-level ancestor: the workspace slugs are unique within. */
+export async function rootOf(db: DB, pageId: string): Promise<string> {
+  let cur = pageId
+  for (let guard = 0; guard < 100; guard++) {
+    const [p] = await db.select({ parentId: t.page.parentId }).from(t.page).where(eq(t.page.id, cur))
+    if (!p?.parentId) return cur
+    cur = p.parentId
+  }
+  return cur
+}
+
+/** slug → title of the live page holding it in this workspace, for the given candidates (excluding `self`). */
+async function slugHolders(db: DB, rootId: string, slugs: string[], self: string) {
+  if (!slugs.length) return new Map<string, string>()
+  const rows = await db.select({ slug: t.pageSlug.slug, title: t.page.title }).from(t.pageSlug)
+    .innerJoin(t.page, eq(t.page.id, t.pageSlug.pageId))
+    .where(and(eq(t.pageSlug.rootId, rootId), inArray(t.pageSlug.slug, slugs), sql`${t.pageSlug.pageId} != ${self}`, isNull(t.page.deletedAt)))
+  return new Map(rows.map(r => [r.slug, r.title || '未命名']))
+}
+
+async function assertSlugsFree(db: DB, page: typeof t.page.$inferSelect, props: Props) {
+  const slugs = slugsOf(props)
+  for (const slug of slugs) { const problem = slugProblem(slug); if (problem) throw new HttpError(400, problem) }
+  if (new Set(slugs).size !== slugs.length) throw new HttpError(400, 'slug 有重复')
+  const taken = await slugHolders(db, await rootOf(db, page.id), slugs, page.id)
+  if (taken.size) { const [slug, title] = [...taken][0]; throw new HttpError(400, `slug「${slug}」已被页面「${title}」使用`) }
+}
+
+/**
+ * After a restore or a move into another workspace: drop the page's slugs that are now taken there (with a
+ * revision saying so) and re-index the rest. Pages are handled in order, so earlier ones win ties.
+ */
+export async function reconcileSlugs(db: DB, ids: string[], userId: string, reason: string) {
+  for (const c of chunk(ids, 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
+  for (const id of ids) {
+    const p = await loadPage(db, id)
+    const slugs = slugsOf(p.slots.props ?? {})
+    const taken = await slugHolders(db, await rootOf(db, id), slugs, id)
+    if (taken.size) {
+      const props = { ...(p.slots.props ?? {}), [SYS.slugs]: slugs.filter(s => !taken.has(s)) }
+      await savePage(db, id, { userId, base: p.shas, slots: { props }, forceNew: true, comment: `${reason}：移除已被占用的 slug ${[...taken.keys()].join('、')}` })
+    } else {
+      await materialize(db, id)
+    }
+  }
 }
 
 function validateSchema(schema: CollectionSchema) {
@@ -243,7 +279,9 @@ export async function materialize(db: DB, pageId: string) {
   const schema = col ? await getCollectionSchema(db, col.id) : null
   const defs = new Map(schema?.properties.map(p => [p.id, p]) ?? [])
 
-  const slug = typeof props[SYS.slug] === 'string' && (props[SYS.slug] as string).trim() ? (props[SYS.slug] as string).trim() : null
+  const slugs = slugsOf(props)
+  const slug = slugs[0] ?? null
+  const root = slugs.length ? await rootOf(db, pageId) : null
   const values = Object.entries(props).filter(([k]) => k.startsWith('sys.') || defs.has(k)).map(([k, v]) => {
     const st = sortText(v, defs.get(k))
     return { pageId, propertyId: k, valueJson: JSON.stringify(v), valueText: st.text, valueNum: st.num }
@@ -267,6 +305,8 @@ export async function materialize(db: DB, pageId: string) {
     ...chunk(relations, 4).map(c => db.insert(t.relation).values(c)),
     db.delete(t.pageLink).where(eq(t.pageLink.fromPage, pageId)),
     ...chunk(links, 2).map(c => db.insert(t.pageLink).values(c).onConflictDoNothing()),
+    db.delete(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
+    ...(root ? chunk(slugs.map((s, i) => ({ rootId: root, slug: s, pageId, position: i })), 4).map(c => db.insert(t.pageSlug).values(c).onConflictDoNothing()) : []),
   ])
   // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
   await db.run(sql`delete from page_fts where page_id = ${pageId}`)
@@ -315,6 +355,8 @@ export async function deletePage(db: DB, id: string) {
   }
   const at = Date.now()
   for (const c of chunk([...doomed], 1)) await db.update(t.page).set({ deletedAt: at }).where(inArray(t.page.id, c))
+  // Trashed pages give their addresses back; restoring re-claims whichever are still free.
+  for (const c of chunk([...doomed], 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
   return [...doomed]
 }
 
@@ -322,7 +364,7 @@ export async function deletePage(db: DB, id: string) {
  * Re-parent and/or reorder. prevId/nextId are the visible neighbours at the drop position (either may be
  * absent); the new key is placed strictly between their keys, so only this row is written.
  */
-export async function movePage(db: DB, id: string, to: { parentId: string | null, prevId?: string | null, nextId?: string | null }) {
+export async function movePage(db: DB, id: string, to: { parentId: string | null, prevId?: string | null, nextId?: string | null }, userId: string) {
   const all = await db.select({ id: t.page.id, parentId: t.page.parentId, sortKey: t.page.sortKey, deletedAt: t.page.deletedAt }).from(t.page)
   const byId = new Map(all.map(p => [p.id, p]))
   const self = byId.get(id)
@@ -348,9 +390,19 @@ export async function movePage(db: DB, id: string, to: { parentId: string | null
   }
   if (prev !== null && next !== null && prev >= next) throw new HttpError(400, '相邻页面顺序不对')
   const set = { parentId: to.parentId, sortKey: keyBetween(prev, next, ulid()) }
+  const rootBefore = await rootOf(db, id)
   await db.update(t.page).set(set).where(eq(t.page.id, id))
-  // Changing parent may change collection membership, which changes how props are indexed.
-  if (self.parentId !== to.parentId) await materialize(db, id)
+  if (self.parentId !== to.parentId) {
+    if (await rootOf(db, id) !== rootBefore) {
+      // New workspace: the whole subtree re-claims its slugs there, losing any that are taken.
+      const subtree = [id]
+      for (let i = 0; i < subtree.length; i++) for (const p of all) if (p.parentId === subtree[i] && !p.deletedAt) subtree.push(p.id)
+      await reconcileSlugs(db, subtree, userId, '移到其他工作空间')
+    } else {
+      // Changing parent may change collection membership, which changes how props are indexed.
+      await materialize(db, id)
+    }
+  }
   return set
 }
 

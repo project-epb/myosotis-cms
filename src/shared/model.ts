@@ -53,7 +53,8 @@ export type Props = Record<string, PropValue>
 
 export const SYS = {
   title: 'sys.title',
-  slug: 'sys.slug',
+  /** Addresses: the first is canonical, the rest are aliases that redirect to it. */
+  slugs: 'sys.slugs',
   published: 'sys.published',
   /** An emoji, an image URL, or `file:<id>`. */
   icon: 'sys.icon',
@@ -66,6 +67,19 @@ export const COVER_FROM_PAGE = 'sys.cover'
 
 /** Page mentions inside plain-text property values use the body's token, `:page{#<id>}`. */
 export const TEXT_MENTION = /:page\{#([^}\s]+)\}/g
+
+export const normalizeSlug = (raw: string) => raw.normalize('NFC').trim()
+/** Error message for an unusable slug, or null. Same rules as epb-universe so migrated slugs stay valid. */
+export function slugProblem(slug: string): string | null {
+  if (!slug) return 'slug 不能为空'
+  if (/[/\\#?%]/.test(slug)) return `slug「${slug}」不能包含 / \\ # ? %`
+  if (/^[0-9a-f]{32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)) return `slug「${slug}」不能是 UUID`
+  return null
+}
+export function slugsOf(props: Props): string[] {
+  const v = props['sys.slugs']
+  return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string').map(normalizeSlug).filter(Boolean) : []
+}
 
 /** sys.icon / sys.cover values that point at an image rather than an emoji. */
 export const isImageRef = (v: string) => v.startsWith('file:') || /^https?:\/\//.test(v)

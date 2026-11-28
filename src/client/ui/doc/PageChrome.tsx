@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { ancestors, refreshTree, setLocalTitle } from '../../store'
-import { SYS, type Props } from '@/shared/model'
+import { SYS, normalizeSlug, slugProblem, slugsOf, type Props } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { Button, Modal, Popover, Spinner, cx } from '../primitives'
 import { PagePicker } from '../PagePicker'
@@ -112,23 +112,48 @@ export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?:
   )
 }
 
-/** Publication controls: sys.published and sys.slug. */
+/** Publication controls: sys.published and sys.slugs (first canonical, the rest aliases). */
 export function PublishRow({ draft }: { draft: Draft }) {
   const props = draft.draft.props ?? {}
   const published = props[SYS.published] === true
-  const slug = (props[SYS.slug] as string) ?? ''
+  const slugs = slugsOf(props)
+  const [input, setInput] = useState('')
+  const [problem, setProblem] = useState('')
   const set = (patch: Props) => draft.update('props', { ...props, ...patch })
+  const setSlugs = (next: string[]) => set({ [SYS.slugs]: next })
+  const add = () => {
+    const v = normalizeSlug(input)
+    if (!v) return
+    const p = slugProblem(v) ?? (slugs.includes(v) ? `已经有「${v}」了` : null)
+    setProblem(p ?? '')
+    if (p) return
+    setSlugs([...slugs, v])
+    setInput('')
+  }
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted">
       <button onClick={() => set({ [SYS.published]: !published })}
         className={cx('inline-flex items-center gap-1 h-6 px-2 rounded-full border', published ? 'border-accent/40 text-accent bg-accent-soft' : 'border-line hover:bg-sunken')}>
         {published ? <Globe size={12} /> : <Lock size={12} />}{published ? '已发布' : '未发布'}
       </button>
-      <label className="inline-flex items-center gap-1">
-        <span>slug</span>
-        <input value={slug} onChange={e => set({ [SYS.slug]: e.target.value })} placeholder="无"
-          className="w-40 bg-transparent px-1.5 py-0.5 rounded font-mono text-xs outline-none hover:bg-sunken focus:bg-sunken text-ink-soft placeholder:text-muted/50" />
-      </label>
+      <div className="inline-flex flex-wrap items-center gap-1">
+        <span className="mr-0.5">slug</span>
+        {slugs.map((s, i) => (
+          <span key={s} className={cx('group inline-flex items-center gap-0.5 h-6 pl-1.5 pr-0.5 rounded font-mono text-xs', i === 0 ? 'bg-accent-soft text-accent' : 'bg-sunken text-ink-soft')}
+            title={i === 0 ? '正式地址' : '别名，访问时跳转到正式地址'}>
+            {i > 0
+              ? <button onClick={() => setSlugs([s, ...slugs.filter(x => x !== s)])} className="hover:underline" title="设为正式地址">{s}</button>
+              : s}
+            <button onClick={() => setSlugs(slugs.filter(x => x !== s))} className="size-4 inline-flex items-center justify-center rounded text-muted hover:text-danger" title="移除"><X size={11} /></button>
+          </span>
+        ))}
+        <input value={input} onChange={e => { setInput(e.target.value); setProblem('') }}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } else if (e.key === 'Backspace' && !input && slugs.length) setSlugs(slugs.slice(0, -1)) }}
+          onBlur={add}
+          placeholder={slugs.length ? '+ 别名' : '无，回车添加'}
+          className="w-28 bg-transparent px-1.5 py-0.5 rounded font-mono text-xs outline-none hover:bg-sunken focus:bg-sunken text-ink-soft placeholder:text-muted/50" />
+        {problem && <span className="text-danger text-xs">{problem}</span>}
+      </div>
     </div>
   )
 }
