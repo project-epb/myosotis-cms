@@ -85,6 +85,8 @@ export const VISIBILITY = ['private', 'workspace', 'workspace_edit', 'public'] a
 export type Visibility = typeof VISIBILITY[number]
 export const VISIBILITY_LABEL: Record<Visibility, string> = { private: '私人', workspace: '工作区可读', workspace_edit: '工作区可编辑', public: '公开' }
 export const atLeast = (v: Visibility, min: Visibility) => VISIBILITY.indexOf(v) >= VISIBILITY.indexOf(min)
+/** Lowest visibility a role may read. Anonymous readers count as public_reader. */
+export const readFloor = (role: Role): Visibility => role === 'admin' ? 'private' : role === 'public_reader' ? 'public' : 'workspace'
 /** The page's own setting, or undefined to inherit. */
 export function ownVisibility(props: Props): Visibility | undefined {
   const v = props['sys.visibility']

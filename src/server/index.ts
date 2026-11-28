@@ -8,12 +8,12 @@ import {
   HttpError, backlinks, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, rootOf, savePage,
 } from './core/pages'
-import { ROLES, type Role } from '@/shared/model'
+import { ROLES, readFloor, type Role, type Visibility } from '@/shared/model'
 import { findViewCollection, queryView } from './core/collections'
 import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
-import { cmsCollection, cmsPage, cmsSlug } from './core/cms'
+import { cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { getAlias, releaseAlias, renderSharedPage, renderSitePage, renderSitemap, setAlias } from './site'
@@ -24,6 +24,7 @@ interface Env {
   DB: D1Database
   FILES: R2Bucket
   ASSETS: Fetcher
+  ANON_CMS_LIMIT: RateLimit
   BETTER_AUTH_SECRET: string
   DEV_IMPORT: string
 }
@@ -58,30 +59,57 @@ async function findToken(db: DB, token: string, ctx: { waitUntil(p: Promise<unkn
   return row ?? null
 }
 
-// The CMS is the public read model: any token reads public pages, limited to its workspace if bound.
-const cms = new Hono<{ Bindings: Env, Variables: Vars & { tokenRoot: string | null } }>()
+// The CMS read model. Anonymous readers see public pages; a token reads what its role allows, limited to
+// its workspace if bound. Responses are cached per reader class and carry the content epoch as an ETag.
+type CmsVars = Vars & { floor: Visibility, tokenRoot: string | null, readerKey: string }
+const cms = new Hono<{ Bindings: Env, Variables: CmsVars }>()
 cms.use('*', async (c, next) => {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
-  if (!token) return c.json({ error: 'Missing token' }, 401)
-  const row = await findToken(c.var.db, token, c.executionCtx)
-  if (!row) return c.json({ error: 'Invalid token' }, 401)
-  c.set('tokenRoot', row.rootId)
+  const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
+  if (token && !row) return c.json({ error: 'Invalid token' }, 401)
+  if (!row) {
+    // Anonymous reads are throttled per client; sites that integrate should use a token.
+    const ip = c.req.header('cf-connecting-ip') ?? 'local'
+    const { success } = await c.env.ANON_CMS_LIMIT.limit({ key: ip })
+    if (!success) return c.json({ error: 'Too many anonymous requests; use an API token' }, 429, { 'retry-after': '60' })
+  }
+  c.set('floor', row ? readFloor(row.scope) : 'public')
+  c.set('tokenRoot', row?.rootId ?? null)
+  c.set('readerKey', `${row ? readFloor(row.scope) : 'public'}:${row?.rootId ?? '-'}`)
   await next()
 })
 const cmsScope = async (c: { var: { db: DB, tokenRoot: string | null } }, pageId: string) => {
   if (c.var.tokenRoot && await rootOf(c.var.db, pageId) !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
 }
-// Cached per epoch; the key includes the token's workspace binding because it changes what is visible.
-const cmsCached = (c: { var: { db: DB, tokenRoot: string | null }, req: { url: string } }, build: () => Promise<Response>) => {
-  const url = new URL(c.req.url)
-  return cached(c.var.db, url.origin, ['cms', c.var.tokenRoot ?? '-', url.pathname + url.search], build)
+const spaceScope = (c: { var: { tokenRoot: string | null } }, rootId: string) => {
+  if (c.var.tokenRoot && rootId !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
 }
-cms.get('/pages/:id', c => cmsCached(c, async () => { await cmsScope(c, c.req.param('id')); return c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1' })) }))
-cms.get('/spaces/:rootId/slugs/:slug', c => cmsCached(c, async () => {
-  if (c.var.tokenRoot && c.req.param('rootId') !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
-  return c.json(await cmsSlug(c.var.db, c.req.param('rootId'), decodeURIComponent(c.req.param('slug'))))
+const cmsCached = (c: { var: { db: DB, readerKey: string }, req: { url: string, header(n: string): string | undefined } }, build: () => Promise<Response>) => {
+  const url = new URL(c.req.url)
+  return cached(c.var.db, url.origin, ['cms', c.var.readerKey, url.pathname + url.search], build, c.req.header('if-none-match'))
+}
+cms.get('/pages/:id', c => cmsCached(c, async () => {
+  await cmsScope(c, c.req.param('id'))
+  return c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', floor: c.var.floor }))
 }))
-cms.get('/collections/:id', c => cmsCached(c, async () => { await cmsScope(c, c.req.param('id')); return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin)) }))
+cms.get('/collections/:id', c => cmsCached(c, async () => {
+  await cmsScope(c, c.req.param('id'))
+  return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin, c.var.floor))
+}))
+cms.get('/spaces/:rootId/slugs/:slug', c => cmsCached(c, async () => {
+  spaceScope(c, c.req.param('rootId'))
+  return c.json(await cmsSlug(c.var.db, c.req.param('rootId'), decodeURIComponent(c.req.param('slug')), c.var.floor))
+}))
+cms.get('/spaces/:rootId/search', c => cmsCached(c, async () => {
+  spaceScope(c, c.req.param('rootId'))
+  const q = (c.req.query('q') ?? '').trim()
+  if (!q) throw new HttpError(400, 'Missing q')
+  return c.json(await cmsSearch(c.var.db, c.req.param('rootId'), q, c.var.floor))
+}))
+cms.get('/spaces/:rootId/pages', c => cmsCached(c, async () => {
+  spaceScope(c, c.req.param('rootId'))
+  return c.json(await cmsPages(c.var.db, c.req.param('rootId'), c.var.floor))
+}))
 app.route('/api/cms', cms)
 
 // ---- MCP and /api/v1: one set of operations, permissions checked per operation by token role ----

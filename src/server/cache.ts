@@ -20,16 +20,21 @@ const TTL = 86_400
  * Serve `parts` from the Cache API when the epoch has not moved, else build the response and store it.
  * Only 200s are stored. `parts` must capture everything the response depends on besides content.
  */
-export async function cached(db: DB, origin: string, parts: string[], build: () => Promise<Response>): Promise<Response> {
+export async function cached(db: DB, origin: string, parts: string[], build: () => Promise<Response>, ifNoneMatch?: string): Promise<Response> {
+  const e = await epoch(db)
+  // The epoch is the content version: a client holding it gets a 304 without any work.
+  const etag = `W/"${e}"`
+  if (ifNoneMatch && ifNoneMatch === etag) return new Response(null, { status: 304, headers: { etag } })
   const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default
-  if (!cache) return build()
-  const key = new Request(`${origin}/__cache/${await epoch(db)}/${parts.map(encodeURIComponent).join('/')}`)
+  if (!cache) { const res = await build(); res.headers.set('etag', etag); return res }
+  const key = new Request(`${origin}/__cache/${e}/${parts.map(encodeURIComponent).join('/')}`)
   const hit = await cache.match(key)
   if (hit) {
     // The edge keeps it for a day; browsers get the response's own policy back.
     const out = new Response(hit.body, hit)
     out.headers.set('cache-control', hit.headers.get('x-client-cache-control') ?? 'no-cache')
     out.headers.delete('x-client-cache-control')
+    out.headers.set('etag', etag)
     return out
   }
   const res = await build()
@@ -39,5 +44,6 @@ export async function cached(db: DB, origin: string, parts: string[], build: () 
     stored.headers.set('cache-control', `public, max-age=${TTL}`)
     await cache.put(key, stored)
   }
+  res.headers.set('etag', etag)
   return res
 }

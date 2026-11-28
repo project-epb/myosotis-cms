@@ -1,16 +1,16 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import type { DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, getCollectionSchema, loadPage, pageTitles } from './pages'
-import type { Props } from '@/shared/model'
+import { VISIBILITY, atLeast, type Props, type Visibility } from '@/shared/model'
 import { applyView } from '@/shared/view'
 
 export type { Row } from '@/shared/view'
 import type { Row } from '@/shared/view'
 
-export async function collectionRows(db: DB, collectionId: string, opts: { publicOnly?: boolean } = {}): Promise<Row[]> {
+export async function collectionRows(db: DB, collectionId: string, opts: { publicOnly?: boolean, floor?: Visibility } = {}): Promise<Row[]> {
   const members = await db.select().from(t.page)
-    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...(opts.publicOnly ? [eq(t.page.visibility, 'public')] : [])))
+    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...(opts.publicOnly ? [eq(t.page.visibility, 'public')] : opts.floor ? [inArray(t.page.visibility, VISIBILITY.filter(v => atLeast(v, opts.floor!)))] : [])))
     .orderBy(t.page.sortKey)
   const values = await db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson })
     .from(t.propValue).innerJoin(t.page, eq(t.page.id, t.propValue.pageId))

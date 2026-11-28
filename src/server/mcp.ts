@@ -9,7 +9,7 @@ import { HttpError, createPage, deletePage, getCollectionSchema, loadPage, moveP
 import { ulid } from 'ulid'
 import { collectionRows } from './core/collections'
 import { search } from './core/search'
-import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, VISIBILITY, atLeast, ownVisibility, slugsOf, type Role, type Visibility, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, VISIBILITY, atLeast, readFloor, ownVisibility, slugsOf, type Role, type Visibility, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
@@ -67,7 +67,7 @@ async function run(fn: () => Promise<unknown>) {
 // Editors may change workspace_edit pages; structure (properties, moves, trash, visibility, new
 // workspaces) is admin-only. A token bound to a workspace sees nothing outside it.
 
-const minRead = (role: Role): Visibility => role === 'admin' ? 'private' : role === 'public_reader' ? 'public' : 'workspace'
+const minRead = readFloor
 
 async function pageMeta(ctx: Ctx, pageId: string) {
   const [p] = await ctx.db.select({ visibility: t.page.visibility, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))

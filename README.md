@@ -47,7 +47,7 @@ D1、R2 和 `BETTER_AUTH_SECRET` 密钥已经建好了。管理员账号用 `ADM
 
 在「设置」里创建 API token，选择角色（公开读者 / 读者 / 编辑 / 管理员），可以限定在一个工作区。页面能否被读写由 token 角色和页面的可见性共同决定，见 `docs/specs/2026-11-28-visibility.md`。
 
-- 网站：`/api/cms/*`，任何 token 都只能读公开页面。页面接口默认返回 markdown 和 `refs`（正文引用到的页面、文件含宽高、嵌入视图），由网站自己渲染；`?html=1` 另附渲染好的 HTML（页面链接为 `sili:page/<id>`），`?ast=1` 另附解析好的语法树（mdast，含指令节点）。按 slug 查页面：`/api/cms/spaces/<工作区 id>/slugs/<slug>`。
+- 网站：`/api/cms/*`。不带 token 按匿名读者处理，只读公开页面，并按 IP 限流（每分钟 60 次）；带 token 按其角色读取、不限流。接口：`pages/:id`（默认 markdown 加 `refs`，`?html=1` / `?ast=1` 另附 HTML / 语法树）、`collections/:id`、`spaces/<工作区>/slugs/<slug>`、`spaces/<工作区>/search?q=`、`spaces/<工作区>/pages`。响应带内容版本的 ETag，用 `If-None-Match` 再验证时内容未变返回 304。
 - 脚本：`POST /api/v1/<操作名>`，请求体是参数 JSON；`GET /api/v1` 列出全部操作和参数，`/api/v1/openapi.json` 是 OpenAPI 文档。
 - Claude Code 等 agent：MCP，与 `/api/v1` 是同一套操作。
 

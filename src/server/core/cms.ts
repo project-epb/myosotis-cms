@@ -1,41 +1,44 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import type { DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection } from './pages'
+import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection, rootOf } from './pages'
+import { search } from './search'
 import { collectionRows, findViewCollection, type Row } from './collections'
 import { extractRefs, parseMd, renderHtml } from '@/shared/markdown'
-import { SYS, TEXT_MENTION, normalizeSlug, slugsOf, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+import { SYS, TEXT_MENTION, VISIBILITY, atLeast, type Visibility, normalizeSlug, slugsOf, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
 // The public read model. Only public pages leave through here, and internal properties never do.
 
 type Titles = Awaited<ReturnType<typeof pageTitles>>
+const visibleAt = (floor: Visibility) => VISIBILITY.filter(v => atLeast(v, floor))
 
-function publicRef(id: string, titles: Titles) {
+/** A page reference the reader may follow (visibility at or above `floor`), else null. */
+function publicRef(id: string, titles: Titles, floor: Visibility) {
   const p = titles[id]
-  return p && p.visibility === 'public' ? { id: p.id, title: p.title, slug: p.slug } : null
+  return p && atLeast(p.visibility, floor) ? { id: p.id, title: p.title, slug: p.slug } : null
 }
 
-function resolveProps(props: Props, schema: CollectionSchema | null, titles: Titles, origin: string, files: Map<string, typeof t.file.$inferSelect>) {
+function resolveProps(props: Props, schema: CollectionSchema | null, titles: Titles, origin: string, files: Map<string, typeof t.file.$inferSelect>, floor: Visibility) {
   const out: Record<string, unknown> = {}
   for (const def of schema?.properties ?? []) {
     if (def.internal) continue
-    out[def.name] = resolveValue(def, props[def.id], titles, origin, files)
+    out[def.name] = resolveValue(def, props[def.id], titles, origin, files, floor)
   }
   return out
 }
 
-function resolveValue(def: PropertyDef, v: unknown, titles: Titles, origin: string, files: Map<string, typeof t.file.$inferSelect>) {
+function resolveValue(def: PropertyDef, v: unknown, titles: Titles, origin: string, files: Map<string, typeof t.file.$inferSelect>, floor: Visibility) {
   if (v === undefined) return null
   switch (def.type) {
     case 'select': return def.options?.find(o => o.id === v)?.name ?? null
     case 'multi_select': return ((v as string[]) ?? []).map(id => def.options?.find(o => o.id === id)?.name).filter(Boolean)
-    case 'relation': return ((v as string[]) ?? []).map(id => publicRef(id, titles)).filter(Boolean)
+    case 'relation': return ((v as string[]) ?? []).map(id => publicRef(id, titles, floor)).filter(Boolean)
     case 'files': return ((v as string[]) ?? []).map(id => {
       const f = files.get(id)
       return f ? fileOut(f, origin) : null
     }).filter(Boolean)
     // Mentions in text become the target's title; the CMS has no link syntax for plain strings.
-    case 'text': return typeof v === 'string' ? v.replace(TEXT_MENTION, (_, id) => publicRef(id, titles)?.title ?? '') : v
+    case 'text': return typeof v === 'string' ? v.replace(TEXT_MENTION, (_, id) => publicRef(id, titles, floor)?.title ?? '') : v
     default: return v
   }
 }
@@ -79,8 +82,10 @@ export interface CmsPageOptions {
   html?: boolean
   /** Also return the parsed body (mdast with directive nodes, positions stripped). */
   ast?: boolean
-  /** Render a non-public page (share links); what it links to still follows the public rules. */
+  /** Render a page below the floor (share links); what it links to still follows the floor. */
   force?: boolean
+  /** Lowest visibility the reader may see; anonymous and public_reader tokens get `public`. */
+  floor?: Visibility
 }
 
 /** mdast without source positions: smaller, and nothing a renderer needs. */
@@ -100,8 +105,9 @@ const fileOut = (f: typeof t.file.$inferSelect, origin: string) => ({
  * so a site can render it its own way; `html` and `ast` are opt-in.
  */
 export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageOptions = {}) {
+  const floor = opts.floor ?? 'public'
   const loaded = await loadPage(db, id)
-  if ((loaded.page.visibility !== 'public' && !opts.force) || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
+  if ((!atLeast(loaded.page.visibility, floor) && !opts.force) || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
   const col = await parentCollection(db, loaded.page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
   const props = loaded.slots.props ?? {}
@@ -111,43 +117,43 @@ export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageO
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))
   const files = await fileRows(db, [...fileIds(props, schema), ...refs.files, ...mediaIds])
   const html = opts.html ? renderHtml(body, {
-    page: pid => { const r = publicRef(pid, titles); return r ? { title: r.title, href: `sili:page/${r.id}` } : titles[pid] ? 'hidden' : null },
+    page: pid => { const r = publicRef(pid, titles, floor); return r ? { title: r.title, href: `sili:page/${r.id}` } : titles[pid] ? 'hidden' : null },
     file: fid => `${origin}/files/${fid}`,
   }) : undefined
   // Pages the body mentions. Ones the reader may not see are flagged without title, so nothing leaks.
   const pageRefs = Object.fromEntries(refs.pages.map(pid => {
     const p = titles[pid]
     if (!p) return [pid, { missing: true }]
-    if (p.visibility !== 'public') return [pid, { hidden: true }]
+    if (!atLeast(p.visibility, floor)) return [pid, { hidden: true }]
     return [pid, { title: p.title, slug: p.slug, kind: p.kind, icon: p.icon && !p.icon.startsWith('file:') ? p.icon : p.icon ? `${origin}/files/${p.icon.slice(5)}` : null }]
   }))
   const viewRefs: Record<string, unknown> = {}
   for (const m of body.matchAll(/::view\{#([^}\s]+)\}/g)) {
     const colId = await findViewCollection(db, m[1])
     const col = colId ? await loadPage(db, colId) : null
-    if (!col || col.page.visibility !== 'public') { viewRefs[m[1]] = { hidden: true }; continue }
+    if (!col || !atLeast(col.page.visibility, floor)) { viewRefs[m[1]] = { hidden: true }; continue }
     const v = col.slots.views?.find(x => x.id === m[1])
     const colSchema = col.slots.schema ?? { properties: [] }
     viewRefs[m[1]] = { collection: colId, name: v?.name, type: v?.type, columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
   }
   const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
-    .from(t.page).where(and(eq(t.page.parentId, id), isNull(t.page.deletedAt), eq(t.page.visibility, 'public'))).orderBy(t.page.sortKey)
+    .from(t.page).where(and(eq(t.page.parentId, id), isNull(t.page.deletedAt), inArray(t.page.visibility, visibleAt(floor)))).orderBy(t.page.sortKey)
   const back = await backlinks(db, id)
   const backTitles = await pageTitles(db, [...back.links.map(l => l.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
   return {
     id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...media(props, origin),
     parent: loaded.page.parentId, collection: col?.id ?? null,
     updatedAt: loaded.page.updatedAt,
-    properties: resolveProps(props, schema, titles, origin, files),
+    properties: resolveProps(props, schema, titles, origin, files, floor),
     markdown: body,
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
     ...(html !== undefined ? { html } : {}),
     ...(opts.ast ? { ast: stripPositions(parseMd(body)) } : {}),
     children,
-    backlinks: back.links.map(l => publicRef(l.id, backTitles)).filter(Boolean),
+    backlinks: back.links.map(l => publicRef(l.id, backTitles, floor)).filter(Boolean),
     referencedBy: back.relations.map(r => ({
       collection: r.collectionId, property: r.propertyName,
-      pages: r.pages.map(p => publicRef(p.id, backTitles)).filter(Boolean),
+      pages: r.pages.map(p => publicRef(p.id, backTitles, floor)).filter(Boolean),
     })).filter(r => r.pages.length),
   }
 }
@@ -156,21 +162,21 @@ export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageO
  * Resolve an address inside a workspace. `redirect` is true when the slug is an alias: the site should
  * 301 to the canonical slug.
  */
-export async function cmsSlug(db: DB, rootId: string, raw: string) {
+export async function cmsSlug(db: DB, rootId: string, raw: string, floor: Visibility = 'public') {
   const slug = normalizeSlug(raw)
   const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
     .innerJoin(t.page, eq(t.page.id, t.pageSlug.pageId))
-    .where(and(eq(t.pageSlug.rootId, rootId), eq(t.pageSlug.slug, slug), isNull(t.page.deletedAt), eq(t.page.visibility, 'public')))
+    .where(and(eq(t.pageSlug.rootId, rootId), eq(t.pageSlug.slug, slug), isNull(t.page.deletedAt), inArray(t.page.visibility, visibleAt(floor))))
   if (!hit) throw new HttpError(404, 'Not found')
   const [page] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, hit.pageId))
   return { id: hit.pageId, slug: page.slug, redirect: hit.position > 0 }
 }
 
-export async function cmsCollection(db: DB, id: string, origin: string) {
+export async function cmsCollection(db: DB, id: string, origin: string, floor: Visibility = 'public') {
   const loaded = await loadPage(db, id)
-  if (loaded.page.kind !== 'collection' || loaded.page.visibility !== 'public' || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
+  if (loaded.page.kind !== 'collection' || !atLeast(loaded.page.visibility, floor) || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
   const schema = loaded.slots.schema ?? { properties: [] }
-  const rows: Row[] = await collectionRows(db, id, { publicOnly: true })
+  const rows: Row[] = await collectionRows(db, id, { floor })
   const titles = await pageTitles(db, rows.flatMap(r => relationIds(r.props, schema)))
   const files = await fileRows(db, rows.flatMap(r => fileIds(r.props, schema)))
   return {
@@ -178,9 +184,38 @@ export async function cmsCollection(db: DB, id: string, origin: string) {
     properties: schema.properties.filter(p => !p.internal).map(p => ({ name: p.name, type: p.type, ...(p.options ? { options: p.options.map(o => o.name) } : {}) })),
     pages: rows.map(r => ({
       id: r.id, title: r.title, slug: r.slug, updatedAt: r.updatedAt, ...media(r.props, origin),
-      properties: resolveProps(r.props, schema, titles, origin, files),
+      properties: resolveProps(r.props, schema, titles, origin, files, floor),
     })),
   }
 }
 
 export const CMS_SYS = SYS
+
+/** Full-text search inside one workspace, limited to what the reader may see. */
+export async function cmsSearch(db: DB, rootId: string, q: string, floor: Visibility = 'public') {
+  const hits = []
+  for (const h of await search(db, q, 60)) {
+    if (hits.length >= 20) break
+    const [p] = await db.select({ visibility: t.page.visibility, slug: t.page.slug }).from(t.page).where(eq(t.page.id, h.id))
+    if (!p || !atLeast(p.visibility, floor) || await rootOf(db, h.id) !== rootId) continue
+    hits.push({ id: h.id, title: h.title, slug: p.slug, kind: h.kind, snippet: h.snippet })
+  }
+  return { hits }
+}
+
+/** Every page of a workspace the reader may see: for sitemaps, indexes, random picks. */
+export async function cmsPages(db: DB, rootId: string, floor: Visibility = 'public') {
+  // Walk the whole tree (a hidden parent may hold visible children) and keep what the reader may see.
+  const rows = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, slug: t.page.slug, kind: t.page.kind, visibility: t.page.visibility, updatedAt: t.page.updatedAt })
+    .from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.sortKey)
+  const kids = new Map<string | null, typeof rows>()
+  for (const r of rows) kids.set(r.parentId, [...(kids.get(r.parentId) ?? []), r])
+  const out: Omit<typeof rows[number], 'visibility' | 'parentId'>[] = []
+  const walk = (r: typeof rows[number]) => {
+    if (atLeast(r.visibility, floor)) out.push({ id: r.id, title: r.title, slug: r.slug, kind: r.kind, updatedAt: r.updatedAt })
+    for (const k of kids.get(r.id) ?? []) walk(k)
+  }
+  const root = rows.find(r => r.id === rootId && !r.parentId)
+  if (root) walk(root)
+  return { pages: out }
+}

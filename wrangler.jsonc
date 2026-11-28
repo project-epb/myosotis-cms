@@ -15,5 +15,7 @@
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "sili-cms-files" }],
   "vars": { "DEV_IMPORT": "0" },
   "routes": [{ "pattern": "cms.epb.wiki", "custom_domain": true }],
+  // Anonymous CMS reads, per client IP. Tokens are not limited.
+  "ratelimits": [{ "name": "ANON_CMS_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
   "triggers": { "crons": ["0 4 * * *"] }
 }
