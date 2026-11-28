@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Table2 } from 'lucide-react'
-import { useTree, ancestors } from '../store'
+import { useTree, ancestors, recentVisits } from '../store'
 import { Modal, cx } from './primitives'
 import { api } from '../api'
 import { PageIcon } from './doc/PageMedia'
 
-interface Hit { id: string, title: string, kind: string, snippet?: string }
+interface Hit { id: string, title: string, kind: string, snippet?: string, group?: string }
 
 /**
  * Title search over the local tree, used for ⌘K, mentions and moving. With `fullText`, body matches
@@ -31,6 +31,14 @@ export function PagePicker({ open, onClose, onPick, placeholder, filter, fullTex
   const results = useMemo(() => {
     const needle = q.trim().toLowerCase()
     const pool = filter ? tree.filter(filter) : tree
+    if (!needle) {
+      // Nothing typed: what you were just looking at, then what changed lately.
+      const byId = new Map(pool.map(n => [n.id, n]))
+      const recent = recentVisits().map(id => byId.get(id)).filter((n): n is NonNullable<typeof n> => !!n).slice(0, 8)
+      const seenIds = new Set(recent.map(n => n.id))
+      const updated = [...pool].filter(n => !seenIds.has(n.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
+      return [...recent.map((n, i) => ({ ...n, group: i === 0 ? '最近访问' : undefined })), ...updated.map((n, i) => ({ ...n, group: i === 0 ? '最近更新' : undefined }))] as Hit[]
+    }
     const scored = pool.map(n => {
       const t = (n.title || '未命名').toLowerCase()
       const score = !needle ? 1 : t === needle ? 100 : t.startsWith(needle) ? 50 : t.includes(needle) ? 10 : 0
@@ -75,6 +83,7 @@ export function PagePicker({ open, onClose, onPick, placeholder, filter, fullTex
             const path = ancestors(n.id).map(a => a.title || '未命名').join(' / ')
             return (
               <li key={n.id}>
+                {n.group && <div className="px-3 pt-2 pb-1 text-[11px] text-muted">{n.group}</div>}
                 <button
                   onMouseEnter={() => setSel(i)}
                   onClick={() => onPick(n.id)}

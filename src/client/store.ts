@@ -49,6 +49,16 @@ export function titleOf(id: string): string | null {
   return tree.find(n => n.id === id)?.title ?? null
 }
 
+// Recently opened pages, newest first, kept in this browser only.
+const RECENT_KEY = 'recent-pages'
+export function recordVisit(id: string) {
+  const list = recentVisits().filter(x => x !== id)
+  localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...list].slice(0, 20)))
+}
+export function recentVisits(): string[] {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') } catch { return [] }
+}
+
 /** Breadcrumb ancestors, root first. */
 export function ancestors(id: string): TreeNode[] {
   const byId = new Map(tree.map(n => [n.id, n]))

@@ -389,7 +389,7 @@ export async function rollback(db: DB, pageId: string, revId: string, userId: st
 // ---- tree & lifecycle ----
 
 export async function listTree(db: DB) {
-  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, visibility: t.page.visibility, icon: t.page.icon })
+  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, visibility: t.page.visibility, icon: t.page.icon, updatedAt: t.page.updatedAt })
     .from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.sortKey)
 }
 
