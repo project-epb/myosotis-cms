@@ -71,6 +71,13 @@ export const pageSlug = sqliteTable('page_slug', {
   position: integer().notNull(),
 }, t => [primaryKey({ columns: [t.rootId, t.slug] }), index('page_slug_page_idx').on(t.pageId)])
 
+/** Unlisted read links for single pages, independent of visibility; deleting the row revokes the link. */
+export const shareLink = sqliteTable('share_link', {
+  token: text().primaryKey(),
+  pageId: text('page_id').notNull(),
+  createdAt: integer('created_at').notNull(),
+}, t => [index('share_link_page_idx').on(t.pageId)])
+
 // ---- content (MediaWiki MCR style) ----
 
 export const page = sqliteTable('page', {

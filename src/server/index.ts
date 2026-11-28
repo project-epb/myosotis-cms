@@ -16,7 +16,7 @@ import { search } from './core/search'
 import { cmsCollection, cmsPage, cmsSlug } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
-import { renderSitePage, renderSitemap } from './site'
+import { renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
 interface Env {
@@ -93,6 +93,7 @@ app.all('/mcp', async c => {
   return handleMcp(c.req.raw, ctx)
 })
 // ---- public site ----
+app.get('/share/:token', c => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token')))
 app.get('/s/:space/sitemap.xml', c => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space')))
 app.get('/s/:space/:page?', c => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined))
 
@@ -150,6 +151,16 @@ api.post('/pages/:id/move', async c => {
 api.delete('/pages/:id', async c => c.json({ deleted: await deletePage(c.var.db, c.req.param('id')) }))
 
 api.get('/search', async c => c.json(await search(c.var.db, c.req.query('q') ?? '')))
+
+api.get('/pages/:id/shares', async c => c.json(await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, c.req.param('id'))).orderBy(desc(t.shareLink.createdAt))))
+api.post('/pages/:id/shares', async c => {
+  const raw = new Uint8Array(18)
+  crypto.getRandomValues(raw)
+  const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_')
+  await c.var.db.insert(t.shareLink).values({ token, pageId: c.req.param('id'), createdAt: Date.now() })
+  return c.json({ token })
+})
+api.delete('/shares/:token', async c => { await c.var.db.delete(t.shareLink).where(eq(t.shareLink.token, c.req.param('token'))); return c.json({ ok: true }) })
 
 api.get('/trash', async c => c.json(await listTrash(c.var.db)))
 api.post('/trash/:id/restore', async c => c.json(await restorePage(c.var.db, c.req.param('id'), c.var.userId)))

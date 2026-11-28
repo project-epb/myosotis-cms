@@ -74,6 +74,8 @@ export interface RenderResolver {
 
 const schema = {
   ...defaultSchema,
+  // CMS output links pages as sili:page/<id>; without this the sanitizer drops those hrefs entirely.
+  protocols: { ...defaultSchema.protocols, href: [...(defaultSchema.protocols?.href ?? []), 'sili'] },
   tagNames: [...(defaultSchema.tagNames ?? []), 'ruby', 'rt', 'rp', 'details', 'summary', 'kbd', 'sup', 'sub', 'aside', 'mark', 'u', 'video', 'section'],
   attributes: {
     ...defaultSchema.attributes,

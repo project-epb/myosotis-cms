@@ -16,14 +16,27 @@ import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 // Properties are exchanged by *name* with readable values; ids stay internal, so agents cannot
 // mistype a random property id or silently invent select options.
 
-const INSTRUCTIONS = `sili-cms is a knowledge base of pages with markdown bodies. Pages nest; a "collection" page holds member pages that share typed properties (Notion-style database).
+const INSTRUCTIONS = `sili-cms is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
 
-Before writing any body, read the resource sili://docs/syntax. Essentials:
-- Link to a page with :page{#<page id>} (shows its live title) or [text](page:<page id>); never a URL. search or list_children gives ids.
-- Extensions are remark directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}.
-- Images and files you cannot upload; keep existing ![](file:<id>) references intact.
+Concepts
+- Workspace: a top-level page and everything under it. Slugs are unique within a workspace; your token may be limited to one.
+- Page: title, markdown body, optional icon and cover, child pages. Every save is a revision; nothing is lost and the owner can roll back.
+- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name.
+- Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
+- Visibility: private < workspace < workspace_edit < public, inherited from the parent unless set. public pages are what websites read through the CMS API and the public site.
+- Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
+- Files: uploaded images and attachments, referenced as file:<id>. You cannot upload; keep existing references intact.
 
-Editing: read_page returns "base"; pass it to update_page unchanged. Prefer "edits" (exact find-and-replace) over rewriting the whole markdown. A conflict means the owner edited meanwhile — re-read and merge, never retry blindly. Prefer small, targeted edits; every change is kept in history.`
+Body syntax: read the resource sili://docs/syntax before writing. Essentials:
+- Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
+- Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
+
+Working rules
+- Search before creating; the page may exist under another title.
+- read_page before update_page and pass its "base" unchanged. A conflict means someone edited meanwhile: re-read, merge, retry.
+- Prefer "edits" (exact find-and-replace) over rewriting the whole markdown; keep the author's wording unless asked to rewrite.
+- Use existing select options; create new ones only when asked to (create_missing_options).
+- Your permissions follow your token's role; a "not found" may mean the page is not visible to you.`
 
 export interface Principal { role: Role, rootId: string | null }
 export type Ctx = { db: DB, userId: string, source: string, origin: string, principal: Principal }

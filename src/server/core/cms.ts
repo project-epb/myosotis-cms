@@ -74,9 +74,10 @@ function media(props: Props, origin: string) {
   }
 }
 
-export async function cmsPage(db: DB, id: string, origin: string) {
+/** `force` renders a non-public page (share links); what it links to still follows the public rules. */
+export async function cmsPage(db: DB, id: string, origin: string, opts: { force?: boolean } = {}) {
   const loaded = await loadPage(db, id)
-  if (!loaded.page.published || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
+  if ((!loaded.page.published && !opts.force) || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
   const col = await parentCollection(db, loaded.page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
   const props = loaded.slots.props ?? {}

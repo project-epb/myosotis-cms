@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { ancestors, refreshTree, setLocalTitle, useTree } from '../../store'
 import { SYS, VISIBILITY, VISIBILITY_LABEL, normalizeSlug, ownVisibility, slugProblem, slugsOf, type Props, type Visibility } from '@/shared/model'
 import type { Draft } from '../PageRoute'
-import { Button, Modal, Popover, Spinner, cx } from '../primitives'
+import { Button, Modal, Popover, Spinner, cx, formatTime } from '../primitives'
 import { PagePicker } from '../PagePicker'
 
 export function TopBar({ draft }: { draft: Draft }) {
@@ -13,6 +13,7 @@ export function TopBar({ draft }: { draft: Draft }) {
   const crumbs = ancestors(page.id)
   const [menu, setMenu] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const navigate = useNavigate()
 
@@ -46,11 +47,13 @@ export function TopBar({ draft }: { draft: Draft }) {
         <div className="relative">
           <Button size="sm" onClick={() => setMenu(true)}><MoreHorizontal size={15} /></Button>
           <Popover open={menu} onClose={() => setMenu(false)} align="right">
+            <button onClick={() => { setMenu(false); setSharing(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Link2 size={14} /> 分享链接…</button>
             <button onClick={() => { setMenu(false); setMoving(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><FolderInput size={14} /> 移动到…</button>
             <button onClick={() => { setMenu(false); setConfirmDelete(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left text-danger"><Trash2 size={14} /> 删除</button>
           </Popover>
         </div>
       </div>
+      <ShareDialog open={sharing} pageId={page.id} onClose={() => setSharing(false)} />
       <PagePicker open={moving} onClose={() => setMoving(false)} onPick={id => void move(id)} placeholder="移动到哪个页面下面？" filter={n => n.id !== page.id} />
       <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title="删除这个页面？">
         <div className="px-5 pb-4 text-sm text-ink-soft">子页面会一起删除。引用它的地方会显示为红链。</div>
@@ -187,5 +190,34 @@ export function PublishRow({ draft }: { draft: Draft }) {
         {problem && <span className="text-danger text-xs">{problem}</span>}
       </div>
     </div>
+  )
+}
+
+/** Unlisted read links: anyone with the link can read this page, whatever its visibility. */
+function ShareDialog({ open, pageId, onClose }: { open: boolean, pageId: string, onClose: () => void }) {
+  const [links, setLinks] = useState<{ token: string, createdAt: number }[] | null>(null)
+  const [copied, setCopied] = useState('')
+  const load = () => api<{ token: string, createdAt: number }[]>(`/api/pages/${pageId}/shares`).then(setLinks)
+  useEffect(() => { if (open) void load() }, [open, pageId])
+  const url = (token: string) => `${location.origin}/share/${token}`
+  const copy = (token: string) => { void navigator.clipboard.writeText(url(token)); setCopied(token) }
+  return (
+    <Modal open={open} onClose={onClose} title="分享链接">
+      <div className="px-5 pb-5 text-sm space-y-3">
+        <p className="text-[13px] text-muted">拿到链接的人可以阅读这个页面（不含编辑），与页面是否公开无关；页面里指向其他页面的链接，只有公开站点上能看到的才可以点。撤销后链接立刻失效。</p>
+        <Button variant="solid" size="sm" onClick={async () => { const { token } = await api<{ token: string }>(`/api/pages/${pageId}/shares`, { body: {} }); await load(); copy(token) }}><Link2 size={13} /> 生成新链接并复制</Button>
+        <ul className="divide-y divide-line border-y border-line empty:border-0">
+          {links?.map(l => (
+            <li key={l.token} className="flex items-center gap-2 py-2">
+              <code className="font-mono text-xs truncate flex-1">{url(l.token)}</code>
+              <span className="text-[11px] text-muted shrink-0">{formatTime(l.createdAt)}</span>
+              <Button size="sm" onClick={() => copy(l.token)}>{copied === l.token ? '已复制' : <Copy size={13} />}</Button>
+              <Button size="sm" variant="danger" onClick={async () => { await api(`/api/shares/${l.token}`, { method: 'DELETE' }); void load() }} title="撤销">撤销</Button>
+            </li>
+          ))}
+        </ul>
+        {links && !links.length && <div className="text-xs text-muted">还没有分享链接</div>}
+      </div>
+    </Modal>
   )
 }

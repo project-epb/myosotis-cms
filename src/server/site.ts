@@ -47,11 +47,13 @@ async function pageHref(db: DB, space: Space, pageId: string) {
   return `/s/${encodeURIComponent(space.seg)}/${encodeURIComponent(p?.slug ?? pageId)}`
 }
 
-/** Rewrite CMS links (sili:page/<id>) to site URLs; links to pages in other workspaces become text. */
-async function relink(db: DB, space: Space, html: string) {
+type HrefOf = (pageId: string) => Promise<string | null>
+
+/** Rewrite CMS links (sili:page/<id>) to reader URLs; pages without one become plain text. */
+async function relink(hrefOf: HrefOf, html: string) {
   const ids = [...new Set([...html.matchAll(/href="sili:page\/([^"]+)"/g)].map(m => m[1]))]
   const href = new Map<string, string | null>()
-  for (const id of ids) href.set(id, await rootOf(db, id) === space.rootId ? await pageHref(db, space, id) : null)
+  for (const id of ids) href.set(id, await hrefOf(id))
   return html.replace(/<a href="sili:page\/([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g, (_, id, rest, inner) =>
     href.get(id) ? `<a href="${esc(href.get(id))}"${rest}>${inner}</a>` : `<span class="page-mention-hidden">${inner}</span>`)
 }
@@ -70,14 +72,14 @@ function cell(v: unknown, links: Map<string, string>): string {
 }
 
 /** A collection view rendered as static HTML, public members only. */
-async function renderView(db: DB, space: Space, collectionId: string, view: ViewDef | undefined) {
+async function renderView(db: DB, hrefOf: HrefOf, collectionId: string, view: ViewDef | undefined) {
   const col = await loadPage(db, collectionId)
   const schema: CollectionSchema = col.slots.schema ?? { properties: [] }
   const v = view ?? col.slots.views?.[0]
   const rows = applyView(await collectionRows(db, collectionId, { publishedOnly: true }), schema, v)
   const readable = new Map((await cmsCollection(db, collectionId, '').catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
   const links = new Map<string, string>()
-  for (const r of rows) links.set(r.id, await pageHref(db, space, r.id))
+  for (const r of rows) { const h = await hrefOf(r.id); if (h) links.set(r.id, h) }
   const defs = (v?.columns ?? []).map(id => schema.properties.find(p => p.id === id)).filter((d): d is NonNullable<typeof d> => !!d && !d.internal)
   if (v?.type === 'gallery') {
     return `<div class="site-gallery">${rows.map(r => {
@@ -86,12 +88,12 @@ async function renderView(db: DB, space: Space, collectionId: string, view: View
         : v.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => `/files/${id}`) : '')
         : v.cover ? ((r.props[v.cover] as string[] | undefined)?.[0] ? `/files/${(r.props[v.cover] as string[])[0]}` : '') : ''
       const props = readable.get(r.id) ?? {}
-      return `<a class="site-card" href="${esc(links.get(r.id))}"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span><span class="site-card-title">${esc(r.title || '未命名')}</span>${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links)}</span>`).join('')}</a>`
+      return `<a class="site-card"${links.get(r.id) ? ` href="${esc(links.get(r.id))}"` : ''}><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span><span class="site-card-title">${esc(r.title || '未命名')}</span>${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links)}</span>`).join('')}</a>`
     }).join('')}</div>`
   }
   return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => {
     const props = readable.get(r.id) ?? {}
-    return `<tr><td><a href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a></td>${defs.map(d => `<td>${cell(props[d.name], links)}</td>`).join('')}</tr>`
+    return `<tr><td>${links.get(r.id) ? `<a href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : esc(r.title || '未命名')}</td>${defs.map(d => `<td>${cell(props[d.name], links)}</td>`).join('')}</tr>`
   }).join('')}</tbody></table></div>`
 }
 
@@ -134,8 +136,40 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
     pageId = hit?.pageId ?? pageSeg
     if (await rootOf(db, pageId) !== space.rootId) throw new HttpError(404, 'Not found')
   }
-  const [meta] = await db.select({ visibility: t.page.visibility, latestRevId: t.page.latestRevId, kind: t.page.kind, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))
+  const [meta] = await db.select({ visibility: t.page.visibility, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))
   if (!meta || meta.deletedAt || meta.visibility !== 'public') throw new HttpError(404, 'Not found')
+  const slug = slugsOf((await loadPage(db, pageId)).slots.props ?? {})[0]
+  return renderPage(db, assets, url, pageId, {
+    // The CMS already hides non-public targets; here only other workspaces are cut.
+    hrefOf: async id => await rootOf(db, id) === space.rootId ? pageHref(db, space, id) : null,
+    siteTitle: space.title, home: `/s/${encodeURIComponent(space.seg)}`,
+    index: !!space.settings.index,
+    canonical: space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null,
+  })
+}
+
+/** Site URL of a page if it is public in a workspace whose site is on; used where nothing else applies. */
+async function publicSiteHref(db: DB, id: string) {
+  const [p] = await db.select({ visibility: t.page.visibility, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, id))
+  if (!p || p.deletedAt || p.visibility !== 'public') return null
+  const [root] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, await rootOf(db, id)))
+  const space = await resolveSpace(db, root?.slug ?? await rootOf(db, id))
+  return space ? pageHref(db, space, id) : null
+}
+
+/** A shared page: readable by anyone holding the token, whatever its visibility. Never indexed. */
+export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token: string): Promise<Response> {
+  const [share] = await db.select().from(t.shareLink).where(eq(t.shareLink.token, token))
+  const [meta] = share ? await db.select({ deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, share.pageId)) : []
+  if (!share || !meta || meta.deletedAt) throw new HttpError(404, 'Not found')
+  const [root] = await db.select({ title: t.page.title }).from(t.page).where(eq(t.page.id, await rootOf(db, share.pageId)))
+  return renderPage(db, assets, url, share.pageId, { hrefOf: id => publicSiteHref(db, id), siteTitle: root?.title ?? '', home: null, index: false, canonical: null, force: true })
+}
+
+interface RenderMode { hrefOf: HrefOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean }
+
+async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, mode: RenderMode): Promise<Response> {
+  const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind }).from(t.page).where(eq(t.page.id, pageId))
 
   // Cache by page revision; other pages' changes (titles, rows) show up within CACHE_SECONDS.
   const cacheKey = new Request(`${url.origin}${url.pathname}?rev=${meta.latestRevId}`)
@@ -143,58 +177,58 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
   const cached = await cache?.match(cacheKey)
   if (cached) return cached
 
-  const page = await cmsPage(db, pageId, url.origin)
-  const props = (await loadPage(db, pageId)).slots.props ?? {}
-  let body = await relink(db, space, page.html)
+  const page = await cmsPage(db, pageId, url.origin, { force: mode.force })
+  let body = await relink(mode.hrefOf, page.html)
   // Embedded views become static tables / galleries.
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
     const colId = await findViewCollection(db, m[1])
     const col = colId ? await loadPage(db, colId) : null
-    body = body.replace(m[0], col && col.page.visibility === 'public' ? await renderView(db, space, colId!, col.slots.views?.find(v => v.id === m[1])) : '')
+    body = body.replace(m[0], col && (col.page.visibility === 'public' || mode.force) ? await renderView(db, mode.hrefOf, colId!, col.slots.views?.find(v => v.id === m[1])) : '')
   }
-  if (meta.kind === 'collection') body += await renderView(db, space, pageId, undefined)
+  if (meta.kind === 'collection') body += await renderView(db, mode.hrefOf, pageId, undefined)
 
   const crumbs: string[] = []
   for (let cur = (await db.select({ p: t.page.parentId }).from(t.page).where(eq(t.page.id, pageId)))[0]?.p; cur;) {
     const [p] = await db.select({ id: t.page.id, title: t.page.title, parentId: t.page.parentId, visibility: t.page.visibility }).from(t.page).where(eq(t.page.id, cur))
     if (!p) break
-    crumbs.unshift(p.visibility === 'public' ? `<a href="${esc(await pageHref(db, space, p.id))}">${esc(p.title || '未命名')}</a>` : esc(p.title ? '…' : ''))
+    const h = p.visibility === 'public' ? await mode.hrefOf(p.id) : null
+    crumbs.unshift(h ? `<a href="${esc(h)}">${esc(p.title || '未命名')}</a>` : p.visibility === 'public' ? esc(p.title || '未命名') : '…')
     cur = p.parentId
   }
-  const childLinks = await Promise.all(page.children.filter(c => c.kind !== 'collection' || true).map(async c => `<li><a href="${esc(await pageHref(db, space, c.id))}">${esc(c.title || '未命名')}</a></li>`))
-  const back = await Promise.all((page.backlinks as { id: string, title: string }[]).filter(b => b).map(async b => await rootOf(db, b.id) === space.rootId ? `<li><a href="${esc(await pageHref(db, space, b.id))}">${esc(b.title)}</a></li>` : ''))
+  const linked = async (items: { id: string, title: string }[]) => (await Promise.all(items.map(async i => { const h = await mode.hrefOf(i.id); return h ? `<li><a href="${esc(h)}">${esc(i.title || '未命名')}</a></li>` : '' }))).filter(Boolean)
+  const childLinks = await linked(page.children)
+  const back = await linked((page.backlinks as ({ id: string, title: string } | null)[]).filter((b): b is { id: string, title: string } => !!b))
   const propsHtml = Object.entries(page.properties).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length))
   const relLinks = new Map<string, string>()
-  for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) relLinks.set(String((x as { id: string }).id), await pageHref(db, space, String((x as { id: string }).id)))
+  for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) { const h = await mode.hrefOf(String((x as { id: string }).id)); if (h) relLinks.set(String((x as { id: string }).id), h) }
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(page.icon.url)}" alt="">`) : ''
-  const slug = slugsOf(props)[0]
-  const canonical = space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null
   const description = page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
   const css = await stylesheetHref(assets, url.origin)
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(page.title || '未命名')} · ${esc(space.title)}</title>
+<title>${esc(page.title || '未命名')}${mode.siteTitle ? ` · ${esc(mode.siteTitle)}` : ''}</title>
 <meta name="description" content="${esc(description)}">
-${space.settings.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
-${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ''}
+${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
+${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
 <link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style></head><body>
 ${page.cover ? `<div class="site-cover"><img src="${esc(page.cover)}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
 <main class="site">
-<nav class="site-crumbs">${[`<a href="/s/${esc(encodeURIComponent(space.seg))}">${esc(space.title)}</a>`, ...crumbs.slice(1)].join(' / ')}</nav>
+<nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>
 ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${cell(v, relLinks)}</dd>`).join('')}</dl>` : ''}
 <article class="prose prose-sili max-w-none">${body}</article>
 ${childLinks.length ? `<section class="site-section">子页面<ul>${childLinks.join('')}</ul></section>` : ''}
-${back.filter(Boolean).length ? `<section class="site-section">引用这一页的页面<ul>${back.filter(Boolean).join('')}</ul></section>` : ''}
-<footer class="site-foot">${esc(space.title)}</footer>
+${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
+<footer class="site-foot">${esc(mode.siteTitle)}</footer>
 </main>${ENHANCE}</body></html>`
   const res = new Response(html, { headers: {
     'content-type': 'text/html; charset=utf-8',
-    'cache-control': `public, max-age=${CACHE_SECONDS}`,
-    ...(space.settings.index ? {} : { 'x-robots-tag': 'noindex, nofollow' }),
+    'cache-control': `${mode.force ? 'private' : 'public'}, max-age=${CACHE_SECONDS}`,
+    ...(mode.index ? {} : { 'x-robots-tag': 'noindex, nofollow' }),
   } })
-  await cache?.put(cacheKey, res.clone())
+  // Shared pages are not cached: revoking a link must take effect at once.
+  if (!mode.force) await cache?.put(cacheKey, res.clone())
   return res
 }
 
