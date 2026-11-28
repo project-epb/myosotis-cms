@@ -67,7 +67,8 @@ export function firstImageFile(md: string): string | null {
 }
 
 export interface RenderResolver {
-  page(id: string): { title: string, href: string } | null
+  /** A linkable page, `'hidden'` for one that exists but the reader may not see, or null when it is gone. */
+  page(id: string): { title: string, href: string } | 'hidden' | null
   file(id: string): string
 }
 
@@ -99,14 +100,26 @@ function directivesToHast(resolver: RenderResolver) {
       }
       if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('page:')) {
         const id = node.url.slice(5)
-        const target = resolver.page(id)
+        const resolved = resolver.page(id)
+        if (resolved === 'hidden') {
+          // Neither its title nor its id leaves: keep the written label, or a neutral placeholder.
+          node.data = { hName: 'span', hProperties: { className: ['page-mention-hidden'] } }
+          if (!node.children?.length) node.children = [{ type: 'text', value: '未公开的页面' }]
+          return
+        }
+        const target = resolved
         node.url = target ? target.href : '#'
         node.data = { hProperties: { className: target ? ['page-mention'] : ['page-mention', 'red-link'], dataPageId: id } }
         if (!node.children?.length) node.children = [{ type: 'text', value: target ? (target.title || '未命名') : `${id}（不存在）` }]
       }
       if (node.type === 'textDirective' && node.name === 'page') {
         const id = directiveId(node) ?? ''
-        const target = resolver.page(id)
+        const resolved = resolver.page(id)
+        if (resolved === 'hidden') {
+          node.data = { hName: 'span', hProperties: { className: ['page-mention-hidden'] }, ...(node.children?.length ? {} : { hChildren: [{ type: 'text', value: '未公开的页面' }] }) }
+          return
+        }
+        const target = resolved
         const label = node.children?.length ? null : (target?.title || '未命名')
         node.data = {
           hName: 'a',

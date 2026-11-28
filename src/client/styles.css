@@ -246,3 +246,4 @@ body {
 .prose-sili .tabs-live .tab { padding-top: 0.6em; }
 .prose-sili pre { line-height: 1.55; }
 .prose-sili pre code { font-size: 0.85em; }
+.prose-sili .page-mention-hidden { color: var(--muted); }

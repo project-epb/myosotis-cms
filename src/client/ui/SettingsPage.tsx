@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { Copy, KeyRound, Trash2, LogOut } from 'lucide-react'
+import { Copy, KeyRound, Trash2, LogOut, Globe } from 'lucide-react'
 import { api } from '../api'
-import { Button, cx, formatTime } from './primitives'
+import { Button, Spinner, cx, formatTime } from './primitives'
 import { ROLES, ROLE_HINT, ROLE_LABEL, type Role } from '@/shared/model'
 import { useTree } from '../store'
 
@@ -13,6 +13,7 @@ export function SettingsPage() {
     <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-8 sm:pt-16 pb-24 space-y-14">
       <h1 className="font-serif text-2xl font-semibold tracking-wide">设置</h1>
       <Tokens />
+      <PublicSites />
       <section>
         <h2 className="text-[15px] font-medium mb-1">文件</h2>
         <p className="text-[13px] text-muted">上传的图片和附件、孤儿文件清理都在<Link to="/files" className="text-accent hover:underline">文件管理</Link>里。</p>
@@ -93,3 +94,60 @@ function Tokens() {
   )
 }
 
+
+interface SiteSettings { enabled?: boolean, index?: boolean, canonical?: string }
+
+/** Per-workspace public site switches, stored as sys.site on the workspace's root page. */
+function PublicSites() {
+  const workspaces = useTree().filter(n => !n.parentId)
+  return (
+    <section>
+      <h2 className="text-[15px] font-medium mb-1 flex items-center gap-2"><Globe size={15} /> 公开站点</h2>
+      <p className="text-[13px] text-muted mb-4">
+        启用后，工作区里「公开」的页面可以在 <code className="font-mono text-xs">/s/&lt;工作区&gt;/&lt;页面 slug&gt;</code> 直接访问（只读，服务端渲染）。
+        默认不让搜索引擎收录；如果这些页面在你自己的网站上也有，填上 canonical 地址模板，搜索引擎会把权重算给你的网站。
+      </p>
+      <div className="space-y-3">{workspaces.map(w => <SiteRow key={w.id} id={w.id} title={w.title} visibility={w.visibility} />)}</div>
+    </section>
+  )
+}
+
+function SiteRow({ id, title, visibility }: { id: string, title: string, visibility: string }) {
+  const [site, setSite] = useState<SiteSettings | null>(null)
+  const [seg, setSeg] = useState(id)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    void api<{ page: { slug: string | null }, slots: { props?: Record<string, unknown> } }>(`/api/pages/${id}`).then(d => {
+      setSite((d.slots.props?.['sys.site'] as SiteSettings) ?? {})
+      setSeg(d.page.slug ?? id)
+    })
+  }, [id])
+  const save = async (next: SiteSettings) => {
+    setSite(next); setSaving(true)
+    try {
+      const d = await api<{ shas: Record<string, string>, slots: { props?: Record<string, unknown> } }>(`/api/pages/${id}`)
+      await api(`/api/pages/${id}`, { method: 'PUT', body: { base: d.shas, slots: { props: { ...d.slots.props, 'sys.site': next } } } })
+    } finally { setSaving(false) }
+  }
+  if (!site) return null
+  return (
+    <div className="rounded-lg border border-line p-3 text-sm space-y-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="font-medium mr-auto">{title || '未命名'}</span>
+        <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={!!site.enabled} onChange={e => void save({ ...site, enabled: e.target.checked })} className="accent-[var(--accent)]" /> 启用</label>
+        <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={!!site.index} disabled={!site.enabled} onChange={e => void save({ ...site, index: e.target.checked })} className="accent-[var(--accent)]" /> 允许搜索引擎收录</label>
+        {saving && <Spinner />}
+      </div>
+      {site.enabled && (
+        <>
+          <input defaultValue={site.canonical ?? ''} onBlur={e => { if (e.target.value !== (site.canonical ?? '')) void save({ ...site, canonical: e.target.value.trim() || undefined }) }}
+            placeholder="canonical 地址模板，可选，如 https://universe.epb.wiki/wiki/{slug}" className="w-full h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-mono outline-none focus:border-accent" />
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <a href={`/s/${encodeURIComponent(seg)}`} target="_blank" className="text-accent hover:underline">{location.origin}/s/{seg}</a>
+            {visibility !== 'public' && <span className="text-[#c58a3a]">这个工作区的根页面不是「公开」，站点上还看不到任何内容</span>}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

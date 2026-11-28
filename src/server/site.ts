@@ -1,0 +1,208 @@
+import { and, eq, isNull } from 'drizzle-orm'
+import type { DB } from './db'
+import * as t from './db/schema'
+import { HttpError, loadPage, rootOf } from './core/pages'
+import { cmsCollection, cmsPage } from './core/cms'
+import { collectionRows, findViewCollection } from './core/collections'
+import { applyView } from '@/shared/view'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, slugsOf, type CollectionSchema, type Props, type ViewDef } from '@/shared/model'
+
+// Read-only public site: server-rendered pages of workspaces that turned it on (sys.site on the root
+// page). Only `public` pages render; links to anything else become plain text. Data comes from the CMS
+// read model so the site and the CMS API can never disagree about what is public.
+
+export interface SiteSettings { enabled?: boolean, index?: boolean, /** e.g. https://universe.epb.wiki/wiki/{slug} */ canonical?: string }
+export const siteSettings = (props: Props): SiteSettings => (props['sys.site'] && typeof props['sys.site'] === 'object' ? props['sys.site'] as SiteSettings : {})
+
+const CACHE_SECONDS = 300
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+
+/** The admin build's stylesheet, found once in index.html; the dev server serves the source instead. */
+let stylesheet: string | null = null
+async function stylesheetHref(assets: Fetcher, origin: string) {
+  if (stylesheet) return stylesheet
+  const html = await (await assets.fetch(new Request(`${origin}/index.html`))).text().catch(() => '')
+  const href = /<link[^>]+rel="stylesheet"[^>]+href="([^"]+\.css)"/.exec(html)?.[1]
+  if (href) stylesheet = href
+  return href ?? '/src/client/styles.css?direct'
+}
+
+interface Space { rootId: string, seg: string, title: string, settings: SiteSettings }
+
+async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
+  // The workspace segment is the root page's canonical slug or its id.
+  const [bySlug] = await db.select({ pageId: t.pageSlug.pageId }).from(t.pageSlug)
+    .where(and(eq(t.pageSlug.slug, seg), eq(t.pageSlug.pageId, t.pageSlug.rootId)))
+  const id = bySlug?.pageId ?? seg
+  const [root] = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, slug: t.page.slug, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, id))
+  if (!root || root.parentId || root.deletedAt) return null
+  const settings = siteSettings((await loadPage(db, root.id)).slots.props ?? {})
+  if (!settings.enabled) return null
+  return { rootId: root.id, seg: root.slug ?? root.id, title: root.title, settings }
+}
+
+async function pageHref(db: DB, space: Space, pageId: string) {
+  if (pageId === space.rootId) return `/s/${encodeURIComponent(space.seg)}`
+  const [p] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, pageId))
+  return `/s/${encodeURIComponent(space.seg)}/${encodeURIComponent(p?.slug ?? pageId)}`
+}
+
+/** Rewrite CMS links (sili:page/<id>) to site URLs; links to pages in other workspaces become text. */
+async function relink(db: DB, space: Space, html: string) {
+  const ids = [...new Set([...html.matchAll(/href="sili:page\/([^"]+)"/g)].map(m => m[1]))]
+  const href = new Map<string, string | null>()
+  for (const id of ids) href.set(id, await rootOf(db, id) === space.rootId ? await pageHref(db, space, id) : null)
+  return html.replace(/<a href="sili:page\/([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g, (_, id, rest, inner) =>
+    href.get(id) ? `<a href="${esc(href.get(id))}"${rest}>${inner}</a>` : `<span class="page-mention-hidden">${inner}</span>`)
+}
+
+function cell(v: unknown, links: Map<string, string>): string {
+  if (v === null || v === undefined || v === '') return ''
+  if (Array.isArray(v)) return v.map(x => cell(x, links)).filter(Boolean).join('、')
+  if (typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    if ('url' in o && typeof o.url === 'string') return /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(String(o.name ?? o.url)) || String(o.mime ?? '').startsWith('image/') ? `<img src="${esc(o.url)}" alt="" class="cell-img">` : `<a href="${esc(o.url)}">${esc(o.name ?? '文件')}</a>`
+    if ('title' in o && 'id' in o) return links.get(String(o.id)) ? `<a href="${esc(links.get(String(o.id)))}">${esc(o.title)}</a>` : esc(o.title)
+    if ('start' in o) return esc(o.end ? `${o.start} → ${o.end}` : o.start)
+  }
+  if (typeof v === 'boolean') return v ? '✓' : ''
+  return esc(v)
+}
+
+/** A collection view rendered as static HTML, public members only. */
+async function renderView(db: DB, space: Space, collectionId: string, view: ViewDef | undefined) {
+  const col = await loadPage(db, collectionId)
+  const schema: CollectionSchema = col.slots.schema ?? { properties: [] }
+  const v = view ?? col.slots.views?.[0]
+  const rows = applyView(await collectionRows(db, collectionId, { publishedOnly: true }), schema, v)
+  const readable = new Map((await cmsCollection(db, collectionId, '').catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
+  const links = new Map<string, string>()
+  for (const r of rows) links.set(r.id, await pageHref(db, space, r.id))
+  const defs = (v?.columns ?? []).map(id => schema.properties.find(p => p.id === id)).filter((d): d is NonNullable<typeof d> => !!d && !d.internal)
+  if (v?.type === 'gallery') {
+    return `<div class="site-gallery">${rows.map(r => {
+      const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
+      const cover = v.cover === COVER_FROM_BODY ? (r.coverFile ? `/files/${r.coverFile}` : '')
+        : v.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => `/files/${id}`) : '')
+        : v.cover ? ((r.props[v.cover] as string[] | undefined)?.[0] ? `/files/${(r.props[v.cover] as string[])[0]}` : '') : ''
+      const props = readable.get(r.id) ?? {}
+      return `<a class="site-card" href="${esc(links.get(r.id))}"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span><span class="site-card-title">${esc(r.title || '未命名')}</span>${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links)}</span>`).join('')}</a>`
+    }).join('')}</div>`
+  }
+  return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => {
+    const props = readable.get(r.id) ?? {}
+    return `<tr><td><a href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a></td>${defs.map(d => `<td>${cell(props[d.name], links)}</td>`).join('')}</tr>`
+  }).join('')}</tbody></table></div>`
+}
+
+const ENHANCE = `<script type="module">
+for (const g of document.querySelectorAll('.tabs')) {
+  const tabs = [...g.children].filter(c => c.classList.contains('tab')); if (!tabs.length) continue
+  const bar = document.createElement('div'); bar.className = 'tab-bar'
+  const pick = i => tabs.forEach((t, j) => { t.hidden = i !== j; bar.children[j]?.classList.toggle('active', i === j) })
+  tabs.forEach((t, i) => { const h = t.querySelector(':scope > .tab-title'); const b = document.createElement('button'); b.type = 'button'; b.textContent = h?.textContent?.trim() || '标签 ' + (i + 1); b.onclick = () => pick(i); bar.appendChild(b); h?.remove() })
+  g.insertBefore(bar, g.firstChild); g.classList.add('tabs-live'); pick(0)
+}
+const codes = [...document.querySelectorAll('pre > code[class*="language-"]')]
+const mermaid = codes.filter(c => c.className.includes('language-mermaid'))
+if (mermaid.length) import('https://cdn.jsdelivr.net/npm/pele@1/+esm').then(({ mount }) => mermaid.forEach(c => { const f = document.createElement('figure'); f.className = 'diagram'; const d = document.createElement('div'); f.appendChild(d); c.parentElement.replaceWith(f); try { mount(d, c.textContent) } catch { f.replaceWith(c.parentElement) } })).catch(() => {})
+const rest = codes.filter(c => !c.className.includes('language-mermaid'))
+if (rest.length) import('https://esm.sh/shiki@4').then(async ({ codeToHtml, bundledLanguages }) => { for (const c of rest) { const lang = /language-([\\w+#-]+)/.exec(c.className)?.[1]; if (!lang || !(lang in bundledLanguages)) continue; const tpl = document.createElement('template'); tpl.innerHTML = await codeToHtml(c.textContent, { lang, themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false }); const out = tpl.content.firstElementChild; if (c.dataset.title) out.dataset.title = c.dataset.title; c.parentElement.replaceWith(out) } }).catch(() => {})
+</script>`
+
+const SITE_CSS = `body{background:var(--paper);color:var(--ink);margin:0}
+.site{max-width:46rem;margin:0 auto;padding:1.5rem 1.25rem 5rem}
+.site-crumbs{font:13px var(--font-sans);color:var(--muted);margin-bottom:2rem}.site-crumbs a{color:inherit;text-decoration:none}.site-crumbs a:hover{color:var(--ink)}
+.site-cover{height:14rem;overflow:hidden;background:var(--sunken)}.site-cover img{width:100%;height:100%;object-fit:cover}
+.site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon img{width:3.5rem;height:3.5rem;object-fit:contain}
+.site h1.site-title{font-family:var(--font-serif);font-size:2.1rem;margin:0 0 1rem;font-weight:600}
+.site-props{display:grid;grid-template-columns:8rem 1fr;gap:.35rem .75rem;font:14px var(--font-sans);border-block:1px solid var(--line);padding:.75rem 0;margin-bottom:2rem}.site-props dt{color:var(--muted)}.site-props dd{margin:0}
+.site-section{margin-top:3rem;font:13px var(--font-sans);color:var(--muted)}.site-section ul{list-style:none;padding:0;margin:.5rem 0 0}.site-section li{margin:.25rem 0}.site-section a{color:var(--accent);text-decoration:none}
+.site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);white-space:nowrap}.site-table th{color:var(--muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
+.site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--ink);background:var(--surface)}.site-card-cover{aspect-ratio:4/5;background:var(--sunken)}.site-card-cover img{width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--ink-soft)}
+.site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--muted)}`
+
+export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg: string, pageSeg: string | undefined): Promise<Response> {
+  const space = await resolveSpace(db, spaceSeg)
+  if (!space) throw new HttpError(404, 'Not found')
+  // Page segment: a slug in this workspace (aliases redirect to the canonical one) or a page id.
+  let pageId = space.rootId
+  if (pageSeg) {
+    const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
+      .where(and(eq(t.pageSlug.rootId, space.rootId), eq(t.pageSlug.slug, pageSeg)))
+    if (hit && hit.position > 0) return Response.redirect(new URL(await pageHref(db, space, hit.pageId), url).toString(), 301)
+    pageId = hit?.pageId ?? pageSeg
+    if (await rootOf(db, pageId) !== space.rootId) throw new HttpError(404, 'Not found')
+  }
+  const [meta] = await db.select({ visibility: t.page.visibility, latestRevId: t.page.latestRevId, kind: t.page.kind, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))
+  if (!meta || meta.deletedAt || meta.visibility !== 'public') throw new HttpError(404, 'Not found')
+
+  // Cache by page revision; other pages' changes (titles, rows) show up within CACHE_SECONDS.
+  const cacheKey = new Request(`${url.origin}${url.pathname}?rev=${meta.latestRevId}`)
+  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default
+  const cached = await cache?.match(cacheKey)
+  if (cached) return cached
+
+  const page = await cmsPage(db, pageId, url.origin)
+  const props = (await loadPage(db, pageId)).slots.props ?? {}
+  let body = await relink(db, space, page.html)
+  // Embedded views become static tables / galleries.
+  for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
+    const colId = await findViewCollection(db, m[1])
+    const col = colId ? await loadPage(db, colId) : null
+    body = body.replace(m[0], col && col.page.visibility === 'public' ? await renderView(db, space, colId!, col.slots.views?.find(v => v.id === m[1])) : '')
+  }
+  if (meta.kind === 'collection') body += await renderView(db, space, pageId, undefined)
+
+  const crumbs: string[] = []
+  for (let cur = (await db.select({ p: t.page.parentId }).from(t.page).where(eq(t.page.id, pageId)))[0]?.p; cur;) {
+    const [p] = await db.select({ id: t.page.id, title: t.page.title, parentId: t.page.parentId, visibility: t.page.visibility }).from(t.page).where(eq(t.page.id, cur))
+    if (!p) break
+    crumbs.unshift(p.visibility === 'public' ? `<a href="${esc(await pageHref(db, space, p.id))}">${esc(p.title || '未命名')}</a>` : esc(p.title ? '…' : ''))
+    cur = p.parentId
+  }
+  const childLinks = await Promise.all(page.children.filter(c => c.kind !== 'collection' || true).map(async c => `<li><a href="${esc(await pageHref(db, space, c.id))}">${esc(c.title || '未命名')}</a></li>`))
+  const back = await Promise.all((page.backlinks as { id: string, title: string }[]).filter(b => b).map(async b => await rootOf(db, b.id) === space.rootId ? `<li><a href="${esc(await pageHref(db, space, b.id))}">${esc(b.title)}</a></li>` : ''))
+  const propsHtml = Object.entries(page.properties).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length))
+  const relLinks = new Map<string, string>()
+  for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) relLinks.set(String((x as { id: string }).id), await pageHref(db, space, String((x as { id: string }).id)))
+
+  const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(page.icon.url)}" alt="">`) : ''
+  const slug = slugsOf(props)[0]
+  const canonical = space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null
+  const description = page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+  const css = await stylesheetHref(assets, url.origin)
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(page.title || '未命名')} · ${esc(space.title)}</title>
+<meta name="description" content="${esc(description)}">
+${space.settings.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
+${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ''}
+<meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
+<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style></head><body>
+${page.cover ? `<div class="site-cover"><img src="${esc(page.cover)}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
+<main class="site">
+<nav class="site-crumbs">${[`<a href="/s/${esc(encodeURIComponent(space.seg))}">${esc(space.title)}</a>`, ...crumbs.slice(1)].join(' / ')}</nav>
+${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>
+${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${cell(v, relLinks)}</dd>`).join('')}</dl>` : ''}
+<article class="prose prose-sili max-w-none">${body}</article>
+${childLinks.length ? `<section class="site-section">子页面<ul>${childLinks.join('')}</ul></section>` : ''}
+${back.filter(Boolean).length ? `<section class="site-section">引用这一页的页面<ul>${back.filter(Boolean).join('')}</ul></section>` : ''}
+<footer class="site-foot">${esc(space.title)}</footer>
+</main>${ENHANCE}</body></html>`
+  const res = new Response(html, { headers: {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': `public, max-age=${CACHE_SECONDS}`,
+    ...(space.settings.index ? {} : { 'x-robots-tag': 'noindex, nofollow' }),
+  } })
+  await cache?.put(cacheKey, res.clone())
+  return res
+}
+
+export async function renderSitemap(db: DB, url: URL, spaceSeg: string): Promise<Response> {
+  const space = await resolveSpace(db, spaceSeg)
+  if (!space || !space.settings.index) throw new HttpError(404, 'Not found')
+  const pages = await db.select({ id: t.page.id, updatedAt: t.page.updatedAt }).from(t.page).where(and(eq(t.page.visibility, 'public'), isNull(t.page.deletedAt)))
+  const mine: string[] = []
+  for (const p of pages) if (await rootOf(db, p.id) === space.rootId) mine.push(`<url><loc>${esc(new URL(await pageHref(db, space, p.id), url).toString())}</loc><lastmod>${new Date(p.updatedAt).toISOString()}</lastmod></url>`)
+  return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${mine.join('')}</urlset>`, { headers: { 'content-type': 'application/xml' } })
+}

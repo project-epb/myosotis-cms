@@ -16,6 +16,7 @@ import { search } from './core/search'
 import { cmsCollection, cmsPage, cmsSlug } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
+import { renderSitePage, renderSitemap } from './site'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
 interface Env {
@@ -91,6 +92,10 @@ app.all('/mcp', async c => {
   if (!ctx) return c.json({ error: 'A valid API token is required' }, 401)
   return handleMcp(c.req.raw, ctx)
 })
+// ---- public site ----
+app.get('/s/:space/sitemap.xml', c => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space')))
+app.get('/s/:space/:page?', c => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined))
+
 app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin)))
 app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin)))
 app.post('/api/v1/:op', async c => {

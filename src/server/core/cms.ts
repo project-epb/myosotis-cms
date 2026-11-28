@@ -85,7 +85,7 @@ export async function cmsPage(db: DB, id: string, origin: string) {
   const titles = await pageTitles(db, [...refs.pages, ...relationIds(props, schema)])
   const files = await fileRows(db, fileIds(props, schema))
   const html = renderHtml(body, {
-    page: pid => { const r = publicRef(pid, titles); return r ? { title: r.title, href: `sili:page/${r.id}` } : null },
+    page: pid => { const r = publicRef(pid, titles); return r ? { title: r.title, href: `sili:page/${r.id}` } : titles[pid] ? 'hidden' : null },
     file: fid => `${origin}/files/${fid}`,
   })
   const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
