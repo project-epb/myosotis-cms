@@ -163,6 +163,9 @@ export const file = sqliteTable('file', {
   name: text().notNull(),
   createdAt: integer('created_at').notNull(),
   orphanSince: integer('orphan_since'),
+  /** Pixel size for images, read from the header at upload; null when unknown. */
+  width: integer(),
+  height: integer(),
 }, t => [uniqueIndex('file_sha256_unique').on(t.sha256)])
 
 // Which content rows mention which files. Content is immutable, so this is written once per content.

@@ -10,7 +10,7 @@ import {
 } from './core/pages'
 import { ROLES, type Role } from '@/shared/model'
 import { findViewCollection, queryView } from './core/collections'
-import { deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
+import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { cmsCollection, cmsPage, cmsSlug } from './core/cms'
@@ -70,7 +70,7 @@ cms.use('*', async (c, next) => {
 const cmsScope = async (c: { var: { db: DB, tokenRoot: string | null } }, pageId: string) => {
   if (c.var.tokenRoot && await rootOf(c.var.db, pageId) !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
 }
-cms.get('/pages/:id', async c => { await cmsScope(c, c.req.param('id')); return c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin)) })
+cms.get('/pages/:id', async c => { await cmsScope(c, c.req.param('id')); return c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1' })) })
 cms.get('/spaces/:rootId/slugs/:slug', async c => {
   if (c.var.tokenRoot && c.req.param('rootId') !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
   return c.json(await cmsSlug(c.var.db, c.req.param('rootId'), decodeURIComponent(c.req.param('slug'))))
@@ -206,6 +206,7 @@ api.get('/files', async c => {
   const q = c.req.query()
   return c.json(await listFiles(c.var.db, { q: q.q, kind: q.kind as FileQuery['kind'], sort: q.sort as FileQuery['sort'], offset: Number(q.offset ?? 0), limit: Math.min(200, Number(q.limit ?? 60)) }))
 })
+api.post('/files/backfill-sizes', async c => c.json(await backfillImageSizes(c.var.db, c.env.FILES, Math.min(50, Number((await c.req.json<{ limit?: number }>()).limit ?? 20)))))
 api.get('/files/:id/usage', async c => c.json(await fileUsage(c.var.db, c.req.param('id'))))
 api.patch('/files/:id', async c => c.json(await renameFile(c.var.db, c.req.param('id'), (await c.req.json<{ name: string }>()).name)))
 api.delete('/files/:id', async c => c.json(await deleteFile(c.var.db, c.env.FILES, c.req.param('id'), c.req.query('force') === '1')))

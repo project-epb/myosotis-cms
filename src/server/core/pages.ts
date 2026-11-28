@@ -481,7 +481,7 @@ export async function pageTitles(db: DB, ids: string[]) {
   if (!ids.length) return {}
   const rows = []
   for (const c of chunk([...new Set(ids)], 1)) {
-    rows.push(...await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind, published: t.page.published, parentId: t.page.parentId })
+    rows.push(...await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind, published: t.page.published, parentId: t.page.parentId, icon: t.page.icon })
       .from(t.page).where(and(inArray(t.page.id, c), isNull(t.page.deletedAt))))
   }
   return Object.fromEntries(rows.map(r => [r.id, r]))

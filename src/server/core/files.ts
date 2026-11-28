@@ -3,6 +3,7 @@ import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError } from './pages'
+import { imageSize } from './imagesize'
 
 const MAX_SIZE = 50 * 1024 * 1024
 
@@ -16,7 +17,8 @@ export async function uploadFile(db: DB, bucket: R2Bucket, data: ArrayBuffer, na
   const r2Key = `files/${id}`
   await bucket.put(r2Key, data, { httpMetadata: { contentType: mime || 'application/octet-stream' } })
   // A fresh upload is referenced by nothing until the page that uses it saves; it is not an orphan yet.
-  const row = { id, r2Key, sha256, size: data.byteLength, mime: mime || 'application/octet-stream', name, createdAt: Date.now(), orphanSince: null }
+  const dims = (mime ?? '').startsWith('image/') ? imageSize(new Uint8Array(data), mime) : null
+  const row = { id, r2Key, sha256, size: data.byteLength, mime: mime || 'application/octet-stream', name, createdAt: Date.now(), orphanSince: null, width: dims?.width ?? null, height: dims?.height ?? null }
   await db.insert(t.file).values(row)
   return row
 }
@@ -148,4 +150,19 @@ export async function deleteFile(db: DB, bucket: R2Bucket, id: string, force: bo
   await bucket.delete(usage.file.r2Key)
   await db.batch([db.delete(t.fileRef).where(eq(t.fileRef.fileId, id)), db.delete(t.file).where(eq(t.file.id, id))])
   return { deleted: id, brokenPages: usage.pages }
+}
+
+/** Fill in image sizes for files uploaded before they were recorded. Returns how many were updated. */
+export async function backfillImageSizes(db: DB, bucket: R2Bucket, limit: number) {
+  const rows = await db.select({ id: t.file.id, r2Key: t.file.r2Key, mime: t.file.mime }).from(t.file)
+    .where(and(sql`${t.file.mime} like 'image/%'`, isNull(t.file.width))).limit(limit)
+  let updated = 0
+  for (const r of rows) {
+    const obj = await bucket.get(r.r2Key)
+    const dims = obj ? imageSize(new Uint8Array(await obj.arrayBuffer()), r.mime) : null
+    // Unreadable images get 0×0 so they are not retried forever.
+    await db.update(t.file).set({ width: dims?.width ?? 0, height: dims?.height ?? 0 }).where(eq(t.file.id, r.id))
+    if (dims) updated++
+  }
+  return { processed: rows.length, updated }
 }

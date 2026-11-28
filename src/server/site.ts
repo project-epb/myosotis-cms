@@ -177,8 +177,8 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, mod
   const cached = await cache?.match(cacheKey)
   if (cached) return cached
 
-  const page = await cmsPage(db, pageId, url.origin, { force: mode.force })
-  let body = await relink(mode.hrefOf, page.html)
+  const page = await cmsPage(db, pageId, url.origin, { force: mode.force, html: true })
+  let body = await relink(mode.hrefOf, page.html ?? '')
   // Embedded views become static tables / galleries.
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
     const colId = await findViewCollection(db, m[1])
