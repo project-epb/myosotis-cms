@@ -5,7 +5,7 @@ import { HttpError, loadPage, rootOf } from './core/pages'
 import { cmsCollection, cmsPage } from './core/cms'
 import { collectionRows, findViewCollection } from './core/collections'
 import { applyView } from '@/shared/view'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, slugsOf, type CollectionSchema, type Props, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, aliasProblem, isImageRef, refUrl, slugsOf, type CollectionSchema, type Props, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every `public` page is readable under
 // /s/<workspace>/<page>. Workspace settings (sys.site on the root page) only pick the home page, search
@@ -37,10 +37,9 @@ async function stylesheetHref(assets: Fetcher, origin: string) {
 interface Space { rootId: string, homeId: string, seg: string, title: string, settings: SiteSettings }
 
 async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
-  // The workspace segment is the root page's canonical slug or its id.
-  const [bySlug] = await db.select({ pageId: t.pageSlug.pageId }).from(t.pageSlug)
-    .where(and(eq(t.pageSlug.slug, seg), eq(t.pageSlug.pageId, t.pageSlug.rootId)))
-  const id = bySlug?.pageId ?? seg
+  // The workspace segment is its alias, or the root page id for workspaces without one.
+  const [byAlias] = await db.select({ rootId: t.workspaceAlias.rootId }).from(t.workspaceAlias).where(eq(t.workspaceAlias.alias, seg.toLowerCase()))
+  const id = byAlias?.rootId ?? seg
   const [root] = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, slug: t.page.slug, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, id))
   if (!root || root.parentId || root.deletedAt) return null
   const settings = siteSettings((await loadPage(db, root.id)).slots.props ?? {})
@@ -50,7 +49,8 @@ async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   const rootRow = await visible(root.id)
   const homeRow = homeId === root.id ? rootRow : await visible(homeId)
   const title = rootRow?.v === 'public' ? root.title : homeRow?.v === 'public' ? homeRow.title : ''
-  return { rootId: root.id, homeId, seg: root.slug ?? root.id, title, settings }
+  const [alias] = await db.select({ alias: t.workspaceAlias.alias }).from(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, root.id))
+  return { rootId: root.id, homeId, seg: alias?.alias ?? root.id, title, settings }
 }
 
 async function pageHref(db: DB, space: Space, pageId: string) {
@@ -164,8 +164,7 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
 async function publicSiteHref(db: DB, id: string) {
   const [p] = await db.select({ visibility: t.page.visibility, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, id))
   if (!p || p.deletedAt || p.visibility !== 'public') return null
-  const [root] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, await rootOf(db, id)))
-  const space = await resolveSpace(db, root?.slug ?? await rootOf(db, id))
+  const space = await resolveSpace(db, await rootOf(db, id))
   return space ? pageHref(db, space, id) : null
 }
 
@@ -251,4 +250,32 @@ export async function renderSitemap(db: DB, url: URL, spaceSeg: string): Promise
   const mine: string[] = []
   for (const p of pages) if (await rootOf(db, p.id) === space.rootId) mine.push(`<url><loc>${esc(new URL(await pageHref(db, space, p.id), url).toString())}</loc><lastmod>${new Date(p.updatedAt).toISOString()}</lastmod></url>`)
   return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${mine.join('')}</urlset>`, { headers: { 'content-type': 'application/xml' } })
+}
+
+// ---- workspace aliases ----
+
+export async function getAlias(db: DB, rootId: string) {
+  const [row] = await db.select({ alias: t.workspaceAlias.alias }).from(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, rootId))
+  return { alias: row?.alias ?? null }
+}
+
+/** Claim or change a workspace's alias; first come, first served. Changing releases the old one. */
+export async function setAlias(db: DB, rootId: string, raw: string) {
+  const alias = raw.trim().toLowerCase()
+  const problem = aliasProblem(alias)
+  if (problem) throw new HttpError(400, problem)
+  const [root] = await db.select({ parentId: t.page.parentId, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, rootId))
+  if (!root || root.parentId || root.deletedAt) throw new HttpError(400, '只有工作区（顶层页面）可以设置别名')
+  const [taken] = await db.select({ rootId: t.workspaceAlias.rootId }).from(t.workspaceAlias).where(eq(t.workspaceAlias.alias, alias))
+  if (taken && taken.rootId !== rootId) throw new HttpError(409, `别名「${alias}」已被占用`)
+  await db.batch([
+    db.delete(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, rootId)),
+    db.insert(t.workspaceAlias).values({ alias, rootId, createdAt: Date.now() }),
+  ])
+  return { alias }
+}
+
+export async function releaseAlias(db: DB, rootId: string) {
+  await db.delete(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, rootId))
+  return { alias: null }
 }

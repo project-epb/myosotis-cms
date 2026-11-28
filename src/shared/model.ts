@@ -91,6 +91,15 @@ export function ownVisibility(props: Props): Visibility | undefined {
   return typeof v === 'string' && (VISIBILITY as readonly string[]).includes(v) ? v as Visibility : undefined
 }
 
+// Reserved so an alias never shadows a system path or impersonates the service.
+const RESERVED_ALIASES = new Set(['api', 'admin', 'app', 's', 'share', 'files', 'mcp', 'www', 'sili', 'login', 'settings', 'help', 'docs', 'static', 'assets'])
+/** Error message for an unusable workspace alias (expects lowercase input), or null. */
+export function aliasProblem(alias: string): string | null {
+  if (!/^[a-z][a-z0-9-]{2,31}$/.test(alias)) return '别名需要 3–32 个字符：小写字母、数字或连字符，以字母开头'
+  if (RESERVED_ALIASES.has(alias)) return `「${alias}」是保留词`
+  return null
+}
+
 export const normalizeSlug = (raw: string) => raw.normalize('NFC').trim()
 /** Error message for an unusable slug, or null. Same rules as epb-universe so migrated slugs stay valid. */
 export function slugProblem(slug: string): string | null {

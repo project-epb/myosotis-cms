@@ -85,6 +85,13 @@
       "when": 1795893053137,
       "tag": "0011_young_thunderball",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795894729367,
+      "tag": "0012_clumsy_nova",
+      "breakpoints": true
     }
   ]
 }

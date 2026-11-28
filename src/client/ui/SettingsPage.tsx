@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { Copy, KeyRound, Trash2, LogOut, Globe } from 'lucide-react'
 import { api } from '../api'
 import { Button, Spinner, cx, formatTime } from './primitives'
-import { ROLES, ROLE_HINT, ROLE_LABEL, type Role } from '@/shared/model'
+import { ROLES, ROLE_HINT, ROLE_LABEL, aliasProblem, type Role } from '@/shared/model'
 import { useTree } from '../store'
 
 interface Token { id: string, name: string, scope: Role, rootId: string | null, createdAt: number, lastUsedAt: number | null }
@@ -117,11 +117,25 @@ function SiteRow({ root, tree }: { root: { id: string, title: string, visibility
   const [site, setSite] = useState<SiteSettings | null>(null)
   const [seg, setSeg] = useState(root.id)
   const [saving, setSaving] = useState(false)
+  const [alias, setAlias] = useState<string | null>(null)
+  const [aliasInput, setAliasInput] = useState('')
+  const [aliasError, setAliasError] = useState('')
+  const claim = async () => {
+    const v = aliasInput.trim().toLowerCase()
+    const problem = aliasProblem(v)
+    if (problem) { setAliasError(problem); return }
+    try {
+      const r = await api<{ alias: string }>(`/api/workspaces/${root.id}/alias`, { method: 'PUT', body: { alias: v } })
+      setAlias(r.alias); setSeg(r.alias); setAliasError('')
+    } catch (e) { setAliasError(e instanceof Error ? e.message : '申请失败') }
+  }
+  const release = async () => {
+    await api(`/api/workspaces/${root.id}/alias`, { method: 'DELETE' })
+    setAlias(null); setAliasInput(''); setSeg(root.id)
+  }
   useEffect(() => {
-    void api<{ page: { slug: string | null }, slots: { props?: Record<string, unknown> } }>(`/api/pages/${root.id}`).then(d => {
-      setSite((d.slots.props?.['sys.site'] as SiteSettings) ?? {})
-      setSeg(d.page.slug ?? root.id)
-    })
+    void api<{ slots: { props?: Record<string, unknown> } }>(`/api/pages/${root.id}`).then(d => setSite((d.slots.props?.['sys.site'] as SiteSettings) ?? {}))
+    void api<{ alias: string | null }>(`/api/workspaces/${root.id}/alias`).then(a => { setAlias(a.alias); setAliasInput(a.alias ?? ''); setSeg(a.alias ?? root.id) })
   }, [root.id])
   // Public pages of this workspace, the candidates for its home page.
   const publicPages = useMemo(() => {
@@ -148,6 +162,16 @@ function SiteRow({ root, tree }: { root: { id: string, title: string, visibility
         <span className="font-medium mr-auto">{root.title || '未命名'}</span>
         <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={!!site.index} onChange={e => void save({ ...site, index: e.target.checked })} className="accent-[var(--accent)]" /> 允许搜索引擎收录</label>
         {saving && <Spinner />}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted shrink-0">别名</span>
+        <span className="text-xs text-muted font-mono">/s/</span>
+        <input value={aliasInput} onChange={e => { setAliasInput(e.target.value.toLowerCase()); setAliasError('') }} onKeyDown={e => { if (e.key === 'Enter') void claim() }}
+          placeholder="至少 3 个字符，如 wiki" className="h-8 w-40 rounded-md border border-line bg-surface px-2.5 text-sm font-mono outline-none focus:border-accent" />
+        <Button size="sm" variant="outline" disabled={aliasInput === (alias ?? '') || !aliasInput} onClick={() => void claim()}>{alias ? '修改' : '申请'}</Button>
+        {alias && <Button size="sm" onClick={() => void release()}>释放</Button>}
+        {aliasError && <span className="text-xs text-danger">{aliasError}</span>}
+        {!aliasError && <span className="text-[11px] text-muted">全站唯一，先到先得；每个工作区一个</span>}
       </div>
       <label className="flex items-center gap-2">
         <span className="text-xs text-muted shrink-0">首页</span>

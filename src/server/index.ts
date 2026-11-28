@@ -16,7 +16,7 @@ import { search } from './core/search'
 import { cmsCollection, cmsPage, cmsSlug } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
-import { renderSharedPage, renderSitePage, renderSitemap } from './site'
+import { getAlias, releaseAlias, renderSharedPage, renderSitePage, renderSitemap, setAlias } from './site'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
 interface Env {
@@ -161,6 +161,10 @@ api.post('/pages/:id/shares', async c => {
   return c.json({ token })
 })
 api.delete('/shares/:token', async c => { await c.var.db.delete(t.shareLink).where(eq(t.shareLink.token, c.req.param('token'))); return c.json({ ok: true }) })
+
+api.get('/workspaces/:id/alias', async c => c.json(await getAlias(c.var.db, c.req.param('id'))))
+api.put('/workspaces/:id/alias', async c => c.json(await setAlias(c.var.db, c.req.param('id'), (await c.req.json<{ alias: string }>()).alias ?? '')))
+api.delete('/workspaces/:id/alias', async c => c.json(await releaseAlias(c.var.db, c.req.param('id'))))
 
 api.get('/trash', async c => c.json(await listTrash(c.var.db)))
 api.post('/trash/:id/restore', async c => c.json(await restorePage(c.var.db, c.req.param('id'), c.var.userId)))

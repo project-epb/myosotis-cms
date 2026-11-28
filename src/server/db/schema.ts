@@ -71,6 +71,13 @@ export const pageSlug = sqliteTable('page_slug', {
   position: integer().notNull(),
 }, t => [primaryKey({ columns: [t.rootId, t.slug] }), index('page_slug_page_idx').on(t.pageId)])
 
+/** Short public name of a workspace for its site URL (/s/<alias>): one per workspace, globally unique. */
+export const workspaceAlias = sqliteTable('workspace_alias', {
+  alias: text().primaryKey(),
+  rootId: text('root_id').notNull(),
+  createdAt: integer('created_at').notNull(),
+}, t => [uniqueIndex('workspace_alias_root_unique').on(t.rootId)])
+
 /** Unlisted read links for single pages, independent of visibility; deleting the row revokes the link. */
 export const shareLink = sqliteTable('share_link', {
   token: text().primaryKey(),
