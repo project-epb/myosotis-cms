@@ -484,7 +484,8 @@ const iconProps = (b: Json) => {
 }
 
 function parentOf(b: Json): string | null {
-  if (crawl.roots.includes(b.id)) return null
+  // Only the first root is the top of the tree; extra roots sit under their real Notion parent when it was crawled.
+  if (b.id === crawl.roots[0]) return null
   const h = hostOf(b)
   if (!h) return null
   if (h.kind === 'collection') return collectionPage(h.id)
