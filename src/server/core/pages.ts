@@ -91,6 +91,8 @@ async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: unknown
     // props carry no type info, so any string that is a known file id counts as a reference.
     for (const v of Object.values(value as Props)) {
       if (Array.isArray(v)) candidates.push(...v.filter(x => typeof x === 'string'))
+      // Single-file props such as sys.cover / sys.icon hold `file:<id>`.
+      else if (typeof v === 'string' && v.startsWith('file:')) candidates.push(v.slice(5))
     }
   }
   if (!candidates.length) return
@@ -188,6 +190,8 @@ export interface CreateInput {
   views?: ViewDef[]
   id?: string
   createdAt?: number
+  /** Position among siblings; defaults to the end. */
+  sortKey?: string
 }
 
 export async function createPage(db: DB, input: CreateInput): Promise<string> {
@@ -197,7 +201,7 @@ export async function createPage(db: DB, input: CreateInput): Promise<string> {
     const [parent] = await db.select().from(t.page).where(eq(t.page.id, input.parentId))
     if (!parent || parent.deletedAt) throw new HttpError(400, '父页面不存在')
   }
-  await db.insert(t.page).values({ id, parentId: input.parentId, kind: input.kind, title: input.title, sortKey: ulid(now), createdAt: now, updatedAt: now })
+  await db.insert(t.page).values({ id, parentId: input.parentId, kind: input.kind, title: input.title, sortKey: input.sortKey ?? ulid(now), createdAt: now, updatedAt: now })
   const slots: SlotsPayload = {
     main: input.main ?? '',
     props: { ...input.props, [SYS.title]: input.title },

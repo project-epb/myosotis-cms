@@ -13,7 +13,7 @@ import { deleteOrphans, listOrphans, serveFile, sweep, uploadFile } from './core
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { cmsCollection, cmsPage } from './core/cms'
-import { importBundle } from './core/import'
+import { importBundle, rematerializeAll } from './core/import'
 
 interface Env {
   DB: D1Database
@@ -171,6 +171,11 @@ api.delete('/tokens/:id', async c => {
 api.post('/dev/import', async c => {
   if (c.env.DEV_IMPORT !== '1') throw new HttpError(404, 'Not found')
   return c.json(await importBundle(c.var.db, c.env.FILES, c.var.userId, await c.req.json()))
+})
+api.post('/dev/rematerialize', async c => {
+  if (c.env.DEV_IMPORT !== '1') throw new HttpError(404, 'Not found')
+  const { offset, limit } = await c.req.json<{ offset: number, limit: number }>()
+  return c.json(await rematerializeAll(c.var.db, offset, limit))
 })
 
 app.route('/api', api)
