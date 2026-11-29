@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Copy, KeyRound, Trash2, LogOut, Globe, Search } from 'lucide-react'
-import { api } from '../api'
+import { api, uploadFile } from '../api'
+import { DEFAULT_ICON, iconUrl, saveInstance, useInstance } from '../instance'
 import { Button, Spinner, cx, formatTime } from './primitives'
 import { ROLES, ROLE_HINT, ROLE_LABEL, aliasProblem, type Role } from '@/shared/model'
 import { useTree } from '../store'
@@ -13,6 +14,7 @@ export function SettingsPage() {
   return (
     <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-8 sm:pt-16 pb-24 space-y-14">
       <h1 className="font-serif text-2xl font-semibold tracking-wide">设置</h1>
+      <Instance />
       <Tokens />
       <PublicSites />
       <section>
@@ -22,7 +24,61 @@ export function SettingsPage() {
       <section>
         <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
       </section>
+      <PoweredBy />
     </div>
+  )
+}
+
+/** Name and icon shown in the sidebar, the login page and the browser tab. */
+function Instance() {
+  const instance = useInstance()
+  const [name, setName] = useState(instance.name)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => setName(instance.name), [instance.name])
+  const save = async (patch: { name?: string | null, icon?: string | null }) => {
+    setError('')
+    try { await saveInstance(patch) } catch (e) { setError(e instanceof Error ? e.message : '保存失败') }
+  }
+  const upload = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    try { await save({ icon: `file:${(await uploadFile(file)).id}` }) } finally { setBusy(false) }
+  }
+  return (
+    <section>
+      <h2 className="text-[15px] font-medium mb-1">站点</h2>
+      <p className="text-[13px] text-muted mb-3">名称和图标显示在侧栏、登录页和浏览器标签上。</p>
+      <div className="flex items-center gap-3">
+        <button onClick={() => input.current?.click()} title="更换图标" className="size-12 shrink-0 rounded-lg border border-line bg-surface flex items-center justify-center hover:border-line-strong">
+          {busy ? <Spinner /> : <img src={iconUrl(instance.icon)} alt="" className="size-9 rounded object-contain" />}
+        </button>
+        <input ref={input} type="file" accept="image/*" hidden onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />
+        <input value={name} onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() !== instance.name) void save({ name }) }}
+          onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+          placeholder="SILI cms" className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+        {instance.icon && <Button size="sm" variant="ghost" onClick={() => void save({ icon: null })}>恢复默认图标</Button>}
+      </div>
+      {error && <div className="text-xs text-danger mt-2">{error}</div>}
+    </section>
+  )
+}
+
+// Keeping this section is a licence term (ATTRIBUTION.md); removing it requires a commercial licence.
+function PoweredBy() {
+  return (
+    <footer className="pt-6 border-t border-line text-[13px] text-muted space-y-1.5">
+      <div className="flex items-center gap-2 text-ink">
+        <img src={DEFAULT_ICON} alt="" className="size-5 rounded" />
+        <a href="https://github.com/project-epb/sili-cms" target="_blank" rel="noopener" className="font-medium hover:underline">Powered by SILI cms</a>
+        <span className="text-muted">· © dragon-fish 及 SILI cms 贡献者</span>
+      </div>
+      <p>借鉴 Notion 与 MediaWiki 的自托管知识库与无头 CMS：用 markdown 写作，页面可以层层嵌套、组成数据库，再通过 API 和 MCP 交给网站与 AI 使用。</p>
+      <p>
+        开源于 <a href="https://github.com/project-epb/sili-cms" target="_blank" rel="noopener" className="text-accent hover:underline">GitHub</a>，AGPL-3.0 许可，欢迎 star、反馈与 PR。最初为一部小说的设定集而写。
+      </p>
+    </footer>
   )
 }
 
@@ -47,7 +103,7 @@ function Tokens() {
         可以把 token 限定在一个工作区。Token 只在创建时显示一次。
       </p>
       <div className="flex gap-2 mb-4">
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="用途，比如 epb-universe" className="h-8 flex-1 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="用途，比如 my-website" className="h-8 flex-1 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
         <select value={scope} onChange={e => setScope(e.target.value as Role)} className="h-8 rounded-md border border-line bg-surface px-2 text-sm outline-none" title={ROLE_HINT[scope]}>
           {ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
         </select>
@@ -186,7 +242,7 @@ function SiteRow({ root, tree }: { root: { id: string, title: string, visibility
           filter={n => publicIds.has(n.id)} onPick={id => { setPicking(false); void save({ ...site, home: id === root.id ? undefined : id }) }} />
       </div>
       <input defaultValue={site.canonical ?? ''} onBlur={e => { if (e.target.value !== (site.canonical ?? '')) void save({ ...site, canonical: e.target.value.trim() || undefined }) }}
-        placeholder="canonical 地址模板，可选，如 https://universe.epb.wiki/wiki/{slug}" className="w-full h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-mono outline-none focus:border-accent" />
+        placeholder="canonical 地址模板，可选，如 https://example.com/wiki/{slug}" className="w-full h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-mono outline-none focus:border-accent" />
       <div className="flex flex-wrap items-center gap-3 text-xs">
         {homeOk
           ? <a href={`/s/${encodeURIComponent(seg)}`} target="_blank" className="text-accent hover:underline">{location.origin}/s/{seg}</a>

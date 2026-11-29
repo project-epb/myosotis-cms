@@ -4,6 +4,7 @@ import { ulid } from 'ulid'
 import { getDb, type DB } from './db'
 import * as t from './db/schema'
 import { createAuth } from './auth'
+import { canRegister, instanceInfo, updateInstance } from './core/instance'
 import {
   HttpError, backlinks, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, rootOf, savePage, sealLatest,
@@ -29,6 +30,8 @@ interface Env {
   LIVE: DurableObjectNamespace
   BETTER_AUTH_SECRET: string
   DEV_IMPORT: string
+  /** "true" lets the first visitor create the owner account while the instance has none. */
+  ALLOW_REGISTER?: string
 }
 
 type Vars = { db: DB, userId: string }
@@ -48,7 +51,11 @@ app.use('*', async (c, next) => {
   await withLive({ hub: c.env.LIVE, waitUntil: p => c.executionCtx.waitUntil(p) }, () => next())
 })
 
-app.on(['GET', 'POST'], '/api/auth/*', c => createAuth(c.var.db, c.env.BETTER_AUTH_SECRET).handler(c.req.raw))
+app.on(['GET', 'POST'], '/api/auth/*', async c => {
+  const signUp = new URL(c.req.url).pathname.startsWith('/api/auth/sign-up')
+  return createAuth(c.var.db, c.env.BETTER_AUTH_SECRET, signUp && await canRegister(c.var.db, c.env.ALLOW_REGISTER)).handler(c.req.raw)
+})
+app.get('/api/instance', async c => c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER)))
 
 app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.req.param('id')))
 
@@ -159,6 +166,11 @@ api.use('*', async (c, next) => {
 api.get('/me', async c => {
   const [u] = await c.var.db.select().from(t.user).where(eq(t.user.id, c.var.userId))
   return c.json({ id: u.id, name: u.name, email: u.email })
+})
+
+api.put('/instance', async c => {
+  await updateInstance(c.var.db, await c.req.json<{ name?: string | null, icon?: string | null }>())
+  return c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER))
 })
 
 api.get('/tree', async c => c.json(await listTree(c.var.db)))

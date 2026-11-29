@@ -5,7 +5,7 @@ import { createPage, materialize } from './pages'
 import { uploadFile } from './files'
 import type { CollectionSchema, Props, ViewDef } from '@/shared/model'
 
-// Development-only bulk import (gated by DEV_IMPORT). The bundle is produced by scripts/import-notion.ts:
+// Bulk import (gated by DEV_IMPORT). The bundle is produced by scripts/notion/convert.ts:
 // ids are pre-assigned so relations and mentions can point forward; files use placeholder keys
 // (`file:<key>` in bodies, `<key>` in files props) that are swapped for real file ids here.
 

@@ -16,7 +16,7 @@ import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 // Properties are exchanged by *name* with readable values; ids stay internal, so agents cannot
 // mistype a random property id or silently invent select options.
 
-const INSTRUCTIONS = `sili-cms is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
+const INSTRUCTIONS = `SILI cms is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
 
 Concepts
 - Workspace: a top-level page and everything under it. Slugs are unique within a workspace; your token may be limited to one.
