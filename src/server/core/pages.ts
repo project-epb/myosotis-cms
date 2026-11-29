@@ -116,6 +116,8 @@ export interface SaveInput {
   forceNew?: boolean
   /** Defaults to `web`; agent edits never merge into the owner's editor revisions. */
   source?: string
+  /** Close the resulting revision: the editor is leaving the page. */
+  seal?: boolean
 }
 
 export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
@@ -143,7 +145,7 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   const now = Date.now()
   const [latest] = current.revId ? await db.select().from(t.revision).where(eq(t.revision.id, current.revId)) : []
   const source = input.source ?? 'web'
-  const canMerge = !input.forceNew && latest && latest.userId === input.userId && latest.source === source && now - latest.updatedAt < COALESCE_MS
+  const canMerge = !input.forceNew && latest && !latest.sealed && latest.userId === input.userId && latest.source === source && now - latest.updatedAt < COALESCE_MS
   const shas = { ...current.shas, ...newShas }
 
   let revId: string
@@ -165,7 +167,15 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   await db.update(t.page).set({ updatedAt: now }).where(eq(t.page.id, id))
   await materialize(db, id)
   if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id)
+  if (input.seal) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, revId))
   return { revId, shas, merged: !!canMerge }
+}
+
+/** Close the page's latest revision so the next edit starts a new one (editor left without pending changes). */
+export async function sealLatest(db: DB, pageId: string) {
+  const [p] = await db.select({ latestRevId: t.page.latestRevId }).from(t.page).where(eq(t.page.id, pageId))
+  if (p?.latestRevId) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, p.latestRevId))
+  return { ok: true }
 }
 
 /** Top-level ancestor: the workspace slugs are unique within. */

@@ -144,6 +144,27 @@ export function usePageDraft(pageId: string) {
 
   useEffect(() => { void load() }, [load])
 
+  // Leaving the page (another page, or the tab closing) seals the revision, so the next visit's edits
+  // become a revision of their own and stay separately revertible. keepalive lets the request outlive the
+  // tab; bodies over its 64 KB cap go as a normal request, and IndexedDB still holds them if that fails.
+  const edited = useRef(false)
+  const leave = useCallback(() => {
+    if (!edited.current) return
+    edited.current = false
+    if (timer.current) { clearTimeout(timer.current); timer.current = null }
+    const headers = { 'content-type': 'application/json' }
+    if (dirty.current.size) {
+      const slots: SlotsPayload = {}
+      const sentBase: SlotShas = {}
+      for (const role of dirty.current) { (slots as Record<string, unknown>)[role] = draftRef.current[role]; sentBase[role] = base.current[role] }
+      const body = JSON.stringify({ base: sentBase, slots, seal: true })
+      void fetch(`/api/pages/${pageId}`, { method: 'PUT', headers, body, keepalive: body.length < 60_000 })
+        .then(r => { if (r.ok) { dirty.current.clear(); void idbDelete(pageId) } }).catch(() => {})
+    } else {
+      void fetch(`/api/pages/${pageId}/seal`, { method: 'POST', headers, body: '{}', keepalive: true }).catch(() => {})
+    }
+  }, [pageId])
+
   useEffect(() => {
     const online = () => { if (dirty.current.size) void save() }
     const offline = () => { if (dirty.current.size) setStatus('offline') }
@@ -151,19 +172,21 @@ export function usePageDraft(pageId: string) {
     window.addEventListener('online', online)
     window.addEventListener('offline', offline)
     window.addEventListener('beforeunload', beforeUnload)
+    window.addEventListener('pagehide', leave)
     return () => {
       window.removeEventListener('online', online)
       window.removeEventListener('offline', offline)
       window.removeEventListener('beforeunload', beforeUnload)
-      // Leaving the page: push what is pending; IndexedDB keeps it if this fails.
-      if (dirty.current.size) void save()
+      window.removeEventListener('pagehide', leave)
+      leave()
     }
-  }, [save])
+  }, [save, leave])
 
   const update = useCallback(<R extends SlotRole>(role: R, value: SlotsPayload[R]) => {
     draftRef.current = { ...draftRef.current, [role]: value }
     setDraft(draftRef.current)
     dirty.current.add(role)
+    edited.current = true
     version.current++
     setStatus(s => s === 'conflict' ? s : navigator.onLine ? 'dirty' : 'offline')
     void persistPending()

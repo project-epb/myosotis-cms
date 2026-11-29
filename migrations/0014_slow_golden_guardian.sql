@@ -1,0 +1,1 @@
+ALTER TABLE `revision` ADD `sealed` integer DEFAULT false NOT NULL;

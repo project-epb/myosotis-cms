@@ -123,6 +123,8 @@ export const revision = sqliteTable('revision', {
   comment: text().notNull().default(''),
   /** Who wrote it: `web` for the editor, `agent:<token name>` for MCP. Only same-source edits coalesce. */
   source: text().notNull().default('web'),
+  /** Closed when the editor left the page; later edits start a new revision instead of merging. */
+  sealed: integer({ mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at').notNull(),
   // Last write inside the coalescing window; equals createdAt for a revision written once.
   updatedAt: integer('updated_at').notNull(),

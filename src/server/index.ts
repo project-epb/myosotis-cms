@@ -6,7 +6,7 @@ import * as t from './db/schema'
 import { createAuth } from './auth'
 import {
   HttpError, backlinks, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
-  loadRevision, movePage, pageTitles, parentCollection, rollback, rootOf, savePage,
+  loadRevision, movePage, pageTitles, parentCollection, rollback, rootOf, savePage, sealLatest,
 } from './core/pages'
 import { ROLES, readFloor, type Role, type Visibility } from '@/shared/model'
 import { findViewCollection, queryView } from './core/collections'
@@ -180,9 +180,10 @@ async function pagePayload(c: C, id: string) {
 api.get('/pages/:id', async c => c.json(await pagePayload(c, c.req.param('id'))))
 
 api.put('/pages/:id', async c => {
-  const body = await c.req.json<{ base: Record<string, string>, slots: Record<string, unknown>, comment?: string }>()
-  return c.json(await savePage(c.var.db, c.req.param('id'), { userId: c.var.userId, base: body.base, slots: body.slots, comment: body.comment }))
+  const body = await c.req.json<{ base: Record<string, string>, slots: Record<string, unknown>, comment?: string, seal?: boolean }>()
+  return c.json(await savePage(c.var.db, c.req.param('id'), { userId: c.var.userId, base: body.base, slots: body.slots, comment: body.comment, seal: body.seal }))
 })
+api.post('/pages/:id/seal', async c => c.json(await sealLatest(c.var.db, c.req.param('id'))))
 
 api.post('/pages/:id/move', async c => {
   const body = await c.req.json<{ parentId: string | null, prevId?: string | null, nextId?: string | null }>()
