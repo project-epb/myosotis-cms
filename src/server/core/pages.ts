@@ -201,8 +201,14 @@ async function assertSlugsFree(db: DB, page: typeof t.page.$inferSelect, props: 
  * revision saying so) and re-index the rest. Pages are handled in order, so earlier ones win ties.
  */
 export async function reconcileSlugs(db: DB, ids: string[], userId: string, reason: string) {
-  for (const c of chunk(ids, 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
-  for (const id of ids) {
+  // Only pages that own addresses need anything here; most of a moved subtree has none.
+  const holders: string[] = []
+  for (const c of chunk(ids, 1)) {
+    const rows = await db.select({ pageId: t.propValue.pageId }).from(t.propValue).where(and(inArray(t.propValue.pageId, c), eq(t.propValue.propertyId, SYS.slugs)))
+    holders.push(...rows.map(r => r.pageId))
+  }
+  for (const c of chunk(holders, 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
+  for (const id of ids.filter(i => holders.includes(i))) {
     const p = await loadPage(db, id)
     const slugs = slugsOf(p.slots.props ?? {})
     const taken = await slugHolders(db, await rootOf(db, id), slugs, id)
@@ -449,6 +455,8 @@ export async function movePage(db: DB, id: string, to: { parentId: string | null
       const subtree = [id]
       for (let i = 0; i < subtree.length; i++) for (const p of all) if (p.parentId === subtree[i] && !p.deletedAt) subtree.push(p.id)
       await reconcileSlugs(db, subtree, userId, '移到其他工作空间')
+      // Visibility and collection membership follow the new parent; descendants inherit via propagation.
+      await materialize(db, id)
     } else {
       // Changing parent may change collection membership, which changes how props are indexed.
       await materialize(db, id)

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { FileText, Plus, Table2 } from 'lucide-react'
 import { api } from '../../api'
-import { refreshTree, useTree } from '../../store'
+import { refreshTree, useTree, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
 import { BodyEditor } from './BodyEditor'
@@ -35,9 +35,7 @@ function ChildPages({ pageId }: { pageId: string }) {
   const navigate = useNavigate()
   const kids = tree.filter(n => n.parentId === pageId)
   const [add, busy] = useOnce(async (kind: 'page' | 'collection') => {
-    const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: pageId, kind, title: '' } })
-    await refreshTree()
-    navigate(`/p/${id}`)
+    navigate(`/p/${createPageOptimistic(pageId, kind)}`)
   })
   return (
     <section className="mt-16">

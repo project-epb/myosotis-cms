@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type PageData, type SaveResult, type SlotShas } from './api'
 import type { SlotRole, SlotsPayload } from '@/shared/model'
+import { pendingCreate } from './store'
 
 // Autosave with a local safety net: unsent edits sit in IndexedDB until the server accepts them,
 // so a dropped connection or a closed tab loses nothing. Every save names the content it was based
@@ -109,6 +110,7 @@ export function usePageDraft(pageId: string) {
     setNotFound(false)
     let server: PageData
     try {
+      await pendingCreate(pageId)
       server = await api<PageData>(`/api/pages/${pageId}`)
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) setNotFound(true)

@@ -158,8 +158,14 @@ api.get('/me', async c => {
 api.get('/tree', async c => c.json(await listTree(c.var.db)))
 
 api.post('/pages', async c => {
-  const body = await c.req.json<{ parentId: string | null, kind: 'page' | 'collection', title?: string }>()
-  const id = await createPage(c.var.db, { userId: c.var.userId, parentId: body.parentId, kind: body.kind, title: body.title ?? '' })
+  const body = await c.req.json<{ id?: string, parentId: string | null, kind: 'page' | 'collection', title?: string }>()
+  // Clients may pick the id (ULID) so a new page can open before the server answers.
+  if (body.id !== undefined) {
+    if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(body.id)) throw new HttpError(400, '页面 id 格式不对')
+    const [dup] = await c.var.db.select({ id: t.page.id }).from(t.page).where(eq(t.page.id, body.id))
+    if (dup) throw new HttpError(409, '页面 id 已存在')
+  }
+  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, kind: body.kind, title: body.title ?? '' })
   return c.json({ id })
 })
 

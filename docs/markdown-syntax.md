@@ -96,7 +96,8 @@ flowchart LR
 | 写法 | 效果 |
 |---|---|
 | `::bookmark{url="…" title="…" description="…"}` | 网页书签卡片 |
-| `::video{src="file:<id>"}` | 视频播放器；`src` 也可以是外部地址 |
+| `::video{src="file:<id>"}` | 视频播放器；`src` 也可以是外部地址。上传视频（包括 iOS 的 .mov 录屏）会自动插入这种写法 |
+| `::audio{src="file:<id>"}` | 音频播放器 |
 | `::embed{src="…"}` | 外部嵌入，目前显示为链接卡片 |
 | ```` ```ts title="说明" ```` | 代码块，语法高亮（shiki）；`title` 显示为说明文字 |
 | ```` ```mermaid ```` | Mermaid 图表（pele 渲染），失败时保留源码并提示原因 |

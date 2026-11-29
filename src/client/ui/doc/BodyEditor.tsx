@@ -43,7 +43,12 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
       setUploading(n => n + 1)
       try {
         const row = await uploadFile(f)
-        insert(`${f.type.startsWith('image/') ? '!' : ''}[${f.name.replace(/[[\]]/g, '')}](file:${row.id})\n`)
+        // Media by MIME type: iOS screen recordings arrive as video/quicktime and must still become a player.
+        const name = f.name.replace(/[[\]]/g, '')
+        insert(f.type.startsWith('image/') ? `![${name}](file:${row.id})\n`
+          : f.type.startsWith('video/') ? `::video{src="file:${row.id}"}\n`
+          : f.type.startsWith('audio/') ? `::audio{src="file:${row.id}"}\n`
+          : `[${name}](file:${row.id})\n`)
       } finally {
         setUploading(n => n - 1)
       }

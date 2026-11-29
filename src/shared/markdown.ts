@@ -76,7 +76,7 @@ const schema = {
   ...defaultSchema,
   // CMS output links pages as sili:page/<id>; without this the sanitizer drops those hrefs entirely.
   protocols: { ...defaultSchema.protocols, href: [...(defaultSchema.protocols?.href ?? []), 'sili'] },
-  tagNames: [...(defaultSchema.tagNames ?? []), 'ruby', 'rt', 'rp', 'details', 'summary', 'kbd', 'sup', 'sub', 'aside', 'mark', 'u', 'video', 'section'],
+  tagNames: [...(defaultSchema.tagNames ?? []), 'ruby', 'rt', 'rp', 'details', 'summary', 'kbd', 'sup', 'sub', 'aside', 'mark', 'u', 'video', 'audio', 'section'],
   attributes: {
     ...defaultSchema.attributes,
     '*': [...(defaultSchema.attributes?.['*'] ?? []), 'className'],
@@ -85,7 +85,8 @@ const schema = {
     div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId'],
     // Same footnote pinning as on a: section's className is limited to 'footnotes' by default.
     section: ['className'],
-    video: ['src', 'controls', 'preload'],
+    video: ['src', 'controls', 'preload', 'playsInline'],
+    audio: ['src', 'controls', 'preload'],
     code: [...(defaultSchema.attributes?.code ?? []), 'dataTitle'],
   },
 }
@@ -188,9 +189,9 @@ function directivesToHast(resolver: RenderResolver) {
             { type: 'element', tagName: 'span', properties: { className: ['bookmark-host'] }, children: [{ type: 'text', value: host }] },
           ],
         }
-      } else if (node.type === 'leafDirective' && node.name === 'video') {
+      } else if (node.type === 'leafDirective' && (node.name === 'video' || node.name === 'audio')) {
         const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
-        node.data = { hName: 'video', hProperties: { src: src.startsWith('file:') ? resolver.file(src.slice(5)) : src, controls: true, preload: 'metadata' }, hChildren: [] }
+        node.data = { hName: node.name, hProperties: { src: src.startsWith('file:') ? resolver.file(src.slice(5)) : src, controls: true, preload: 'metadata', ...(node.name === 'video' ? { playsInline: true } : {}) }, hChildren: [] }
       } else if (node.type === 'leafDirective' && node.name === 'embed') {
         const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
         node.data = { hName: 'a', hProperties: { className: ['bookmark'], href: src }, hChildren: [{ type: 'element', tagName: 'span', properties: { className: ['bookmark-title'] }, children: [{ type: 'text', value: '嵌入内容（暂不支持预览）' }] }, { type: 'element', tagName: 'span', properties: { className: ['bookmark-host'] }, children: [{ type: 'text', value: src }] }] }

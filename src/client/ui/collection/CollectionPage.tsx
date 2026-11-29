@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { Plus, Settings2, Table2, LayoutGrid, X } from 'lucide-react'
 import { api, movePage, newId, type ViewData, type ViewRow } from '../../api'
 import { neighbours, reorder } from '../dnd'
-import { refreshTree } from '../../store'
+import { refreshTree, createPageOptimistic } from '../../store'
 import { applyView } from '@/shared/view'
 import { COVER_FROM_BODY, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
@@ -57,9 +57,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     try { await movePage(id, to) } catch { void loadRows() }
   }
   const [addRow, adding] = useOnce(async () => {
-    const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: colId, kind: 'page', title: '' } })
-    await refreshTree()
-    navigate(`/p/${id}`)
+    navigate(`/p/${createPageOptimistic(colId, 'page')}`)
   })
 
   return (

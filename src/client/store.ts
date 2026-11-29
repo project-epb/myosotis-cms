@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { ulid } from 'ulid'
 import { api, type TreeNode } from './api'
 
 // Tiny global store for the page tree. The tree doubles as the title cache for mentions and pickers.
@@ -47,6 +48,22 @@ export function useTreeLoaded() {
 export function getTree() { return tree }
 export function titleOf(id: string): string | null {
   return tree.find(n => n.id === id)?.title ?? null
+}
+
+// Optimistic creation: the page shows up and opens at once; its draft waits for the server via
+// pendingCreate before loading. A failed create takes the page back out of the tree.
+const pending = new Map<string, Promise<unknown>>()
+export function pendingCreate(id: string) { return pending.get(id) }
+export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = ''): string {
+  const id = ulid()
+  const parent = parentId ? tree.find(n => n.id === parentId) : undefined
+  tree = [...tree, { id, parentId, kind, title, sortKey: ulid(), visibility: parent?.visibility ?? 'private', icon: null, updatedAt: Date.now() }]
+  emit()
+  const req = api('/api/pages', { body: { id, parentId, kind, title } })
+    .catch(e => { tree = tree.filter(n => n.id !== id); emit(); throw e })
+    .finally(() => { pending.delete(id); void refreshTree() })
+  pending.set(id, req)
+  return id
 }
 
 // Recently opened pages, newest first, kept in this browser only.

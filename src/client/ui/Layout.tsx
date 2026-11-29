@@ -2,11 +2,13 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { ChevronRight, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Trash2, Images } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
-import { refreshTree, setLocalPosition, useTree, useTreeLoaded } from '../store'
+import { refreshTree, setLocalPosition, useTree, useTreeLoaded, createPageOptimistic } from '../store'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
 import { PageIcon } from './doc/PageMedia'
+import { ulid } from 'ulid'
+import { keyBetween } from '@/shared/order'
 
 export function Layout() {
   const loaded = useTreeLoaded()
@@ -77,9 +79,7 @@ export function Layout() {
 function NewTopLevel() {
   const navigate = useNavigate()
   const [create, busy] = useOnce(async (kind: 'page' | 'collection') => {
-    const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: null, kind, title: '' } })
-    await refreshTree()
-    navigate(`/p/${id}`)
+    navigate(`/p/${createPageOptimistic(null, kind)}`)
   })
   return (
     <>
@@ -133,10 +133,16 @@ function Tree() {
     const to = zone === 'inside'
       ? { parentId: target.id }
       : { parentId: target.parentId, ...neighbours((childMap.get(target.parentId) ?? []).map(n => n.id), dragged, target.id, zone) }
+    // Optimistic: place it now with the same key rule the server uses; its answer then corrects the key.
+    const sibs = (childMap.get(to.parentId) ?? []).filter(n => n.id !== dragged)
+    const keyOf = (id: string | null | undefined) => (id ? byId.get(id)?.sortKey : undefined) ?? null
+    const prev = 'prevId' in to ? keyOf(to.prevId) : (sibs.at(-1)?.sortKey ?? null)
+    const next = 'nextId' in to ? keyOf(to.nextId) : null
+    try { setLocalPosition(dragged, to.parentId, keyBetween(prev, next, ulid())) } catch { /* keys out of order: wait for the server */ }
+    if (zone === 'inside') toggle(target.id, true)
     try {
       const res = await movePage(dragged, to)
       setLocalPosition(dragged, res.parentId, res.sortKey)
-      if (zone === 'inside') toggle(target.id, true)
       setError('')
     } catch (e) {
       setError(e instanceof Error ? e.message : '移动失败')
@@ -187,8 +193,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
   const zone = over?.id === node.id ? over.zone : null
 
   const [addChild, adding] = useOnce(async () => {
-    const { id } = await api<{ id: string }>('/api/pages', { body: { parentId: node.id, kind: 'page', title: '' } })
-    await refreshTree()
+    const id = createPageOptimistic(node.id, 'page')
     toggle(node.id, true)
     navigate(`/p/${id}`)
   })

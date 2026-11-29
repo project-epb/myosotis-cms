@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError, reconcileSlugs } from './pages'
+import { HttpError, materialize, reconcileSlugs } from './pages'
 import { bumpEpoch } from '../cache'
 
 // deletePage stamps a whole subtree with one deleted_at, so "deleted together" = same stamp under the root.
@@ -55,6 +55,8 @@ export async function restorePage(db: DB, id: string, userId: string) {
   for (const c of chunk(ids, 1)) await db.update(t.page).set({ deletedAt: null }).where(inArray(t.page.id, c))
   // Slugs were released on delete; take back whichever are still free in the (possibly new) workspace.
   await reconcileSlugs(db, ids, userId, '从回收站恢复')
+  // The restored page may sit under a new parent (or at the top), which changes what it inherits.
+  await materialize(db, id)
   return { restored: ids, parentId }
 }
 
