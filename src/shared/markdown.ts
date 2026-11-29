@@ -6,7 +6,7 @@ import remarkRehype from 'remark-rehype'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
-import { iconProblem, type ThumbWidth } from './model'
+import { iconProblem, thumbShrinks, type ThumbWidth } from './model'
 
 // Body syntax (see spec): CommonMark + GFM + directives + whitelisted raw HTML.
 //   :page{#<id>} / :page[text]{#<id>}   page mention; [text](page:<id>) is accepted as the same thing
@@ -72,7 +72,7 @@ export interface RenderResolver {
   /** URL of a file, or of its thumbnail at width `w`. */
   file(id: string, w?: ThumbWidth): string
   /** The stored size of an image file, when known. With it body images get a srcset and their real size. */
-  image?(id: string): { width: number, height: number } | null
+  image?(id: string): { width: number, height: number, mime: string } | null
 }
 
 // Body column width (prose max-w-3xl); srcset picks 800 or 1600 for it by screen density.
@@ -104,15 +104,16 @@ function directivesToHast(resolver: RenderResolver) {
       if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) {
         const id = node.url.slice(5)
         const size = resolver.image?.(id)
-        node.url = resolver.file(id, 800)
-        // Each srcset width must be what the server really returns: it answers a tier wider than the original
-        // with the original, and a wrong descriptor makes the browser draw the image smaller than it is
-        // (prose sets width:auto, so the width attribute does not override that). width/height only reserve space.
-        const srcSet = !size?.width || size.width <= 800 ? undefined
-          : `${resolver.file(id, 800)} 800w, ${resolver.file(id, 1600)} ${Math.min(size.width, 1600)}w`
+        // A tier that would not shrink the image uses the original's URL, so one image has one URL (and the
+        // lightbox reuses what is already loaded). Each srcset width is what that URL really returns; a wrong
+        // descriptor makes the browser draw the image smaller than it is (prose sets width:auto, so the width
+        // attribute does not override that). width/height only reserve space.
+        const at = (w: ThumbWidth) => size && !thumbShrinks(size, w) ? resolver.file(id) : resolver.file(id, w)
+        node.url = at(800)
+        const srcSet = size?.width && thumbShrinks(size, 800) ? `${at(800)} 800w, ${at(1600)} ${Math.min(size.width, 1600)}w` : undefined
         node.data = { hProperties: {
           loading: 'lazy', decoding: 'async', dataFull: resolver.file(id),
-          ...(size?.width ? { width: size.width, height: size.height } : {}),
+          ...(size?.width && size.height ? { width: size.width, height: size.height } : {}),
           ...(srcSet ? { srcSet, sizes: BODY_SIZES } : {}),
         } }
       }

@@ -45,10 +45,11 @@ them), files (with URL, type, size and image dimensions) and embedded views.
 Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
 syntax tree.
 
-Image files in `refs` carry their `width` and `height`. Thumbnails come only in
-those three widths; when building a `srcset`, describe the 1600 candidate with
-`min(width, 1600)w`, since a narrower original comes back unchanged. The `?html=1`
-output already does this.
+Image files in `refs` carry their `mime`, `width` and `height`. Thumbnails come
+only in those three widths, and a thumbnail no smaller than the original is the
+original itself: use the original's URL for it, so one image keeps one URL, and
+describe it in a `srcset` by the original's width. SVG and GIF are never resized.
+The `?html=1` output already does this.
 
 Responses carry an `ETag`. Revalidate with `If-None-Match` and an unchanged
 answer costs a `304`.

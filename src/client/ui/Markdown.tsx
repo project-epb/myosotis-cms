@@ -8,8 +8,8 @@ import { useTree } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
 
-type Size = { width: number, height: number }
-// Stored image sizes, fetched once per file. Body images need them for srcset (see RenderResolver.image).
+type Size = { width: number, height: number, mime: string }
+// Stored image size and type, fetched once per file. Body images need them for their URLs and srcset (see RenderResolver.image).
 const imageSizes = new Map<string, Size | null>()
 const requested = new Set<string>()
 const listeners = new Set<() => void>()
@@ -22,9 +22,9 @@ function useImageSizes(md: string) {
     const ids = [...new Set([...md.matchAll(/!\[[^\]]*\]\(file:([0-9A-Z]+)/g)].map(m => m[1]))].filter(id => !requested.has(id))
     if (ids.length) {
       ids.forEach(id => requested.add(id))
-      void api<Record<string, { width: number | null, height: number | null }>>('/api/files/info', { body: { ids } })
+      void api<Record<string, { width: number | null, height: number | null, mime: string }>>('/api/files/info', { body: { ids } })
         .then(rows => {
-          for (const id of ids) { const r = rows[id]; imageSizes.set(id, r?.width && r.height ? { width: r.width, height: r.height } : null) }
+          for (const id of ids) { const r = rows[id]; imageSizes.set(id, r ? { width: r.width ?? 0, height: r.height ?? 0, mime: r.mime } : null) }
           listeners.forEach(l => l())
         })
         .catch(() => ids.forEach(id => requested.delete(id)))

@@ -124,6 +124,10 @@ export const refUrl = (v: string, file: (id: string) => string) => v.startsWith(
 /** Thumbnail widths `/files/:id?w=` serves. Any other width gets the original, so a visitor cannot burn transforms. */
 export const THUMB_WIDTHS = [320, 800, 1600] as const
 export type ThumbWidth = typeof THUMB_WIDTHS[number]
+// SVG cannot be resized and GIF may lose frames; both are always served as they are.
+const THUMBABLE = /^image\/(jpeg|png|webp|heic|tiff)$/
+/** Whether a thumbnail at width `w` is smaller than the file itself. When it is not, use the original's URL. */
+export const thumbShrinks = (f: { mime: string, width?: number | null }, w: number) => THUMBABLE.test(f.mime) && (!f.width || f.width > w)
 /** `/files/<id>`, or its thumbnail at width `w`. `base` is the origin for absolute URLs. */
 export const fileUrl = (id: string, w?: ThumbWidth, base = '') => `${base}/files/${id}${w ? `?w=${w}` : ''}`
 

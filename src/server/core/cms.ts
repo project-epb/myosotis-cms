@@ -149,7 +149,7 @@ export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageO
   const html = opts.html ? renderHtml(body, {
     page: pid => { const r = publicRef(pid, titles, floor); return r ? { title: r.title, href: `sili:page/${r.id}` } : titles[pid] ? 'hidden' : null },
     file: (fid, w) => fileUrl(fid, w, origin),
-    image: fid => { const f = files.get(fid); return f?.width && f.height ? { width: f.width, height: f.height } : null },
+    image: fid => { const f = files.get(fid); return f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime } : null },
   }) : undefined
   // Pages the body and text properties mention.
   const pageRefs = pageRefsOut([...refs.pages, ...mentionIds(props, schema)], titles, origin, floor)

@@ -5,7 +5,7 @@ import * as t from '../db/schema'
 import { HttpError } from './pages'
 import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
-import { THUMB_WIDTHS } from '@/shared/model'
+import { THUMB_WIDTHS, thumbShrinks } from '@/shared/model'
 
 const MAX_SIZE = 50 * 1024 * 1024
 
@@ -39,8 +39,6 @@ const fileHeaders = (mime: string, name: string) => ({
 })
 
 const thumbKey = (id: string, w: number) => `thumbs/${id}/${w}.webp`
-// SVG cannot be resized and GIF may lose frames; both are always served as they are.
-const THUMBABLE = /^image\/(jpeg|png|webp|heic|tiff)$/
 
 /**
  * A file, or with `w` one of THUMB_WIDTHS, its webp thumbnail. Thumbnails are made once by the Images binding
@@ -51,7 +49,7 @@ export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding 
   const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
   if (!row) return new Response('Not found', { status: 404 })
   const thumbName = row.name.replace(/\.[^.]*$/, '') + '.webp'
-  if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && images && THUMBABLE.test(row.mime) && (!row.width || row.width > w)) {
+  if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && images && thumbShrinks(row, w)) {
     const stored = await bucket.get(thumbKey(id, w))
     if (stored) return new Response(stored.body, { headers: fileHeaders('image/webp', thumbName) })
     const src = await bucket.get(row.r2Key)
