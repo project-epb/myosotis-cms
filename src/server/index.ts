@@ -14,6 +14,7 @@ import { findViewCollection, queryView } from './core/collections'
 import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
+import { importUrl, receiveUpload } from './core/ingest'
 import { cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
@@ -128,13 +129,13 @@ cms.get('/spaces/:rootId/pages', c => cmsCached(c, async () => {
 app.route('/api/cms', cms)
 
 // ---- MCP and /api/v1: one set of operations, permissions checked per operation by token role ----
-async function opsContext(c: { req: { header(n: string): string | undefined, url: string }, var: { db: DB }, executionCtx: { waitUntil(p: Promise<unknown>): void } }): Promise<OpsCtx | null> {
+async function opsContext(c: { req: { header(n: string): string | undefined, url: string }, var: { db: DB }, env: Env, executionCtx: { waitUntil(p: Promise<unknown>): void } }): Promise<OpsCtx | null> {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
   const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
   if (!row) return null
   // Tokens act on behalf of the single owner; `source` keeps their revisions apart from the owner's own edits.
   const [owner] = await c.var.db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
-  return { db: c.var.db, userId: owner.id, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, principal: { role: row.scope, rootId: row.rootId } }
+  return { db: c.var.db, userId: owner.id, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, principal: { role: row.scope, rootId: row.rootId }, files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } }
 }
 app.all('/mcp', async c => {
   const ctx = await opsContext(c)
@@ -147,6 +148,11 @@ app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['shar
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
 app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined)))
 
+// Signed upload links from the create_upload tool; the ticket is the credential.
+app.put('/api/uploads/:ticket', async c => {
+  const f = await receiveUpload(c.var.db, c.env.FILES, c.env.BETTER_AUTH_SECRET, c.req.param('ticket'), c.req.raw)
+  return c.json({ id: f.id, ref: `file:${f.id}`, name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: `${new URL(c.req.url).origin}/files/${f.id}` })
+})
 app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin)))
 app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin)))
 app.post('/api/v1/:op', async c => {
@@ -264,6 +270,10 @@ api.post('/files', async c => {
   const f = form.get('file')
   if (!f || typeof f === 'string') throw new HttpError(400, '缺少文件')
   return c.json(await uploadFile(c.var.db, c.env.FILES, await f.arrayBuffer(), f.name, f.type))
+})
+api.post('/files/import', async c => {
+  const { url } = await c.req.json<{ url: string }>()
+  return c.json(await importUrl(c.var.db, c.env.FILES, url))
 })
 api.post('/files/info', async c => {
   const { ids } = await c.req.json<{ ids: string[] }>()

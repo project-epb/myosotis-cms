@@ -11,6 +11,8 @@ import { collectionRows } from './core/collections'
 import { search } from './core/search'
 import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, VISIBILITY, atLeast, readFloor, ownVisibility, slugsOf, type Role, type Visibility, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
+import { listFiles } from './core/files'
+import { fileBySha, importUrl, signUpload } from './core/ingest'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
 // Properties are exchanged by *name* with readable values; ids stay internal, so agents cannot
@@ -25,9 +27,9 @@ Concepts
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
 - Visibility: private < workspace < workspace_edit < public, inherited from the parent unless set. public pages are what websites read through the CMS API and the public site.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
-- Files: uploaded images and attachments, referenced as file:<id>. You cannot upload; keep existing references intact.
+- Files: uploaded images and attachments, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_upload, then write the returned ref into a page. Files are shared by all workspaces, so these tools need a token that is not bound to one. Keep existing references intact.
 
-Body syntax: read the resource sili://docs/syntax before writing. Essentials:
+Body syntax: call read_syntax (or read the resource sili://docs/syntax) before writing. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
 - Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
 
@@ -39,7 +41,7 @@ Working rules
 - Your permissions follow your token's role; a "not found" may mean the page is not visible to you.`
 
 export interface Principal { role: Role, rootId: string | null }
-export type Ctx = { db: DB, userId: string, source: string, origin: string, principal: Principal }
+export type Ctx = { db: DB, userId: string, source: string, origin: string, principal: Principal, files: { bucket: R2Bucket, secret: string } }
 
 class ToolError extends Error { status = 400 }
 class Forbidden extends ToolError { status = 403 }
@@ -91,6 +93,11 @@ async function assertWrite(ctx: Ctx, pageId: string) {
   if (role === 'admin') return
   if (role === 'editor' && (await pageMeta(ctx, pageId)).visibility === 'workspace_edit') return
   throw new Forbidden(role === 'editor' ? 'Editors can only change pages whose visibility is workspace_edit.' : 'This token is read-only.')
+}
+// Files belong to no workspace: a token limited to one must not list or add them.
+function assertFiles(ctx: Ctx, write: boolean) {
+  if (ctx.principal.rootId) throw new Forbidden('Files are shared by all workspaces; this token is limited to one.')
+  if (write && ctx.principal.role !== 'admin' && ctx.principal.role !== 'editor') throw new Forbidden('Adding files needs an editor or admin token.')
 }
 function assertAdmin(ctx: Ctx, what: string) {
   if (ctx.principal.role !== 'admin') throw new Forbidden(`${what} needs an admin token.`)
@@ -224,6 +231,48 @@ function buildOps(ctx: Ctx): Op[] {
     const hits = []
     for (const h of await search(db, query, 40)) if (await canRead(ctx, h.id)) hits.push(h)
     return Promise.all(hits.slice(0, 20).map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, h.id), snippet: h.snippet })))
+  }))
+
+  server.registerTool('read_syntax', {
+    description: 'The markdown dialect for page bodies (links, directives, callouts, columns, views, media). Read it before writing a body.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  }, () => run(async () => syntaxDoc))
+
+  const fileOut = (f: { id: string, name: string, mime: string, size: number, width?: number | null, height?: number | null }) =>
+    ({ id: f.id, ref: `file:${f.id}`, name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: `${ctx.origin}/files/${f.id}` })
+
+  server.registerTool('search_files', {
+    description: 'Find uploaded files by name. Returns each file\'s ref (file:<id>) to write into a page, plus type, size and image dimensions.',
+    inputSchema: { query: z.string().optional(), kind: z.enum(['image', 'other']).optional(), limit: z.number().int().min(1).max(50).optional() },
+    annotations: { readOnlyHint: true },
+  }, ({ query, kind, limit }) => run(async () => {
+    assertFiles(ctx, false)
+    const r = await listFiles(db, { q: query, kind, limit: limit ?? 20 })
+    return { matched: r.matched, files: r.files.map(fileOut) }
+  }))
+
+  server.registerTool('create_upload', {
+    description: [
+      'Add a file. Give either "url" or "name"+"mime"+"size"+"sha256".',
+      'url: an http(s) URL the server downloads, or a data: URL (only for small files; every character costs you output). Returns the file.',
+      'name/mime/size/sha256 (hex SHA-256 of the exact bytes): if that content is already stored, returns the existing file; otherwise returns a link valid for 10 minutes. Upload with `curl -T <path> "<upload_url>"`; the response is the file.',
+      'Identical content is stored once. Limit 50 MB. Write the returned ref into a page with update_page, e.g. ![](file:<id>).',
+    ].join('\n'),
+    inputSchema: {
+      url: z.string().optional(),
+      name: z.string().min(1).max(200).optional(), mime: z.string().optional(),
+      size: z.number().int().min(1).max(50 * 1024 * 1024).optional(), sha256: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
+    },
+  }, ({ url, name, mime, size, sha256 }) => run(async () => {
+    assertFiles(ctx, true)
+    if (url) return { file: fileOut(await importUrl(db, ctx.files.bucket, url)) }
+    if (!name || !size || !sha256) throw new ToolError('Give either url, or name, mime, size and sha256.')
+    const existing = await fileBySha(db, sha256)
+    if (existing) return { existing: true, file: fileOut(existing) }
+    const { ticket, exp } = await signUpload(ctx.files.secret, { name: name.replace(/[\\/]/g, '_'), mime: mime || 'application/octet-stream', size, sha256 })
+    const upload_url = `${ctx.origin}/api/uploads/${ticket}`
+    return { upload_url, method: 'PUT', expires_at: new Date(exp).toISOString(), curl: `curl -T <path> "${upload_url}"` }
   }))
 
   server.registerTool('list_children', {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { CircleHelp } from 'lucide-react'
-import { uploadFile } from '../../api'
+import { CircleHelp, ImageDown, X } from 'lucide-react'
+import { api, uploadFile, type FileRow } from '../../api'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
 import { ViewPicker } from '../collection/ViewPicker'
@@ -10,6 +10,10 @@ import { EditorToolbar } from './EditorToolbar'
 import { SyntaxHelp } from './SyntaxHelp'
 
 export type BodyMode = 'write' | 'read' | 'split'
+
+// Body images not stored here: ![alt](http…) or ![alt](data:…), optionally <bracketed> or with a title.
+const EXTERNAL_IMAGE = /!\[[^\]]*\]\(\s*<?((?:https?:\/\/|data:)[^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g
+const externalImages = (md: string) => [...new Set([...md.matchAll(EXTERNAL_IMAGE)].map(m => m[1]))]
 
 /**
  * Body with read / write / split modes. Writing uses the CodeMirror editor: `[[` completes page
@@ -26,6 +30,26 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
   // Side-by-side needs width; on narrow screens split falls back to plain writing.
   const narrow = useMediaQuery('(max-width: 1023px)')
   const fileInput = useRef<HTMLInputElement>(null)
+  const external = mode === 'read' ? [] : externalImages(value)
+  const [importing, setImporting] = useState(false)
+  const [imported, setImported] = useState<{ done: number, failed: { url: string, error: string }[] } | null>(null)
+
+  // Each external image is stored as a file, then each image using it is rewritten to file:<id> in one undoable
+  // edit. Failures (hotlink protection, 404, over 50 MB) keep their URL.
+  const importExternal = async () => {
+    setImporting(true); setImported(null)
+    const map = new Map<string, string>(), failed: { url: string, error: string }[] = []
+    for (const url of external) {
+      try { map.set(url, `file:${(await api<FileRow>('/api/files/import', { body: { url } })).id}`) }
+      catch (e) { failed.push({ url, error: e instanceof Error ? e.message : String(e) }) }
+    }
+    // Replace whole image syntax, not the bare URL, so a plain link to the same address is left alone.
+    const edits = new Map<string, string>()
+    for (const m of value.matchAll(EXTERNAL_IMAGE)) { const to = map.get(m[1]); if (to) edits.set(m[0], m[0].replace(m[1], to)) }
+    editor.current?.replaceEach(edits)
+    setImported({ done: map.size, failed })
+    setImporting(false)
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -73,12 +97,26 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
           ))}
         </div>
         {uploading > 0 && <span className="text-xs">上传中…</span>}
+        {(external.length > 0 || importing) && (
+          <Button size="sm" disabled={importing} onClick={() => void importExternal()} title="把外链图片和 data: 图片存进文件库，换成 file: 引用">
+            <ImageDown size={14} /> {importing ? '转存中…' : `转存外链图片（${external.length}）`}
+          </Button>
+        )}
         {mode === 'read' && <Button size="sm" onClick={() => setHelp(true)} title="语法帮助"><CircleHelp size={14} /></Button>}
         <input ref={fileInput} type="file" multiple hidden onChange={e => { void uploadAndInsert([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
       {mode !== 'read' && (
         <div className="mt-1 pl-1">
           <EditorToolbar editor={editor} onMention={() => setPicker(true)} onImage={() => fileInput.current?.click()} onView={() => setViewPicker(true)} onHelp={() => setHelp(true)} />
+        </div>
+      )}
+      {imported && (
+        <div className="mt-1 ml-2 flex items-start gap-2 text-xs">
+          <div className="flex-1 min-w-0">
+            转存 {imported.done} 张{imported.failed.length ? `，${imported.failed.length} 张失败：` : ''}
+            {imported.failed.map(f => <div key={f.url} className="truncate text-danger" title={f.url}>{f.url.startsWith('data:') ? f.url.slice(0, 40) + '…' : f.url}（{f.error}）</div>)}
+          </div>
+          <button onClick={() => setImported(null)} aria-label="关闭" className="hover:text-ink"><X size={13} /></button>
         </div>
       )}
       </div>

@@ -13,6 +13,8 @@ export interface MarkdownEditorHandle {
   insert: (text: string, replaceBefore?: number) => void
   /** Wrap the selection; with nothing selected, insert `placeholder` wrapped and select it. */
   wrap: (before: string, after: string, placeholder: string) => void
+  /** Replace every occurrence of each key with its value in one undoable change. */
+  replaceEach: (map: Map<string, string>) => void
   /** Toggle a prefix on every selected line (`# `, `- `, `> `…); other known prefixes are replaced. */
   linePrefix: (prefix: string) => void
   /**
@@ -220,6 +222,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   useEffect(() => { view.current?.dispatch({ effects: refreshTitles.of(null) }) }, [tree])
 
   useImperativeHandle(ref, () => ({
+    replaceEach(map) {
+      const v = view.current
+      if (!v || !map.size) return
+      const doc = v.state.doc.toString()
+      const changes: { from: number, to: number, insert: string }[] = []
+      for (const [from, to] of map) for (let i = doc.indexOf(from); i >= 0; i = doc.indexOf(from, i + from.length)) changes.push({ from: i, to: i + from.length, insert: to })
+      v.dispatch({ changes })
+    },
     insert(text, replaceBefore = 0) {
       const v = view.current
       if (!v) return

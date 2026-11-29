@@ -7,12 +7,14 @@ import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
 import { THUMB_WIDTHS, thumbShrinks } from '@/shared/model'
 
-const MAX_SIZE = 50 * 1024 * 1024
+export const MAX_SIZE = 50 * 1024 * 1024
 
-export async function uploadFile(db: DB, bucket: R2Bucket, data: ArrayBuffer, name: string, mime: string) {
+/** `expectSha256`, when given, must match the content or nothing is stored. */
+export async function uploadFile(db: DB, bucket: R2Bucket, data: ArrayBuffer, name: string, mime: string, expectSha256?: string) {
   if (data.byteLength > MAX_SIZE) throw new HttpError(413, '文件超过 50 MB')
   const digest = await crypto.subtle.digest('SHA-256', data)
   const sha256 = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
+  if (expectSha256 && sha256 !== expectSha256.toLowerCase()) throw new HttpError(400, 'Content does not match the sha256 the upload was signed for')
   const [existing] = await db.select().from(t.file).where(eq(t.file.sha256, sha256))
   if (existing) return existing
   const id = ulid()
@@ -140,7 +142,7 @@ export async function listFiles(db: DB, query: FileQuery) {
     query.kind === 'unused' ? sql`${currentUse} = 0` : undefined,
   )
   const order = { new: desc(t.file.createdAt), old: t.file.createdAt, big: desc(t.file.size), name: t.file.name }[query.sort ?? 'new']
-  const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince, pages: currentUse.mapWith(Number) })
+  const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, width: t.file.width, height: t.file.height, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince, pages: currentUse.mapWith(Number) })
     .from(t.file).where(where).orderBy(order).limit(query.limit ?? 60).offset(query.offset ?? 0)
   const [total] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(where)
   const [all] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file)

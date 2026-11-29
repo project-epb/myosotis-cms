@@ -61,7 +61,21 @@ answer costs a `304`.
 `GET /api/v1` lists every operation with its JSON Schema, and
 `/api/v1/openapi.json` is the OpenAPI document. MCP exposes the same operations as
 tools: `search`, `list_children`, `read_page`, `create_page`, `update_page`,
-`query_collection`, `add_property`, `move_page` and `trash_page`.
+`query_collection`, `add_property`, `move_page`, `trash_page`, `read_syntax`,
+`search_files` and `create_upload`.
+
+Files are shared by all workspaces, so `search_files` and `create_upload` need a
+token that is not bound to one; adding files needs `editor` or `admin`.
+`create_upload` takes either a `url` (http(s), downloaded by the server, or a
+`data:` URL) or a file's `name`, `mime`, `size` and `sha256`. Content that is
+already stored comes back at once; otherwise it returns a signed link, valid for
+10 minutes and only for those exact bytes:
+
+```sh
+curl -T photo.jpg "https://your-instance/api/uploads/<ticket>"
+```
+
+Both return the file with its `ref` (`file:<id>`) to write into a page.
 
 ```sh
 curl -X POST https://your-instance/api/v1/search \
@@ -79,5 +93,5 @@ Claude Code, Codex, Cursor or OpenCode.
 rewrite a whole page to change a line. Changes made through a token appear in the
 page history as "AI · token name", and editors with the page open see them
 straight away. The markdown dialect is described in
-[markdown-syntax.md](markdown-syntax.md), which agents can read as the MCP
-resource `sili://docs/syntax`.
+[markdown-syntax.md](markdown-syntax.md), which agents read with `read_syntax` or
+as the MCP resource `sili://docs/syntax`.
