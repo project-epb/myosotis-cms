@@ -291,17 +291,37 @@ api.post('/orphans/delete', async c => {
 })
 
 api.get('/tokens', async c => c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, scope: t.apiToken.scope, rootId: t.apiToken.rootId, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt }).from(t.apiToken).orderBy(desc(t.apiToken.createdAt))))
-api.post('/tokens', async c => {
-  const { name, scope, rootId } = await c.req.json<{ name: string, scope?: Role, rootId?: string | null }>()
-  const role: Role = scope && (ROLES as readonly string[]).includes(scope) ? scope : 'public_reader'
-  if (rootId) {
-    const [root] = await c.var.db.select({ parentId: t.page.parentId }).from(t.page).where(eq(t.page.id, rootId))
+// Scope and workspace binding are validated the same way on create and edit.
+async function tokenFields(db: DB, body: { name?: string, scope?: Role, rootId?: string | null }) {
+  const role: Role = body.scope && (ROLES as readonly string[]).includes(body.scope) ? body.scope : 'public_reader'
+  if (body.rootId) {
+    const [root] = await db.select({ parentId: t.page.parentId }).from(t.page).where(eq(t.page.id, body.rootId))
     if (!root || root.parentId) throw new HttpError(400, '只能绑定到顶层页面（工作区）')
   }
+  return { name: body.name?.trim() || '未命名', scope: role, rootId: body.rootId || null }
+}
+function newToken() {
   const raw = new Uint8Array(32)
   crypto.getRandomValues(raw)
-  const token = 'sili_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
-  await c.var.db.insert(t.apiToken).values({ id: ulid(), name: name || '未命名', scope: role, rootId: rootId || null, tokenHash: await tokenHash(token), createdAt: Date.now() })
+  return 'sili_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+api.post('/tokens', async c => {
+  const fields = await tokenFields(c.var.db, await c.req.json())
+  const token = newToken()
+  await c.var.db.insert(t.apiToken).values({ id: ulid(), ...fields, tokenHash: await tokenHash(token), createdAt: Date.now() })
+  return c.json({ token })
+})
+api.patch('/tokens/:id', async c => {
+  const fields = await tokenFields(c.var.db, await c.req.json())
+  const [row] = await c.var.db.update(t.apiToken).set(fields).where(eq(t.apiToken.id, c.req.param('id'))).returning({ id: t.apiToken.id })
+  if (!row) throw new HttpError(404, 'Not found')
+  return c.json({ ok: true })
+})
+// Rotation replaces the secret in place: the old one stops working on the next request (lookups are not cached).
+api.post('/tokens/:id/rotate', async c => {
+  const token = newToken()
+  const [row] = await c.var.db.update(t.apiToken).set({ tokenHash: await tokenHash(token) }).where(eq(t.apiToken.id, c.req.param('id'))).returning({ id: t.apiToken.id })
+  if (!row) throw new HttpError(404, 'Not found')
   return c.json({ token })
 })
 api.delete('/tokens/:id', async c => {

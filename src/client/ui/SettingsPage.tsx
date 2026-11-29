@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { Copy, KeyRound, Trash2, LogOut, Globe, Search } from 'lucide-react'
+import { Copy, KeyRound, Trash2, LogOut, Globe, Search, Pencil, RefreshCw } from 'lucide-react'
 import { api, uploadFile } from '../api'
 import { DEFAULT_ICON, iconUrl, saveInstance, useInstance } from '../instance'
 import { Button, Spinner, cx, formatTime } from './primitives'
@@ -91,6 +91,9 @@ function Tokens() {
   const workspaces = useTree().filter(n => !n.parentId)
   const wsTitle = (id: string | null) => id ? (workspaces.find(w => w.id === id)?.title || '未命名') : '全部工作区'
   const [fresh, setFresh] = useState<string | null>(null)
+  const [freshName, setFreshName] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [rotating, setRotating] = useState<string | null>(null)
   const load = () => api<Token[]>('/api/tokens').then(setTokens)
   useEffect(() => { void load() }, [])
 
@@ -111,12 +114,12 @@ function Tokens() {
           <option value="">全部工作区</option>
           {workspaces.map(w => <option key={w.id} value={w.id}>{w.title || '未命名'}</option>)}
         </select>
-        <Button variant="solid" onClick={async () => { const r = await api<{ token: string }>('/api/tokens', { body: { name, scope, rootId: rootId || null } }); setFresh(r.token); setFreshScope(scope); setName(''); void load() }}>创建</Button>
+        <Button variant="solid" onClick={async () => { const r = await api<{ token: string }>('/api/tokens', { body: { name, scope, rootId: rootId || null } }); setFresh(r.token); setFreshScope(scope); setFreshName(name || '未命名'); setName(''); void load() }}>创建</Button>
       </div>
       <p className="text-xs text-muted -mt-2 mb-4">{ROLE_LABEL[scope]}：{ROLE_HINT[scope]}</p>
       {fresh && (
         <div className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 mb-4 text-sm">
-          <div className="text-xs text-muted mb-1">新 Token（关闭页面后无法再次查看）</div>
+          <div className="text-xs text-muted mb-1">「{freshName}」的新 Token（关闭页面后无法再次查看）</div>
           <div className="flex items-center gap-2">
             <code className="font-mono text-xs break-all flex-1">{fresh}</code>
             <Button size="sm" onClick={() => void navigator.clipboard.writeText(fresh)}><Copy size={13} /> 复制</Button>
@@ -135,22 +138,57 @@ function Tokens() {
         </div>
       )}
       <ul className="divide-y divide-line border-y border-line">
-        {tokens.map(t => (
-          <li key={t.id} className="flex items-center gap-3 py-2 text-sm">
-            <span className="flex-1 truncate">{t.name}</span>
-            <span className={cx('text-[11px] px-1.5 rounded', t.scope === 'public_reader' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={ROLE_HINT[t.scope]}>{ROLE_LABEL[t.scope]}</span>
-            <span className="text-[11px] text-muted truncate max-w-28">{wsTitle(t.rootId)}</span>
-            <span className="text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>
-            <span className="text-xs text-muted tabular-nums w-36 text-right">{t.lastUsedAt ? `最近使用 ${formatTime(t.lastUsedAt)}` : '从未使用'}</span>
-            <Button size="sm" variant="danger" onClick={async () => { await api(`/api/tokens/${t.id}`, { method: 'DELETE' }); void load() }}><Trash2 size={13} /></Button>
-          </li>
-        ))}
+        {tokens.map(t => editing === t.id
+          ? <TokenEditor key={t.id} token={t} workspaces={workspaces} onDone={() => { setEditing(null); void load() }} />
+          : (
+            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+              <span className="flex-1 min-w-24 truncate">{t.name}</span>
+              <span className={cx('text-[11px] px-1.5 rounded', t.scope === 'public_reader' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={ROLE_HINT[t.scope]}>{ROLE_LABEL[t.scope]}</span>
+              <span className="text-[11px] text-muted truncate max-w-28">{wsTitle(t.rootId)}</span>
+              <span className="text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>
+              <span className="text-xs text-muted tabular-nums w-36 text-right">{t.lastUsedAt ? `最近使用 ${formatTime(t.lastUsedAt)}` : '从未使用'}</span>
+              <div className="flex items-center gap-1">
+                <Button size="sm" title="编辑" onClick={() => { setEditing(t.id); setRotating(null) }}><Pencil size={13} /></Button>
+                {rotating === t.id
+                  ? <Button size="sm" variant="danger" onClick={async () => {
+                      const r = await api<{ token: string }>(`/api/tokens/${t.id}/rotate`, { body: {} })
+                      setFresh(r.token); setFreshScope(t.scope); setFreshName(t.name); setRotating(null)
+                    }}>旧密钥将失效，确认</Button>
+                  : <Button size="sm" title="轮转密钥" onClick={() => setRotating(t.id)}><RefreshCw size={13} /></Button>}
+                <Button size="sm" variant="danger" title="删除" onClick={async () => { await api(`/api/tokens/${t.id}`, { method: 'DELETE' }); void load() }}><Trash2 size={13} /></Button>
+              </div>
+            </li>
+          ))}
         {!tokens.length && <li className="py-2 text-sm text-muted">还没有 Token</li>}
       </ul>
     </section>
   )
 }
 
+
+function TokenEditor({ token, workspaces, onDone }: { token: Token, workspaces: { id: string, title: string }[], onDone: () => void }) {
+  const [name, setName] = useState(token.name)
+  const [scope, setScope] = useState<Role>(token.scope)
+  const [rootId, setRootId] = useState(token.rootId ?? '')
+  const save = async () => { await api(`/api/tokens/${token.id}`, { method: 'PATCH', body: { name, scope, rootId: rootId || null } }); onDone() }
+  return (
+    <li className="py-2 space-y-1.5">
+      <div className="flex flex-wrap gap-2">
+        <input value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') onDone() }} autoFocus className="h-8 flex-1 min-w-32 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+        <select value={scope} onChange={e => setScope(e.target.value as Role)} className="h-8 rounded-md border border-line bg-surface px-2 text-sm outline-none" title={ROLE_HINT[scope]}>
+          {ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+        </select>
+        <select value={rootId} onChange={e => setRootId(e.target.value)} className="h-8 max-w-40 rounded-md border border-line bg-surface px-2 text-sm outline-none">
+          <option value="">全部工作区</option>
+          {workspaces.map(w => <option key={w.id} value={w.id}>{w.title || '未命名'}</option>)}
+        </select>
+        <Button variant="solid" onClick={() => void save()}>保存</Button>
+        <Button onClick={onDone}>取消</Button>
+      </div>
+      <p className="text-xs text-muted">{ROLE_LABEL[scope]}：{ROLE_HINT[scope]}。保存后立即生效，密钥不变。</p>
+    </li>
+  )
+}
 
 interface SiteSettings { home?: string, index?: boolean, canonical?: string }
 

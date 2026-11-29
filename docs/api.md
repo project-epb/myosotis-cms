@@ -11,7 +11,9 @@ Three ways in, one permission model.
 ## Tokens and visibility
 
 Create tokens in **Settings**. Each token has a role and may be bound to one
-workspace (a top-level page):
+workspace (a top-level page). Name, role and workspace can be edited later
+without changing the secret; rotating replaces the secret and the old one stops
+working immediately:
 
 | Role | Reads | Writes |
 | --- | --- | --- |
