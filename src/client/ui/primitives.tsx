@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
 export function cx(...parts: (string | false | null | undefined)[]) {
@@ -76,9 +77,11 @@ export function Modal({ open, onClose, children, title, wide }: { open: boolean,
     return () => { document.removeEventListener('keydown', key); document.body.style.overflow = overflow }
   }, [open, onClose])
   if (!open) return null
-  return (
+  // Portaled to body: a fixed element inside a backdrop-blur or transformed ancestor (the sticky page header)
+  // is positioned and clipped by that ancestor instead of the viewport.
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/20 overflow-y-auto overscroll-contain flex flex-col items-center px-4 pt-[12vh] pb-6 max-sm:px-2 max-sm:pt-2 max-sm:pb-3"
+      className="fixed inset-0 z-50 bg-black/20 dark:bg-black/50 overflow-y-auto overscroll-contain flex flex-col items-center px-4 pt-[12vh] pb-6 max-sm:px-2 max-sm:pt-2 max-sm:pb-3"
       onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
       onClick={e => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false }}
     >
@@ -89,7 +92,8 @@ export function Modal({ open, onClose, children, title, wide }: { open: boolean,
         {title && <div className="px-5 pt-4 pb-2 text-[15px] font-medium">{title}</div>}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
