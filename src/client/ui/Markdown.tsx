@@ -2,9 +2,37 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { renderHtml } from '@/shared/markdown'
+import { fileUrl } from '@/shared/model'
+import { api } from '../api'
 import { useTree } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
+
+type Size = { width: number, height: number }
+// Stored image sizes, fetched once per file. Body images need them for srcset (see RenderResolver.image).
+const imageSizes = new Map<string, Size | null>()
+const requested = new Set<string>()
+const listeners = new Set<() => void>()
+
+function useImageSizes(md: string) {
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    const bump = () => setVersion(v => v + 1)
+    listeners.add(bump)
+    const ids = [...new Set([...md.matchAll(/!\[[^\]]*\]\(file:([0-9A-Z]+)/g)].map(m => m[1]))].filter(id => !requested.has(id))
+    if (ids.length) {
+      ids.forEach(id => requested.add(id))
+      void api<Record<string, { width: number | null, height: number | null }>>('/api/files/info', { body: { ids } })
+        .then(rows => {
+          for (const id of ids) { const r = rows[id]; imageSizes.set(id, r?.width && r.height ? { width: r.width, height: r.height } : null) }
+          listeners.forEach(l => l())
+        })
+        .catch(() => ids.forEach(id => requested.delete(id)))
+    }
+    return () => { listeners.delete(bump) }
+  }, [md])
+  return version
+}
 
 /** Rendered body. Mentions resolve against the live tree, so renames show up immediately. */
 export function Markdown({ md, className }: { md: string, className?: string }) {
@@ -12,14 +40,17 @@ export function Markdown({ md, className }: { md: string, className?: string }) 
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
+  const [zoom, setZoom] = useState<{ thumb: string, full: string } | null>(null)
+  const sizesVersion = useImageSizes(md)
 
   const html = useMemo(() => {
     const byId = new Map(tree.map(n => [n.id, n]))
     return renderHtml(md, {
       page: id => { const n = byId.get(id); return n ? { title: n.title || '未命名', href: `/p/${id}` } : null },
-      file: id => `/files/${id}`,
+      file: (id, w) => fileUrl(id, w),
+      image: id => imageSizes.get(id) ?? null,
     })
-  }, [md, tree])
+  }, [md, tree, sizesVersion])
 
   useEffect(() => {
     const root = ref.current
@@ -30,6 +61,8 @@ export function Markdown({ md, className }: { md: string, className?: string }) 
   }, [html])
 
   const onClick = (e: React.MouseEvent) => {
+    const img = (e.target as HTMLElement).closest<HTMLImageElement>('img[data-full]')
+    if (img && !img.closest('a')) { setZoom({ thumb: img.currentSrc || img.src, full: img.dataset.full! }); return }
     const a = (e.target as HTMLElement).closest('a')
     if (!a) return
     const href = a.getAttribute('href') ?? ''
@@ -42,6 +75,26 @@ export function Markdown({ md, className }: { md: string, className?: string }) 
     <>
       <div ref={ref} onClick={onClick} className={`prose prose-sili ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
       {mounts.map((m, i) => createPortal(<EmbeddedView viewId={m.viewId} />, m.el, `${m.viewId}-${i}`))}
+      {zoom && <Lightbox {...zoom} onClose={() => setZoom(null)} />}
     </>
+  )
+}
+
+/** A body image's original, full screen. Shows the thumbnail already on screen until the original loads. */
+function Lightbox({ thumb, full, onClose }: { thumb: string, full: string, onClose: () => void }) {
+  const [src, setSrc] = useState(thumb)
+  useEffect(() => {
+    const img = new Image()
+    img.onload = () => setSrc(full)
+    img.src = full
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', key)
+    return () => { img.onload = null; document.removeEventListener('keydown', key) }
+  }, [full, onClose])
+  return createPortal(
+    <div onClick={onClose} className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center cursor-zoom-out motion-safe:animate-fade-in">
+      <img src={src} alt="" className="max-w-[96vw] max-h-[96dvh] object-contain" />
+    </div>,
+    document.body,
   )
 }

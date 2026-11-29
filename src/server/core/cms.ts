@@ -6,7 +6,7 @@ import { search } from './search'
 import { collectionRows, findViewCollection, type Row } from './collections'
 import { applyView } from '@/shared/view'
 import { extractRefs, parseMd, renderHtml } from '@/shared/markdown'
-import { SYS, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, VISIBILITY, atLeast, type Visibility, normalizeSlug, slugsOf, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+import { SYS, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, VISIBILITY, atLeast, type Visibility, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
 // The public read model. Only public pages leave through here, and internal properties never do.
 
@@ -148,7 +148,8 @@ export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageO
   const files = await fileRows(db, [...fileIds(props, schema), ...refs.files, ...mediaIds])
   const html = opts.html ? renderHtml(body, {
     page: pid => { const r = publicRef(pid, titles, floor); return r ? { title: r.title, href: `sili:page/${r.id}` } : titles[pid] ? 'hidden' : null },
-    file: fid => `${origin}/files/${fid}`,
+    file: (fid, w) => fileUrl(fid, w, origin),
+    image: fid => { const f = files.get(fid); return f?.width && f.height ? { width: f.width, height: f.height } : null },
   }) : undefined
   // Pages the body and text properties mention.
   const pageRefs = pageRefsOut([...refs.pages, ...mentionIds(props, schema)], titles, origin, floor)

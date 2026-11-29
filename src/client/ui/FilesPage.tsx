@@ -72,7 +72,7 @@ export function FilesPage() {
         {data?.files.map(f => (
           <button key={f.id} onClick={() => setOpen(f)} className="text-left rounded-lg border border-line bg-surface overflow-hidden hover:border-line-strong hover:shadow-sm transition">
             <div className="aspect-square bg-sunken flex items-center justify-center overflow-hidden">
-              {f.mime.startsWith('image/') ? <img src={`/files/${f.id}`} loading="lazy" alt="" className="w-full h-full object-cover" /> : <FileText size={28} className="text-muted" />}
+              {f.mime.startsWith('image/') ? <img src={`/files/${f.id}?w=320`} loading="lazy" alt="" className="w-full h-full object-cover" /> : <FileText size={28} className="text-muted" />}
             </div>
             <div className="px-2 py-1.5">
               <div className="text-xs truncate">{f.name}</div>
@@ -121,7 +121,7 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
     <Modal open onClose={onClose} wide>
       <div className="grid sm:grid-cols-[1fr_18rem] max-h-[85dvh] overflow-y-auto">
         <div className="bg-sunken flex items-center justify-center min-h-48 p-3">
-          {file.mime.startsWith('image/') ? <img src={`/files/${file.id}`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" /> : <FileText size={48} className="text-muted" />}
+          {file.mime.startsWith('image/') ? <img src={`/files/${file.id}?w=1600`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" /> : <FileText size={48} className="text-muted" />}
         </div>
         <div className="p-4 space-y-3 text-sm">
           <input value={name} onChange={e => setName(e.target.value)} onBlur={() => void rename()} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}

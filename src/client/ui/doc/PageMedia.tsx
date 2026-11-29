@@ -1,18 +1,17 @@
 import { useRef, useState } from 'react'
 import { ImagePlus, Smile, Trash2, Link2, Move } from 'lucide-react'
-import { SYS, coverProblem, iconProblem, isImageRef, refUrl, type Props } from '@/shared/model'
+import { SYS, coverProblem, iconProblem, isImageRef, refUrl, fileUrl, type Props } from '@/shared/model'
 import { uploadFile } from '../../api'
 import type { Draft } from '../PageRoute'
 import { setLocalIcon } from '../../store'
 import { Button, Popover, Spinner, cx } from '../primitives'
 
-const fileUrl = (id: string) => `/files/${id}`
 
 /** A page icon: emoji text, or an image (`file:<id>` or URL). Renders nothing for an empty value. */
 export function PageIcon({ icon, size = 16, className }: { icon: string | null | undefined, size?: number, className?: string }) {
   if (!icon) return null
   if (isImageRef(icon)) {
-    return <img src={refUrl(icon, fileUrl)} alt="" className={cx('shrink-0 object-contain rounded-[3px]', className)} style={{ width: size, height: size }} />
+    return <img src={refUrl(icon, id => fileUrl(id, 320))} alt="" className={cx('shrink-0 object-contain rounded-[3px]', className)} style={{ width: size, height: size }} />
   }
   return <span className={cx('shrink-0 inline-flex items-center justify-center leading-none overflow-hidden', className)} style={{ width: size, height: size, fontSize: size * 0.9 }}>{icon}</span>
 }
@@ -47,7 +46,7 @@ export function PageCover({ draft }: { draft: Draft }) {
         setEditing(Math.min(1, Math.max(0, d.start + (e.clientY - d.y) / (d.height * 2))))
       }}
       onPointerUp={() => { drag.current = null }}>
-      <img src={refUrl(cover, fileUrl)} alt="" draggable={false} className="w-full h-full object-cover pointer-events-none" style={{ objectPosition: `center ${(1 - pos) * 100}%` }} />
+      <img src={refUrl(cover, id => fileUrl(id, 1600))} alt="" draggable={false} className="w-full h-full object-cover pointer-events-none" style={{ objectPosition: `center ${(1 - pos) * 100}%` }} />
       {editing !== null && <div className="absolute inset-x-0 top-3 text-center text-xs text-white/90 drop-shadow pointer-events-none">上下拖动调整封面位置</div>}
       <div className={cx('absolute right-3 bottom-3 flex gap-1 transition', editing !== null ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100')}>
         {editing !== null

@@ -121,6 +121,12 @@ export function slugsOf(props: Props): string[] {
 export const isImageRef = (v: string) => v.startsWith('file:') || /^https?:\/\//.test(v)
 export const refUrl = (v: string, file: (id: string) => string) => v.startsWith('file:') ? file(v.slice(5)) : v
 
+/** Thumbnail widths `/files/:id?w=` serves. Any other width gets the original, so a visitor cannot burn transforms. */
+export const THUMB_WIDTHS = [320, 800, 1600] as const
+export type ThumbWidth = typeof THUMB_WIDTHS[number]
+/** `/files/<id>`, or its thumbnail at width `w`. `base` is the origin for absolute URLs. */
+export const fileUrl = (id: string, w?: ThumbWidth, base = '') => `${base}/files/${id}${w ? `?w=${w}` : ''}`
+
 // Longest real emoji ZWJ sequences (couples with two skin tones) are 10 code points; anything heavier is
 // a combining-mark "bomb" that would spill over its box.
 const MAX_EMOJI_CODE_POINTS = 10
