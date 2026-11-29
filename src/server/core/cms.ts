@@ -74,7 +74,23 @@ function media(props: Props, origin: string) {
     cover: cover && isImageRef(cover) ? url(cover) : null,
     /** 0 = bottom of the image, 1 = top (Notion's convention); CSS object-position y = (1 - v) * 100%. */
     coverPosition: typeof props['sys.cover_position'] === 'number' ? props['sys.cover_position'] as number : 0.5,
+    description: typeof props[SYS.description] === 'string' && props[SYS.description] ? props[SYS.description] as string : null,
   }
+}
+
+const iconOut = (icon: string | null, origin: string) => !icon ? null : icon.startsWith('file:') ? `${origin}/files/${icon.slice(5)}` : icon
+
+/** Root → parent chain for breadcrumbs. Ancestors the reader may not see are flagged without title. */
+async function ancestors(db: DB, parentId: string | null, origin: string, floor: Visibility) {
+  const out: ({ id: string, title: string, slug: string | null, kind: string, icon: string | null } | { id: string, hidden: true })[] = []
+  for (let id = parentId; id;) {
+    const [p] = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, slug: t.page.slug, kind: t.page.kind, icon: t.page.icon, visibility: t.page.visibility })
+      .from(t.page).where(eq(t.page.id, id))
+    if (!p) break
+    out.unshift(atLeast(p.visibility, floor) ? { id: p.id, title: p.title, slug: p.slug, kind: p.kind, icon: iconOut(p.icon, origin) } : { id: p.id, hidden: true })
+    id = p.parentId
+  }
+  return out
 }
 
 export interface CmsPageOptions {
@@ -125,7 +141,7 @@ export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageO
     const p = titles[pid]
     if (!p) return [pid, { missing: true }]
     if (!atLeast(p.visibility, floor)) return [pid, { hidden: true }]
-    return [pid, { title: p.title, slug: p.slug, kind: p.kind, icon: p.icon && !p.icon.startsWith('file:') ? p.icon : p.icon ? `${origin}/files/${p.icon.slice(5)}` : null }]
+    return [pid, { title: p.title, slug: p.slug, kind: p.kind, icon: iconOut(p.icon, origin) }]
   }))
   const viewRefs: Record<string, unknown> = {}
   for (const m of body.matchAll(/::view\{#([^}\s]+)\}/g)) {
@@ -142,7 +158,7 @@ export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageO
   const backTitles = await pageTitles(db, [...back.links.map(l => l.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
   return {
     id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...media(props, origin),
-    parent: loaded.page.parentId, collection: col?.id ?? null,
+    parent: loaded.page.parentId, ancestors: await ancestors(db, loaded.page.parentId, origin, floor), collection: col?.id ?? null,
     updatedAt: loaded.page.updatedAt,
     properties: resolveProps(props, schema, titles, origin, files, floor),
     markdown: body,
@@ -210,9 +226,10 @@ export async function cmsPages(db: DB, rootId: string, floor: Visibility = 'publ
     .from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.sortKey)
   const kids = new Map<string | null, typeof rows>()
   for (const r of rows) kids.set(r.parentId, [...(kids.get(r.parentId) ?? []), r])
-  const out: Omit<typeof rows[number], 'visibility' | 'parentId'>[] = []
+  const descs = new Map((await db.select({ pageId: t.propValue.pageId, v: t.propValue.valueText }).from(t.propValue).where(eq(t.propValue.propertyId, SYS.description))).map(r => [r.pageId, r.v]))
+  const out: (Omit<typeof rows[number], 'visibility' | 'parentId'> & { description: string | null })[] = []
   const walk = (r: typeof rows[number]) => {
-    if (atLeast(r.visibility, floor)) out.push({ id: r.id, title: r.title, slug: r.slug, kind: r.kind, updatedAt: r.updatedAt })
+    if (atLeast(r.visibility, floor)) out.push({ id: r.id, title: r.title, slug: r.slug, kind: r.kind, description: descs.get(r.id) || null, updatedAt: r.updatedAt })
     for (const k of kids.get(r.id) ?? []) walk(k)
   }
   const root = rows.find(r => r.id === rootId && !r.parentId)

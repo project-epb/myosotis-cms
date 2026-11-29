@@ -196,6 +196,10 @@ export function PublishRow({ draft }: { draft: Draft }) {
           className="w-28 bg-transparent px-1.5 py-0.5 rounded font-mono text-xs outline-none hover:bg-sunken focus:bg-sunken text-ink-soft placeholder:text-muted/50" />
         {problem && <span className="text-danger text-xs">{problem}</span>}
       </div>
+      <input value={typeof props[SYS.description] === 'string' ? props[SYS.description] as string : ''}
+        onChange={e => { const next: Props = { ...props, [SYS.description]: e.target.value }; if (!e.target.value) delete next[SYS.description]; draft.update('props', next) }}
+        placeholder="摘要：一句话介绍，网站用作搜索引擎描述"
+        className="basis-full bg-transparent px-1.5 py-0.5 -mx-1.5 rounded text-xs outline-none hover:bg-sunken focus:bg-sunken text-ink-soft placeholder:text-muted/50" />
     </div>
   )
 }

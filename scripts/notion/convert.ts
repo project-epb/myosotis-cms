@@ -479,6 +479,7 @@ function views(cid: string, viewIds: string[]) {
 // Rows map a slug to a page; the first row per page is canonical, later ones are aliases (universe's rule).
 // The database and its rows are not imported; links to them fall back to notion.so.
 const slugsByPage = new Map<string, string[]>()
+const descByPage = new Map<string, string>()
 const slugReport = { slugs: 0, invalid: [] as string[], duplicate: [] as string[] }
 if (slugDbArg) {
   const dbBlock = dash(slugDbArg)
@@ -486,6 +487,7 @@ if (slugDbArg) {
   if (!cid) throw new Error(`slug database ${slugDbArg} is not in the crawl cache`)
   const schema = collection.get(cid).schema
   const pageKey = Object.keys(schema).find(k => schema[k].name === '页面')
+  const descKey = Object.keys(schema).find(k => schema[k].name === '描述')
   const res = Object.values<Json>(queries.get(cid) ?? {})[0]
   const rowIds: string[] = res?.collection_group_results?.blockIds ?? res?.blockIds ?? []
   const owner = new Map<string, string>()
@@ -498,6 +500,9 @@ if (slugDbArg) {
     if (owner.has(slug)) { if (owner.get(slug) !== target) slugReport.duplicate.push(slug); continue }
     owner.set(slug, target)
     slugsByPage.set(sid(target), [...(slugsByPage.get(sid(target)) ?? []), slug])
+    // The description belongs to the page; the first row that has one wins.
+    const desc = descKey ? plain(row.properties[descKey]).trim() : ''
+    if (desc && !descByPage.has(sid(target))) descByPage.set(sid(target), desc)
     slugReport.slugs++
   }
   crawled.delete(dbBlock)
@@ -587,7 +592,7 @@ for (const [cid, viewIds] of linkedViewsByCollection) {
 
 for (const [id, slugs] of slugsByPage) {
   const p = out.get(id)
-  if (p) p.props = { ...(p.props ?? {}), 'sys.slugs': slugs }
+  if (p) p.props = { ...(p.props ?? {}), 'sys.slugs': slugs, ...(descByPage.has(id) ? { 'sys.description': descByPage.get(id) } : {}) }
 }
 
 // Sort keys: children in Notion's order (page content order; collection rows in their first view's order).

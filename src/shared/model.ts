@@ -61,6 +61,8 @@ export const SYS = {
   icon: 'sys.icon',
   /** An image URL or `file:<id>`. */
   cover: 'sys.cover',
+  /** Plain-text summary for sites: meta description, listings. */
+  description: 'sys.description',
 } as const
 
 /** Gallery cover taken from the page's own cover (sys.cover). */
