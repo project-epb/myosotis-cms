@@ -329,11 +329,14 @@ export async function materialize(db: DB, pageId: string) {
     return Array.isArray(v) ? [...new Set(v)].map((to, i) => ({ fromPage: pageId, propertyId: d.id, toPage: to, position: i })) : []
   })
   const links = extractRefs(slots.main ?? '').pages.map(to => ({ fromPage: pageId, toPage: to }))
-  // Search text: the body without directive ids and file targets, plus text-like property values.
-  const searchBody = [
-    (slots.main ?? '').replace(/\{#[^}\s]*\}/g, '').replace(/\]\(file:[^)\s]*\)/g, ']'),
-    ...values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => v.valueText),
-  ].join('\n')
+  // Search text: the body and text-like property values, with bare mentions spelled out as the target's
+  // current title (readers search for the name they see), directive ids and file targets dropped.
+  const textValues = values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => v.valueText as string)
+  const raw = [slots.main ?? '', ...textValues].join('\n')
+  const mentioned = await pageTitles(db, [...raw.matchAll(/:page\{#([^}\s]+)\}/g)].map(m => m[1]))
+  const searchBody = raw
+    .replace(/:page\{#([^}\s]+)\}/g, (_, id: string) => mentioned[id]?.title ?? '')
+    .replace(/\{#[^}\s]*\}/g, '').replace(/\]\(file:[^)\s]*\)/g, ']')
 
   await db.batch([
     db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, visibility, coverFile: firstImageFile(slots.main ?? ''), icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
