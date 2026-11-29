@@ -17,7 +17,7 @@ export interface SiteSettings {
   /** Page shown at /s/<workspace>; defaults to the workspace root. Must be public to show. */
   home?: string
   index?: boolean
-  /** e.g. https://universe.epb.wiki/wiki/{slug} */
+  /** e.g. https://example.com/wiki/{slug} */
   canonical?: string
 }
 export const siteSettings = (props: Props): SiteSettings => (props['sys.site'] && typeof props['sys.site'] === 'object' ? props['sys.site'] as SiteSettings : {})

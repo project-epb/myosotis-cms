@@ -103,7 +103,7 @@ function Tokens() {
         可以把 token 限定在一个工作区。Token 只在创建时显示一次。
       </p>
       <div className="flex gap-2 mb-4">
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="用途，比如 epb-universe" className="h-8 flex-1 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="用途，比如 my-website" className="h-8 flex-1 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
         <select value={scope} onChange={e => setScope(e.target.value as Role)} className="h-8 rounded-md border border-line bg-surface px-2 text-sm outline-none" title={ROLE_HINT[scope]}>
           {ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
         </select>
@@ -242,7 +242,7 @@ function SiteRow({ root, tree }: { root: { id: string, title: string, visibility
           filter={n => publicIds.has(n.id)} onPick={id => { setPicking(false); void save({ ...site, home: id === root.id ? undefined : id }) }} />
       </div>
       <input defaultValue={site.canonical ?? ''} onBlur={e => { if (e.target.value !== (site.canonical ?? '')) void save({ ...site, canonical: e.target.value.trim() || undefined }) }}
-        placeholder="canonical 地址模板，可选，如 https://universe.epb.wiki/wiki/{slug}" className="w-full h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-mono outline-none focus:border-accent" />
+        placeholder="canonical 地址模板，可选，如 https://example.com/wiki/{slug}" className="w-full h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-mono outline-none focus:border-accent" />
       <div className="flex flex-wrap items-center gap-3 text-xs">
         {homeOk
           ? <a href={`/s/${encodeURIComponent(seg)}`} target="_blank" className="text-accent hover:underline">{location.origin}/s/{seg}</a>

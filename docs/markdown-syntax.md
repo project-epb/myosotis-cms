@@ -83,7 +83,7 @@ heading 取 1–4
 ```
 
 ```sili
-::bookmark{url="https://universe.epb.wiki" title="万界大百科" description="书签卡片"}
+::bookmark{url="https://example.com" title="示例网站" description="书签卡片"}
 ```
 
 ````sili
