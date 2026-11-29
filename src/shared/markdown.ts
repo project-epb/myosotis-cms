@@ -191,7 +191,10 @@ function directivesToHast(resolver: RenderResolver) {
         }
       } else if (node.type === 'leafDirective' && (node.name === 'video' || node.name === 'audio')) {
         const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
-        node.data = { hName: node.name, hProperties: { src: src.startsWith('file:') ? resolver.file(src.slice(5)) : src, controls: true, preload: 'metadata', ...(node.name === 'video' ? { playsInline: true } : {}) }, hChildren: [] }
+        const url = src.startsWith('file:') ? resolver.file(src.slice(5)) : src
+        // iOS Safari paints nothing until play with preload=metadata; a start fragment makes it draw that frame as the cover.
+        const media = node.name === 'video' && !url.includes('#') ? `${url}#t=0.001` : url
+        node.data = { hName: node.name, hProperties: { src: media, controls: true, preload: 'metadata', ...(node.name === 'video' ? { playsInline: true } : {}) }, hChildren: [] }
       } else if (node.type === 'leafDirective' && node.name === 'embed') {
         const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
         node.data = { hName: 'a', hProperties: { className: ['bookmark'], href: src }, hChildren: [{ type: 'element', tagName: 'span', properties: { className: ['bookmark-title'] }, children: [{ type: 'text', value: '嵌入内容（暂不支持预览）' }] }, { type: 'element', tagName: 'span', properties: { className: ['bookmark-host'] }, children: [{ type: 'text', value: src }] }] }
