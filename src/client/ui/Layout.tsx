@@ -11,10 +11,12 @@ import { ulid } from 'ulid'
 import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
 import { iconUrl, useInstance } from '../instance'
+import { TreeSkeleton, useLoading } from './skeletons'
 
 export function Layout() {
   const instance = useInstance()
   const loaded = useTreeLoaded()
+  const treeLoad = useLoading(!loaded)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar') === 'closed')
   const [search, setSearch] = useState(false)
   // Phones get an overlay drawer instead of the docked sidebar; it closes on every navigation.
@@ -46,7 +48,7 @@ export function Layout() {
 
   return (
     <div className="flex h-full">
-      {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25" onClick={() => setDrawer(false)} />}
+      {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25 motion-safe:animate-fade-in" onClick={() => setDrawer(false)} />}
       <aside className={cx('shrink-0 border-r border-line flex flex-col overflow-hidden',
         mobile
           ? cx('fixed inset-y-0 left-0 z-50 w-[82vw] max-w-80 bg-paper shadow-2xl transition-transform duration-200', !drawer && '-translate-x-full')
@@ -60,7 +62,7 @@ export function Layout() {
           <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>
         </div>
         <nav className="flex-1 overflow-y-auto scroll-thin px-2 pb-4">
-          {loaded ? <Tree /> : <div className="px-2 text-sm text-muted">加载中…</div>}
+          {loaded ? <div className={treeLoad.reveal}><Tree /></div> : treeLoad.skeleton && <TreeSkeleton />}
         </nav>
         <div className="border-t border-line p-2 flex items-center gap-1 shrink-0">
           <NewTopLevel />

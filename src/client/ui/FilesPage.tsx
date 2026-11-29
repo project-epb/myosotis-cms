@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { Copy, ExternalLink, FileText, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
 import { ApiError, api, uploadFile } from '../api'
 import { Button, Modal, Spinner, cx, formatTime } from './primitives'
+import { FileGridSkeleton, useLoading } from './skeletons'
 
 interface FileItem { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null, pages: number }
 interface FileList { files: FileItem[], matched: number, total: { n: number, bytes: number } }
@@ -23,6 +24,7 @@ export function FilesPage() {
   const [kind, setKind] = useState<Kind>('')
   const [sort, setSort] = useState('new')
   const [data, setData] = useState<FileList | null>(null)
+  const fileLoad = useLoading(!data)
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState<FileItem | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -65,8 +67,8 @@ export function FilesPage() {
         <input ref={input} type="file" multiple hidden onChange={e => { void upload([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
 
-      {!data && <div className="text-sm text-muted">加载中…</div>}
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
+      {fileLoad.skeleton && <FileGridSkeleton />}
+      <div className={cx('grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3', fileLoad.reveal)}>
         {data?.files.map(f => (
           <button key={f.id} onClick={() => setOpen(f)} className="text-left rounded-lg border border-line bg-surface overflow-hidden hover:border-line-strong hover:shadow-sm transition">
             <div className="aspect-square bg-sunken flex items-center justify-center overflow-hidden">

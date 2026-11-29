@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router'
 import { FileText, RotateCcw, Table2, Trash2 } from 'lucide-react'
 import { api } from '../api'
 import { refreshTree } from '../store'
+import { RowsSkeleton, useLoading } from './skeletons'
 import { Button, Modal, formatTime } from './primitives'
 
 interface TrashEntry { id: string, title: string, kind: 'page' | 'collection', deletedAt: number, count: number }
 
 export function TrashPage() {
   const [items, setItems] = useState<TrashEntry[] | null>(null)
+  const trashLoad = useLoading(!items)
   const [purging, setPurging] = useState<TrashEntry | null>(null)
   const [error, setError] = useState('')
   const navigate = useNavigate()
@@ -35,9 +37,9 @@ export function TrashPage() {
       <h1 className="font-serif text-2xl font-semibold tracking-wide mb-1">回收站</h1>
       <p className="text-[13px] text-muted mb-6">删除的页面会连同子页面一起放在这里。恢复后回到原来的位置；原来的上级页面也被删除了的话，恢复到顶层。</p>
       {error && <div className="mb-4 rounded bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>}
-      {!items && <div className="text-sm text-muted">加载中…</div>}
+      {trashLoad.skeleton && <RowsSkeleton />}
       {items && !items.length && <div className="text-sm text-muted">回收站是空的</div>}
-      <ul className="divide-y divide-line border-y border-line empty:border-0">
+      <ul className={`divide-y divide-line border-y border-line empty:border-0 ${trashLoad.reveal}`}>
         {items?.map(e => (
           <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
             {e.kind === 'collection' ? <Table2 size={15} className="text-muted shrink-0" /> : <FileText size={15} className="text-muted shrink-0" />}
