@@ -100,7 +100,7 @@ cms.get('/pages/:id', c => cmsCached(c, async () => {
 }))
 cms.get('/collections/:id', c => cmsCached(c, async () => {
   await cmsScope(c, c.req.param('id'))
-  return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin, c.var.floor))
+  return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin, c.var.floor, c.req.query('view') || undefined))
 }))
 cms.get('/spaces/:rootId/slugs/:slug', c => cmsCached(c, async () => {
   spaceScope(c, c.req.param('rootId'))

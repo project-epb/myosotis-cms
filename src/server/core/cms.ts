@@ -4,8 +4,9 @@ import * as t from '../db/schema'
 import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection, rootOf } from './pages'
 import { search } from './search'
 import { collectionRows, findViewCollection, type Row } from './collections'
+import { applyView } from '@/shared/view'
 import { extractRefs, parseMd, renderHtml } from '@/shared/markdown'
-import { SYS, TEXT_MENTION, VISIBILITY, atLeast, type Visibility, normalizeSlug, slugsOf, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+import { SYS, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, VISIBILITY, atLeast, type Visibility, normalizeSlug, slugsOf, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
 // The public read model. Only public pages leave through here, and internal properties never do.
 
@@ -37,8 +38,7 @@ function resolveValue(def: PropertyDef, v: unknown, titles: Titles, origin: stri
       const f = files.get(id)
       return f ? fileOut(f, origin) : null
     }).filter(Boolean)
-    // Mentions in text become the target's title; the CMS has no link syntax for plain strings.
-    case 'text': return typeof v === 'string' ? v.replace(TEXT_MENTION, (_, id) => publicRef(id, titles, floor)?.title ?? '') : v
+    // Text keeps its `:page{#id}` mention tokens; the payload's refs.pages says what each one is.
     default: return v
   }
 }
@@ -53,6 +53,20 @@ async function fileRows(db: DB, ids: string[]) {
 }
 
 /** Page ids whose titles a resolved prop value needs: relation targets and mentions inside text. */
+function mentionIds(props: Props, schema: CollectionSchema | null) {
+  return (schema?.properties ?? []).flatMap(p => p.type === 'text' && typeof props[p.id] === 'string' ? [...(props[p.id] as string).matchAll(TEXT_MENTION)].map(m => m[1]) : [])
+}
+
+/** refs.pages entries: what a mention may show. Pages the reader may not see carry no title, so nothing leaks. */
+function pageRefsOut(ids: string[], titles: Titles, origin: string, floor: Visibility) {
+  return Object.fromEntries([...new Set(ids)].map(pid => {
+    const p = titles[pid]
+    if (!p) return [pid, { missing: true }]
+    if (!atLeast(p.visibility, floor)) return [pid, { hidden: true }]
+    return [pid, { title: p.title, slug: p.slug, kind: p.kind, icon: iconOut(p.icon, origin) }]
+  }))
+}
+
 function relationIds(props: Props, schema: CollectionSchema | null) {
   return (schema?.properties ?? []).flatMap(p => {
     if (p.type === 'relation') return (props[p.id] as string[] | undefined) ?? []
@@ -136,13 +150,8 @@ export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageO
     page: pid => { const r = publicRef(pid, titles, floor); return r ? { title: r.title, href: `sili:page/${r.id}` } : titles[pid] ? 'hidden' : null },
     file: fid => `${origin}/files/${fid}`,
   }) : undefined
-  // Pages the body mentions. Ones the reader may not see are flagged without title, so nothing leaks.
-  const pageRefs = Object.fromEntries(refs.pages.map(pid => {
-    const p = titles[pid]
-    if (!p) return [pid, { missing: true }]
-    if (!atLeast(p.visibility, floor)) return [pid, { hidden: true }]
-    return [pid, { title: p.title, slug: p.slug, kind: p.kind, icon: iconOut(p.icon, origin) }]
-  }))
+  // Pages the body and text properties mention.
+  const pageRefs = pageRefsOut([...refs.pages, ...mentionIds(props, schema)], titles, origin, floor)
   const viewRefs: Record<string, unknown> = {}
   for (const m of body.matchAll(/::view\{#([^}\s]+)\}/g)) {
     const colId = await findViewCollection(db, m[1])
@@ -150,7 +159,7 @@ export async function cmsPage(db: DB, id: string, origin: string, opts: CmsPageO
     if (!col || !atLeast(col.page.visibility, floor)) { viewRefs[m[1]] = { hidden: true }; continue }
     const v = col.slots.views?.find(x => x.id === m[1])
     const colSchema = col.slots.schema ?? { properties: [] }
-    viewRefs[m[1]] = { collection: colId, name: v?.name, type: v?.type, columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
+    viewRefs[m[1]] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
   }
   const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
     .from(t.page).where(and(eq(t.page.parentId, id), isNull(t.page.deletedAt), inArray(t.page.visibility, visibleAt(floor)))).orderBy(t.page.sortKey)
@@ -188,20 +197,37 @@ export async function cmsSlug(db: DB, rootId: string, raw: string, floor: Visibi
   return { id: hit.pageId, slug: page.slug, redirect: hit.position > 0 }
 }
 
-export async function cmsCollection(db: DB, id: string, origin: string, floor: Visibility = 'public') {
+/** Gallery cover source as the CMS names it: the page cover, the body's first image, or a files property. */
+function viewCover(cover: string | undefined, schema: CollectionSchema) {
+  if (!cover) return null
+  if (cover === COVER_FROM_PAGE) return { from: 'page' as const }
+  if (cover === COVER_FROM_BODY) return { from: 'body' as const }
+  const p = schema.properties.find(x => x.id === cover)
+  return p && !p.internal ? { from: 'property' as const, property: p.name } : null
+}
+
+/** A collection's rows. With `viewId`, that view's filters and sorts apply and `view` describes it. */
+export async function cmsCollection(db: DB, id: string, origin: string, floor: Visibility = 'public', viewId?: string) {
   const loaded = await loadPage(db, id)
   if (loaded.page.kind !== 'collection' || !atLeast(loaded.page.visibility, floor) || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
   const schema = loaded.slots.schema ?? { properties: [] }
-  const rows: Row[] = await collectionRows(db, id, { floor })
-  const titles = await pageTitles(db, rows.flatMap(r => relationIds(r.props, schema)))
+  const view = viewId ? loaded.slots.views?.find(v => v.id === viewId) : undefined
+  if (viewId && !view) throw new HttpError(404, 'View not found')
+  const all: Row[] = await collectionRows(db, id, { floor })
+  const rows = view ? applyView(all, schema, view) : all
+  const titles = await pageTitles(db, rows.flatMap(r => [...relationIds(r.props, schema), ...mentionIds(r.props, schema)]))
   const files = await fileRows(db, rows.flatMap(r => fileIds(r.props, schema)))
   return {
     id, title: loaded.page.title, slug: loaded.page.slug, ...media(loaded.slots.props ?? {}, origin),
-    properties: schema.properties.filter(p => !p.internal).map(p => ({ name: p.name, type: p.type, ...(p.options ? { options: p.options.map(o => o.name) } : {}) })),
+    properties: schema.properties.filter(p => !p.internal).map(p => ({ name: p.name, type: p.type, ...(p.options ? { options: p.options.map(o => ({ name: o.name, color: o.color })) } : {}) })),
+    views: (loaded.slots.views ?? []).map(v => ({ id: v.id, name: v.name, type: v.type })),
+    ...(view ? { view: { id: view.id, name: view.name, type: view.type, cover: viewCover(view.cover, schema), columns: view.columns.map(cid => schema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) } } : {}),
     pages: rows.map(r => ({
       id: r.id, title: r.title, slug: r.slug, updatedAt: r.updatedAt, ...media(r.props, origin),
+      bodyImage: r.coverFile ? `${origin}/files/${r.coverFile}` : null,
       properties: resolveProps(r.props, schema, titles, origin, files, floor),
     })),
+    refs: { pages: pageRefsOut(rows.flatMap(r => mentionIds(r.props, schema)), titles, origin, floor) },
   }
 }
 
