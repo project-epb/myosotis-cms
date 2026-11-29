@@ -64,7 +64,7 @@ export function PagePicker({ open, onClose, onPick, placeholder, filter, fullTex
   }, [q, fullText, open])
 
   return (
-    <Modal open={open} onClose={onClose}>
+    <Modal open={open} onClose={onClose} top>
       <div className="p-2">
         <input
           ref={inputRef}

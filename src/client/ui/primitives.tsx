@@ -72,7 +72,7 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
   return phone ? createPortal(el, document.body) : el
 }
 
-export function Modal({ open, onClose, children, title, wide }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean }) {
+export function Modal({ open, onClose, children, title, wide, top }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean, top?: boolean }) {
   // Closes on the backdrop's own click, not a document pointerdown: closing on pointerdown unmounts the
   // modal before the click fires, and that click lands on whatever lies underneath (another file card).
   const downOnBackdrop = useRef(false)
@@ -89,16 +89,20 @@ export function Modal({ open, onClose, children, title, wide }: { open: boolean,
   // is positioned and clipped by that ancestor instead of the viewport.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/20 dark:bg-black/50 motion-safe:animate-fade-in overflow-y-auto overscroll-contain flex flex-col items-center px-4 pt-[12vh] pb-6 max-sm:px-2 max-sm:pt-2 max-sm:pb-3"
+      className="fixed inset-0 z-50 bg-black/20 dark:bg-black/50 motion-safe:animate-fade-in overflow-y-auto overscroll-contain flex flex-col items-center px-4 py-6 max-sm:px-2 max-sm:py-2"
       onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
       onClick={e => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false }}
     >
       {/* On phones the panel fills the screen and leaves little backdrop to tap; this sits above the panel, not
           over it, because untitled modals (the page picker) start with a full-width input. */}
+      {/* Centered with auto margins rather than justify-center, which would push a tall modal's top off-screen.
+          `top` keeps a modal whose height changes as you type (the page picker) from jumping around. */}
+      <div className={cx('w-full flex flex-col items-center pointer-events-none *:pointer-events-auto', top ? 'sm:mt-[12vh]' : 'my-auto')}>
       <button type="button" aria-label="关闭" onClick={onClose} className="sm:hidden self-end mb-2 size-9 shrink-0 rounded-full bg-surface shadow-md flex items-center justify-center text-ink-soft"><X size={18} /></button>
       <div className={cx('w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10 motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
         {title && <div className="px-5 pt-4 pb-2 text-[15px] font-medium">{title}</div>}
         {children}
+      </div>
       </div>
     </div>,
     document.body,
