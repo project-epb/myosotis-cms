@@ -31,7 +31,11 @@ export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOuts
   useEffect(() => {
     if (!active) return
     const handler = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onOutside()
+      const target = e.target as Element
+      // A portaled layer (a phone popover sheet) sits outside the DOM of whatever opened it; touching it is
+      // not an outside click for the editor or popover underneath.
+      if (target.closest?.('[data-layer]') && !ref.current?.contains(target)) return
+      if (ref.current && !ref.current.contains(target)) onOutside()
     }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onOutside() }
     document.addEventListener('pointerdown', handler)
@@ -54,14 +58,18 @@ export function useMediaQuery(query: string) {
 /** Anchored popover below its trigger; on phones it becomes a bottom sheet so it never runs off-screen. */
 export function Popover({ open, onClose, children, className, align = 'left' }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right' }) {
   const ref = useRef<HTMLDivElement>(null)
+  const phone = useMediaQuery('(max-width: 639.98px)')
   useClickOutside(ref, onClose, open)
   if (!open) return null
-  return (
-    <div ref={ref} className={cx('absolute top-full mt-1 z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1', align === 'right' ? 'right-0' : 'left-0', className,
-      'motion-safe:animate-drop-in max-sm:motion-safe:animate-sheet-in max-sm:fixed max-sm:inset-x-2 max-sm:top-auto max-sm:bottom-2 max-sm:w-auto max-sm:min-w-0 max-sm:max-h-[70dvh] max-sm:overflow-y-auto max-sm:rounded-xl max-sm:shadow-2xl max-sm:p-2')}>
+  const el = (
+    <div ref={ref} data-layer className={cx('absolute top-full mt-1 z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1', align === 'right' ? 'right-0' : 'left-0', className,
+      'motion-safe:animate-drop-in max-sm:motion-safe:animate-sheet-in max-sm:fixed max-sm:inset-x-2 max-sm:top-auto max-sm:bottom-2 max-sm:w-auto max-sm:min-w-0 max-sm:max-h-[70dvh] max-sm:overflow-y-auto max-sm:rounded-xl max-sm:shadow-2xl max-sm:p-2 max-sm:z-[60]')}>
       {children}
     </div>
   )
+  // The phone sheet is fixed to the viewport, so it is portaled: inside a backdrop-blur ancestor (the sticky
+  // page header) a fixed element is positioned and clipped by that ancestor. On desktop it stays anchored.
+  return phone ? createPortal(el, document.body) : el
 }
 
 export function Modal({ open, onClose, children, title, wide }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean }) {
