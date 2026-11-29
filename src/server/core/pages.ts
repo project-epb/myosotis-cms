@@ -336,7 +336,7 @@ export async function materialize(db: DB, pageId: string) {
   const mentioned = await pageTitles(db, [...raw.matchAll(/:page\{#([^}\s]+)\}/g)].map(m => m[1]))
   const searchBody = raw
     .replace(/:page\{#([^}\s]+)\}/g, (_, id: string) => mentioned[id]?.title ?? '')
-    .replace(/\{#[^}\s]*\}/g, '').replace(/\]\(file:[^)\s]*\)/g, ']')
+    .replace(/\{#[^}\s]*\}/g, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\(file:[^)\s]*\)/g, '$1')
 
   await db.batch([
     db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, visibility, coverFile: firstImageFile(slots.main ?? ''), icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),

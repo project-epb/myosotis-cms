@@ -120,7 +120,9 @@ cms.get('/spaces/:rootId/search', c => cmsCached(c, async () => {
   spaceScope(c, c.req.param('rootId'))
   const q = (c.req.query('q') ?? '').trim()
   if (!q) throw new HttpError(400, 'Missing q')
-  return c.json(await cmsSearch(c.var.db, c.req.param('rootId'), q, c.var.floor))
+  const limit = Math.min(Math.max(Number(c.req.query('limit')) || 20, 1), 50)
+  const offset = Math.max(Number(c.req.query('offset')) || 0, 0)
+  return c.json(await cmsSearch(c.var.db, c.req.param('rootId'), q, c.var.floor, limit, offset))
 }))
 cms.get('/spaces/:rootId/pages', c => cmsCached(c, async () => {
   spaceScope(c, c.req.param('rootId'))
@@ -218,7 +220,7 @@ api.post('/pages/:id/move', async c => {
 
 api.delete('/pages/:id', async c => c.json({ deleted: await deletePage(c.var.db, c.req.param('id')) }))
 
-api.get('/search', async c => c.json(await search(c.var.db, c.req.query('q') ?? '')))
+api.get('/search', async c => c.json((await search(c.var.db, c.req.query('q') ?? '')).hits))
 
 api.get('/pages/:id/shares', async c => c.json(await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, c.req.param('id'))).orderBy(desc(t.shareLink.createdAt))))
 api.post('/pages/:id/shares', async c => {

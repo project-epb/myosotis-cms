@@ -5,13 +5,14 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DB } from './db'
 import * as t from './db/schema'
-import { HttpError, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, rootOf, savePage } from './core/pages'
+import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, rootOf, savePage } from './core/pages'
 import { ulid } from 'ulid'
 import { collectionRows } from './core/collections'
 import { search } from './core/search'
-import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, VISIBILITY, atLeast, readFloor, ownVisibility, slugsOf, type Role, type Visibility, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, VISIBILITY, atLeast, readFloor, ownVisibility, slugsOf, type Role, type Visibility, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles } from './core/files'
+import { extractRefs } from '@/shared/markdown'
 import { fileBySha, importUrl, signUpload } from './core/ingest'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
@@ -101,6 +102,39 @@ function assertFiles(ctx: Ctx, write: boolean) {
 }
 function assertAdmin(ctx: Ctx, what: string) {
   if (ctx.principal.role !== 'admin') throw new Forbidden(`${what} needs an admin token.`)
+}
+
+// ---- references: what :page{#id} tokens point at, and what points here ----
+// Bodies and text properties keep their :page{#id} tokens verbatim (rewriting them to titles would freeze the
+// title as custom link text once written back); these maps say what each id is. Unreadable pages show as null.
+
+const textMentions = (schema: CollectionSchema | null, props: Props) =>
+  (schema?.properties ?? []).flatMap(d => d.type === 'text' && typeof props[d.id] === 'string' ? [...(props[d.id] as string).matchAll(TEXT_MENTION)].map(m => m[1]) : [])
+
+async function mentionTitles(ctx: Ctx, ids: string[]): Promise<Record<string, string | null>> {
+  const uniq = [...new Set(ids)]
+  const titles = await pageTitles(ctx.db, uniq)
+  const out: Record<string, string | null> = {}
+  for (const id of uniq) {
+    const p = titles[id]
+    out[id] = p && atLeast(p.visibility, minRead(ctx.principal.role)) && await inScope(ctx, id) ? p.title : null
+  }
+  return out
+}
+
+async function inbound(ctx: Ctx, pageId: string) {
+  const back = await backlinks(ctx.db, pageId)
+  const readable = async (list: { id: string, title: string }[]) => {
+    const out = []
+    for (const p of list) if (await canRead(ctx, p.id)) out.push({ id: p.id, title: p.title })
+    return out
+  }
+  const referenced_by = []
+  for (const r of back.relations) {
+    const pages = await readable(r.pages)
+    if (pages.length) referenced_by.push({ collection: { id: r.collectionId, title: r.collectionTitle }, property: r.propertyName, pages })
+  }
+  return { backlinks: await readable(back.links), referenced_by }
 }
 
 // ---- property values: readable out, validated in ----
@@ -224,13 +258,13 @@ function buildOps(ctx: Ctx): Op[] {
   const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb']) => { ops.push({ name, config, cb }) } }
 
   server.registerTool('search', {
-    description: 'Full-text search over page titles, bodies and text properties. Returns ids, titles, paths and a snippet.',
-    inputSchema: { query: z.string().min(1) },
+    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths and a snippet. Page with limit/offset.',
+    inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional() },
     annotations: { readOnlyHint: true },
-  }, ({ query }) => run(async () => {
-    const hits = []
-    for (const h of await search(db, query, 40)) if (await canRead(ctx, h.id)) hits.push(h)
-    return Promise.all(hits.slice(0, 20).map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, h.id), snippet: h.snippet })))
+  }, ({ query, limit, offset }) => run(async () => {
+    const floor = minRead(ctx.principal.role)
+    const r = await search(db, query, { visibilities: VISIBILITY.filter(v => atLeast(v, floor)), rootId: ctx.principal.rootId, limit: limit ?? 20, offset: offset ?? 0 })
+    return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, h.id), snippet: h.snippet }))) }
   }))
 
   server.registerTool('read_syntax', {
@@ -311,6 +345,8 @@ function buildOps(ctx: Ctx): Op[] {
       properties: await propsOut(db, schema, p.slots.props ?? {}, ctx.origin),
       ...(p.page.kind === 'collection' ? { property_definitions: (p.slots.schema?.properties ?? []).map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })) } : {}),
       markdown: p.slots.main ?? '',
+      mentions: await mentionTitles(ctx, [...extractRefs(p.slots.main ?? '').pages, ...textMentions(schema, p.slots.props ?? {})]),
+      ...await inbound(ctx, page_id),
       base: p.shas,
     }
   }))
@@ -400,7 +436,12 @@ function buildOps(ctx: Ctx): Op[] {
     const out = await Promise.all(rows.map(async r => ({ id: r.id, title: r.title, properties: await propsOut(db, schema, r.props, ctx.origin) as Record<string, unknown> })))
     const matches = (v: unknown, want: unknown): boolean => Array.isArray(v) ? v.some(x => matches(x, want)) : (v && typeof v === 'object' && 'title' in v) ? (v as { title: unknown }).title === want : v === want
     const filtered = out.filter(r => Object.entries(where ?? {}).every(([k, want]) => k === 'title' ? r.title === want : matches(r.properties[k], want)))
-    return { properties: schema.properties.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total: filtered.length, rows: filtered.slice(0, limit ?? 100) }
+    const page = filtered.slice(0, limit ?? 100)
+    const byId = new Map(rows.map(r => [r.id, r]))
+    return {
+      properties: schema.properties.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total: filtered.length, rows: page,
+      mentions: await mentionTitles(ctx, page.flatMap(r => textMentions(schema, byId.get(r.id)?.props ?? {}))),
+    }
   }))
 
   server.registerTool('add_property', {

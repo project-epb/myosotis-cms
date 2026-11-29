@@ -235,15 +235,9 @@ export async function cmsCollection(db: DB, id: string, origin: string, floor: V
 export const CMS_SYS = SYS
 
 /** Full-text search inside one workspace, limited to what the reader may see. */
-export async function cmsSearch(db: DB, rootId: string, q: string, floor: Visibility = 'public') {
-  const hits = []
-  for (const h of await search(db, q, 60)) {
-    if (hits.length >= 20) break
-    const [p] = await db.select({ visibility: t.page.visibility, slug: t.page.slug }).from(t.page).where(eq(t.page.id, h.id))
-    if (!p || !atLeast(p.visibility, floor) || await rootOf(db, h.id) !== rootId) continue
-    hits.push({ id: h.id, title: h.title, slug: p.slug, kind: h.kind, snippet: h.snippet })
-  }
-  return { hits }
+export async function cmsSearch(db: DB, rootId: string, q: string, floor: Visibility = 'public', limit = 20, offset = 0) {
+  const r = await search(db, q, { visibilities: visibleAt(floor), rootId, limit, offset })
+  return { total: r.total, hits: r.hits.map(h => ({ id: h.id, title: h.title, slug: h.slug, kind: h.kind, snippet: h.snippet })) }
 }
 
 /** Every page of a workspace the reader may see: for sitemaps, indexes, random picks. */

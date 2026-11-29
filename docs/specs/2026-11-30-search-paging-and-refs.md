@@ -14,7 +14,7 @@ MCP 和 CMS 的搜索都固定截断在 20 条，没有总数，调用方不知�
 1. 搜索的可见性和工作区范围在 SQL 里过滤（可见性列表 + 递归 CTE 限定子树），返回 `{ total, hits }`，按 `limit`、`offset` 分页。
    理由：先取再逐条判断权限，算不出准确的总数，逐条查父链也慢。
 2. MCP `search` 增加 `limit`（默认 20，最大 50）和 `offset`，返回 `total`。CMS `/spaces/:rootId/search` 增加同名查询参数，返回体增加 `total`。后台搜索的行为不变。
-3. 建索引时，`![说明](file:…)` 和 `[文字](file:…)` 只保留文字。已有页面用 rematerialize 重建一遍。
+3. 建索引时，图片（`![说明](…)`，上传的和外链的都算）和文件链接（`[文字](file:…)`）只保留文字。已有页面用 rematerialize 重建一遍。
 4. MCP `read_page` 增加：
    - `mentions`：正文和文本属性里每个被提及的页面 id → 标题。不可见或已删除的为 `null`。
    - `backlinks`：链接到本页的页面 `{id, title}`。
