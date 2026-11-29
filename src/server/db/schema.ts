@@ -72,6 +72,12 @@ export const pageSlug = sqliteTable('page_slug', {
 }, t => [primaryKey({ columns: [t.rootId, t.slug] }), index('page_slug_page_idx').on(t.pageId)])
 
 /** Small key/value counters. `epoch` goes up on every content change; read caches key on it. */
+/** Instance settings the owner edits in the settings page: key → JSON value. */
+export const setting = sqliteTable('setting', {
+  key: text().primaryKey(),
+  value: text().notNull(),
+})
+
 export const meta = sqliteTable('meta', {
   key: text().primaryKey(),
   value: integer().notNull(),

@@ -10,6 +10,9 @@ import { HistoryPage } from './ui/HistoryPage'
 import { SettingsPage } from './ui/SettingsPage'
 import { TrashPage } from './ui/TrashPage'
 import { FilesPage } from './ui/FilesPage'
+import { loadInstance } from './instance'
+
+void loadInstance()
 
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },

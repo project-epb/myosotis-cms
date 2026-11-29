@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Copy, KeyRound, Trash2, LogOut, Globe, Search } from 'lucide-react'
-import { api } from '../api'
+import { api, uploadFile } from '../api'
+import { DEFAULT_ICON, iconUrl, saveInstance, useInstance } from '../instance'
 import { Button, Spinner, cx, formatTime } from './primitives'
 import { ROLES, ROLE_HINT, ROLE_LABEL, aliasProblem, type Role } from '@/shared/model'
 import { useTree } from '../store'
@@ -13,6 +14,7 @@ export function SettingsPage() {
   return (
     <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-8 sm:pt-16 pb-24 space-y-14">
       <h1 className="font-serif text-2xl font-semibold tracking-wide">设置</h1>
+      <Instance />
       <Tokens />
       <PublicSites />
       <section>
@@ -22,7 +24,60 @@ export function SettingsPage() {
       <section>
         <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
       </section>
+      <PoweredBy />
     </div>
+  )
+}
+
+/** Name and icon shown in the sidebar, the login page and the browser tab. */
+function Instance() {
+  const instance = useInstance()
+  const [name, setName] = useState(instance.name)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => setName(instance.name), [instance.name])
+  const save = async (patch: { name?: string | null, icon?: string | null }) => {
+    setError('')
+    try { await saveInstance(patch) } catch (e) { setError(e instanceof Error ? e.message : '保存失败') }
+  }
+  const upload = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    try { await save({ icon: `file:${(await uploadFile(file)).id}` }) } finally { setBusy(false) }
+  }
+  return (
+    <section>
+      <h2 className="text-[15px] font-medium mb-1">站点</h2>
+      <p className="text-[13px] text-muted mb-3">名称和图标显示在侧栏、登录页和浏览器标签上。</p>
+      <div className="flex items-center gap-3">
+        <button onClick={() => input.current?.click()} title="更换图标" className="size-12 shrink-0 rounded-lg border border-line bg-surface flex items-center justify-center hover:border-line-strong">
+          {busy ? <Spinner /> : <img src={iconUrl(instance.icon)} alt="" className="size-9 rounded object-contain" />}
+        </button>
+        <input ref={input} type="file" accept="image/*" hidden onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />
+        <input value={name} onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() !== instance.name) void save({ name }) }}
+          onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+          placeholder="SILI cms" className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+        {instance.icon && <Button size="sm" variant="ghost" onClick={() => void save({ icon: null })}>恢复默认图标</Button>}
+      </div>
+      {error && <div className="text-xs text-danger mt-2">{error}</div>}
+    </section>
+  )
+}
+
+// Keeping this section is a licence term (ATTRIBUTION.md); removing it requires a commercial licence.
+function PoweredBy() {
+  return (
+    <footer className="pt-6 border-t border-line text-[13px] text-muted space-y-1.5">
+      <div className="flex items-center gap-2 text-ink">
+        <img src={DEFAULT_ICON} alt="" className="size-5 rounded" />
+        <span className="font-medium">Powered by SILI cms</span>
+      </div>
+      <p>借鉴 Notion 与 MediaWiki 的自托管知识库与无头 CMS：用 markdown 写作，页面可以层层嵌套、组成数据库，再通过 API 和 MCP 交给网站与 AI 使用。</p>
+      <p>
+        开源于 <a href="https://github.com/project-epb/sili-cms" target="_blank" rel="noopener" className="text-accent hover:underline">GitHub</a>，AGPL-3.0 许可。最初为小说设定集而写，由 Project:EPB 维护。
+      </p>
+    </footer>
   )
 }
 

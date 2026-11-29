@@ -10,8 +10,10 @@ import { PageIcon } from './doc/PageMedia'
 import { ulid } from 'ulid'
 import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
+import { iconUrl, useInstance } from '../instance'
 
 export function Layout() {
+  const instance = useInstance()
   const loaded = useTreeLoaded()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar') === 'closed')
   const [search, setSearch] = useState(false)
@@ -50,7 +52,10 @@ export function Layout() {
           ? cx('fixed inset-y-0 left-0 z-50 w-[82vw] max-w-80 bg-paper shadow-2xl transition-transform duration-200', !drawer && '-translate-x-full')
           : cx('bg-sunken/60 transition-[width] duration-200', collapsed ? 'w-0 border-r-0' : 'w-64'))}>
         <div className="h-12 flex items-center gap-1 px-3 shrink-0">
-          <NavLink to="/" className="font-serif text-[15px] font-semibold tracking-wide text-ink mr-auto pl-1">sili</NavLink>
+          <NavLink to="/" className="inline-flex items-center gap-1.5 min-w-0 font-serif text-[15px] font-semibold tracking-wide text-ink mr-auto pl-1">
+            <img src={iconUrl(instance.icon)} alt="" className="size-5 rounded object-contain shrink-0" />
+            <span className="truncate">{instance.name}</span>
+          </NavLink>
           <IconButton title="搜索 (⌘K)" onClick={() => setSearch(true)}><Search size={15} /></IconButton>
           <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>
         </div>
