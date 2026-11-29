@@ -71,11 +71,12 @@ function PoweredBy() {
     <footer className="pt-6 border-t border-line text-[13px] text-muted space-y-1.5">
       <div className="flex items-center gap-2 text-ink">
         <img src={DEFAULT_ICON} alt="" className="size-5 rounded" />
-        <span className="font-medium">Powered by SILI cms</span>
+        <a href="https://github.com/project-epb/sili-cms" target="_blank" rel="noopener" className="font-medium hover:underline">Powered by SILI cms</a>
+        <span className="text-muted">· © dragon-fish 及 SILI cms 贡献者</span>
       </div>
       <p>借鉴 Notion 与 MediaWiki 的自托管知识库与无头 CMS：用 markdown 写作，页面可以层层嵌套、组成数据库，再通过 API 和 MCP 交给网站与 AI 使用。</p>
       <p>
-        开源于 <a href="https://github.com/project-epb/sili-cms" target="_blank" rel="noopener" className="text-accent hover:underline">GitHub</a>，AGPL-3.0 许可。最初为小说设定集而写，由 Project:EPB 维护。
+        开源于 <a href="https://github.com/project-epb/sili-cms" target="_blank" rel="noopener" className="text-accent hover:underline">GitHub</a>，AGPL-3.0 许可，欢迎 star、反馈与 PR。最初为一部小说的设定集而写。
       </p>
     </footer>
   )
