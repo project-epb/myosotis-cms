@@ -1,0 +1,71 @@
+# API
+
+Three ways in, one permission model.
+
+| Interface | For | Path |
+| --- | --- | --- |
+| CMS (read only) | Websites rendering your content | `GET /api/cms/*` |
+| HTTP operations | Scripts, `curl` | `POST /api/v1/<operation>` |
+| MCP | Claude Code and other agents | `/mcp` |
+
+## Tokens and visibility
+
+Create tokens in **Settings**. Each token has a role and may be bound to one
+workspace (a top-level page):
+
+| Role | Reads | Writes |
+| --- | --- | --- |
+| `public_reader` | public pages | — |
+| `reader` | workspace and public pages | — |
+| `editor` | workspace and public pages | pages set to workspace-editable |
+| `admin` | everything, private pages included | everything, structure included |
+
+A token acts on behalf of the account that created it and never exceeds it. Every
+page has a visibility — private, workspace, workspace-editable or public —
+inherited from its parent unless set. Send the token as
+`Authorization: Bearer <token>`.
+
+## CMS
+
+Without a token, the CMS serves public pages only and allows 60 requests a minute
+per IP. With a token, it serves what the token's role may read, without a limit.
+
+| Endpoint | Returns |
+| --- | --- |
+| `pages/:id` | A page: title, slugs, icon, cover, description, properties, `ancestors` (for breadcrumbs), children, backlinks, the markdown body and `refs` |
+| `collections/:id?view=<view id>` | A collection's properties and rows; with `view`, that view's filters, sorts and columns |
+| `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
+| `spaces/:workspace/search?q=` | Search inside one workspace |
+| `spaces/:workspace/pages` | Every readable page in a workspace |
+| `/files/:id` | A file |
+
+The body comes as markdown. `refs` describes everything it points at: mentioned
+pages (with title, slug and icon, or flagged hidden when the reader may not see
+them), files (with URL, type, size and image dimensions) and embedded views.
+Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
+syntax tree.
+
+Responses carry an `ETag`. Revalidate with `If-None-Match` and an unchanged
+answer costs a `304`.
+
+## HTTP operations and MCP
+
+`GET /api/v1` lists every operation with its JSON Schema, and
+`/api/v1/openapi.json` is the OpenAPI document. MCP exposes the same operations as
+tools: `search`, `list_children`, `read_page`, `create_page`, `update_page`,
+`query_collection`, `add_property`, `move_page` and `trash_page`.
+
+```sh
+curl -X POST https://your-instance/api/v1/search \
+  -H "Authorization: Bearer <token>" -d '{"query":"…"}'
+
+claude mcp add --transport http sili https://your-instance/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+`update_page` edits by exact find-and-replace, so an agent does not have to
+rewrite a whole page to change a line. Changes made through a token appear in the
+page history as "AI · token name", and editors with the page open see them
+straight away. The markdown dialect is described in
+[markdown-syntax.md](markdown-syntax.md), which agents can read as the MCP
+resource `sili://docs/syntax`.

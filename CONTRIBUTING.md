@@ -40,8 +40,8 @@ change gets reimplemented instead.
 bun run typecheck
 ```
 
-Run the tests that touch what you changed (`bunx vitest run <file>`). Schema
-changes go through Drizzle: edit `src/server/db/schema.ts`, run
+There is no test suite yet: describe in the pull request how you tried the change.
+Schema changes go through Drizzle: edit `src/server/db/schema.ts`, run
 `bun run db:generate`, and commit the generated migration with the code. Never
 edit a migration that has already been released.
 

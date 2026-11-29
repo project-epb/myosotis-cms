@@ -1,6 +1,6 @@
 // Usage: ADMIN_PASSWORD=… bunx tsx scripts/reset-admin.ts <email> <name> [--remote]
-// Sign-up is closed in the app. This takes over the first user ever created (the admin): its email,
-// name and password are overwritten, every other login method and session for it is dropped.
+// Account recovery. Sign-up only creates the first account (see core/instance.ts); this takes over that
+// account: its email, name and password are overwritten, every other login method and session is dropped.
 // With no user yet, it creates one. Also the way back in after a forgotten password.
 import { execFileSync } from 'node:child_process'
 import { hashPassword } from 'better-auth/crypto'
@@ -14,7 +14,7 @@ if (!email || !name || !password || password.length < 8) {
 }
 const target = flag === '--remote' ? '--remote' : '--local'
 const d1 = (sql: string) => {
-  const out = execFileSync('wrangler', ['d1', 'execute', 'sili-cms-db', target, '--json', '--command', sql], { encoding: 'utf8' })
+  const out = execFileSync('wrangler', ['d1', 'execute', 'DB', target, '--json', '--command', sql], { encoding: 'utf8' })
   return JSON.parse(out) as { results: Record<string, unknown>[] }[]
 }
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`
