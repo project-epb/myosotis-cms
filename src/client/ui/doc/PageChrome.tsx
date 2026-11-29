@@ -82,6 +82,15 @@ function SaveIndicator({ draft }: { draft: Draft }) {
 }
 
 export function ConflictBanner({ draft }: { draft: Draft }) {
+  if (!draft.conflict && draft.remote) {
+    const who = draft.remote.startsWith('agent:') ? `AI · ${draft.remote.slice(6)}` : '另一个窗口'
+    return (
+      <div className="mx-auto max-w-3xl mt-4 rounded-lg border border-accent/40 bg-accent-soft px-4 py-2.5 text-sm flex flex-wrap items-center gap-3">
+        <span className="flex-1">这页刚被 {who} 修改了。你有未保存的内容，保存时会提示合并。</span>
+        <Button size="sm" variant="outline" onClick={() => void draft.discardAndReload()}>放弃我的修改并加载最新</Button>
+      </div>
+    )
+  }
   if (!draft.conflict) return null
   return (
     <div className="mx-auto max-w-3xl mt-4 rounded-lg border border-danger/40 bg-danger/5 px-4 py-3 text-sm">

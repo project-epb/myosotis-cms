@@ -3,6 +3,7 @@ import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import { keyBetween } from '@/shared/order'
 import { bumpEpoch } from '../cache'
+import { notifyChange } from '../live/notify'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
@@ -168,6 +169,7 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   await materialize(db, id)
   if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id)
   if (input.seal) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, revId))
+  notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source })
   return { revId, shas, merged: !!canMerge }
 }
 
@@ -422,6 +424,7 @@ export async function deletePage(db: DB, id: string) {
   // Trashed pages give their addresses back; restoring re-claims whichever are still free.
   for (const c of chunk([...doomed], 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
   await bumpEpoch(db)
+  notifyChange({ type: 'tree', pageId: id })
   return [...doomed]
 }
 
@@ -457,6 +460,7 @@ export async function movePage(db: DB, id: string, to: { parentId: string | null
   const set = { parentId: to.parentId, sortKey: keyBetween(prev, next, ulid()) }
   // Sibling order shows on the public site, so even a pure reorder is a content change.
   await bumpEpoch(db)
+  notifyChange({ type: 'tree', pageId: id, parentId: to.parentId })
   const rootBefore = await rootOf(db, id)
   await db.update(t.page).set(set).where(eq(t.page.id, id))
   if (self.parentId !== to.parentId) {

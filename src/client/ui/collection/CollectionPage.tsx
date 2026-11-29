@@ -15,6 +15,7 @@ import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
 import { ViewToolbar } from './ViewToolbar'
 import { SchemaEditor } from './SchemaEditor'
+import { onLive } from '../../live'
 
 export function CollectionPage({ draft }: { draft: Draft }) {
   const colId = draft.data!.page.id
@@ -32,6 +33,15 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     setRows(data.rows)
   }, [colId])
   useEffect(() => { void loadRows() }, [loadRows])
+  // Rows change when a member is edited, added, moved or removed anywhere (other tabs, agents).
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    return onLive(m => {
+      if (m.type !== 'reconnect' && m.parentId !== colId && m.pageId !== colId && m.type !== 'tree') return
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => void loadRows(), 300)
+    })
+  }, [colId, loadRows])
   useEffect(() => { if (view) localStorage.setItem(`view:${colId}`, view.id) }, [colId, view])
 
   // Filters and sorts are evaluated locally so unsaved view edits preview instantly.

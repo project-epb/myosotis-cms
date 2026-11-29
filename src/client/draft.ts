@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type PageData, type SaveResult, type SlotShas } from './api'
 import type { SlotRole, SlotsPayload } from '@/shared/model'
 import { pendingCreate } from './store'
+import { onLive } from './live'
 
 // Autosave with a local safety net: unsent edits sit in IndexedDB until the server accepts them,
 // so a dropped connection or a closed tab loses nothing. Every save names the content it was based
@@ -82,6 +83,14 @@ export function usePageDraft(pageId: string) {
     try {
       const res = await api<SaveResult>(`/api/pages/${pageId}`, { method: 'PUT', body: { base: sentBase, slots } })
       base.current = { ...base.current, ...res.shas }
+      knownRev.current = res.revId
+      const held = heldRemote.current
+      heldRemote.current = null
+      const heldIsOurs = held?.shas && Object.entries(held.shas).every(([role, sha]) => base.current[role as SlotRole] === sha)
+      if (held && !heldIsOurs) remoteRef.current = held.source ?? 'web'
+      // Someone else changed other parts meanwhile and our save went through: fetch theirs too.
+      if (remoteRef.current && !dirty.current.size && version.current === sentVersion) { remoteRef.current = null; setRemote(null); setTimeout(() => void load(), 0) }
+      else if (remoteRef.current) setRemote(remoteRef.current)
       // Edits typed while the request was in flight stay dirty and go out next round.
       if (version.current === sentVersion) dirty.current.clear()
       await persistPending()
@@ -138,16 +147,35 @@ export function usePageDraft(pageId: string) {
     // Data and draft land in the same render: consumers must never see a page with an empty draft.
     setDraft(next)
     setData(server)
+    knownRev.current = server.revId
     setStatus(dirty.current.size ? 'dirty' : 'saved')
     if (dirty.current.size) void save()
   }, [pageId, save])
 
   useEffect(() => { void load() }, [load])
 
+  // Someone else changed this page (an agent, another tab): reload quietly when nothing is pending here,
+  // otherwise flag it; the next save then goes through the usual conflict flow.
+  const [remote, setRemote] = useState<string | null>(null)
+  useEffect(() => onLive(m => {
+    // Already what we have: every slot hash matches our base (our own save, or a no-op).
+    const ours = m.type === 'page' && m.pageId === pageId && !!m.shas && Object.entries(m.shas).every(([role, sha]) => base.current[role as SlotRole] === sha)
+    const relevant = (m.type === 'page' && m.pageId === pageId) || m.type === 'reconnect'
+    if (!relevant || ours) return
+    // Our own save can announce itself before its response arrives: decide once the response is in.
+    if (inFlight.current && m.type === 'page') { heldRemote.current = m; return }
+    remoteRef.current = m.type === 'page' ? (m.source ?? 'web') : remoteRef.current
+    if (!dirty.current.size) { remoteRef.current = null; void load(); setRemote(null) }
+    else if (m.type === 'page') setRemote(m.source ?? 'web')
+  }), [pageId, load])
+
   // Leaving the page (another page, or the tab closing) seals the revision, so the next visit's edits
   // become a revision of their own and stay separately revertible. keepalive lets the request outlive the
   // tab; bodies over its 64 KB cap go as a normal request, and IndexedDB still holds them if that fails.
   const edited = useRef(false)
+  const knownRev = useRef<string | null>(null)
+  const heldRemote = useRef<{ shas?: Record<string, string>, source?: string } | null>(null)
+  const remoteRef = useRef<string | null>(null)
   const leave = useCallback(() => {
     if (!edited.current) return
     edited.current = false
@@ -213,5 +241,7 @@ export function usePageDraft(pageId: string) {
     await save()
   }, [conflict, load, pageId, save])
 
-  return { data, draft, status, error, conflict, notFound, update, save, reload: load, resolveConflict }
+  return { data, draft, status, error, conflict, notFound, update, save, reload: load, resolveConflict, remote,
+    /** Drop unsaved local edits (memory and IndexedDB) and load the server's version. */
+    discardAndReload: async () => { dirty.current.clear(); await idbDelete(pageId); setRemote(null); await load() } }
 }

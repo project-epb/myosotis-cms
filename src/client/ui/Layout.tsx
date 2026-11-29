@@ -9,6 +9,7 @@ import { PagePicker } from './PagePicker'
 import { PageIcon } from './doc/PageMedia'
 import { ulid } from 'ulid'
 import { keyBetween } from '@/shared/order'
+import { onLive, startLive } from '../live'
 
 export function Layout() {
   const loaded = useTreeLoaded()
@@ -25,6 +26,12 @@ export function Layout() {
   const show = () => mobile ? setDrawer(true) : setCollapsed(false)
 
   useEffect(() => { refreshTree().catch(() => {}) }, [])
+  // Live updates: any change anywhere (another tab, an agent) refreshes the tree, debounced.
+  useEffect(() => {
+    startLive()
+    let timer: ReturnType<typeof setTimeout> | null = null
+    return onLive(() => { if (timer) clearTimeout(timer); timer = setTimeout(() => void refreshTree().catch(() => {}), 300) })
+  }, [])
   useEffect(() => { localStorage.setItem('sidebar', collapsed ? 'closed' : 'open') }, [collapsed])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

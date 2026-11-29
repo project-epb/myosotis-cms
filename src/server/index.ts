@@ -18,6 +18,7 @@ import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { getAlias, releaseAlias, renderSharedPage, renderSitePage, renderSitemap, setAlias } from './site'
 import { bumpEpoch, cached } from './cache'
+import { withLive } from './live/notify'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
 interface Env {
@@ -25,6 +26,7 @@ interface Env {
   FILES: R2Bucket
   ASSETS: Fetcher
   ANON_CMS_LIMIT: RateLimit
+  LIVE: DurableObjectNamespace
   BETTER_AUTH_SECRET: string
   DEV_IMPORT: string
 }
@@ -40,7 +42,11 @@ app.onError((err, c) => {
   return c.json({ error: '服务器内部错误' }, 500)
 })
 
-app.use('*', async (c, next) => { c.set('db', getDb(c.env.DB)); await next() })
+app.use('*', async (c, next) => {
+  c.set('db', getDb(c.env.DB))
+  // Changes made while handling this request notify the live hub (see live/notify.ts).
+  await withLive({ hub: c.env.LIVE, waitUntil: p => c.executionCtx.waitUntil(p) }, () => next())
+})
 
 app.on(['GET', 'POST'], '/api/auth/*', c => createAuth(c.var.db, c.env.BETTER_AUTH_SECRET).handler(c.req.raw))
 
@@ -209,6 +215,12 @@ api.get('/workspaces/:id/alias', async c => c.json(await getAlias(c.var.db, c.re
 api.put('/workspaces/:id/alias', async c => c.json(await setAlias(c.var.db, c.req.param('id'), (await c.req.json<{ alias: string }>()).alias ?? '')))
 api.delete('/workspaces/:id/alias', async c => c.json(await releaseAlias(c.var.db, c.req.param('id'))))
 
+// Live updates: the admin UI keeps a WebSocket to the hub and refetches on change messages.
+api.get('/live', async c => {
+  if (c.req.header('upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
+  return await c.env.LIVE.get(c.env.LIVE.idFromName('hub')).fetch(c.req.raw) as unknown as Response
+})
+
 api.get('/trash', async c => c.json(await listTrash(c.var.db)))
 api.post('/trash/:id/restore', async c => c.json(await restorePage(c.var.db, c.req.param('id'), c.var.userId)))
 api.delete('/trash/:id', async c => c.json(await purgePage(c.var.db, c.req.param('id'))))
@@ -304,3 +316,5 @@ export default {
     await sweep(getDb(env.DB))
   },
 } satisfies ExportedHandler<Env>
+
+export { LiveHub } from './live/hub'

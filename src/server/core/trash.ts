@@ -3,6 +3,7 @@ import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, materialize, reconcileSlugs } from './pages'
 import { bumpEpoch } from '../cache'
+import { notifyChange } from '../live/notify'
 
 // deletePage stamps a whole subtree with one deleted_at, so "deleted together" = same stamp under the root.
 // A trash entry is a deleted page whose parent is alive, gone, or was deleted at another time.
@@ -57,6 +58,7 @@ export async function restorePage(db: DB, id: string, userId: string) {
   await reconcileSlugs(db, ids, userId, '从回收站恢复')
   // The restored page may sit under a new parent (or at the top), which changes what it inherits.
   await materialize(db, id)
+  notifyChange({ type: 'tree', pageId: id })
   return { restored: ids, parentId }
 }
 
@@ -79,5 +81,6 @@ export async function purgePage(db: DB, id: string) {
     await db.run(sql`delete from page_fts where page_id in (${sql.join(c.map(i => sql`${i}`), sql`, `)})`)
   }
   await bumpEpoch(db)
+  notifyChange({ type: 'tree', pageId: id })
   return { purged: ids }
 }
