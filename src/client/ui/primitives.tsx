@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { X } from 'lucide-react'
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ')
@@ -63,12 +64,28 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
 }
 
 export function Modal({ open, onClose, children, title, wide }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useClickOutside(ref, onClose, open)
+  // Closes on the backdrop's own click, not a document pointerdown: closing on pointerdown unmounts the
+  // modal before the click fires, and that click lands on whatever lies underneath (another file card).
+  const downOnBackdrop = useRef(false)
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('keydown', key); document.body.style.overflow = overflow }
+  }, [open, onClose])
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 bg-black/20 flex items-start justify-center pt-[12vh] px-4">
-      <div ref={ref} className={cx('w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', wide ? 'max-w-3xl' : 'max-w-lg')}>
+    <div
+      className="fixed inset-0 z-50 bg-black/20 overflow-y-auto overscroll-contain flex flex-col items-center px-4 pt-[12vh] pb-6 max-sm:px-2 max-sm:pt-2 max-sm:pb-3"
+      onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={e => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false }}
+    >
+      {/* On phones the panel fills the screen and leaves little backdrop to tap; this sits above the panel, not
+          over it, because untitled modals (the page picker) start with a full-width input. */}
+      <button type="button" aria-label="关闭" onClick={onClose} className="sm:hidden self-end mb-2 size-9 shrink-0 rounded-full bg-surface shadow-md flex items-center justify-center text-ink-soft"><X size={18} /></button>
+      <div className={cx('w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', wide ? 'max-w-3xl' : 'max-w-lg')}>
         {title && <div className="px-5 pt-4 pb-2 text-[15px] font-medium">{title}</div>}
         {children}
       </div>
