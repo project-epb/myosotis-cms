@@ -13,6 +13,7 @@ import { PageCover, PageIconAndActions } from '../doc/PageMedia'
 import { Button, Spinner, cx, useOnce } from '../primitives'
 import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
+import { GallerySkeleton, RowsSkeleton, useLoading } from '../skeletons'
 import { ViewToolbar } from './ViewToolbar'
 import { SchemaEditor } from './SchemaEditor'
 import { onLive } from '../../live'
@@ -46,6 +47,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
 
   // Filters and sorts are evaluated locally so unsaved view edits preview instantly.
   const shown = useMemo(() => rows ? applyView(rows, schema, view) : null, [rows, schema, view])
+  const rowLoad = useLoading(!shown)
 
   const updateView = (next: ViewDef) => draft.update('views', views.map(v => v.id === next.id ? next : v))
   const addView = (type: ViewDef['type']) => {
@@ -106,10 +108,12 @@ export function CollectionPage({ draft }: { draft: Draft }) {
           </div>
         </div>
 
-        {!shown && <div className="py-10 text-sm text-muted">加载中…</div>}
+        {rowLoad.skeleton && (view?.type === 'gallery' ? <GallerySkeleton /> : <div className="pt-3"><RowsSkeleton /></div>)}
+        <div className={rowLoad.reveal}>
         {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onRowsChange={loadRows} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} />}
         {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} onMove={view.sorts.length ? undefined : moveRow} />}
         {shown && <div className="mt-2 text-xs text-muted">{shown.length} 项{rows && shown.length !== rows.length ? ` · 共 ${rows.length} 项` : ''}</div>}
+        </div>
       </div>
       <SchemaEditor open={schemaOpen} onClose={() => setSchemaOpen(false)} schema={schema} collectionId={colId}
         onChange={next => {

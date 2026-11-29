@@ -58,7 +58,7 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
   if (!open) return null
   return (
     <div ref={ref} className={cx('absolute top-full mt-1 z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1', align === 'right' ? 'right-0' : 'left-0', className,
-      'max-sm:fixed max-sm:inset-x-2 max-sm:top-auto max-sm:bottom-2 max-sm:w-auto max-sm:min-w-0 max-sm:max-h-[70dvh] max-sm:overflow-y-auto max-sm:rounded-xl max-sm:shadow-2xl max-sm:p-2')}>
+      'motion-safe:animate-drop-in max-sm:motion-safe:animate-sheet-in max-sm:fixed max-sm:inset-x-2 max-sm:top-auto max-sm:bottom-2 max-sm:w-auto max-sm:min-w-0 max-sm:max-h-[70dvh] max-sm:overflow-y-auto max-sm:rounded-xl max-sm:shadow-2xl max-sm:p-2')}>
       {children}
     </div>
   )
@@ -81,14 +81,14 @@ export function Modal({ open, onClose, children, title, wide }: { open: boolean,
   // is positioned and clipped by that ancestor instead of the viewport.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/20 dark:bg-black/50 overflow-y-auto overscroll-contain flex flex-col items-center px-4 pt-[12vh] pb-6 max-sm:px-2 max-sm:pt-2 max-sm:pb-3"
+      className="fixed inset-0 z-50 bg-black/20 dark:bg-black/50 motion-safe:animate-fade-in overflow-y-auto overscroll-contain flex flex-col items-center px-4 pt-[12vh] pb-6 max-sm:px-2 max-sm:pt-2 max-sm:pb-3"
       onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
       onClick={e => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false }}
     >
       {/* On phones the panel fills the screen and leaves little backdrop to tap; this sits above the panel, not
           over it, because untitled modals (the page picker) start with a full-width input. */}
       <button type="button" aria-label="关闭" onClick={onClose} className="sm:hidden self-end mb-2 size-9 shrink-0 rounded-full bg-surface shadow-md flex items-center justify-center text-ink-soft"><X size={18} /></button>
-      <div className={cx('w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', wide ? 'max-w-3xl' : 'max-w-lg')}>
+      <div className={cx('w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10 motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
         {title && <div className="px-5 pt-4 pb-2 text-[15px] font-medium">{title}</div>}
         {children}
       </div>
