@@ -500,9 +500,9 @@ if (slugDbArg) {
     if (owner.has(slug)) { if (owner.get(slug) !== target) slugReport.duplicate.push(slug); continue }
     owner.set(slug, target)
     slugsByPage.set(sid(target), [...(slugsByPage.get(sid(target)) ?? []), slug])
-    // The description belongs to the page; the first row that has one wins.
+    // Only the canonical (first) row's description is the page's; alias rows carry notes like "#重定向".
     const desc = descKey ? plain(row.properties[descKey]).trim() : ''
-    if (desc && !descByPage.has(sid(target))) descByPage.set(sid(target), desc)
+    if (desc && slugsByPage.get(sid(target))!.length === 1) descByPage.set(sid(target), desc)
     slugReport.slugs++
   }
   crawled.delete(dbBlock)
