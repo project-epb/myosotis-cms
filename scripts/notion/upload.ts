@@ -51,7 +51,7 @@ for (let i = 0; i < bundle.pages.length; i += BATCH) {
   console.log(`pages ${Math.min(i + BATCH, bundle.pages.length)}/${bundle.pages.length}`)
 }
 for (let offset = 0; ; offset += BATCH) {
-  const { done } = await call('/api/dev/rematerialize', json({ offset, limit: BATCH }))
+  const { done } = await call('/api/rematerialize', json({ offset, limit: BATCH }))
   if (done < BATCH) break
 }
 console.log('rematerialized; done')

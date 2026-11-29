@@ -299,8 +299,8 @@ api.post('/dev/import', async c => {
   if (c.env.DEV_IMPORT !== '1') throw new HttpError(404, 'Not found')
   return c.json(await importBundle(c.var.db, c.env.FILES, c.var.userId, await c.req.json()))
 })
-api.post('/dev/rematerialize', async c => {
-  if (c.env.DEV_IMPORT !== '1') throw new HttpError(404, 'Not found')
+// Rebuilds derived rows (search text, links, slugs) in batches; idempotent, run after index format changes.
+api.post('/rematerialize', async c => {
   const { offset, limit } = await c.req.json<{ offset: number, limit: number }>()
   return c.json(await rematerializeAll(c.var.db, offset, limit))
 })
