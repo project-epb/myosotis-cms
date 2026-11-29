@@ -128,11 +128,7 @@ function Tokens() {
             <div className="mt-2">
               <div className="text-xs text-muted mb-1">用 curl 调用（<a href="/api/v1" target="_blank" className="text-accent hover:underline">全部操作</a>）：</div>
               <code className="block font-mono text-xs break-all mb-2">{`curl -X POST ${location.origin}/api/v1/search -H "Authorization: Bearer ${fresh}" -d '{"query":"…"}'`}</code>
-              <div className="text-xs text-muted mb-1">在 Claude Code 里接入：</div>
-              <div className="flex items-center gap-2">
-                <code className="font-mono text-xs break-all flex-1">{`claude mcp add --transport http sili ${location.origin}/mcp --header "Authorization: Bearer ${fresh}"`}</code>
-                <Button size="sm" onClick={() => void navigator.clipboard.writeText(`claude mcp add --transport http sili ${location.origin}/mcp --header "Authorization: Bearer ${fresh}"`)}><Copy size={13} /></Button>
-              </div>
+              <McpSnippet token={fresh} />
             </div>
           )}
         </div>
@@ -165,6 +161,36 @@ function Tokens() {
   )
 }
 
+
+const MCP_CLIENTS = {
+  claude: { label: 'Claude Code', hint: '在终端运行，对所有目录生效：', snippet: (url: string, auth: string) => `claude mcp add --transport http --scope user sili ${url} --header "Authorization: ${auth}"` },
+  codex: { label: 'Codex', hint: '加到 ~/.codex/config.toml：', snippet: (url: string, auth: string) => `[mcp_servers.sili]\nurl = "${url}"\nhttp_headers = { Authorization = "${auth}" }` },
+  cursor: { label: 'Cursor 等', hint: '加到 ~/.cursor/mcp.json（多数客户端通用这个格式）：', snippet: (url: string, auth: string) => JSON.stringify({ mcpServers: { sili: { url, headers: { Authorization: auth } } } }, null, 2) },
+  opencode: { label: 'OpenCode', hint: '加到 opencode.json：', snippet: (url: string, auth: string) => JSON.stringify({ mcp: { sili: { type: 'remote', url, headers: { Authorization: auth } } } }, null, 2) },
+}
+type McpClient = keyof typeof MCP_CLIENTS
+
+function McpSnippet({ token }: { token: string }) {
+  const [client, setClient] = useState<McpClient>(() => (localStorage.getItem('sili.mcpClient') as McpClient) in MCP_CLIENTS ? localStorage.getItem('sili.mcpClient') as McpClient : 'claude')
+  const pick = (c: McpClient) => { setClient(c); localStorage.setItem('sili.mcpClient', c) }
+  const c = MCP_CLIENTS[client]
+  const text = c.snippet(`${location.origin}/mcp`, `Bearer ${token}`)
+  return (
+    <>
+      <div className="flex items-center gap-2 text-xs text-muted mb-1">
+        接入到
+        <select value={client} onChange={e => pick(e.target.value as McpClient)} className="h-6 rounded border border-line bg-surface px-1 text-xs outline-none">
+          {Object.entries(MCP_CLIENTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+        </select>
+        <span>{c.hint}</span>
+      </div>
+      <div className="flex items-start gap-2">
+        <pre className="font-mono text-xs whitespace-pre-wrap break-all flex-1">{text}</pre>
+        <Button size="sm" onClick={() => void navigator.clipboard.writeText(text)}><Copy size={13} /></Button>
+      </div>
+    </>
+  )
+}
 
 function TokenEditor({ token, workspaces, onDone }: { token: Token, workspaces: { id: string, title: string }[], onDone: () => void }) {
   const [name, setName] = useState(token.name)

@@ -67,9 +67,13 @@ tools: `search`, `list_children`, `read_page`, `create_page`, `update_page`,
 curl -X POST https://your-instance/api/v1/search \
   -H "Authorization: Bearer <token>" -d '{"query":"…"}'
 
-claude mcp add --transport http sili https://your-instance/mcp \
+claude mcp add --transport http --scope user sili https://your-instance/mcp \
   --header "Authorization: Bearer <token>"
 ```
+
+MCP is streamable HTTP with a bearer header, so any client that accepts a URL
+and headers works. After creating a token, Settings shows the snippet for
+Claude Code, Codex, Cursor or OpenCode.
 
 `update_page` edits by exact find-and-replace, so an agent does not have to
 rewrite a whole page to change a line. Changes made through a token appear in the
