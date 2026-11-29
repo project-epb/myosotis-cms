@@ -5,6 +5,7 @@ import * as t from '../db/schema'
 import { HttpError } from './pages'
 import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
+import { THUMB_WIDTHS } from '@/shared/model'
 
 const MAX_SIZE = 50 * 1024 * 1024
 
@@ -27,24 +28,50 @@ export async function uploadFile(db: DB, bucket: R2Bucket, data: ArrayBuffer, na
 // Types a browser may show in place; everything else downloads.
 const INLINE_MIME = /^(image|video|audio)\//
 
-export async function serveFile(db: DB, bucket: R2Bucket, id: string): Promise<Response> {
+const fileHeaders = (mime: string, name: string) => ({
+  'content-type': mime,
+  'cache-control': 'public, max-age=31536000, immutable',
+  'content-disposition': `${INLINE_MIME.test(mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+  // Files are served from the admin origin. An uploaded SVG or HTML opened directly would otherwise
+  // run script with the admin session; sandbox gives the document an opaque origin, no scripts.
+  'content-security-policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'; sandbox",
+  'x-content-type-options': 'nosniff',
+})
+
+const thumbKey = (id: string, w: number) => `thumbs/${id}/${w}.webp`
+// SVG cannot be resized and GIF may lose frames; both are always served as they are.
+const THUMBABLE = /^image\/(jpeg|png|webp|heic|tiff)$/
+
+/**
+ * A file, or with `w` one of THUMB_WIDTHS, its webp thumbnail. Thumbnails are made once by the Images binding
+ * and kept in R2, so each costs one transformation ever. Anything that cannot or need not be thumbnailed,
+ * and any transform failure (including the free plan's monthly limit), falls back to the original.
+ */
+export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding | undefined, id: string, w?: number): Promise<Response> {
   const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
   if (!row) return new Response('Not found', { status: 404 })
+  const thumbName = row.name.replace(/\.[^.]*$/, '') + '.webp'
+  if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && images && THUMBABLE.test(row.mime) && (!row.width || row.width > w)) {
+    const stored = await bucket.get(thumbKey(id, w))
+    if (stored) return new Response(stored.body, { headers: fileHeaders('image/webp', thumbName) })
+    const src = await bucket.get(row.r2Key)
+    if (!src) return new Response('Not found', { status: 404 })
+    try {
+      const out = await images.input(src.body).transform({ width: w }).output({ format: 'image/webp' })
+      const bytes = await new Response(out.image()).arrayBuffer()
+      await bucket.put(thumbKey(id, w), bytes, { httpMetadata: { contentType: 'image/webp' } })
+      return new Response(bytes, { headers: fileHeaders('image/webp', thumbName) })
+    } catch (e) {
+      console.warn('thumbnail failed', id, w, e)
+    }
+  }
   const obj = await bucket.get(row.r2Key)
   if (!obj) return new Response('Not found', { status: 404 })
-  const inline = INLINE_MIME.test(row.mime)
-  return new Response(obj.body, {
-    headers: {
-      'content-type': row.mime,
-      'cache-control': 'public, max-age=31536000, immutable',
-      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.name)}`,
-      // Files are served from the admin origin. An uploaded SVG or HTML opened directly would otherwise
-      // run script with the admin session; sandbox gives the document an opaque origin, no scripts.
-      'content-security-policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'; sandbox",
-      'x-content-type-options': 'nosniff',
-    },
-  })
+  return new Response(obj.body, { headers: fileHeaders(row.mime, row.name) })
 }
+
+const deleteObjects = (bucket: R2Bucket, row: { id: string, r2Key: string }) =>
+  bucket.delete([row.r2Key, ...THUMB_WIDTHS.map(w => thumbKey(row.id, w))])
 
 const GRACE_MS = 60 * 60 * 1000
 
@@ -85,7 +112,7 @@ export async function deleteOrphans(db: DB, bucket: R2Bucket, ids: string[]) {
     const [row] = await db.select().from(t.file).where(and(eq(t.file.id, id), isNotNull(t.file.orphanSince),
       sql`not exists (select 1 from ${t.fileRef} where ${t.fileRef.fileId} = ${t.file.id})`))
     if (!row) continue
-    await bucket.delete(row.r2Key)
+    await deleteObjects(bucket, row)
     await db.delete(t.file).where(eq(t.file.id, id))
     deleted.push(id)
   }
@@ -149,7 +176,7 @@ export async function renameFile(db: DB, id: string, name: string) {
 export async function deleteFile(db: DB, bucket: R2Bucket, id: string, force: boolean) {
   const usage = await fileUsage(db, id)
   if (usage.pages.length && !force) throw new HttpError(409, '文件仍被页面使用', { pages: usage.pages })
-  await bucket.delete(usage.file.r2Key)
+  await deleteObjects(bucket, usage.file)
   await db.batch([db.delete(t.fileRef).where(eq(t.fileRef.fileId, id)), db.delete(t.file).where(eq(t.file.id, id))])
   await bumpEpoch(db)
   return { deleted: id, brokenPages: usage.pages }

@@ -6,7 +6,7 @@ import remarkRehype from 'remark-rehype'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
-import { iconProblem } from './model'
+import { iconProblem, type ThumbWidth } from './model'
 
 // Body syntax (see spec): CommonMark + GFM + directives + whitelisted raw HTML.
 //   :page{#<id>} / :page[text]{#<id>}   page mention; [text](page:<id>) is accepted as the same thing
@@ -69,8 +69,14 @@ export function firstImageFile(md: string): string | null {
 export interface RenderResolver {
   /** A linkable page, `'hidden'` for one that exists but the reader may not see, or null when it is gone. */
   page(id: string): { title: string, href: string } | 'hidden' | null
-  file(id: string): string
+  /** URL of a file, or of its thumbnail at width `w`. */
+  file(id: string, w?: ThumbWidth): string
+  /** The stored size of an image file, when known. With it body images get a srcset and their real size. */
+  image?(id: string): { width: number, height: number } | null
 }
+
+// Body column width (prose max-w-3xl); srcset picks 800 or 1600 for it by screen density.
+const BODY_SIZES = '(max-width: 48rem) 100vw, 48rem'
 
 const schema = {
   ...defaultSchema,
@@ -88,6 +94,7 @@ const schema = {
     video: ['src', 'controls', 'preload', 'playsInline'],
     audio: ['src', 'controls', 'preload'],
     code: [...(defaultSchema.attributes?.code ?? []), 'dataTitle'],
+    img: [...(defaultSchema.attributes?.img ?? []), 'srcSet', 'sizes', 'width', 'height', 'loading', 'decoding', 'dataFull'],
   },
 }
 
@@ -95,7 +102,19 @@ function directivesToHast(resolver: RenderResolver) {
   return (tree: Node) => {
     walk(tree, node => {
       if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) {
-        node.url = resolver.file(node.url.slice(5))
+        const id = node.url.slice(5)
+        const size = resolver.image?.(id)
+        node.url = resolver.file(id, 800)
+        // Each srcset width must be what the server really returns: it answers a tier wider than the original
+        // with the original, and a wrong descriptor makes the browser draw the image smaller than it is
+        // (prose sets width:auto, so the width attribute does not override that). width/height only reserve space.
+        const srcSet = !size?.width || size.width <= 800 ? undefined
+          : `${resolver.file(id, 800)} 800w, ${resolver.file(id, 1600)} ${Math.min(size.width, 1600)}w`
+        node.data = { hProperties: {
+          loading: 'lazy', decoding: 'async', dataFull: resolver.file(id),
+          ...(size?.width ? { width: size.width, height: size.height } : {}),
+          ...(srcSet ? { srcSet, sizes: BODY_SIZES } : {}),
+        } }
       }
       // [text](file:<id>) downloads; [text](page:<id>) is the same as :page[text]{#<id>}.
       if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('file:')) {
@@ -143,7 +162,7 @@ function directivesToHast(resolver: RenderResolver) {
         if (attrs.icon && !iconProblem(attrs.icon)) {
           const image = attrs.icon.startsWith('file:') || /^https?:\/\//.test(attrs.icon)
           const icon = image
-            ? { type: 'paragraph', data: { hName: 'img', hProperties: { className: ['callout-icon', 'callout-icon-img'], src: attrs.icon.startsWith('file:') ? resolver.file(attrs.icon.slice(5)) : attrs.icon, alt: '' }, hChildren: [] }, children: [] }
+            ? { type: 'paragraph', data: { hName: 'img', hProperties: { className: ['callout-icon', 'callout-icon-img'], src: attrs.icon.startsWith('file:') ? resolver.file(attrs.icon.slice(5), 320) : attrs.icon, alt: '' }, hChildren: [] }, children: [] }
             : { type: 'paragraph', data: { hName: 'span', hProperties: { className: ['callout-icon'] } }, children: [{ type: 'text', value: attrs.icon }] }
           node.children = [icon, ...(node.children ?? [])]
         }
@@ -201,7 +220,7 @@ function directivesToHast(resolver: RenderResolver) {
       } else if (node.type === 'textDirective' && node.name === 'emoji') {
         const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
         const name = (node.children ?? []).map(c => (c as { value?: string }).value ?? '').join('')
-        node.data = { hName: 'img', hProperties: { className: ['emoji'], src: src.startsWith('file:') ? resolver.file(src.slice(5)) : src, alt: `:${name}:`, title: name }, hChildren: [] }
+        node.data = { hName: 'img', hProperties: { className: ['emoji'], src: src.startsWith('file:') ? resolver.file(src.slice(5), 320) : src, alt: `:${name}:`, title: name }, hChildren: [] }
       } else if (node.type === 'textDirective' && node.name === 'notion') {
         const type = String(((node.attributes ?? {}) as Record<string, string>).type ?? '')
         node.data = { hName: 'span', hProperties: { className: ['unsupported-inline'], title: `暂不支持的 Notion 内容（${type}）` }, hChildren: [{ type: 'text', value: '‣' }] }

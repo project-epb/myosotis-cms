@@ -232,6 +232,8 @@ body {
 .prose-sili .table-wrap.row-header td:first-child { font-weight: 600; background: var(--sunken); }
 .prose-sili code[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); margin-bottom: 0.5em; }
 
+.prose-sili img[data-full] { cursor: zoom-in; }
+.prose-sili a img[data-full] { cursor: pointer; }
 .prose-sili img.emoji { display: inline; height: 1.25em; width: auto; margin: 0 0.05em; vertical-align: -0.25em; border: 0; border-radius: 0; }
 .prose-sili .unsupported-inline { color: var(--muted); border-bottom: 1px dashed var(--line-strong); cursor: help; }
 

@@ -37,13 +37,18 @@ per IP. With a token, it serves what the token's role may read, without a limit.
 | `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
 | `spaces/:workspace/search?q=` | Search inside one workspace |
 | `spaces/:workspace/pages` | Every readable page in a workspace |
-| `/files/:id` | A file |
+| `/files/:id?w=320\|800\|1600` | A file; with `w`, a webp thumbnail that wide (the original when it is narrower, or cannot be resized) |
 
 The body comes as markdown. `refs` describes everything it points at: mentioned
 pages (with title, slug and icon, or flagged hidden when the reader may not see
 them), files (with URL, type, size and image dimensions) and embedded views.
 Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
 syntax tree.
+
+Image files in `refs` carry their `width` and `height`. Thumbnails come only in
+those three widths; when building a `srcset`, describe the 1600 candidate with
+`min(width, 1600)w`, since a narrower original comes back unchanged. The `?html=1`
+output already does this.
 
 Responses carry an `ETag`. Revalidate with `If-None-Match` and an unchanged
 answer costs a `304`.

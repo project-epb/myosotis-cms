@@ -10,7 +10,7 @@ const listeners = new Set<() => void>()
 
 export const DEFAULT_ICON = '/icon.svg'
 /** The instance icon as an image URL (uploaded files are served from /files). */
-export const iconUrl = (icon: string | null) => icon && isImageRef(icon) ? refUrl(icon, id => `/files/${id}`) : DEFAULT_ICON
+export const iconUrl = (icon: string | null) => icon && isImageRef(icon) ? refUrl(icon, id => `/files/${id}?w=320`) : DEFAULT_ICON
 
 function apply(next: InstanceInfo) {
   info = next

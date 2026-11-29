@@ -54,7 +54,7 @@ class ImageWidget extends WidgetType {
     const wrap = document.createElement('div')
     wrap.className = 'cm-image-preview'
     const img = document.createElement('img')
-    img.src = `/files/${this.id}`
+    img.src = `/files/${this.id}?w=800`
     img.loading = 'lazy'
     img.alt = ''
     wrap.appendChild(img)

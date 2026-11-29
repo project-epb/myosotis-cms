@@ -28,6 +28,8 @@ interface Env {
   ASSETS: Fetcher
   ANON_CMS_LIMIT: RateLimit
   LIVE: DurableObjectNamespace
+  /** Cloudflare Images, for thumbnails. Optional: without it every file is served as uploaded. */
+  IMAGES?: ImagesBinding
   BETTER_AUTH_SECRET: string
   DEV_IMPORT: string
   /** "true" lets the first visitor create the owner account while the instance has none. */
@@ -57,7 +59,7 @@ app.on(['GET', 'POST'], '/api/auth/*', async c => {
 })
 app.get('/api/instance', async c => c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER)))
 
-app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.req.param('id')))
+app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, c.req.param('id'), Number(c.req.query('w')) || undefined))
 
 // ---- CMS (public, token) ----
 

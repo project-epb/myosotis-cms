@@ -31,9 +31,9 @@ export function GalleryView({ rows, schema, view, onMove }: {
     <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 sm:gap-4 pt-3">
       {rows.map(r => {
         const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
-        const coverUrl = view.cover === COVER_FROM_BODY ? (r.coverFile ? `/files/${r.coverFile}` : null)
-          : view.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => `/files/${id}`) : null)
-          : view.cover ? ((r.props[view.cover] as string[] | undefined)?.[0] ? `/files/${(r.props[view.cover] as string[])[0]}` : null) : null
+        const coverUrl = view.cover === COVER_FROM_BODY ? (r.coverFile ? `/files/${r.coverFile}?w=800` : null)
+          : view.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => `/files/${id}?w=800`) : null)
+          : view.cover ? ((r.props[view.cover] as string[] | undefined)?.[0] ? `/files/${(r.props[view.cover] as string[])[0]}?w=800` : null) : null
         const icon = typeof r.props[SYS.icon] === 'string' ? r.props[SYS.icon] as string : null
         return (
           <button key={r.id} onClick={() => navigate(`/p/${r.id}`)}

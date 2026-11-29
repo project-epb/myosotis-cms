@@ -6,7 +6,7 @@ import { bumpEpoch } from './cache'
 import { cmsCollection, cmsPage } from './core/cms'
 import { collectionRows, findViewCollection } from './core/collections'
 import { applyView } from '@/shared/view'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, aliasProblem, isImageRef, refUrl, slugsOf, type CollectionSchema, type Props, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, aliasProblem, isImageRef, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type Props, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every `public` page is readable under
 // /s/<workspace>/<page>. Workspace settings (sys.site on the root page) only pick the home page, search
@@ -71,12 +71,15 @@ async function relink(hrefOf: HrefOf, html: string) {
     href.get(id) ? `<a href="${esc(href.get(id))}"${rest}>${inner}</a>` : `<span class="page-mention-hidden">${inner}</span>`)
 }
 
+/** A /files URL's thumbnail; anything else (an external image) as it is. */
+const thumb = (url: string, w: ThumbWidth) => /\/files\/[0-9A-Z]+$/.test(url) ? `${url}?w=${w}` : url
+
 function cell(v: unknown, links: Map<string, string>): string {
   if (v === null || v === undefined || v === '') return ''
   if (Array.isArray(v)) return v.map(x => cell(x, links)).filter(Boolean).join('、')
   if (typeof v === 'object') {
     const o = v as Record<string, unknown>
-    if ('url' in o && typeof o.url === 'string') return /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(String(o.name ?? o.url)) || String(o.mime ?? '').startsWith('image/') ? `<img src="${esc(o.url)}" alt="" class="cell-img">` : `<a href="${esc(o.url)}">${esc(o.name ?? '文件')}</a>`
+    if ('url' in o && typeof o.url === 'string') return /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(String(o.name ?? o.url)) || String(o.mime ?? '').startsWith('image/') ? `<img src="${esc(thumb(o.url, 320))}" alt="" class="cell-img">` : `<a href="${esc(o.url)}">${esc(o.name ?? '文件')}</a>`
     if ('title' in o && 'id' in o) return links.get(String(o.id)) ? `<a href="${esc(links.get(String(o.id)))}">${esc(o.title)}</a>` : esc(o.title)
     if ('start' in o) return esc(o.end ? `${o.start} → ${o.end}` : o.start)
   }
@@ -97,9 +100,9 @@ async function renderView(db: DB, hrefOf: HrefOf, collectionId: string, view: Vi
   if (v?.type === 'gallery') {
     return `<div class="site-gallery">${rows.map(r => {
       const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
-      const cover = v.cover === COVER_FROM_BODY ? (r.coverFile ? `/files/${r.coverFile}` : '')
-        : v.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => `/files/${id}`) : '')
-        : v.cover ? ((r.props[v.cover] as string[] | undefined)?.[0] ? `/files/${(r.props[v.cover] as string[])[0]}` : '') : ''
+      const cover = v.cover === COVER_FROM_BODY ? (r.coverFile ? fileUrl(r.coverFile, 800) : '')
+        : v.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => fileUrl(id, 800)) : '')
+        : v.cover ? ((r.props[v.cover] as string[] | undefined)?.[0] ? fileUrl((r.props[v.cover] as string[])[0], 800) : '') : ''
       const props = readable.get(r.id) ?? {}
       return `<a class="site-card"${links.get(r.id) ? ` href="${esc(links.get(r.id))}"` : ''}><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span><span class="site-card-title">${esc(r.title || '未命名')}</span>${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links)}</span>`).join('')}</a>`
     }).join('')}</div>`
@@ -122,10 +125,21 @@ const codes = [...document.querySelectorAll('pre > code[class*="language-"]')]
 const mermaid = codes.filter(c => c.className.includes('language-mermaid'))
 if (mermaid.length) import('https://cdn.jsdelivr.net/npm/pele@1/+esm').then(({ mount }) => mermaid.forEach(c => { const f = document.createElement('figure'); f.className = 'diagram'; const d = document.createElement('div'); f.appendChild(d); c.parentElement.replaceWith(f); try { mount(d, c.textContent) } catch { f.replaceWith(c.parentElement) } })).catch(() => {})
 const rest = codes.filter(c => !c.className.includes('language-mermaid'))
+// Body images open their original full screen; any click or Esc closes it. The thumbnail shows until it loads.
+document.addEventListener('click', e => {
+  const img = e.target.closest?.('article img[data-full]'); if (!img || img.closest('a')) return
+  const box = document.createElement('div'); box.className = 'lightbox'
+  const big = new Image(); big.alt = img.alt; big.src = img.currentSrc || img.src; box.appendChild(big)
+  const full = new Image(); full.onload = () => { big.src = full.src }; full.src = img.dataset.full
+  const key = k => { if (k.key === 'Escape') close() }
+  const close = () => { box.remove(); removeEventListener('keydown', key) }
+  box.onclick = close; addEventListener('keydown', key); document.body.appendChild(box)
+})
 if (rest.length) import('https://esm.sh/shiki@4').then(async ({ codeToHtml, bundledLanguages }) => { for (const c of rest) { const lang = /language-([\\w+#-]+)/.exec(c.className)?.[1]; if (!lang || !(lang in bundledLanguages)) continue; const tpl = document.createElement('template'); tpl.innerHTML = await codeToHtml(c.textContent, { lang, themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false }); const out = tpl.content.firstElementChild; if (c.dataset.title) out.dataset.title = c.dataset.title; c.parentElement.replaceWith(out) } }).catch(() => {})
 </script>`
 
 const SITE_CSS = `body{background:var(--paper);color:var(--ink);margin:0}
+.lightbox{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;animation:lightbox-in .15s ease-out}.lightbox img{max-width:96vw;max-height:96vh;object-fit:contain}@keyframes lightbox-in{from{opacity:0}}@media (prefers-reduced-motion:reduce){.lightbox{animation:none}}
 .site{max-width:46rem;margin:0 auto;padding:1.5rem 1.25rem 5rem}
 .site-crumbs{font:13px var(--font-sans);color:var(--muted);margin-bottom:2rem}.site-crumbs a{color:inherit;text-decoration:none}.site-crumbs a:hover{color:var(--ink)}
 .site-cover{height:14rem;overflow:hidden;background:var(--sunken)}.site-cover img{width:100%;height:100%;object-fit:cover}
@@ -208,7 +222,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, mod
   const relLinks = new Map<string, string>()
   for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) { const h = await mode.hrefOf(String((x as { id: string }).id)); if (h) relLinks.set(String((x as { id: string }).id), h) }
 
-  const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(page.icon.url)}" alt="">`) : ''
+  const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
   const description = page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
   const css = await stylesheetHref(assets, url.origin)
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -218,7 +232,7 @@ ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
 <link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style></head><body>
-${page.cover ? `<div class="site-cover"><img src="${esc(page.cover)}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
+${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
 <main class="site">
 <nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>

@@ -41,7 +41,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
     )
     case 'files': return (
       <span className="inline-flex flex-wrap gap-1">
-        {(value as string[]).map(id => <img key={id} src={`/files/${id}`} className={cx('rounded object-cover bg-sunken', compact ? 'size-6' : 'size-10')} alt="" />)}
+        {(value as string[]).map(id => <img key={id} src={`/files/${id}?w=320`} className={cx('rounded object-cover bg-sunken', compact ? 'size-6' : 'size-10')} alt="" />)}
       </span>
     )
     case 'date': {
@@ -251,7 +251,7 @@ function FilesEditor({ value, onChange }: { value: string[], onChange: (v: strin
     <div className="flex flex-wrap items-center gap-2">
       {value.map(id => (
         <span key={id} className="relative group">
-          <a href={`/files/${id}`} target="_blank" rel="noopener"><img src={`/files/${id}`} className="size-16 rounded-md object-cover bg-sunken border border-line" alt="" /></a>
+          <a href={`/files/${id}`} target="_blank" rel="noopener"><img src={`/files/${id}?w=320`} className="size-16 rounded-md object-cover bg-sunken border border-line" alt="" /></a>
           <button onClick={() => onChange(value.filter(v => v !== id))}
             className="absolute -top-1.5 -right-1.5 size-5 rounded-full bg-surface border border-line text-muted hover:text-danger hidden group-hover:inline-flex pointer-coarse:inline-flex items-center justify-center"><X size={11} /></button>
         </span>
