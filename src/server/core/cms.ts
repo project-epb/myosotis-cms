@@ -253,9 +253,9 @@ export async function cmsPages(db: DB, rootId: string, floor: Visibility = 'publ
   const kids = new Map<string | null, typeof rows>()
   for (const r of rows) kids.set(r.parentId, [...(kids.get(r.parentId) ?? []), r])
   const descs = new Map((await db.select({ pageId: t.propValue.pageId, v: t.propValue.valueText }).from(t.propValue).where(eq(t.propValue.propertyId, SYS.description))).map(r => [r.pageId, r.v]))
-  const out: (Omit<typeof rows[number], 'visibility' | 'parentId'> & { description: string | null })[] = []
+  const out: (Omit<typeof rows[number], 'visibility'> & { description: string | null })[] = []
   const walk = (r: typeof rows[number]) => {
-    if (atLeast(r.visibility, floor)) out.push({ id: r.id, title: r.title, slug: r.slug, kind: r.kind, description: descs.get(r.id) || null, updatedAt: r.updatedAt })
+    if (atLeast(r.visibility, floor)) out.push({ id: r.id, parentId: r.parentId, title: r.title, slug: r.slug, kind: r.kind, description: descs.get(r.id) || null, updatedAt: r.updatedAt })
     for (const k of kids.get(r.id) ?? []) walk(k)
   }
   const root = rows.find(r => r.id === rootId && !r.parentId)
