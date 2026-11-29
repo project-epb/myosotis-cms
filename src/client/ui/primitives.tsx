@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
@@ -55,21 +55,56 @@ export function useMediaQuery(query: string) {
   return match
 }
 
-/** Anchored popover below its trigger; on phones it becomes a bottom sheet so it never runs off-screen. */
+/**
+ * Popover anchored below its trigger (the positioned element it is rendered in).
+ * On phones it is portaled and placed with fixed coordinates measured from the trigger: kept inside the
+ * viewport, flipped above when there is no room below. A fixed element left in place would be clipped by a
+ * backdrop-blur ancestor (the sticky page header), and an absolute one by scrolling tables.
+ */
 export function Popover({ open, onClose, children, className, align = 'left' }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right' }) {
   const ref = useRef<HTMLDivElement>(null)
+  const anchor = useRef<HTMLSpanElement>(null)
   const phone = useMediaQuery('(max-width: 639.98px)')
+  const [pos, setPos] = useState<{ left: number, top: number, maxHeight: number } | null>(null)
   useClickOutside(ref, onClose, open)
+  useLayoutEffect(() => {
+    if (!open || !phone) { setPos(null); return }
+    const place = () => {
+      const trigger = anchor.current?.parentElement
+      const el = ref.current
+      if (!trigger || !el) return
+      const r = trigger.getBoundingClientRect()
+      const m = 8, gap = 4
+      const w = el.offsetWidth, h = el.scrollHeight
+      const left = Math.min(Math.max(align === 'right' ? r.right - w : r.left, m), innerWidth - w - m)
+      const below = innerHeight - r.bottom - gap - m
+      const above = r.top - gap - m
+      const down = h <= below || below >= above
+      const maxHeight = down ? below : above
+      setPos({ left, maxHeight, top: down ? r.bottom + gap : r.top - gap - Math.min(h, maxHeight) })
+    }
+    place()
+    addEventListener('scroll', place, true)
+    addEventListener('resize', place)
+    return () => { removeEventListener('scroll', place, true); removeEventListener('resize', place) }
+  }, [open, phone, align])
   if (!open) return null
-  const el = (
-    <div ref={ref} data-layer className={cx('absolute top-full mt-1 z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1', align === 'right' ? 'right-0' : 'left-0', className,
-      'motion-safe:animate-drop-in max-sm:motion-safe:animate-sheet-in max-sm:fixed max-sm:inset-x-2 max-sm:top-auto max-sm:bottom-2 max-sm:w-auto max-sm:min-w-0 max-sm:max-h-[70dvh] max-sm:overflow-y-auto max-sm:rounded-xl max-sm:shadow-2xl max-sm:p-2 max-sm:z-[60]')}>
-      {children}
-    </div>
+  const box = 'z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1 motion-safe:animate-drop-in'
+  if (!phone) {
+    return <div ref={ref} data-layer className={cx('absolute top-full mt-1', box, align === 'right' ? 'right-0' : 'left-0', className)}>{children}</div>
+  }
+  return (
+    <>
+      <span ref={anchor} hidden />
+      {createPortal(
+        <div ref={ref} data-layer className={cx('fixed', box, className, 'z-[60] max-w-[calc(100vw-1rem)] overflow-y-auto shadow-xl')}
+          style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
+          {children}
+        </div>,
+        document.body,
+      )}
+    </>
   )
-  // The phone sheet is fixed to the viewport, so it is portaled: inside a backdrop-blur ancestor (the sticky
-  // page header) a fixed element is positioned and clipped by that ancestor. On desktop it stays anchored.
-  return phone ? createPortal(el, document.body) : el
 }
 
 export function Modal({ open, onClose, children, title, wide, top }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean, top?: boolean }) {

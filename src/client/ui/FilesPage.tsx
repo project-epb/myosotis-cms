@@ -42,7 +42,7 @@ export function FilesPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-5 sm:px-10 pt-8 sm:pt-16 pb-24">
+    <div className="max-w-6xl mx-auto px-5 sm:px-10 pt-14 sm:pt-16 pb-24">
       <div className="flex flex-wrap items-end gap-3 mb-1">
         <h1 className="font-serif text-2xl font-semibold tracking-wide mr-auto">文件</h1>
         {data && <span className="text-xs text-muted">共 {data.total.n} 个 · {formatSize(data.total.bytes)}</span>}

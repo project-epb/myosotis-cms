@@ -33,7 +33,7 @@ export function TrashPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-8 sm:pt-16 pb-24">
+    <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-14 sm:pt-16 pb-24">
       <h1 className="font-serif text-2xl font-semibold tracking-wide mb-1">回收站</h1>
       <p className="text-[13px] text-muted mb-6">删除的页面会连同子页面一起放在这里。恢复后回到原来的位置；原来的上级页面也被删除了的话，恢复到顶层。</p>
       {error && <div className="mb-4 rounded bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>}

@@ -12,7 +12,7 @@ interface Token { id: string, name: string, scope: Role, rootId: string | null, 
 
 export function SettingsPage() {
   return (
-    <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-8 sm:pt-16 pb-24 space-y-14">
+    <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-14 sm:pt-16 pb-24 space-y-14">
       <h1 className="font-serif text-2xl font-semibold tracking-wide">设置</h1>
       <Instance />
       <Tokens />

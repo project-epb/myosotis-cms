@@ -79,7 +79,7 @@ export function Layout() {
       </aside>
       <main className="flex-1 min-w-0 overflow-y-auto scroll-thin relative">
         {hidden && (
-          <IconButton className="fixed top-2.5 left-2.5 z-30 size-8 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={show}>
+          <IconButton className="fixed top-2 left-2.5 z-30 size-8 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={show}>
             {mobile ? <Menu size={17} /> : <PanelLeftOpen size={15} />}
           </IconButton>
         )}
