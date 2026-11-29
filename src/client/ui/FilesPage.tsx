@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { Copy, ExternalLink, FileText, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
+import { Copy, ExternalLink, FileText, Play, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
 import { ApiError, api, uploadFile } from '../api'
 import { Button, Modal, Spinner, cx, formatTime } from './primitives'
 import { FileGridSkeleton, useLoading } from './skeletons'
@@ -17,7 +17,10 @@ const KINDS: { value: Kind, label: string }[] = [
 const PAGE = 60
 
 export const formatSize = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`
-const snippet = (f: FileItem) => f.mime.startsWith('image/') ? `![](file:${f.id})` : `[${f.name.replace(/[[\]]/g, '')}](file:${f.id})`
+const snippet = (f: FileItem) => f.mime.startsWith('image/') ? `![](file:${f.id})`
+  : f.mime.startsWith('video/') ? `::video{src="file:${f.id}"}`
+  : f.mime.startsWith('audio/') ? `::audio{src="file:${f.id}"}`
+  : `[${f.name.replace(/[[\]]/g, '')}](file:${f.id})`
 
 export function FilesPage() {
   const [q, setQ] = useState('')
@@ -71,8 +74,16 @@ export function FilesPage() {
       <div className={cx('grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3', fileLoad.reveal)}>
         {data?.files.map(f => (
           <button key={f.id} onClick={() => setOpen(f)} className="text-left rounded-lg border border-line bg-surface overflow-hidden hover:border-line-strong hover:shadow-sm transition">
-            <div className="aspect-square bg-sunken flex items-center justify-center overflow-hidden">
-              {f.mime.startsWith('image/') ? <img src={`/files/${f.id}?w=320`} loading="lazy" alt="" className="w-full h-full object-cover" /> : <FileText size={28} className="text-muted" />}
+            <div className="relative aspect-square bg-sunken flex items-center justify-center overflow-hidden">
+              {f.mime.startsWith('image/') ? <img src={`/files/${f.id}?w=320`} loading="lazy" alt="" className="w-full h-full object-cover" />
+                : f.mime.startsWith('video/') ? (
+                  <>
+                    {/* The start fragment makes iOS Safari paint the first frame instead of nothing. */}
+                    <video src={`/files/${f.id}#t=0.001`} muted playsInline preload="metadata" className="w-full h-full object-cover pointer-events-none" />
+                    <span className="absolute inset-0 m-auto size-9 rounded-full bg-black/50 text-white flex items-center justify-center"><Play size={16} className="ml-0.5" fill="currentColor" /></span>
+                  </>
+                )
+                : <FileText size={28} className="text-muted" />}
             </div>
             <div className="px-2 py-1.5">
               <div className="text-xs truncate">{f.name}</div>
@@ -121,7 +132,10 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
     <Modal open onClose={onClose} wide>
       <div className="grid sm:grid-cols-[1fr_18rem] max-h-[85dvh] overflow-y-auto">
         <div className="bg-sunken flex items-center justify-center min-h-48 p-3">
-          {file.mime.startsWith('image/') ? <img src={`/files/${file.id}?w=1600`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" /> : <FileText size={48} className="text-muted" />}
+          {file.mime.startsWith('image/') ? <img src={`/files/${file.id}?w=1600`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />
+            : file.mime.startsWith('video/') ? <video key={file.id} src={`/files/${file.id}#t=0.001`} controls playsInline preload="metadata" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full rounded" />
+            : file.mime.startsWith('audio/') ? <audio key={file.id} src={`/files/${file.id}`} controls preload="metadata" className="w-full" />
+            : <FileText size={48} className="text-muted" />}
         </div>
         <div className="p-4 space-y-3 text-sm">
           <input value={name} onChange={e => setName(e.target.value)} onBlur={() => void rename()} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
