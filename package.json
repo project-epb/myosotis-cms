@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "deploy": "vite build && wrangler d1 migrations apply sili-cms-db --remote && wrangler deploy",
+    "deploy": "vite build && wrangler d1 migrations apply DB --remote && wrangler deploy",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply sili-cms-db --local"
@@ -58,5 +58,12 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "wrangler": "^4.169.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "BETTER_AUTH_SECRET": {
+        "description": "Signs login sessions. Use a random string of at least 32 characters, e.g. the output of `openssl rand -hex 32`. Do not change it later: everyone would be signed out."
+      }
+    }
   }
 }
