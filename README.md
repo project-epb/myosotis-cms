@@ -1,59 +1,73 @@
-# sili-cms
+<div align="center">
 
-自托管在 Cloudflare Workers 上的无头 CMS，带管理后台：后台是设定集知识库，网站通过只读 CMS API 读取已发布内容。设计决定见 `docs/specs/`。
+<img src="public/icon.svg" alt="" width="72" />
 
-技术栈：React + Vite（`@cloudflare/vite-plugin`），Hono，Drizzle + D1，R2，better-auth。
+# SILI cms
 
-## 本地开发
+**A self-hosted knowledge base and headless CMS: Notion's pages and databases, MediaWiki's memory, and an API your website and AI can use.**
 
-```sh
-bun install
-# .dev.vars 需要 BETTER_AUTH_SECRET；DEV_IMPORT=1 打开开发用导入接口
-wrangler d1 migrations apply sili-cms-db --local
-ADMIN_PASSWORD=… bunx tsx scripts/reset-admin.ts <email> <name>    # 注册是关闭的；接管第一个用户（没有就创建），忘记密码也用它
-bun run dev                                                          # http://localhost:5188
+English · [简体中文](README.zh-CN.md)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/project-epb/sili-cms)
+
+<img src="docs/images/home.jpg" alt="A workspace home page with a cover, a callout and linked pages" />
+
+</div>
+
+## Features
+
+- **Pages and databases.** Nest pages as deep as you like. A database is a page too: give it properties (select, number, date, relation, files…) and show it as a table or a gallery, with filters and sorts. Embed any view in any page.
+- **Write in markdown.** Callouts, toggles, columns, tabs, page mentions, code highlighting and diagrams, all in plain text with a toolbar and live preview. Paste or drop files to upload them.
+- **Nothing gets lost.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it. Give a page several slugs and the old ones redirect.
+- **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Per-page visibility (private, workspace, public) is inherited down the tree, and responses revalidate with ETags.
+- **Made for AI.** An MCP server and a matching HTTP API let agents search, read and edit with find-and-replace instead of rewriting whole pages. Their edits are labelled in the history, and they appear live in any editor that has the page open.
+- **Share without a website.** Public pages get a server-rendered site of their own, and any page can have a private share link.
+- **Runs on Cloudflare's free plan.** One Worker with D1, R2 and a Durable Object, on your own account.
+- **Comes from Notion easily.** A migration script brings over published pages, databases, views and files.
+
+<table>
+  <tr>
+    <td><img src="docs/images/collection.jpg" alt="A database shown as a gallery of character cards" /></td>
+    <td><img src="docs/images/character.jpg" alt="A database row: cover, properties and body" /></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/world.jpg" alt="Tabs, quotes and toggles in a page" /></td>
+    <td><img src="docs/images/public.jpg" alt="The public site rendering of the same workspace" /></td>
+  </tr>
+</table>
+
+## Deploy
+
+Click **Deploy to Cloudflare** above, then open your new site and create your account. That is the whole setup. [docs/deployment.md](docs/deployment.md) covers doing it by hand, custom domains and updates.
+
+Or hand it to your coding agent. Copy this:
+
+```text
+Deploy SILI cms (https://github.com/project-epb/sili-cms) to my Cloudflare account.
+Follow the "By hand" section of docs/deployment.md in that repository: clone it,
+install with Bun, create the D1 database and R2 bucket, put the database id into
+wrangler.jsonc, set BETTER_AUTH_SECRET to a freshly generated random string of
+at least 32 characters, and run `bun run deploy`. Ask me before running
+`wrangler login` and before anything that would change other Workers on my
+account. When it is deployed, tell me the URL and remind me to open it and
+create my account right away.
 ```
 
-改 `src/server/db/schema.ts` 后用 `bun run db:generate` 生成迁移。
+## Documentation
 
-## 从 Notion 拉测试数据
+- [Deployment](docs/deployment.md) · [Configuration](docs/configuration.md) · [Development](docs/development.md)
+- [API, tokens and MCP](docs/api.md)
+- [Migrating from Notion](docs/notion-migration.md)
+- [Markdown syntax](docs/markdown-syntax.md) (Chinese for now, like the interface)
 
-`scripts/import-notion.ts` 通过 `ntn` CLI 读取公开 API 的 JSON（不使用 Notion 的 markdown 导出，那个会丢信息），转换成导入包：
+## Background
 
-```sh
-bunx tsx scripts/import-notion.ts bundle.json <data_source_id>... --rows 40
-```
+SILI cms was written for the setting wiki of one novel series, and it shows: it is strong at linked pages, structured character and place records, revision history and feeding a website, and it skips what a team office suite needs. There is a single owner account for now, and the interface is in Chinese. If you need something it does not do, issues and pull requests are welcome.
 
-导入包由开发接口 `POST /api/dev/import` 写入（需要 `DEV_IMPORT=1` 和管理员会话），`reset: true` 时会先清空所有页面数据。
+## Would you rather not host it yourself?
 
-## CMS API
+We are considering a hosted version. If you would use one, tell us in [Discussions](https://github.com/project-epb/sili-cms/discussions): what you would use it for, and what a fair price would be. This is a voluntary interest survey, nothing more.
 
-`Authorization: Bearer <token>`，token 在后台「设置」里创建。
+## License
 
-- `GET /api/cms/pages/:id`：页面、解析后的属性、markdown 与 HTML 正文、子页面、反链、反向关联
-- `GET /api/cms/collections/:id`：集合属性定义与可读成员；`?view=<视图 id>` 按该视图筛选排序并附视图信息
-- `GET /files/:id`：文件（公开）
-
-## 部署
-
-线上地址是 `cms.epb.wiki`，用 Cloudflare Workers Builds 从 `master` 分支自动部署：
-
-- 构建命令：`bun run build`
-- 部署命令：`bun run deploy`（先对远端 D1 执行迁移，再 `wrangler deploy`）
-
-D1、R2 和 `BETTER_AUTH_SECRET` 密钥已经建好了。管理员账号用 `ADMIN_PASSWORD=… bunx tsx scripts/reset-admin.ts <email> <name> --remote` 接管。
-
-## 对外接口与 AI 助手
-
-在「设置」里创建 API token，选择角色（公开读者 / 读者 / 编辑 / 管理员），可以限定在一个工作区。页面能否被读写由 token 角色和页面的可见性共同决定，见 `docs/specs/2026-11-28-visibility.md`。
-
-- 网站：`/api/cms/*`。不带 token 按匿名读者处理，只读公开页面，并按 IP 限流（每分钟 60 次）；带 token 按其角色读取、不限流。接口：`pages/:id`（默认 markdown 加 `refs`，`?html=1` / `?ast=1` 另附 HTML / 语法树）、`collections/:id`（`?view=` 按视图）、`spaces/<工作区>/slugs/<slug>`、`spaces/<工作区>/search?q=`、`spaces/<工作区>/pages`。文本属性里的提及保留 `:page{#id}`，由 `refs.pages` 说明。页面响应含 `ancestors`（面包屑）与 `description`（摘要）。响应带内容版本的 ETag，用 `If-None-Match` 再验证时内容未变返回 304。
-- 脚本：`POST /api/v1/<操作名>`，请求体是参数 JSON；`GET /api/v1` 列出全部操作和参数，`/api/v1/openapi.json` 是 OpenAPI 文档。
-- Claude Code 等 agent：MCP，与 `/api/v1` 是同一套操作。
-
-```sh
-curl -X POST https://cms.epb.wiki/api/v1/search -H "Authorization: Bearer <token>" -d '{"query":"…"}'
-claude mcp add --transport http sili https://cms.epb.wiki/mcp --header "Authorization: Bearer <token>"
-```
-
-操作：`search`、`list_children`、`read_page`、`create_page`、`update_page`、`query_collection`、`add_property`、`move_page`、`trash_page`；正文语法指南是 MCP 资源 `sili://docs/syntax`，也在 `/api/docs/syntax`。经 token 的修改在历史里标为「AI · token 名」，不会和网页编辑合并。
+[GNU AGPL v3.0](LICENSE), with one additional term: keep the "Powered by SILI cms" line in the settings page ([ATTRIBUTION.md](ATTRIBUTION.md)). Running it for yourself, your team or your company asks nothing more of you. A commercial licence is available for closed public services and white-labelling. See [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md).
