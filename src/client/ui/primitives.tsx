@@ -55,6 +55,33 @@ export function useMediaQuery(query: string) {
   return match
 }
 
+// Longest exit animation in styles.css (fade-out / pop-out); a layer stays mounted this long after it closes.
+const EXIT_MS = 120
+
+/**
+ * Keeps a layer mounted for its exit animation after `open` turns false. Returns whether to render it and
+ * whether it is on its way out (render the exit animation, ignore input). Content is frozen while closing:
+ * callers often clear the state the children read in the same update that closes the layer.
+ */
+export function usePresence(open: boolean, children?: ReactNode) {
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const [leaving, setLeaving] = useState(false)
+  const last = useRef(children)
+  if (open) last.current = children
+  const wasOpen = useRef(open)
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open && !reduced) {
+      setLeaving(true)
+      const t = setTimeout(() => setLeaving(false), EXIT_MS)
+      wasOpen.current = open
+      return () => clearTimeout(t)
+    }
+    wasOpen.current = open
+    setLeaving(false)
+  }, [open, reduced])
+  return { shown: open || leaving, closing: !open && leaving, content: open ? children : last.current }
+}
+
 /**
  * Popover anchored below its trigger (the positioned element it is rendered in).
  * On phones it is portaled and placed with fixed coordinates measured from the trigger: kept inside the
@@ -67,8 +94,11 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
   const phone = useMediaQuery('(max-width: 639.98px)')
   const [pos, setPos] = useState<{ left: number, top: number, maxHeight: number } | null>(null)
   useClickOutside(ref, onClose, open)
+  const { shown, closing, content } = usePresence(open, children)
   useLayoutEffect(() => {
-    if (!open || !phone) { setPos(null); return }
+    // While closing, keep the last position so the exit animation plays where the popover was.
+    if (!open) return
+    if (!phone) { setPos(null); return }
     const place = () => {
       const trigger = anchor.current?.parentElement
       const el = ref.current
@@ -88,10 +118,11 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
     addEventListener('resize', place)
     return () => { removeEventListener('scroll', place, true); removeEventListener('resize', place) }
   }, [open, phone, align])
-  if (!open) return null
-  const box = 'z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1 motion-safe:animate-drop-in'
+  if (!shown) return null
+  const box = cx('z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1',
+    closing ? 'pointer-events-none motion-safe:animate-drop-out' : 'motion-safe:animate-drop-in')
   if (!phone) {
-    return <div ref={ref} data-layer className={cx('absolute top-full mt-1', box, align === 'right' ? 'right-0' : 'left-0', className)}>{children}</div>
+    return <div ref={ref} data-layer className={cx('absolute top-full mt-1', box, align === 'right' ? 'right-0' : 'left-0', className)}>{content}</div>
   }
   return (
     <>
@@ -99,7 +130,7 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
       {createPortal(
         <div ref={ref} data-layer className={cx('fixed', box, className, 'z-[60] max-w-[calc(100vw-1rem)] overflow-y-auto shadow-xl')}
           style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
-          {children}
+          {content}
         </div>,
         document.body,
       )}
@@ -119,12 +150,16 @@ export function Modal({ open, onClose, children, title, wide, top }: { open: boo
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('keydown', key); document.body.style.overflow = overflow }
   }, [open, onClose])
-  if (!open) return null
+  const { shown, closing, content } = usePresence(open, children)
+  if (!shown) return null
   // Portaled to body: a fixed element inside a backdrop-blur or transformed ancestor (the sticky page header)
   // is positioned and clipped by that ancestor instead of the viewport.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/20 dark:bg-black/50 motion-safe:animate-fade-in overflow-y-auto overscroll-contain flex flex-col items-center px-4 py-6 max-sm:px-2 max-sm:py-2"
+      className={cx('fixed inset-0 z-50 bg-black/20 dark:bg-black/50 overflow-y-auto overscroll-contain flex flex-col items-center px-4 py-6 max-sm:px-2 max-sm:py-2',
+        // A closing modal lets clicks through to the page, so the next action does not wait for the animation.
+        closing ? 'pointer-events-none motion-safe:animate-fade-out' : 'motion-safe:animate-fade-in')}
+      data-closing={closing || undefined}
       onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
       onClick={e => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false }}
     >
@@ -134,9 +169,9 @@ export function Modal({ open, onClose, children, title, wide, top }: { open: boo
           `top` keeps a modal whose height changes as you type (the page picker) from jumping around. */}
       <div className={cx('w-full flex flex-col items-center pointer-events-none *:pointer-events-auto', top ? 'sm:mt-[12vh]' : 'my-auto')}>
       <button type="button" aria-label="关闭" onClick={onClose} className="sm:hidden self-end mb-2 size-9 shrink-0 rounded-full bg-surface shadow-md flex items-center justify-center text-ink-soft"><X size={18} /></button>
-      <div className={cx('w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10 motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
+      <div className={cx('w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', closing ? 'motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
         {title && <div className="px-5 pt-4 pb-2 text-[15px] font-medium">{title}</div>}
-        {children}
+        {content}
       </div>
       </div>
     </div>,

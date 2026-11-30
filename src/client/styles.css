@@ -21,15 +21,23 @@
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
 
-  /* Entrances only, short and small; exits are instant. Apply with motion-safe: so reduced motion skips them. */
+  /* Short and small. Exits are a bit faster than entrances and hold their end state (forwards) until the element
+     unmounts; layers keep themselves mounted for that with usePresence (ui/primitives.tsx).
+     Apply with motion-safe: so reduced motion skips them. */
   --animate-fade-in: fade-in 150ms ease-out;
   --animate-pop-in: pop-in 150ms ease-out;
   --animate-drop-in: drop-in 120ms ease-out;
   --animate-sheet-in: sheet-in 180ms ease-out;
+  --animate-fade-out: fade-out 120ms ease-in forwards;
+  --animate-pop-out: pop-out 120ms ease-in forwards;
+  --animate-drop-out: drop-out 100ms ease-in forwards;
   @keyframes fade-in { from { opacity: 0 } }
   @keyframes pop-in { from { opacity: 0; transform: scale(0.98) } }
   @keyframes drop-in { from { opacity: 0; transform: translateY(-4px) } }
   @keyframes sheet-in { from { opacity: 0; transform: translateY(16px) } }
+  @keyframes fade-out { to { opacity: 0 } }
+  @keyframes pop-out { to { opacity: 0; transform: scale(0.98) } }
+  @keyframes drop-out { to { opacity: 0; transform: translateY(-4px) } }
 }
 
 :root {
