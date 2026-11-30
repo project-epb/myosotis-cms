@@ -64,7 +64,7 @@ export function TopBar({ draft }: { draft: Draft }) {
         </div>
       </div>
       <ShareDialog open={sharing} pageId={page.id} onClose={() => setSharing(false)} />
-      <PagePicker open={moving} onClose={() => setMoving(false)} onPick={id => void move(id)} placeholder="移动到哪个页面下面？" filter={n => n.id !== page.id} />
+      <PagePicker open={moving} onClose={() => setMoving(false)} onPick={id => void move(id)} title="移动到…" placeholder="搜索目标页面…" filter={n => n.id !== page.id} />
       <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title="删除这个页面？">
         <div className="px-5 pb-4 text-sm text-ink-soft">子页面会一起删除。引用它的地方会显示为红链。</div>
         <div className="px-5 pb-4 flex justify-end gap-2">

@@ -11,8 +11,9 @@ interface Hit { id: string, title: string, kind: string, snippet?: string, group
  * Title search over the local tree, used for ⌘K, mentions and moving. With `fullText`, body matches
  * from the server follow the title matches.
  */
-export function PagePicker({ open, onClose, onPick, placeholder, filter, fullText }: {
+export function PagePicker({ open, onClose, onPick, title, placeholder, filter, fullText }: {
   open: boolean
+  title: string
   onClose: () => void
   onPick: (id: string) => void
   placeholder?: string
@@ -64,8 +65,8 @@ export function PagePicker({ open, onClose, onPick, placeholder, filter, fullTex
   }, [q, fullText, open])
 
   return (
-    <Modal open={open} onClose={onClose} top>
-      <div className="p-2">
+    <Modal open={open} onClose={onClose} title={title} top>
+      <div className="px-2 pb-2">
         <input
           ref={inputRef}
           value={q}

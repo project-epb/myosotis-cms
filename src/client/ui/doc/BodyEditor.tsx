@@ -159,7 +159,8 @@ export function BodyEditor({ value, onChange, onSave, emptyHint, pageId }: { val
         open={picker}
         onClose={() => setPicker(false)}
         onPick={id => { setPicker(false); insert(`:page{#${id}}`) }}
-        placeholder="链接到哪个页面？"
+        title="插入页面链接"
+        placeholder="搜索页面…"
       />
       {pageId && creating && (
         <NewChild kind={creating} onClose={() => setCreating(null)}

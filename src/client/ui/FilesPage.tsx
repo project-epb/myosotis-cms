@@ -129,7 +129,7 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
     }
   }
   return (
-    <Modal open onClose={onClose} wide>
+    <Modal open onClose={onClose} title="文件详情" wide>
       <div className="grid sm:grid-cols-[1fr_18rem] max-h-[85dvh] overflow-y-auto">
         <div className="bg-sunken flex items-center justify-center min-h-48 p-3">
           {file.mime.startsWith('image/') ? <img src={`/files/${file.id}?w=1600`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />

@@ -345,7 +345,7 @@ function SiteRow({ root, tree }: { root: { id: string, title: string, visibility
           <Search size={13} /> {site.home ? (tree.find(n => n.id === site.home)?.title || '未命名') : `${root.title || '未命名'}（根页面）`}
         </Button>
         {site.home && <Button size="sm" onClick={() => void save({ ...site, home: undefined })}>恢复为根页面</Button>}
-        <PagePicker open={picking} onClose={() => setPicking(false)} placeholder="搜索这个工作区的公开页面…"
+        <PagePicker open={picking} onClose={() => setPicking(false)} title="选择首页" placeholder="搜索这个工作区的公开页面…"
           filter={n => publicIds.has(n.id)} onPick={id => { setPicking(false); void save({ ...site, home: id === root.id ? undefined : id }) }} />
       </div>
       <input defaultValue={site.canonical ?? ''} onBlur={e => { if (e.target.value !== (site.canonical ?? '')) void save({ ...site, canonical: e.target.value.trim() || undefined }) }}

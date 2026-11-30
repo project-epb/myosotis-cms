@@ -20,8 +20,8 @@ export function SyntaxHelp({ open, onClose }: { open: boolean, onClose: () => vo
     return out.filter(p => p.md.trim())
   }, [])
   return (
-    <Modal open={open} onClose={onClose} wide>
-      <div className="max-h-[80dvh] overflow-y-auto scroll-thin px-5 sm:px-7 py-5">
+    <Modal open={open} onClose={onClose} title="语法帮助" wide>
+      <div className="max-h-[80dvh] overflow-y-auto scroll-thin px-5 sm:px-7 pt-2 pb-5">
         {parts.map((p, i) => p.example
           ? (
             <div key={i} className="grid sm:grid-cols-2 gap-3 my-4 rounded-lg border border-line overflow-hidden">

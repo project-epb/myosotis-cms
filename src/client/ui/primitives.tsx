@@ -27,7 +27,11 @@ export function IconButton({ className, ...rest }: ButtonHTMLAttributes<HTMLButt
   return <button {...rest} className={cx('inline-flex items-center justify-center size-6 rounded text-muted hover:bg-sunken hover:text-ink transition-colors', className)} />
 }
 
-export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOutside: () => void, active = true) {
+/**
+ * `trigger`: the element that opened this layer. Pressing it closes the layer and swallows the click that
+ * follows, so the trigger toggles instead of closing on pointerdown and reopening on click.
+ */
+export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOutside: () => void, active = true, trigger?: () => Element | null | undefined) {
   useEffect(() => {
     if (!active) return
     const handler = (e: PointerEvent) => {
@@ -35,13 +39,19 @@ export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOuts
       // A portaled layer (a phone popover sheet) sits outside the DOM of whatever opened it; touching it is
       // not an outside click for the editor or popover underneath.
       if (target.closest?.('[data-layer]') && !ref.current?.contains(target)) return
-      if (ref.current && !ref.current.contains(target)) onOutside()
+      if (!ref.current || ref.current.contains(target)) return
+      onOutside()
+      if (trigger?.()?.contains(target)) {
+        const swallow = (c: Event) => { c.preventDefault(); c.stopPropagation() }
+        window.addEventListener('click', swallow, { capture: true, once: true })
+        setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 500)
+      }
     }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onOutside() }
     document.addEventListener('pointerdown', handler)
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('pointerdown', handler); document.removeEventListener('keydown', key) }
-  }, [ref, onOutside, active])
+  }, [ref, onOutside, active, trigger])
 }
 
 export function useMediaQuery(query: string) {
@@ -93,7 +103,8 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
   const anchor = useRef<HTMLSpanElement>(null)
   const phone = useMediaQuery('(max-width: 639.98px)')
   const [pos, setPos] = useState<{ left: number, top: number, maxHeight: number } | null>(null)
-  useClickOutside(ref, onClose, open)
+  // The popover renders inside its trigger's positioned wrapper (an anchor stands in for it when portaled).
+  useClickOutside(ref, onClose, open, () => anchor.current?.parentElement)
   const { shown, closing, content } = usePresence(open, children)
   useLayoutEffect(() => {
     // While closing, keep the last position so the exit animation plays where the popover was.
@@ -122,7 +133,12 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
   const box = cx('z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1',
     closing ? 'pointer-events-none motion-safe:animate-drop-out' : 'motion-safe:animate-drop-in')
   if (!phone) {
-    return <div ref={ref} data-layer className={cx('absolute top-full mt-1', box, align === 'right' ? 'right-0' : 'left-0', className)}>{content}</div>
+    return (
+      <>
+        <span ref={anchor} hidden />
+        <div ref={ref} data-layer className={cx('absolute top-full mt-1', box, align === 'right' ? 'right-0' : 'left-0', className)}>{content}</div>
+      </>
+    )
   }
   return (
     <>
@@ -163,14 +179,19 @@ export function Modal({ open, onClose, children, title, wide, top }: { open: boo
       onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
       onClick={e => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false }}
     >
-      {/* On phones the panel fills the screen and leaves little backdrop to tap; this sits above the panel, not
-          over it, because untitled modals (the page picker) start with a full-width input. */}
       {/* Centered with auto margins rather than justify-center, which would push a tall modal's top off-screen.
           `top` keeps a modal whose height changes as you type (the page picker) from jumping around. */}
       <div className={cx('w-full flex flex-col items-center pointer-events-none *:pointer-events-auto', top ? 'sm:mt-[12vh]' : 'my-auto')}>
-      <button type="button" aria-label="关闭" onClick={onClose} className="sm:hidden self-end mb-2 size-9 shrink-0 rounded-full bg-surface shadow-md flex items-center justify-center text-ink-soft"><X size={18} /></button>
-      <div className={cx('w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', closing ? 'motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
-        {title && <div className="px-5 pt-4 pb-2 text-[15px] font-medium">{title}</div>}
+      <div className={cx('relative w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', closing ? 'motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
+        {/* Every modal gets a visible close button: phones have little backdrop to tap and no Escape key. */}
+        {title
+          ? (
+            <div className="flex items-center gap-2 pl-5 pr-3 pt-3 pb-1.5">
+              <div className="flex-1 min-w-0 text-[15px] font-medium truncate">{title}</div>
+              <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="size-7 shrink-0"><X size={16} /></IconButton>
+            </div>
+          )
+          : <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="absolute top-2 right-2 z-10 size-7 bg-surface/80"><X size={16} /></IconButton>}
         {content}
       </div>
       </div>
