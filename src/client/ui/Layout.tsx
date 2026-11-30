@@ -86,8 +86,18 @@ export function Layout() {
     window.addEventListener('pointerup', up)
   }
   const peekIn = () => { clearTimeout(peekTimer.current); setPeek(true) }
-  const peekOut = () => { clearTimeout(peekTimer.current); peekTimer.current = setTimeout(() => setPeek(false), 300) }
+  const peekOut = (e: React.MouseEvent) => {
+    // Pushing the pointer against the screen edge can leave a windowed browser on the left; that is not leaving the panel.
+    if (e.clientX <= 0) return
+    clearTimeout(peekTimer.current)
+    peekTimer.current = setTimeout(() => setPeek(false), 300)
+  }
   const peeking = !mobile && collapsed && peek
+  // The render that ends a peek puts the aside back in the flow at width 0. Animating that width would sweep the
+  // page right and back, so the width transition only runs when the previous render was not peeking.
+  const wasPeeking = useRef(false)
+  const animateWidth = !resizing && !wasPeeking.current
+  useEffect(() => { wasPeeking.current = peeking })
 
   return (
     <div className="flex h-full">
@@ -102,7 +112,7 @@ export function Layout() {
             ? cx('fixed inset-y-0 left-0 z-50 w-[82vw] max-w-80 bg-paper shadow-2xl transition-transform duration-200', !drawer && '-translate-x-full')
             : peeking
               ? 'fixed top-2 bottom-2 left-0 z-50 rounded-r-lg border-y bg-paper shadow-2xl motion-safe:animate-fade-in'
-              : cx('relative bg-sunken/60', !resizing && 'transition-[width] duration-200', collapsed && 'border-r-0'))}>
+              : cx('relative bg-sunken/60', animateWidth && 'transition-[width] duration-200', collapsed && 'border-r-0'))}>
         <div className="h-12 flex items-center gap-1 px-3 shrink-0">
           <NavLink to="/" className="inline-flex items-center gap-1.5 min-w-0 font-serif text-[15px] font-semibold tracking-wide text-ink mr-auto pl-1">
             <img src={iconUrl(instance.icon)} alt="" className="size-5 rounded object-contain shrink-0" />
