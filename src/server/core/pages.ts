@@ -338,8 +338,9 @@ export async function materialize(db: DB, pageId: string) {
     .replace(/:page\{#([^}\s]+)\}/g, (_, id: string) => mentioned[id]?.title ?? '')
     .replace(/\{#[^}\s]*\}/g, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\(file:[^)\s]*\)/g, '$1')
 
+  const ftsRowid = page.ftsRowid ?? await nextFtsRowid(db)
   await db.batch([
-    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, visibility, coverFile: firstImageFile(slots.main ?? ''), bodyLen: new TextEncoder().encode((slots.main ?? '').trim()).length, icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
+    db.update(t.page).set({ ftsRowid, title: String(props[SYS.title] ?? ''), slug, visibility, coverFile: firstImageFile(slots.main ?? ''), bodyLen: new TextEncoder().encode((slots.main ?? '').trim()).length, icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
     db.delete(t.propValue).where(eq(t.propValue.pageId, pageId)),
     ...chunk(values, 5).map(c => db.insert(t.propValue).values(c)),
     db.delete(t.relation).where(eq(t.relation.fromPage, pageId)),
@@ -352,8 +353,14 @@ export async function materialize(db: DB, pageId: string) {
   if (visibility !== page.visibility) await propagateVisibility(db, pageId, visibility)
   await bumpEpoch(db)
   // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
-  await db.run(sql`delete from page_fts where page_id = ${pageId}`)
-  await db.run(sql`insert into page_fts (page_id, title, body) values (${pageId}, ${String(props[SYS.title] ?? '')}, ${searchBody})`)
+  // By rowid only: `where page_id = ?` scans every row of the index (see page.ftsRowid).
+  await db.run(sql`delete from page_fts where rowid = ${ftsRowid}`)
+  await db.run(sql`insert into page_fts (rowid, page_id, title, body) values (${ftsRowid}, ${pageId}, ${String(props[SYS.title] ?? '')}, ${searchBody})`)
+}
+
+async function nextFtsRowid(db: DB): Promise<number> {
+  const [row] = await db.all<{ value: number }>(sql`insert into meta (key, value) values ('fts_seq', 1) on conflict(key) do update set value = value + 1 returning value`)
+  return row.value
 }
 
 /** Push an effective visibility down to descendants that inherit it (those without their own setting). */

@@ -71,6 +71,8 @@ export async function purgePage(db: DB, id: string) {
   for (const c of chunk(ids, 1)) {
     const revs = (await db.select({ id: t.revision.id }).from(t.revision).where(inArray(t.revision.pageId, c))).map(r => r.id)
     for (const r of chunk(revs, 1)) await db.delete(t.slot).where(inArray(t.slot.revId, r))
+    // Before the page rows go: their fts_rowid is how the index rows are found without a scan.
+    await db.run(sql`delete from page_fts where rowid in (select fts_rowid from page where id in (${sql.join(c.map(i => sql`${i}`), sql`, `)}) and fts_rowid is not null)`)
     await db.batch([
       db.delete(t.revision).where(inArray(t.revision.pageId, c)),
       db.delete(t.propValue).where(inArray(t.propValue.pageId, c)),
@@ -78,7 +80,6 @@ export async function purgePage(db: DB, id: string) {
       db.delete(t.pageLink).where(inArray(t.pageLink.fromPage, c)),
       db.delete(t.page).where(inArray(t.page.id, c)),
     ])
-    await db.run(sql`delete from page_fts where page_id in (${sql.join(c.map(i => sql`${i}`), sql`, `)})`)
   }
   await bumpEpoch(db)
   notifyChange({ type: 'tree', pageId: id })

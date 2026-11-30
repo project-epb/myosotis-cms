@@ -116,6 +116,12 @@ export const page = sqliteTable('page', {
   icon: text(),
   /** UTF-8 bytes of the latest body, ignoring surrounding whitespace; 0 marks an empty page. */
   bodyLen: integer('body_len').notNull().default(0),
+  /**
+   * This page's rowid in page_fts, assigned once from meta.fts_seq. FTS5 finds a row by rowid directly but
+   * scans the whole index for a column match (`where page_id = ?`), so writes and deletes go by this.
+   * Not the page's own rowid: that one may change on VACUUM (text primary key).
+   */
+  ftsRowid: integer('fts_rowid'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
   deletedAt: integer('deleted_at'),
