@@ -1,13 +1,15 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
 import { patchProps, type ViewRow } from '../../api'
 import { SYS, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
 import { PropEditor, PropValueView } from '../props/PropEditor'
 import { useClickOutside, useMediaQuery, cx } from '../primitives'
-import { draggedId, endDrag, registerTouchDrop, startDrag, touchDragProps } from '../dnd'
+import { draggedId, endDrag, registerTouchDrop, reorder, startDrag, touchDragProps } from '../dnd'
+import { useMemberLink } from '../peek'
 
 const DRAG_KIND = 'row'
+const COLUMN_KIND = 'column'
 
 export function TableView({ rows, schema, view, collectionId, onRowsChange, onViewChange, onMove, readOnly }: {
   rows: ViewRow[]
@@ -20,8 +22,9 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
   onMove?: (id: string, target: string, side: 'before' | 'after') => void
   readOnly?: boolean
 }) {
-  const navigate = useNavigate()
+  const memberLink = useMemberLink()
   const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
+  const [overCol, setOverCol] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
   const coarse = useMediaQuery('(pointer: coarse)')
   useEffect(() => {
     if (!onMove || !coarse) return
@@ -41,15 +44,40 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
     onViewChange({ ...view, sorts })
   }
 
-  const head = (label: string, prop: string, cls?: string) => (
-    <th className={cx('text-left font-normal text-muted text-[13px] px-2.5 h-9 border-b border-line whitespace-nowrap', cls)}>
+  // Dragging a header reorders this view's columns only; the title column stays first.
+  const dropColumn = () => {
+    const dragged = draggedId(COLUMN_KIND)
+    const target = overCol
+    setOverCol(null)
+    if (!onViewChange || !dragged || !target || dragged === target.id) return
+    onViewChange({ ...view, columns: reorder(view.columns.map(id => ({ id })), dragged, target.id, target.side).map(c => c.id) })
+  }
+  const head = (label: string, prop: string, cls?: string) => {
+    const movable = !!onViewChange && prop !== SYS.title && !coarse
+    return (
+    <th className={cx('text-left font-normal text-muted text-[13px] px-2.5 h-9 border-b border-line whitespace-nowrap', movable && 'cursor-grab active:cursor-grabbing', cls,
+        overCol?.id === prop && (overCol.side === 'before' ? 'shadow-[inset_2px_0_0_var(--accent)]' : 'shadow-[inset_-2px_0_0_var(--accent)]'))}
+      draggable={movable}
+      onDragStart={movable ? e => startDrag(e, COLUMN_KIND, prop, e.currentTarget) : undefined}
+      onDragEnd={movable ? () => { endDrag(); setOverCol(null) } : undefined}
+      onDragOver={movable ? e => {
+        const dragged = draggedId(COLUMN_KIND)
+        if (!dragged || dragged === prop) return
+        e.preventDefault()
+        const r = e.currentTarget.getBoundingClientRect()
+        const side = e.clientX - r.left < r.width / 2 ? 'before' : 'after'
+        if (overCol?.id !== prop || overCol.side !== side) setOverCol({ id: prop, side })
+      } : undefined}
+      onDragLeave={movable ? e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOverCol(o => o?.id === prop ? null : o) } : undefined}
+      onDrop={movable ? e => { e.preventDefault(); dropColumn() } : undefined}>
       <button onClick={() => toggleSort(prop)} className={cx('inline-flex items-center gap-1', onViewChange && 'hover:text-ink')}>
         {label}
         {sortOf(prop) === 'asc' && <ArrowUp size={12} />}
         {sortOf(prop) === 'desc' && <ArrowDown size={12} />}
       </button>
     </th>
-  )
+    )
+  }
 
   return (
     <div className="overflow-x-auto scroll-thin">
@@ -92,7 +120,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
                       <GripVertical size={14} />
                     </span>
                   )}
-                  <button onClick={() => navigate(`/p/${r.id}`)} className="text-left font-medium hover:text-accent truncate max-w-80 block">{r.title || <span className="text-muted">未命名</span>}</button>
+                  <Link {...memberLink(r.id)} draggable={false} className="text-left font-medium hover:text-accent truncate max-w-80 block">{r.title || <span className="text-muted">未命名</span>}</Link>
                 </div>
               </td>
               {defs.map(d => (

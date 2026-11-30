@@ -339,7 +339,7 @@ export async function materialize(db: DB, pageId: string) {
     .replace(/\{#[^}\s]*\}/g, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\(file:[^)\s]*\)/g, '$1')
 
   await db.batch([
-    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, visibility, coverFile: firstImageFile(slots.main ?? ''), icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
+    db.update(t.page).set({ title: String(props[SYS.title] ?? ''), slug, visibility, coverFile: firstImageFile(slots.main ?? ''), bodyLen: new TextEncoder().encode((slots.main ?? '').trim()).length, icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
     db.delete(t.propValue).where(eq(t.propValue.pageId, pageId)),
     ...chunk(values, 5).map(c => db.insert(t.propValue).values(c)),
     db.delete(t.relation).where(eq(t.relation.fromPage, pageId)),
@@ -410,7 +410,7 @@ export async function rollback(db: DB, pageId: string, revId: string, userId: st
 // ---- tree & lifecycle ----
 
 export async function listTree(db: DB) {
-  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, visibility: t.page.visibility, icon: t.page.icon, updatedAt: t.page.updatedAt })
+  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, visibility: t.page.visibility, icon: t.page.icon, bodyLen: t.page.bodyLen, updatedAt: t.page.updatedAt })
     .from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.sortKey)
 }
 

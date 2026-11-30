@@ -85,7 +85,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
             <PublishRow draft={draft} />
             {!showDesc && <button onClick={() => setShowDesc(true)} className="text-[13px] text-muted hover:text-ink">+ 描述</button>}
           </div>
-          {showDesc && <div className="mb-8"><BodyEditor value={draft.draft.main ?? ''} onChange={v => draft.update('main', v)} onSave={() => void draft.save()} emptyHint="集合描述…" /></div>}
+          {showDesc && <div className="mb-8"><BodyEditor pageId={draft.data!.page.id} value={draft.draft.main ?? ''} onChange={v => draft.update('main', v)} onSave={() => void draft.save()} emptyHint="集合描述…" /></div>}
         </div>
 
         <div className="flex flex-wrap items-center gap-1 border-b border-line mb-1">

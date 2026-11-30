@@ -9,18 +9,18 @@ import { Popover, cx } from '../primitives'
 const COLORS = ['gray', 'brown', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'red'] as const
 const COLOR_NAME: Record<string, string> = { gray: '灰', brown: '棕', orange: '橙', yellow: '黄', green: '绿', teal: '青', blue: '蓝', purple: '紫', pink: '粉', red: '红' }
 
-/** Blocks offered by the insert menu. `select` is the placeholder left selected for typing over. */
-const BLOCKS: { label: string, text: string, select?: string }[] = [
-  { label: '代码块', text: '```\n{sel}\n```', select: '代码' },
-  { label: '表格', text: '| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |', select: '列 1' },
-  { label: '分割线', text: '---' },
-  { label: '标注', text: ':::callout{icon="💡"}\n{sel}\n:::', select: '标注内容' },
-  { label: '折叠块', text: ':::toggle[标题]\n{sel}\n:::', select: '折叠的内容' },
-  { label: '分栏', text: '::::columns\n:::column\n左栏\n:::\n\n:::column\n右栏\n:::\n::::', select: '左栏' },
-  { label: '选项卡', text: '::::tabs\n:::tab[标签一]\n内容一\n:::\n\n:::tab[标签二]\n内容二\n:::\n::::', select: '标签一' },
-  { label: '书签', text: '::bookmark{url="https://"}', select: 'https://' },
-  { label: '流程图', text: '```mermaid\nflowchart LR\n  A --> B\n```', select: 'A --> B' },
-  { label: '公式', text: '```math\n{sel}\n```', select: 'E = mc^2' },
+/** Blocks offered by the insert menu and as `/` commands. `select` is the placeholder left selected for typing over. */
+export const BLOCKS: { slash: string, label: string, text: string, select?: string }[] = [
+  { slash: 'code', label: '代码块', text: '```\n{sel}\n```', select: '代码' },
+  { slash: 'table', label: '表格', text: '| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |', select: '列 1' },
+  { slash: 'divider', label: '分割线', text: '---' },
+  { slash: 'callout', label: '标注', text: ':::callout{icon="💡"}\n{sel}\n:::', select: '标注内容' },
+  { slash: 'toggle', label: '折叠块', text: ':::toggle[标题]\n{sel}\n:::', select: '折叠的内容' },
+  { slash: 'columns', label: '分栏', text: '::::columns\n:::column\n左栏\n:::\n\n:::column\n右栏\n:::\n::::', select: '左栏' },
+  { slash: 'tabs', label: '选项卡', text: '::::tabs\n:::tab[标签一]\n内容一\n:::\n\n:::tab[标签二]\n内容二\n:::\n::::', select: '标签一' },
+  { slash: 'bookmark', label: '书签', text: '::bookmark{url="https://"}', select: 'https://' },
+  { slash: 'mermaid', label: '流程图', text: '```mermaid\nflowchart LR\n  A --> B\n```', select: 'A --> B' },
+  { slash: 'math', label: '公式', text: '```math\n{sel}\n```', select: 'E = mc^2' },
 ]
 
 export function EditorToolbar({ editor, onMention, onImage, onView, onHelp }: {

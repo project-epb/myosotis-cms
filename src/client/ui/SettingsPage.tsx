@@ -6,6 +6,7 @@ import { DEFAULT_ICON, iconUrl, saveInstance, useInstance } from '../instance'
 import { Button, Spinner, cx, formatTime } from './primitives'
 import { ROLES, ROLE_HINT, ROLE_LABEL, aliasProblem, type Role } from '@/shared/model'
 import { useTree } from '../store'
+import { FONT_LABEL, savePrefs, setCustomFont, useCustomFont, usePrefs, type Prefs } from '../prefs'
 import { PagePicker } from './PagePicker'
 
 interface Token { id: string, name: string, scope: Role, rootId: string | null, createdAt: number, lastUsedAt: number | null }
@@ -15,6 +16,7 @@ export function SettingsPage() {
     <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-14 sm:pt-16 pb-24 space-y-14">
       <h1 className="font-serif text-2xl font-semibold tracking-wide">设置</h1>
       <Instance />
+      <Reading />
       <Tokens />
       <PublicSites />
       <section>
@@ -59,6 +61,47 @@ function Instance() {
           onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
           placeholder="SILI cms" className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
         {instance.icon && <Button size="sm" variant="ghost" onClick={() => void save({ icon: null })}>恢复默认图标</Button>}
+      </div>
+      {error && <div className="text-xs text-danger mt-2">{error}</div>}
+    </section>
+  )
+}
+
+/** Reading preferences. Font, icons and tree following sync across devices; the custom font stays on this one. */
+function Reading() {
+  const prefs = usePrefs()
+  const custom = useCustomFont()
+  const [draft, setDraft] = useState(custom)
+  const [error, setError] = useState('')
+  const save = (patch: Partial<Prefs>) => { setError(''); savePrefs(patch).catch(e => setError(e instanceof Error ? e.message : '保存失败')) }
+  const check = (key: 'mentionIcons' | 'treeFollow', label: string) => (
+    <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={prefs[key]} onChange={e => save({ [key]: e.target.checked })} className="accent-[var(--accent)]" />
+      {label}
+    </label>
+  )
+  return (
+    <section>
+      <h2 className="text-[15px] font-medium mb-1">阅读</h2>
+      <p className="text-[13px] text-muted mb-3">字体和开关在所有设备上同步；自定义字体只对这台设备生效。</p>
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 text-sm">
+          <span className="w-16 shrink-0 text-muted">正文字体</span>
+          {(Object.keys(FONT_LABEL) as Prefs['font'][]).map(f => (
+            <button key={f} onClick={() => save({ font: f })}
+              className={cx('h-8 px-3 rounded-md border text-sm', prefs.font === f ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-ink-soft hover:border-line-strong')}
+              style={{ fontFamily: `var(--font-${f})` }}>{FONT_LABEL[f]}</button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 text-sm">
+          <span className="w-16 shrink-0 text-muted">自定义</span>
+          <input value={draft} onChange={e => setDraft(e.target.value)} onBlur={() => setCustomFont(draft)}
+            onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+            placeholder='例如 HYWenHei, "Microsoft Yahei", sans-serif' spellCheck={false}
+            className="flex-1 min-w-0 h-8 rounded-md border border-line bg-surface px-3 text-sm font-mono outline-none focus:border-accent" />
+        </div>
+        {check('mentionIcons', '内部链接前显示页面图标')}
+        {check('treeFollow', '侧栏自动展开到当前页面')}
       </div>
       {error && <div className="text-xs text-danger mt-2">{error}</div>}
     </section>

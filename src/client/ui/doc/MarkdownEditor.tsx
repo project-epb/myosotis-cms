@@ -24,6 +24,15 @@ export interface MarkdownEditorHandle {
   block: (text: string, select?: string) => void
 }
 
+/** A `/` command: typed at the start of a line or after a space, it removes what was typed and runs. */
+export interface SlashCommand {
+  name: string
+  label: string
+  /** Extra words that also find it, e.g. Chinese names. */
+  keywords?: string
+  run: () => void
+}
+
 const LINE_PREFIX = /^(#{1,6} |[-*+] \[[ x]\] |[-*+] |\d+\. |> )/
 
 // Same grammar as src/shared/markdown.ts: `:page{#id}` or `:page[label]{#id}`, `![alt](file:id)`.
@@ -126,6 +135,28 @@ function mentionCompletions(ctx: CompletionContext): CompletionResult | null {
   return { from: m.from, options, filter: false }
 }
 
+function slashCompletions(commands: () => SlashCommand[]) {
+  return (ctx: CompletionContext): CompletionResult | null => {
+    const m = ctx.matchBefore(/\/[^\s/]*/)
+    if (!m) return null
+    // Only at a line start or after whitespace, so paths and URLs (a/b, https://) never trigger it.
+    if (m.from > 0 && !/\s/.test(ctx.state.sliceDoc(m.from - 1, m.from))) return null
+    const q = m.text.slice(1).toLowerCase()
+    const options = commands()
+      .filter(c => !q || c.name.includes(q) || c.label.toLowerCase().includes(q) || c.keywords?.toLowerCase().includes(q))
+      .sort((a, b) => Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)))
+      .map(c => ({
+        label: `/${c.name}`,
+        detail: c.label,
+        apply: (view: EditorView, _c: unknown, from: number, to: number) => {
+          view.dispatch({ changes: { from, to, insert: '' }, selection: { anchor: from }, userEvent: 'input.complete' })
+          c.run()
+        },
+      }))
+    return options.length ? { from: m.from, options, filter: false } : null
+  }
+}
+
 const highlight = HighlightStyle.define([
   { tag: tags.heading1, fontSize: '1.6em', fontWeight: '600' },
   { tag: tags.heading2, fontSize: '1.35em', fontWeight: '600' },
@@ -143,7 +174,7 @@ const highlight = HighlightStyle.define([
 ])
 
 const theme = EditorView.theme({
-  '&': { fontFamily: 'var(--font-serif)', fontSize: '1.0625rem', color: 'var(--ink)', background: 'transparent' },
+  '&': { fontFamily: 'var(--font-body)', fontSize: '1.0625rem', color: 'var(--ink)', background: 'transparent' },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.9', overflow: 'visible' },
   '.cm-content': { padding: '0 0 4rem', minHeight: '320px', caretColor: 'var(--accent)' },
@@ -163,12 +194,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   onChange: (v: string) => void
   onFiles: (files: File[]) => void
   placeholder?: string
-}>(function MarkdownEditor({ value, onChange, onFiles, placeholder }, ref) {
+  slash?: SlashCommand[]
+}>(function MarkdownEditor({ value, onChange, onFiles, placeholder, slash }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
-  const cb = useRef({ onChange, onFiles })
-  cb.current = { onChange, onFiles }
+  const cb = useRef({ onChange, onFiles, slash })
+  cb.current = { onChange, onFiles, slash }
   const tree = useTree()
 
   useEffect(() => {
@@ -178,7 +210,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       markdown({ base: markdownLanguage }),
       syntaxHighlighting(highlight),
       decorationField,
-      autocompletion({ override: [mentionCompletions], icons: false }),
+      autocompletion({ override: [mentionCompletions, slashCompletions(() => cb.current.slash ?? [])], icons: false }),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
       placeholderExt(placeholder ?? ''),
@@ -263,7 +295,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
         const numbered = /^\d+\. $/.test(prefix) ? `${i + 1}. ` : prefix
         return { from: l.from, to: l.from + old.length, insert: allHave ? '' : numbered }
       })
-      v.dispatch({ changes, scrollIntoView: true })
+      // assoc 1: a cursor at the line start (a `/h2` command just removed) ends up after the new prefix.
+      const mapped = v.state.selection.map(v.state.changes(changes), 1)
+      v.dispatch({ changes, selection: mapped, scrollIntoView: true })
       v.focus()
     },
     block(text, select) {

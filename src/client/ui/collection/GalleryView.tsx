@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import type { ViewRow } from '../../api'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
 import { PropValueView } from '../props/PropEditor'
 import { PageIcon } from '../doc/PageMedia'
 import { cx, useMediaQuery } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, startDrag, touchDragProps } from '../dnd'
+import { useMemberLink } from '../peek'
 
 const DRAG_KIND = 'row'
 
@@ -14,7 +15,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
   /** Present only when manual order applies (no sorts). */
   onMove?: (id: string, target: string, side: 'before' | 'after') => void
 }) {
-  const navigate = useNavigate()
+  const memberLink = useMemberLink()
   // Touch browsers turn a long press into a native drag; keep long press for scrolling and context.
   const coarse = useMediaQuery('(pointer: coarse)')
   const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
@@ -36,7 +37,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
           : view.cover ? ((r.props[view.cover] as string[] | undefined)?.[0] ? `/files/${(r.props[view.cover] as string[])[0]}?w=800` : null) : null
         const icon = typeof r.props[SYS.icon] === 'string' ? r.props[SYS.icon] as string : null
         return (
-          <button key={r.id} onClick={() => navigate(`/p/${r.id}`)}
+          <Link key={r.id} {...memberLink(r.id)}
             draggable={!!onMove && !coarse}
             data-drop-kind={DRAG_KIND} data-drop-id={r.id}
             {...(onMove && coarse ? touchDragProps(DRAG_KIND, r.id) : {})}
@@ -72,7 +73,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
                 </div>
               ))}
             </div>
-          </button>
+          </Link>
         )
       })}
       {!rows.length && <div className="text-sm text-muted py-6">没有内容</div>}

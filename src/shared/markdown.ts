@@ -66,9 +66,26 @@ export function firstImageFile(md: string): string | null {
   return found
 }
 
+/**
+ * What a page mention shows before its text: the page's own icon (an emoji, or an image URL already resolved),
+ * else a generic glyph for its kind. Absent means no icon, which is what the CMS output uses.
+ */
+export type MentionIcon = { emoji: string } | { image: string } | { glyph: 'page' | 'page-empty' | 'collection' }
+
+function mentionIconHast(icon: MentionIcon) {
+  const node = mentionIconNode(icon).data
+  return { type: 'element', tagName: node.hName, properties: node.hProperties, children: node.hChildren }
+}
+
+function mentionIconNode(icon: MentionIcon) {
+  if ('image' in icon) return { type: 'text', value: '', data: { hName: 'img', hProperties: { className: ['mention-icon'], src: icon.image, alt: '' }, hChildren: [] } }
+  if ('emoji' in icon) return { type: 'text', value: '', data: { hName: 'span', hProperties: { className: ['mention-icon'] }, hChildren: [{ type: 'text', value: icon.emoji }] } }
+  return { type: 'text', value: '', data: { hName: 'span', hProperties: { className: ['mention-icon', `mention-glyph-${icon.glyph}`] }, hChildren: [] } }
+}
+
 export interface RenderResolver {
   /** A linkable page, `'hidden'` for one that exists but the reader may not see, or null when it is gone. */
-  page(id: string): { title: string, href: string } | 'hidden' | null
+  page(id: string): { title: string, href: string, icon?: MentionIcon } | 'hidden' | null
   /** URL of a file, or of its thumbnail at width `w`. */
   file(id: string, w?: ThumbWidth): string
   /** The stored size of an image file, when known. With it body images get a srcset and their real size. */
@@ -134,6 +151,7 @@ function directivesToHast(resolver: RenderResolver) {
         node.url = target ? target.href : '#'
         node.data = { hProperties: { className: target ? ['page-mention'] : ['page-mention', 'red-link'], dataPageId: id } }
         if (!node.children?.length) node.children = [{ type: 'text', value: target ? (target.title || '未命名') : `${id}（不存在）` }]
+        if (target?.icon) node.children = [mentionIconNode(target.icon), ...node.children]
       }
       if (node.type === 'textDirective' && node.name === 'page') {
         const id = directiveId(node) ?? ''
@@ -144,6 +162,7 @@ function directivesToHast(resolver: RenderResolver) {
         }
         const target = resolved
         const label = node.children?.length ? null : (target?.title || '未命名')
+        if (target?.icon && label === null) node.children = [mentionIconNode(target.icon), ...(node.children ?? [])]
         node.data = {
           hName: 'a',
           hProperties: {
@@ -151,21 +170,26 @@ function directivesToHast(resolver: RenderResolver) {
             className: target ? ['page-mention'] : ['page-mention', 'red-link'],
             dataPageId: id,
           },
-          ...(label !== null ? { hChildren: [{ type: 'text', value: target ? label : `${label === '未命名' ? id : label}（不存在）` }] } : {}),
+          ...(label !== null ? { hChildren: [
+            ...(target?.icon ? [mentionIconHast(target.icon)] : []),
+            { type: 'text', value: target ? label : `${label === '未命名' ? id : label}（不存在）` },
+          ] } : {}),
         }
       } else if (node.type === 'leafDirective' && node.name === 'view') {
         node.data = { hName: 'div', hProperties: { className: ['view-embed'], dataViewId: directiveId(node) ?? '' }, hChildren: [] }
       } else if (node.type === 'containerDirective' && node.name === 'callout') {
         const attrs = (node.attributes ?? {}) as Record<string, string>
         const color = /^[a-z]+(_background)?$/.test(attrs.color ?? '') ? attrs.color.replace('_background', '') : ''
-        node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${attrs.type || 'note'}`, ...(color && color !== 'default' ? [`callout-${color}`] : [])] } }
         // Same rule as page icons; a bad value (e.g. a combining-mark bomb) is simply not shown.
-        if (attrs.icon && !iconProblem(attrs.icon)) {
-          const image = attrs.icon.startsWith('file:') || /^https?:\/\//.test(attrs.icon)
+        const iconRef = attrs.icon && !iconProblem(attrs.icon) ? attrs.icon : ''
+        node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${attrs.type || 'note'}`, ...(color && color !== 'default' ? [`callout-${color}`] : []), ...(iconRef ? ['callout-with-icon'] : [])] } }
+        if (iconRef) {
+          const image = iconRef.startsWith('file:') || /^https?:\/\//.test(iconRef)
           const icon = image
-            ? { type: 'paragraph', data: { hName: 'img', hProperties: { className: ['callout-icon', 'callout-icon-img'], src: attrs.icon.startsWith('file:') ? resolver.file(attrs.icon.slice(5), 320) : attrs.icon, alt: '' }, hChildren: [] }, children: [] }
-            : { type: 'paragraph', data: { hName: 'span', hProperties: { className: ['callout-icon'] } }, children: [{ type: 'text', value: attrs.icon }] }
-          node.children = [icon, ...(node.children ?? [])]
+            ? { type: 'paragraph', data: { hName: 'img', hProperties: { className: ['callout-icon', 'callout-icon-img'], src: iconRef.startsWith('file:') ? resolver.file(iconRef.slice(5), 320) : iconRef, alt: '' }, hChildren: [] }, children: [] }
+            : { type: 'paragraph', data: { hName: 'span', hProperties: { className: ['callout-icon'] } }, children: [{ type: 'text', value: iconRef }] }
+          // Icon in its own column, the body beside it (like a MediaWiki mbox): the body is wrapped so it stays one column.
+          node.children = [icon, { type: 'blockquote', data: { hName: 'div', hProperties: { className: ['callout-body'] } }, children: node.children ?? [] }]
         }
       } else if (node.type === 'textDirective' && node.name === 'span') {
         const cls = String(((node.attributes ?? {}) as Record<string, string>).class ?? '').split(/\s+/).filter(c => /^(c|bg)-[a-z]+$/.test(c))

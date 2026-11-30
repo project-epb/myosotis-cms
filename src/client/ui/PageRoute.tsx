@@ -8,10 +8,11 @@ import { PageSkeleton, useLoading } from './skeletons'
 
 export function PageRoute() {
   const { id } = useParams()
-  return <PageInner key={id} id={id!} />
+  return <PageView key={id} id={id!} />
 }
 
-function PageInner({ id }: { id: string }) {
+/** One page, as a route or inside the side peek panel. */
+export function PageView({ id }: { id: string }) {
   const draft = usePageDraft(id)
   const load = useLoading(!draft.data && !draft.notFound)
   useEffect(() => { if (id) recordVisit(id) }, [id])

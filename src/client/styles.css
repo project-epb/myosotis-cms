@@ -6,6 +6,8 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   --font-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+  /* Page body and title: the reader picks it (src/client/prefs.ts sets --body-font). */
+  --font-body: var(--body-font, var(--font-serif));
 
   --color-paper: var(--paper);
   --color-surface: var(--surface);
@@ -74,7 +76,7 @@ body {
 
 /* Rendered page body */
 .prose-sili {
-  font-family: var(--font-serif);
+  font-family: var(--font-body);
   font-size: 1.0625rem;
   line-height: 1.9;
   color: var(--ink);
@@ -93,7 +95,7 @@ body {
   --tw-prose-counters: var(--muted);
   --tw-prose-captions: var(--muted);
 }
-.prose-sili :where(h1, h2, h3, h4) { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.01em; }
+.prose-sili :where(h1, h2, h3, h4) { font-family: var(--font-body); font-weight: 600; letter-spacing: 0.01em; }
 .prose-sili :where(h1) { font-size: 1.6em; margin-top: 1.6em; margin-bottom: 0.6em; }
 .prose-sili :where(h2) { font-size: 1.32em; margin-top: 1.5em; margin-bottom: 0.5em; }
 .prose-sili :where(h3) { font-size: 1.12em; }
@@ -181,7 +183,25 @@ body {
 .prose-sili .bg-gray, .prose-sili .bg-brown, .prose-sili .bg-orange, .prose-sili .bg-yellow, .prose-sili .bg-green, .prose-sili .bg-teal,
 .prose-sili .bg-blue, .prose-sili .bg-purple, .prose-sili .bg-pink, .prose-sili .bg-red { border-radius: 3px; padding: 0 0.15em; }
 .prose-sili .callout { display: flex; flex-direction: column; }
-.prose-sili .callout-icon { font-size: 1.2em; margin: 0.4em 0 -0.4em; display: block; max-height: 1.6em; overflow: hidden; }
+/* Icon column on the left, body on the right, like a MediaWiki mbox. */
+.prose-sili .callout-with-icon { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.7em; align-items: start; }
+.prose-sili .callout-icon { font-size: 1.2em; line-height: 1.9rem; margin: 0.65em 0 0; display: block; max-height: 1.6em; overflow: hidden; }
+.prose-sili .callout-body > :first-child { margin-top: 0.65em; }
+.prose-sili .callout-body > :last-child { margin-bottom: 0.65em; }
+
+/* Mention icons: the target's own icon, else a glyph (lucide file-text / file / table-2) drawn with a mask. */
+.prose-sili .mention-icon { display: inline-block; width: 1.05em; height: 1.05em; margin-right: 0.2em; vertical-align: -0.15em; line-height: 1; text-align: center; font-size: 0.95em; border-radius: 2px; object-fit: contain; }
+.prose-sili img.mention-icon { margin-top: 0; margin-bottom: 0; }
+.prose-sili .mention-glyph-page, .prose-sili .mention-glyph-page-empty, .prose-sili .mention-glyph-collection {
+  background: currentColor; opacity: 0.75;
+  -webkit-mask: var(--glyph) center / contain no-repeat; mask: var(--glyph) center / contain no-repeat;
+}
+.prose-sili .mention-glyph-page { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E"); }
+.prose-sili .mention-glyph-page-empty { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E"); }
+.prose-sili .mention-glyph-collection { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18'/%3E%3C/svg%3E"); }
+
+/* Admin only (the public site shares this stylesheet): external links get a trailing arrow and open in a new tab. */
+.prose-sili.admin-prose a[href^="http"]:not(.bookmark)::after { content: "↗"; font-family: var(--font-sans); font-size: 0.75em; margin-left: 0.15em; opacity: 0.6; vertical-align: 0.25em; }
 
 .prose-sili details.toggle { margin: 0.8em 0; }
 .prose-sili details.toggle > summary { cursor: pointer; font-weight: 500; }
@@ -249,7 +269,7 @@ body {
 .prose-sili figure.diagram { margin: 1.5em 0; overflow-x: auto; --pele-bg: transparent; --pele-fg: var(--ink); --pele-muted: var(--muted); --pele-line: var(--ink-soft); --pele-surface: var(--surface); --pele-surface-alt: var(--sunken); --pele-border: var(--line-strong); --pele-accent: var(--accent); --pele-font: var(--font-sans); }
 .prose-sili figure.diagram figcaption { text-align: center; font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); }
 .prose-sili pre.diagram-error::after { content: "流程图无法渲染：" attr(data-error); display: block; margin-top: 0.6em; font-family: var(--font-sans); font-size: 0.8em; color: var(--danger); white-space: normal; }
-.prose-sili img.callout-icon-img { width: 1.4em; height: 1.4em; object-fit: contain; margin: 0.5em 0 -0.3em; border: 0; border-radius: 0; }
+.prose-sili img.callout-icon-img { width: 1.4em; height: 1.4em; object-fit: contain; margin: 0.65em 0 0; border: 0; border-radius: 0; }
 .prose-sili .tabs-live .tab + .tab { border-top: 0; }
 .prose-sili .tab-bar { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--line); padding: 0 0.5rem; overflow-x: auto; font-family: var(--font-sans); }
 .prose-sili .tab-bar button { padding: 0.55em 0.8em; font-size: 0.85em; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
@@ -260,3 +280,18 @@ body {
 .prose-sili pre code { font-size: 0.85em; }
 .prose-sili .page-mention-hidden { color: var(--muted); }
 .prose-sili audio { width: 100%; margin: 1em 0; }
+
+/* Table of contents rail (src/client/ui/doc/Toc.tsx): one tick per heading at the right edge. */
+.toc-rail { width: 37px; padding: 8px 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
+.toc-rail::-webkit-scrollbar { display: none; }
+.toc-tick { display: flex; align-items: center; justify-content: flex-end; flex-shrink: 0; width: 37px; height: 10px; padding-right: 10px; cursor: pointer; }
+.toc-tick:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.toc-tick span { width: 12px; height: 2px; border-radius: 1px; transform-origin: right; transform: scaleX(calc(1 + 1.6 * var(--swell, 0))); background: color-mix(in srgb, var(--ink) 22%, transparent); transition: transform 140ms ease-out, background 140ms ease-out; pointer-events: none; }
+.toc-tick[data-level="2"] span { width: 9px; }
+.toc-tick[data-level="3"] span { width: 6px; }
+.toc-rail:not([data-tracking]) .toc-tick[aria-current] span { background: color-mix(in srgb, var(--ink) 85%, transparent); }
+.toc-rail[data-tracking] .toc-tick span { transition: transform 100ms ease-out; }
+.toc-rail[data-tracking] .toc-tick[data-hovered] span { background: var(--ink); }
+.toc-preview { position: fixed; right: 43px; z-index: 50; max-width: min(320px, calc(100vw - 58px)); padding: 6px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 28px #0002; font-size: 13px; line-height: 20px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: 0; transform: translateX(3px); transition: opacity 90ms, transform 90ms; }
+.toc-preview.toc-preview-open { opacity: 1; transform: translateX(0); }
+@media (prefers-reduced-motion: reduce) { .toc-tick span, .toc-preview { transition: none; } }

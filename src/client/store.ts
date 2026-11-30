@@ -57,7 +57,7 @@ export function pendingCreate(id: string) { return pending.get(id) }
 export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = ''): string {
   const id = ulid()
   const parent = parentId ? tree.find(n => n.id === parentId) : undefined
-  tree = [...tree, { id, parentId, kind, title, sortKey: ulid(), visibility: parent?.visibility ?? 'private', icon: null, updatedAt: Date.now() }]
+  tree = [...tree, { id, parentId, kind, title, sortKey: ulid(), visibility: parent?.visibility ?? 'private', icon: null, bodyLen: 0, updatedAt: Date.now() }]
   emit()
   const req = api('/api/pages', { body: { id, parentId, kind, title } })
     .catch(e => { tree = tree.filter(n => n.id !== id); emit(); throw e })

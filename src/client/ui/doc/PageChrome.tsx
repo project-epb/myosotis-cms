@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2 } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { ancestors, refreshTree, setLocalTitle, useTree } from '../../store'
 import { SYS, VISIBILITY, VISIBILITY_LABEL, normalizeSlug, ownVisibility, slugProblem, slugsOf, type Props, type Visibility } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { Button, Modal, Popover, Spinner, cx, formatTime } from '../primitives'
 import { PagePicker } from '../PagePicker'
+import { useInPeek } from '../peek'
 
 export function TopBar({ draft }: { draft: Draft }) {
   const page = draft.data!.page
@@ -16,6 +17,7 @@ export function TopBar({ draft }: { draft: Draft }) {
   const [sharing, setSharing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const navigate = useNavigate()
+  const peek = useInPeek()
 
   const remove = async () => {
     await api(`/api/pages/${page.id}`, { method: 'DELETE' })
@@ -30,11 +32,19 @@ export function TopBar({ draft }: { draft: Draft }) {
   }
 
   return (
-    <div className="sticky top-0 z-20 h-12 flex items-center gap-2 px-2 sm:px-4 pl-12 bg-paper/85 backdrop-blur border-b border-transparent">
-      <div className="flex items-center gap-1 text-[13px] text-muted min-w-0">
-        {crumbs.map(c => (
-          <span key={c.id} className="hidden sm:flex items-center gap-1 min-w-0">
-            <Link to={`/p/${c.id}`} className="truncate max-w-40 hover:text-ink">{c.title || '未命名'}</Link>
+    <div className={cx('sticky top-0 z-20 h-12 flex items-center gap-2 px-2 sm:px-4 bg-paper/85 backdrop-blur border-b border-transparent', !peek && 'pl-12')}>
+      {peek && (
+        <div className="flex items-center gap-0.5 shrink-0 -ml-1">
+          <Button size="sm" onClick={peek.close} title="关闭 (Esc)"><ChevronsRight size={16} /></Button>
+          <Button size="sm" onClick={peek.expand} title="以整页打开"><Maximize2 size={14} /></Button>
+        </div>
+      )}
+      <div className={cx('flex items-center gap-1 text-[13px] text-muted min-w-0', peek && 'hidden')}>
+        {/* Narrow screens keep only the parent, with … for deeper levels; going up repeats from there. */}
+        {crumbs.length > 1 && <span className="sm:hidden flex items-center gap-1 shrink-0"><span>…</span><span className="text-line-strong">/</span></span>}
+        {crumbs.map((c, i) => (
+          <span key={c.id} className={cx('items-center gap-1 min-w-0', i === crumbs.length - 1 ? 'flex' : 'hidden sm:flex')}>
+            <Link to={`/p/${c.id}`} className="truncate max-w-28 sm:max-w-40 hover:text-ink">{c.title || '未命名'}</Link>
             <span className="text-line-strong">/</span>
           </span>
         ))}
@@ -119,7 +129,7 @@ export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?:
         setLocalTitle(draft.data!.page.id, v)
       }}
       ref={el => { if (el) { el.style.height = '0'; el.style.height = el.scrollHeight + 'px' } }}
-      className="w-full resize-none overflow-hidden bg-transparent outline-none font-serif text-[1.7rem] sm:text-[2.1rem] leading-tight font-semibold tracking-wide placeholder:text-muted/50"
+      className="w-full resize-none overflow-hidden bg-transparent outline-none font-body text-[1.7rem] sm:text-[2.1rem] leading-tight font-semibold tracking-wide placeholder:text-muted/50"
     />
   )
 }

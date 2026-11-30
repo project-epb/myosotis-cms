@@ -56,3 +56,31 @@ export async function updateInstance(db: DB, patch: { name?: string | null, icon
     await writeSetting(db, 'icon', icon)
   }
 }
+
+/** The owner's reading preferences, shared by all their devices. Device-bound ones (sidebar width, custom font) stay in the browser. */
+export interface Prefs {
+  /** Show the target page's icon before internal links. */
+  mentionIcons: boolean
+  font: 'serif' | 'sans' | 'mono'
+  /** Expand the sidebar tree to the open page. */
+  treeFollow: boolean
+}
+
+export const DEFAULT_PREFS: Prefs = { mentionIcons: true, font: 'serif', treeFollow: true }
+const FONTS: Prefs['font'][] = ['serif', 'sans', 'mono']
+
+export async function readPrefs(db: DB): Promise<Prefs> {
+  return { ...DEFAULT_PREFS, ...(await readSetting<Partial<Prefs>>(db, 'prefs')) }
+}
+
+export async function updatePrefs(db: DB, patch: Partial<Prefs>) {
+  const next = await readPrefs(db)
+  if (patch.mentionIcons !== undefined) next.mentionIcons = patch.mentionIcons === true
+  if (patch.treeFollow !== undefined) next.treeFollow = patch.treeFollow === true
+  if (patch.font !== undefined) {
+    if (!FONTS.includes(patch.font)) throw new HttpError(400, '未知的字体')
+    next.font = patch.font
+  }
+  await writeSetting(db, 'prefs', next)
+  return next
+}

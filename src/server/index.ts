@@ -4,7 +4,7 @@ import { ulid } from 'ulid'
 import { getDb, type DB } from './db'
 import * as t from './db/schema'
 import { createAuth } from './auth'
-import { canRegister, instanceInfo, updateInstance } from './core/instance'
+import { canRegister, instanceInfo, readPrefs, updateInstance, updatePrefs, type Prefs } from './core/instance'
 import {
   HttpError, backlinks, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, rootOf, savePage, sealLatest,
@@ -182,6 +182,9 @@ api.put('/instance', async c => {
   await updateInstance(c.var.db, await c.req.json<{ name?: string | null, icon?: string | null }>())
   return c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER))
 })
+
+api.get('/prefs', async c => c.json(await readPrefs(c.var.db)))
+api.put('/prefs', async c => c.json(await updatePrefs(c.var.db, await c.req.json<Partial<Prefs>>())))
 
 api.get('/tree', async c => c.json(await listTree(c.var.db)))
 

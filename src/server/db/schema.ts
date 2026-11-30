@@ -114,6 +114,8 @@ export const page = sqliteTable('page', {
   coverFile: text('cover_file'),
   /** Mirror of sys.icon so the tree needs no join. */
   icon: text(),
+  /** UTF-8 bytes of the latest body, ignoring surrounding whitespace; 0 marks an empty page. */
+  bodyLen: integer('body_len').notNull().default(0),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
   deletedAt: integer('deleted_at'),

@@ -22,7 +22,7 @@ export function DocPage({ draft }: { draft: Draft }) {
         <TitleInput draft={draft} />
         <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
         {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
-        <BodyEditor value={draft.draft.main ?? ''} onChange={v => draft.update('main', v)} onSave={() => void draft.save()} />
+        <BodyEditor pageId={data.page.id} value={draft.draft.main ?? ''} onChange={v => draft.update('main', v)} onSave={() => void draft.save()} />
         <ChildPages pageId={data.page.id} />
         <Backlinks pageId={data.page.id} />
       </article>

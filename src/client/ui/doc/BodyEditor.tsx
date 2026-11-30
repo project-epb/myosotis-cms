@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CircleHelp, ImageDown, X } from 'lucide-react'
 import { api, uploadFile, type FileRow } from '../../api'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
 import { ViewPicker } from '../collection/ViewPicker'
-import { Button, cx, useMediaQuery } from '../primitives'
-import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor'
-import { EditorToolbar } from './EditorToolbar'
+import { Button, Modal, cx, useMediaQuery } from '../primitives'
+import { MarkdownEditor, type MarkdownEditorHandle, type SlashCommand } from './MarkdownEditor'
+import { BLOCKS, EditorToolbar } from './EditorToolbar'
+import { createPageOptimistic, useTree } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
 
 export type BodyMode = 'write' | 'read' | 'split'
@@ -19,7 +20,7 @@ const externalImages = (md: string) => [...new Set([...md.matchAll(EXTERNAL_IMAG
  * Body with read / write / split modes. Writing uses the CodeMirror editor: `[[` completes page
  * mentions, pasted or dropped files upload and insert `![](file:<id>)`.
  */
-export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: string, onChange: (v: string) => void, onSave: () => void, emptyHint?: string }) {
+export function BodyEditor({ value, onChange, onSave, emptyHint, pageId }: { value: string, onChange: (v: string) => void, onSave: () => void, emptyHint?: string, pageId?: string }) {
   // Pages with content open for reading, empty ones for writing.
   const [mode, setMode] = useState<BodyMode>(() => value.trim() ? 'read' : 'write')
   const [picker, setPicker] = useState(false)
@@ -32,6 +33,8 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
   const fileInput = useRef<HTMLInputElement>(null)
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
+  const [creating, setCreating] = useState<null | 'page' | 'collection'>(null)
+  const pageKind = useTree().find(n => n.id === pageId)?.kind
   const [imported, setImported] = useState<{ done: number, failed: { url: string, error: string }[] } | null>(null)
 
   // Each external image is stored as a file, then each image using it is rewritten to file:<id> in one undoable
@@ -79,9 +82,28 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
     }
   }
 
+  // Typing `/` beats hunting for symbols or the toolbar on a phone keyboard.
+  const slash = useMemo<SlashCommand[]>(() => {
+    const ed = () => editor.current
+    return [
+      ...[1, 2, 3].map(n => ({ name: `h${n}`, label: `${n} 级标题`, keywords: 'heading 标题', run: () => ed()?.linePrefix('#'.repeat(n) + ' ') })),
+      { name: 'list', label: '无序列表', keywords: 'bullet', run: () => ed()?.linePrefix('- ') },
+      { name: 'ol', label: '有序列表', keywords: 'numbered', run: () => ed()?.linePrefix('1. ') },
+      { name: 'todo', label: '待办', keywords: 'task checkbox', run: () => ed()?.linePrefix('- [ ] ') },
+      { name: 'quote', label: '引用', run: () => ed()?.linePrefix('> ') },
+      ...BLOCKS.map(b => ({ name: b.slash, label: b.label, run: () => ed()?.block(b.text, b.select) })),
+      { name: 'page', label: '页面链接', keywords: 'mention link 提及', run: () => setPicker(true) },
+      { name: 'collection', label: '嵌入集合视图', keywords: 'view database 数据库', run: () => setViewPicker(true) },
+      { name: 'image', label: '图片 / 文件', keywords: 'file upload 上传', run: () => fileInput.current?.click() },
+      ...(pageId ? [{ name: 'new', label: '新建子页面', keywords: 'page 子页面', run: () => setCreating('page' as const) }] : []),
+      // A collection inside a collection has no meaning, same rule as the sidebar.
+      ...(pageId && pageKind !== 'collection' ? [{ name: 'new-collection', label: '新建子集合', keywords: 'database 数据库', run: () => setCreating('collection' as const) }] : []),
+    ]
+  }, [pageId, pageKind])
+
   const textarea = (
-    <MarkdownEditor ref={editor} value={value} onChange={onChange} onFiles={files => void uploadAndInsert(files)}
-      placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，可直接粘贴图片'} />
+    <MarkdownEditor ref={editor} value={value} onChange={onChange} onFiles={files => void uploadAndInsert(files)} slash={slash}
+      placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
   )
 
   return (
@@ -123,13 +145,13 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
       <SyntaxHelp open={help} onClose={() => setHelp(false)} />
 
       {mode === 'read' && (value.trim()
-        ? <div onDoubleClick={() => setMode('write')}><Markdown md={value} /></div>
-        : <button onClick={() => setMode('write')} className="text-muted/70 font-serif text-[1.0625rem]">空白页面，点击开始写作</button>)}
+        ? <div onDoubleClick={() => setMode('write')}><Markdown md={value} toc /></div>
+        : <button onClick={() => setMode('write')} className="text-muted/70 font-body text-[1.0625rem]">空白页面，点击开始写作</button>)}
       {(mode === 'write' || (mode === 'split' && narrow)) && textarea}
       {mode === 'split' && !narrow && (
         <div className="grid grid-cols-2 gap-8">
           <div className="border-r border-line pr-8">{textarea}</div>
-          <div><Markdown md={value} /></div>
+          <div><Markdown md={value} toc /></div>
         </div>
       )}
 
@@ -139,7 +161,25 @@ export function BodyEditor({ value, onChange, onSave, emptyHint }: { value: stri
         onPick={id => { setPicker(false); insert(`:page{#${id}}`) }}
         placeholder="链接到哪个页面？"
       />
+      {pageId && creating && (
+        <NewChild kind={creating} onClose={() => setCreating(null)}
+          onCreate={title => { setCreating(null); insert(`:page{#${createPageOptimistic(pageId, creating, title)}}`) }} />
+      )}
       <ViewPicker open={viewPicker} onClose={() => setViewPicker(false)} onPick={viewId => { setViewPicker(false); insert(`\n::view{#${viewId}}\n`) }} />
     </div>
+  )
+}
+
+/** Title for a child created from `/new`; the page is made under this one and linked where the cursor was. */
+function NewChild({ kind, onClose, onCreate }: { kind: 'page' | 'collection', onClose: () => void, onCreate: (title: string) => void }) {
+  const [title, setTitle] = useState('')
+  return (
+    <Modal open onClose={onClose} title={kind === 'page' ? '新建子页面' : '新建子集合'}>
+      <form className="px-5 pb-4 flex gap-2" onSubmit={e => { e.preventDefault(); onCreate(title.trim()) }}>
+        <input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="标题（可留空）"
+          className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+        <Button variant="solid" type="submit">创建</Button>
+      </form>
+    </Modal>
   )
 }
