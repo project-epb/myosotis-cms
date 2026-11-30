@@ -127,6 +127,8 @@ export const page = sqliteTable('page', {
   deletedAt: integer('deleted_at'),
 }, t => [
   index('page_parent_idx').on(t.parentId, t.sortKey),
+  // The sidebar tree (live pages in sort order) walks this instead of scanning the table, trash included, and sorting.
+  index('page_live_sort_idx').on(t.sortKey).where(sql`deleted_at is null`),
 ])
 
 export const revision = sqliteTable('revision', {
@@ -174,6 +176,12 @@ export const relation = sqliteTable('relation', {
   toPage: text('to_page').notNull(),
   position: integer().notNull().default(0),
 }, t => [primaryKey({ columns: [t.fromPage, t.propertyId, t.toPage] }), index('relation_to_idx').on(t.toPage)])
+
+/** Which collection owns a view id, so an embedded `::view{#id}` resolves in one row instead of reading every collection. */
+export const viewOwner = sqliteTable('view_owner', {
+  viewId: text('view_id').primaryKey(),
+  collectionId: text('collection_id').notNull(),
+}, t => [index('view_owner_collection_idx').on(t.collectionId)])
 
 export const pageLink = sqliteTable('page_link', {
   fromPage: text('from_page').notNull(),

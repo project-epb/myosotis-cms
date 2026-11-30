@@ -357,6 +357,10 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     ...chunk(links, 2).map(c => db.insert(t.pageLink).values(c).onConflictDoNothing()),
     db.delete(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
     ...(root ? chunk(slugs.map((s, i) => ({ rootId: root, slug: s, pageId, position: i })), 4).map(c => db.insert(t.pageSlug).values(c).onConflictDoNothing()) : []),
+    ...(page.kind === 'collection' ? [
+      db.delete(t.viewOwner).where(eq(t.viewOwner.collectionId, pageId)),
+      ...chunk((slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })), 2).map(c => db.insert(t.viewOwner).values(c).onConflictDoUpdate({ target: t.viewOwner.viewId, set: { collectionId: pageId } })),
+    ] : []),
   ])
   const cascaded = visibility !== page.visibility
   if (cascaded) await propagateVisibility(db, pageId, visibility)

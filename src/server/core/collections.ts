@@ -39,14 +39,12 @@ export async function queryView(db: DB, collectionId: string, viewId?: string, r
   return { collection: { id: col.page.id, title: col.page.title }, schema, views, view, rows, titles: await pageTitles(db, relIds) }
 }
 
-/** view ids are unique across collections; find which collection owns one. */
+/** view ids are unique across collections; find which (live) collection owns one. */
 export async function findViewCollection(db: DB, viewId: string): Promise<string | null> {
-  const cols = await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.kind, 'collection'), isNull(t.page.deletedAt)))
-  for (const c of cols) {
-    const loaded = await loadPage(db, c.id)
-    if (loaded.slots.views?.some(v => v.id === viewId)) return c.id
-  }
-  return null
+  const [row] = await db.select({ id: t.viewOwner.collectionId }).from(t.viewOwner)
+    .innerJoin(t.page, eq(t.page.id, t.viewOwner.collectionId))
+    .where(and(eq(t.viewOwner.viewId, viewId), isNull(t.page.deletedAt)))
+  return row?.id ?? null
 }
 
 export { getCollectionSchema }

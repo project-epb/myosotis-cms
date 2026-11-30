@@ -127,6 +127,13 @@
       "when": 1796013437983,
       "tag": "0017_normal_nemesis",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796013621804,
+      "tag": "0018_wooden_goblin_queen",
+      "breakpoints": true
     }
   ]
 }

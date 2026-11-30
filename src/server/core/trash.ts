@@ -78,6 +78,7 @@ export async function purgePage(db: DB, id: string) {
       db.delete(t.propValue).where(inArray(t.propValue.pageId, c)),
       db.delete(t.relation).where(inArray(t.relation.fromPage, c)),
       db.delete(t.pageLink).where(inArray(t.pageLink.fromPage, c)),
+      db.delete(t.viewOwner).where(inArray(t.viewOwner.collectionId, c)),
       db.delete(t.page).where(inArray(t.page.id, c)),
     ])
   }

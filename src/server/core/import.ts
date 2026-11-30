@@ -33,7 +33,7 @@ export interface ImportBundle {
  */
 export async function importBundle(db: DB, bucket: R2Bucket, userId: string, bundle: ImportBundle & { fileIds?: Record<string, string> }) {
   if (bundle.reset) {
-    for (const table of [t.page, t.revision, t.slot, t.content, t.propValue, t.relation, t.pageLink, t.fileRef]) await db.delete(table)
+    for (const table of [t.page, t.revision, t.slot, t.content, t.propValue, t.relation, t.pageLink, t.fileRef, t.viewOwner]) await db.delete(table)
     await db.run(sql`delete from page_fts`)
   }
   const keyToId = new Map<string, string>(Object.entries(bundle.fileIds ?? {}))
