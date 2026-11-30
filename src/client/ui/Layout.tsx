@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Trash2, Images } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
-import { refreshTree, setLocalPosition, useTree, useTreeLoaded, createPageOptimistic } from '../store'
+import { refreshTree, setLocalPosition, useTree, useTreeLoaded, createPageOptimistic, patchTreeNode } from '../store'
 import { loadPrefs, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
@@ -47,11 +47,17 @@ export function Layout() {
   useEffect(() => { refreshTree().catch(() => {}); loadPrefs().catch(() => {}) }, [])
   useEffect(() => { localStorage.setItem('sidebar-width', String(width)) }, [width])
   useEffect(() => { if (!collapsed || mobile) setPeek(false) }, [collapsed, mobile])
-  // Live updates: any change anywhere (another tab, an agent) refreshes the tree, debounced.
+  // Live updates (another tab, an agent, our own saves). A save carries its tree entry and is patched in place;
+  // anything else (create, move, delete, a visibility cascade, a reconnect) refetches the tree, debounced.
+  // /api/tree reads the whole page table, and D1 bills by rows read, so saves must not trigger it.
   useEffect(() => {
     startLive()
     let timer: ReturnType<typeof setTimeout> | null = null
-    return onLive(() => { if (timer) clearTimeout(timer); timer = setTimeout(() => void refreshTree().catch(() => {}), 300) })
+    return onLive(m => {
+      if (m.type === 'page' && m.node) { patchTreeNode(m.node); return }
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => void refreshTree().catch(() => {}), 300)
+    })
   }, [])
   useEffect(() => { localStorage.setItem('sidebar', collapsed ? 'closed' : 'open') }, [collapsed])
   useEffect(() => {

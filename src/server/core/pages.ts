@@ -4,6 +4,7 @@ import { chunk, type DB } from '../db'
 import { keyBetween } from '@/shared/order'
 import { bumpEpoch } from '../cache'
 import { notifyChange } from '../live/notify'
+import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
@@ -166,10 +167,10 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
     ])
   }
   await db.update(t.page).set({ updatedAt: now }).where(eq(t.page.id, id))
-  await materialize(db, id)
+  const { node, cascaded } = await materialize(db, id)
   if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id)
   if (input.seal) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, revId))
-  notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source })
+  notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source, ...(cascaded ? {} : { node }) })
   return { revId, shas, merged: !!canMerge }
 }
 
@@ -308,7 +309,11 @@ function sortText(value: PropValue, def: { type: string, options?: { id: string,
   return { text: null, num: null }
 }
 
-export async function materialize(db: DB, pageId: string) {
+/**
+ * Rebuild everything derived from the page's latest slots. Returns its tree entry, and whether descendants'
+ * entries changed too (effective visibility is inherited).
+ */
+export async function materialize(db: DB, pageId: string): Promise<{ node: TreeNode, cascaded: boolean }> {
   const { page, slots } = await loadPage(db, pageId)
   const props = slots.props ?? {}
   const col = await parentCollection(db, page)
@@ -338,9 +343,12 @@ export async function materialize(db: DB, pageId: string) {
     .replace(/:page\{#([^}\s]+)\}/g, (_, id: string) => mentioned[id]?.title ?? '')
     .replace(/\{#[^}\s]*\}/g, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\(file:[^)\s]*\)/g, '$1')
 
-  const ftsRowid = page.ftsRowid ?? await nextFtsRowid(db)
+  const ftsRowid = page.ftsRowid ?? await claimFtsRowid(db, pageId)
+  const title = String(props[SYS.title] ?? '')
+  const icon = typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null
+  const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
   await db.batch([
-    db.update(t.page).set({ ftsRowid, title: String(props[SYS.title] ?? ''), slug, visibility, coverFile: firstImageFile(slots.main ?? ''), bodyLen: new TextEncoder().encode((slots.main ?? '').trim()).length, icon: typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null }).where(eq(t.page.id, pageId)),
+    db.update(t.page).set({ title, slug, visibility, coverFile: firstImageFile(slots.main ?? ''), bodyLen, icon }).where(eq(t.page.id, pageId)),
     db.delete(t.propValue).where(eq(t.propValue.pageId, pageId)),
     ...chunk(values, 5).map(c => db.insert(t.propValue).values(c)),
     db.delete(t.relation).where(eq(t.relation.fromPage, pageId)),
@@ -350,17 +358,30 @@ export async function materialize(db: DB, pageId: string) {
     db.delete(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
     ...(root ? chunk(slugs.map((s, i) => ({ rootId: root, slug: s, pageId, position: i })), 4).map(c => db.insert(t.pageSlug).values(c).onConflictDoNothing()) : []),
   ])
-  if (visibility !== page.visibility) await propagateVisibility(db, pageId, visibility)
+  const cascaded = visibility !== page.visibility
+  if (cascaded) await propagateVisibility(db, pageId, visibility)
   await bumpEpoch(db)
   // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
   // By rowid only: `where page_id = ?` scans every row of the index (see page.ftsRowid).
   await db.run(sql`delete from page_fts where rowid = ${ftsRowid}`)
-  await db.run(sql`insert into page_fts (rowid, page_id, title, body) values (${ftsRowid}, ${pageId}, ${String(props[SYS.title] ?? '')}, ${searchBody})`)
+  await db.run(sql`insert into page_fts (rowid, page_id, title, body) values (${ftsRowid}, ${pageId}, ${title}, ${searchBody})`)
+  return {
+    node: { id: pageId, parentId: page.parentId, kind: page.kind, title, sortKey: page.sortKey, visibility, icon, bodyLen, updatedAt: page.updatedAt },
+    cascaded,
+  }
 }
 
-async function nextFtsRowid(db: DB): Promise<number> {
-  const [row] = await db.all<{ value: number }>(sql`insert into meta (key, value) values ('fts_seq', 1) on conflict(key) do update set value = value + 1 returning value`)
-  return row.value
+/**
+ * Give a page its page_fts rowid, once. D1 has no multi-statement transactions, so this is two statements
+ * that are each atomic: take a unique number, then set it only if no concurrent save set one first; the loser
+ * adopts the winner's. A wasted number is harmless; two rowids for one page would leave an orphan index row.
+ */
+async function claimFtsRowid(db: DB, pageId: string): Promise<number> {
+  const [seq] = await db.all<{ value: number }>(sql`insert into meta (key, value) values ('fts_seq', 1) on conflict(key) do update set value = value + 1 returning value`)
+  const [won] = await db.all<{ fts_rowid: number }>(sql`update page set fts_rowid = ${seq.value} where id = ${pageId} and fts_rowid is null returning fts_rowid`)
+  if (won) return won.fts_rowid
+  const [row] = await db.select({ ftsRowid: t.page.ftsRowid }).from(t.page).where(eq(t.page.id, pageId))
+  return row.ftsRowid!
 }
 
 /** Push an effective visibility down to descendants that inherit it (those without their own setting). */

@@ -151,8 +151,7 @@ export function PublishRow({ draft }: { draft: Draft }) {
     else delete next[SYS.visibility]
     draft.update('props', next)
     setVisOpen(false)
-    // Descendants inherit the change server-side once autosave lands; refresh the tree after that.
-    setTimeout(() => void refreshTree(), 3000)
+    // Descendants' inherited visibility reaches the tree when the save lands: its live message asks for a refetch.
   }
   const slugs = slugsOf(props)
   const [input, setInput] = useState('')

@@ -15,6 +15,14 @@ export async function refreshTree() {
   emit()
 }
 
+const bySortKey = (a: TreeNode, b: TreeNode) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0
+
+/** Apply one entry pushed by the live hub after a save, instead of refetching the whole tree. */
+export function patchTreeNode(node: TreeNode) {
+  tree = tree.some(n => n.id === node.id) ? tree.map(n => n.id === node.id ? node : n) : [...tree, node].sort(bySortKey)
+  emit()
+}
+
 /** Optimistic local title change so the sidebar follows typing without a round trip. */
 export function setLocalTitle(id: string, title: string) {
   tree = tree.map(n => n.id === id ? { ...n, title } : n)
