@@ -152,7 +152,7 @@ export function Layout() {
         <Outlet />
       </main>
       <PeekPanel />
-      <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} title="搜索" placeholder="搜索标题和正文…" fullText />
+      <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} placeholder="搜索标题和正文…" fullText />
     </div>
   )
 }

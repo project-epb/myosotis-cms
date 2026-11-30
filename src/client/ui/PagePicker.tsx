@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Table2 } from 'lucide-react'
+import { FileText, Table2, X } from 'lucide-react'
 import { useTree, ancestors, recentVisits } from '../store'
-import { Modal, cx } from './primitives'
+import { IconButton, Modal, cx } from './primitives'
 import { api } from '../api'
 import { PageIcon } from './doc/PageMedia'
 
@@ -13,7 +13,8 @@ interface Hit { id: string, title: string, kind: string, snippet?: string, group
  */
 export function PagePicker({ open, onClose, onPick, title, placeholder, filter, fullText }: {
   open: boolean
-  title: string
+  /** Omit where the input says it all (search): the close button then sits beside the input. */
+  title?: string
   onClose: () => void
   onPick: (id: string) => void
   placeholder?: string
@@ -65,8 +66,9 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
   }, [q, fullText, open])
 
   return (
-    <Modal open={open} onClose={onClose} title={title} top>
-      <div className="px-2 pb-2">
+    <Modal open={open} onClose={onClose} title={title} top closeButton={false}>
+      <div className={cx('px-2 pb-2', !title && 'pt-2')}>
+        <div className="flex items-center gap-1">
         <input
           ref={inputRef}
           value={q}
@@ -77,8 +79,10 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
             if (e.key === 'Enter' && results[sel]) { e.preventDefault(); onPick(results[sel].id) }
           }}
           placeholder={placeholder ?? '搜索页面…'}
-          className="w-full h-10 px-3 rounded-lg bg-sunken text-[15px] outline-none placeholder:text-muted"
+          className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-sunken text-[15px] outline-none placeholder:text-muted"
         />
+        {!title && <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="size-9 shrink-0"><X size={17} /></IconButton>}
+        </div>
         <ul className="mt-2 max-h-[50vh] overflow-y-auto scroll-thin">
           {results.map((n, i) => {
             const path = ancestors(n.id).map(a => a.title || '未命名').join(' / ')

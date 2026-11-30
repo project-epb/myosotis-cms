@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { Copy, ExternalLink, FileText, Play, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
+import { Copy, ExternalLink, FileText, Play, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react'
 import { ApiError, api, uploadFile } from '../api'
-import { Button, Modal, Spinner, cx, formatTime } from './primitives'
+import { Button, IconButton, Modal, Spinner, cx, formatTime } from './primitives'
 import { FileGridSkeleton, useLoading } from './skeletons'
 
 interface FileItem { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null, pages: number }
@@ -129,7 +129,7 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
     }
   }
   return (
-    <Modal open onClose={onClose} title="文件详情" wide>
+    <Modal open onClose={onClose} wide closeButton={false}>
       <div className="grid sm:grid-cols-[1fr_18rem] max-h-[85dvh] overflow-y-auto">
         <div className="bg-sunken flex items-center justify-center min-h-48 p-3">
           {file.mime.startsWith('image/') ? <img src={`/files/${file.id}?w=1600`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />
@@ -138,8 +138,11 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
             : <FileText size={48} className="text-muted" />}
         </div>
         <div className="p-4 space-y-3 text-sm">
-          <input value={name} onChange={e => setName(e.target.value)} onBlur={() => void rename()} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-            className="w-full h-8 rounded-md bg-sunken px-2.5 outline-none" title="文件名" />
+          <div className="flex items-center gap-1">
+            <input value={name} onChange={e => setName(e.target.value)} onBlur={() => void rename()} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+              className="flex-1 min-w-0 h-8 rounded-md bg-sunken px-2.5 outline-none" title="文件名" />
+            <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="size-8 shrink-0"><X size={16} /></IconButton>
+          </div>
           <div className="text-xs text-muted space-y-0.5">
             <div>{file.mime} · {formatSize(file.size)}</div>
             <div>上传于 {formatTime(file.createdAt)}</div>

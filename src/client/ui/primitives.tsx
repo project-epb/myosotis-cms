@@ -154,7 +154,8 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
   )
 }
 
-export function Modal({ open, onClose, children, title, wide, top }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean, top?: boolean }) {
+/** `closeButton={false}`: the content places its own close button (the page picker puts it beside its input). */
+export function Modal({ open, onClose, children, title, wide, top, closeButton = true }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean, top?: boolean, closeButton?: boolean }) {
   // Closes on the backdrop's own click, not a document pointerdown: closing on pointerdown unmounts the
   // modal before the click fires, and that click lands on whatever lies underneath (another file card).
   const downOnBackdrop = useRef(false)
@@ -191,7 +192,7 @@ export function Modal({ open, onClose, children, title, wide, top }: { open: boo
               <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="size-7 shrink-0"><X size={16} /></IconButton>
             </div>
           )
-          : <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="absolute top-2 right-2 z-10 size-7 bg-surface/80"><X size={16} /></IconButton>}
+          : closeButton && <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="absolute top-2 right-2 z-10 size-7 bg-surface/80 backdrop-blur"><X size={16} /></IconButton>}
         {content}
       </div>
       </div>
