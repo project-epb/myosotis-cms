@@ -3,6 +3,7 @@ import type { DB } from './db'
 import * as t from './db/schema'
 import { HttpError, loadPage, rootOf } from './core/pages'
 import { bumpEpoch } from './cache'
+import { readPrefs } from './core/instance'
 import { cmsCollection, cmsPage } from './core/cms'
 import { collectionRows, findViewCollection } from './core/collections'
 import { applyView } from '@/shared/view'
@@ -144,7 +145,7 @@ const SITE_CSS = `body{background:var(--paper);color:var(--ink);margin:0}
 .site-crumbs{font:13px var(--font-sans);color:var(--muted);margin-bottom:2rem}.site-crumbs a{color:inherit;text-decoration:none}.site-crumbs a:hover{color:var(--ink)}
 .site-cover{height:14rem;overflow:hidden;background:var(--sunken)}.site-cover img{width:100%;height:100%;object-fit:cover}
 .site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon img{width:3.5rem;height:3.5rem;object-fit:contain}
-.site h1.site-title{font-family:var(--font-serif);font-size:2.1rem;margin:0 0 1rem;font-weight:600}
+.site h1.site-title{font-family:var(--font-body);font-size:2.1rem;margin:0 0 1rem;font-weight:600}
 .site-props{display:grid;grid-template-columns:8rem 1fr;gap:.35rem .75rem;font:14px var(--font-sans);border-block:1px solid var(--line);padding:.75rem 0;margin-bottom:2rem}.site-props dt{color:var(--muted)}.site-props dd{margin:0}
 .site-section{margin-top:3rem;font:13px var(--font-sans);color:var(--muted)}.site-section ul{list-style:none;padding:0;margin:.5rem 0 0}.site-section li{margin:.25rem 0}.site-section a{color:var(--accent);text-decoration:none}
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);white-space:nowrap}.site-table th{color:var(--muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
@@ -225,7 +226,9 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, mod
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
   const description = page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
   const css = await stylesheetHref(assets, url.origin)
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  // The owner's body font choice (not a reader's custom font, which lives in their browser) applies here too.
+  const { font } = await readPrefs(db)
+  const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${font})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(page.title || '未命名')}${mode.siteTitle ? ` · ${esc(mode.siteTitle)}` : ''}</title>
 <meta name="description" content="${esc(description)}">
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}

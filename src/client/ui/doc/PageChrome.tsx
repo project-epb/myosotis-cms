@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2 } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { ancestors, refreshTree, setLocalTitle, useTree } from '../../store'
 import { SYS, VISIBILITY, VISIBILITY_LABEL, normalizeSlug, ownVisibility, slugProblem, slugsOf, type Props, type Visibility } from '@/shared/model'
@@ -8,6 +8,7 @@ import type { Draft } from '../PageRoute'
 import { Button, Modal, Popover, Spinner, cx, formatTime } from '../primitives'
 import { PagePicker } from '../PagePicker'
 import { useInPeek } from '../peek'
+import { PEEK_MODE_LABEL, savePrefs, type Prefs } from '../../prefs'
 
 export function TopBar({ draft }: { draft: Draft }) {
   const page = draft.data!.page
@@ -35,8 +36,9 @@ export function TopBar({ draft }: { draft: Draft }) {
     <div className={cx('sticky top-0 z-20 h-12 flex items-center gap-2 px-2 sm:px-4 bg-paper/85 backdrop-blur border-b border-transparent', !peek && 'pl-12')}>
       {peek && (
         <div className="flex items-center gap-0.5 shrink-0 -ml-1">
-          <Button size="sm" onClick={peek.close} title="关闭 (Esc)"><ChevronsRight size={16} /></Button>
+          <Button size="sm" onClick={peek.close} title="关闭 (Esc)">{peek.mode === 'center' ? <X size={16} /> : <ChevronsRight size={16} />}</Button>
           <Button size="sm" onClick={peek.expand} title="以整页打开"><Maximize2 size={14} /></Button>
+          <PeekModeMenu pageId={page.id} />
         </div>
       )}
       <div className={cx('flex items-center gap-1 text-[13px] text-muted min-w-0', peek && 'hidden')}>
@@ -240,5 +242,36 @@ function ShareDialog({ open, pageId, onClose }: { open: boolean, pageId: string,
         {links && !links.length && <div className="text-xs text-muted">还没有分享链接</div>}
       </div>
     </Modal>
+  )
+}
+
+const PEEK_MODE_ICON: Record<Prefs['peekMode'], React.ReactNode> = {
+  side: <PanelRight size={14} />, center: <AppWindow size={14} />, page: <Square size={14} />,
+}
+
+/** How collection members open. Picking a mode changes the reader's preference; a new tab is a one-off. */
+function PeekModeMenu({ pageId }: { pageId: string }) {
+  const peek = useInPeek()!
+  const [open, setOpen] = useState(false)
+  const pick = (mode: Prefs['peekMode']) => {
+    setOpen(false)
+    void savePrefs({ peekMode: mode })
+    if (mode === 'page') peek.expand()
+  }
+  return (
+    <div className="relative">
+      <Button size="sm" onClick={() => setOpen(o => !o)} title="打开方式">{PEEK_MODE_ICON[peek.mode]}<ChevronDown size={11} className="text-muted" /></Button>
+      <Popover open={open} onClose={() => setOpen(false)} className="w-44 p-1">
+        {(Object.keys(PEEK_MODE_LABEL) as Prefs['peekMode'][]).map(m => (
+          <button key={m} onClick={() => pick(m)} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left">
+            {PEEK_MODE_ICON[m]} <span className="flex-1">{PEEK_MODE_LABEL[m]}</span>{peek.mode === m && <Check size={14} className="text-accent" />}
+          </button>
+        ))}
+        <div className="my-1 border-t border-line" />
+        <button onClick={() => { setOpen(false); window.open(`/p/${pageId}`, '_blank', 'noopener'); peek.close() }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left">
+          <ExternalLink size={14} /> 新标签页打开
+        </button>
+      </Popover>
+    </div>
   )
 }

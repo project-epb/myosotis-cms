@@ -6,7 +6,7 @@ import { DEFAULT_ICON, iconUrl, saveInstance, useInstance } from '../instance'
 import { Button, Spinner, cx, formatTime } from './primitives'
 import { ROLES, ROLE_HINT, ROLE_LABEL, aliasProblem, type Role } from '@/shared/model'
 import { useTree } from '../store'
-import { FONT_LABEL, savePrefs, setCustomFont, useCustomFont, usePrefs, type Prefs } from '../prefs'
+import { FONT_LABEL, PEEK_MODE_LABEL, savePrefs, setCustomFont, useCustomFont, usePrefs, type Prefs } from '../prefs'
 import { PagePicker } from './PagePicker'
 
 interface Token { id: string, name: string, scope: Role, rootId: string | null, createdAt: number, lastUsedAt: number | null }
@@ -99,6 +99,13 @@ function Reading() {
             onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
             placeholder='例如 HYWenHei, "Microsoft Yahei", sans-serif' spellCheck={false}
             className="flex-1 min-w-0 h-8 rounded-md border border-line bg-surface px-3 text-sm font-mono outline-none focus:border-accent" />
+        </div>
+        <div className="flex items-center gap-2 text-sm">
+          <span className="w-16 shrink-0 text-muted">集合成员</span>
+          {(Object.keys(PEEK_MODE_LABEL) as Prefs['peekMode'][]).map(m => (
+            <button key={m} onClick={() => save({ peekMode: m })}
+              className={cx('h-8 px-3 rounded-md border text-sm', prefs.peekMode === m ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-ink-soft hover:border-line-strong')}>{PEEK_MODE_LABEL[m]}</button>
+          ))}
         </div>
         {check('mentionIcons', '内部链接前显示页面图标')}
         {check('treeFollow', '侧栏自动展开到当前页面')}
