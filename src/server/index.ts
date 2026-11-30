@@ -108,9 +108,15 @@ cms.get('/pages/:id', c => cmsCached(c, async () => {
   await cmsScope(c, c.req.param('id'))
   return c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', floor: c.var.floor }))
 }))
+/** Opt-in paging (`limit` 1–500, `offset`); without `limit` the whole list comes back. */
+const pagingOf = (c: { req: { query(n: string): string | undefined } }) => {
+  const limit = Number(c.req.query('limit'))
+  if (!limit) return undefined
+  return { limit: Math.min(Math.max(Math.floor(limit), 1), 500), offset: Math.max(Math.floor(Number(c.req.query('offset')) || 0), 0) }
+}
 cms.get('/collections/:id', c => cmsCached(c, async () => {
   await cmsScope(c, c.req.param('id'))
-  return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin, c.var.floor, c.req.query('view') || undefined))
+  return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin, c.var.floor, c.req.query('view') || undefined, pagingOf(c)))
 }))
 cms.get('/spaces/:rootId/slugs/:slug', c => cmsCached(c, async () => {
   spaceScope(c, c.req.param('rootId'))
@@ -126,7 +132,7 @@ cms.get('/spaces/:rootId/search', c => cmsCached(c, async () => {
 }))
 cms.get('/spaces/:rootId/pages', c => cmsCached(c, async () => {
   spaceScope(c, c.req.param('rootId'))
-  return c.json(await cmsPages(c.var.db, c.req.param('rootId'), c.var.floor))
+  return c.json(await cmsPages(c.var.db, c.req.param('rootId'), c.var.floor, pagingOf(c)))
 }))
 app.route('/api/cms', cms)
 

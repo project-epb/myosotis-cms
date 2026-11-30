@@ -1,9 +1,9 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection, rootOf } from './pages'
 import { search } from './search'
-import { collectionRows, findViewCollection, type Row } from './collections'
+import { collectionRows, countMembers, findViewCollection, type Row } from './collections'
 import { applyView } from '@/shared/view'
 import { extractRefs, parseMd, renderHtml } from '@/shared/markdown'
 import { SYS, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, VISIBILITY, atLeast, type Visibility, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
@@ -207,15 +207,29 @@ function viewCover(cover: string | undefined, schema: CollectionSchema) {
   return p && !p.internal ? { from: 'property' as const, property: p.name } : null
 }
 
-/** A collection's rows. With `viewId`, that view's filters and sorts apply and `view` describes it. */
-export async function cmsCollection(db: DB, id: string, origin: string, floor: Visibility = 'public', viewId?: string) {
+export interface Paging { limit: number, offset: number }
+
+/**
+ * A collection's rows. With `viewId`, that view's filters and sorts apply and `view` describes it. With
+ * `paging`, one slice plus `total`; without filters or sorts only that slice is read from the database.
+ */
+export async function cmsCollection(db: DB, id: string, origin: string, floor: Visibility = 'public', viewId?: string, paging?: Paging) {
   const loaded = await loadPage(db, id)
   if (loaded.page.kind !== 'collection' || !atLeast(loaded.page.visibility, floor) || loaded.page.deletedAt) throw new HttpError(404, 'Not found')
   const schema = loaded.slots.schema ?? { properties: [] }
   const view = viewId ? loaded.slots.views?.find(v => v.id === viewId) : undefined
   if (viewId && !view) throw new HttpError(404, 'View not found')
-  const all: Row[] = await collectionRows(db, id, { floor })
-  const rows = view ? applyView(all, schema, view) : all
+  const needsAll = !!view && (view.filters.length > 0 || view.sorts.length > 0)
+  let rows: Row[], total: number
+  if (paging && !needsAll) {
+    rows = await collectionRows(db, id, { floor, page: paging })
+    total = await countMembers(db, id, floor)
+  } else {
+    const all = await collectionRows(db, id, { floor })
+    const shown = view ? applyView(all, schema, view) : all
+    total = shown.length
+    rows = paging ? shown.slice(paging.offset, paging.offset + paging.limit) : shown
+  }
   const titles = await pageTitles(db, rows.flatMap(r => [...relationIds(r.props, schema), ...mentionIds(r.props, schema)]))
   const files = await fileRows(db, rows.flatMap(r => fileIds(r.props, schema)))
   return {
@@ -223,6 +237,7 @@ export async function cmsCollection(db: DB, id: string, origin: string, floor: V
     properties: schema.properties.filter(p => !p.internal).map(p => ({ name: p.name, type: p.type, ...(p.options ? { options: p.options.map(o => ({ name: o.name, color: o.color })) } : {}) })),
     views: (loaded.slots.views ?? []).map(v => ({ id: v.id, name: v.name, type: v.type })),
     ...(view ? { view: { id: view.id, name: view.name, type: view.type, cover: viewCover(view.cover, schema), columns: view.columns.map(cid => schema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) } } : {}),
+    total,
     pages: rows.map(r => ({
       id: r.id, title: r.title, slug: r.slug, updatedAt: r.updatedAt, ...media(r.props, origin),
       bodyImage: r.coverFile ? `${origin}/files/${r.coverFile}` : null,
@@ -240,20 +255,31 @@ export async function cmsSearch(db: DB, rootId: string, q: string, floor: Visibi
   return { total: r.total, hits: r.hits.map(h => ({ id: h.id, title: h.title, slug: h.slug, kind: h.kind, snippet: h.snippet })) }
 }
 
-/** Every page of a workspace the reader may see: for sitemaps, indexes, random picks. */
-export async function cmsPages(db: DB, rootId: string, floor: Visibility = 'public') {
-  // Walk the whole tree (a hidden parent may hold visible children) and keep what the reader may see.
-  const rows = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, slug: t.page.slug, kind: t.page.kind, visibility: t.page.visibility, updatedAt: t.page.updatedAt })
-    .from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.sortKey)
-  const kids = new Map<string | null, typeof rows>()
-  for (const r of rows) kids.set(r.parentId, [...(kids.get(r.parentId) ?? []), r])
-  const descs = new Map((await db.select({ pageId: t.propValue.pageId, v: t.propValue.valueText }).from(t.propValue).where(eq(t.propValue.propertyId, SYS.description))).map(r => [r.pageId, r.v]))
-  const out: (Omit<typeof rows[number], 'visibility'> & { description: string | null })[] = []
-  const walk = (r: typeof rows[number]) => {
-    if (atLeast(r.visibility, floor)) out.push({ id: r.id, parentId: r.parentId, title: r.title, slug: r.slug, kind: r.kind, description: descs.get(r.id) || null, updatedAt: r.updatedAt })
+/**
+ * Every page of a workspace the reader may see, in tree order: for sitemaps, indexes, random picks. With
+ * `paging`, one slice of that list plus `total`.
+ */
+export async function cmsPages(db: DB, rootId: string, floor: Visibility = 'public', paging?: Paging) {
+  // Only this workspace's subtree, walked down the parent index, with each description by primary key.
+  // Hidden pages are walked too: a hidden parent may hold visible children.
+  type R = { id: string, parentId: string | null, title: string, slug: string | null, kind: string, visibility: Visibility, updatedAt: number, sortKey: string, description: string | null }
+  // The CTE carries every column it needs: joining back to page makes SQLite scan page's whole primary key.
+  const rows = await db.all<R>(sql`
+    with recursive sub(id, parentId, title, slug, kind, visibility, updatedAt, sortKey) as (
+      select id, parent_id, title, slug, kind, visibility, updated_at, sort_key from page where id = ${rootId} and parent_id is null and deleted_at is null
+      union all
+      select p.id, p.parent_id, p.title, p.slug, p.kind, p.visibility, p.updated_at, p.sort_key from page p join sub on p.parent_id = sub.id where p.deleted_at is null
+    )
+    select sub.*, d.value_text as description from sub
+    left join prop_value d on d.page_id = sub.id and d.property_id = ${SYS.description}`)
+  const kids = new Map<string | null, R[]>()
+  for (const r of rows.sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0)) kids.set(r.parentId, [...(kids.get(r.parentId) ?? []), r])
+  const out: { id: string, parentId: string | null, title: string, slug: string | null, kind: string, description: string | null, updatedAt: number }[] = []
+  const walk = (r: R) => {
+    if (atLeast(r.visibility, floor)) out.push({ id: r.id, parentId: r.parentId, title: r.title, slug: r.slug, kind: r.kind, description: r.description || null, updatedAt: r.updatedAt })
     for (const k of kids.get(r.id) ?? []) walk(k)
   }
-  const root = rows.find(r => r.id === rootId && !r.parentId)
+  const root = rows.find(r => r.id === rootId)
   if (root) walk(root)
-  return { pages: out }
+  return paging ? { total: out.length, pages: out.slice(paging.offset, paging.offset + paging.limit) } : { pages: out }
 }

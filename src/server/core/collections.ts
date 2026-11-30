@@ -1,5 +1,5 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
-import type { DB } from '../db'
+import { and, count, eq, inArray, isNull } from 'drizzle-orm'
+import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, getCollectionSchema, loadPage, pageTitles } from './pages'
 import { VISIBILITY, atLeast, type Props, type Visibility } from '@/shared/model'
@@ -8,13 +8,19 @@ import { applyView } from '@/shared/view'
 export type { Row } from '@/shared/view'
 import type { Row } from '@/shared/view'
 
-export async function collectionRows(db: DB, collectionId: string, opts: { publicOnly?: boolean, floor?: Visibility } = {}): Promise<Row[]> {
-  const members = await db.select().from(t.page)
-    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...(opts.publicOnly ? [eq(t.page.visibility, 'public')] : opts.floor ? [inArray(t.page.visibility, VISIBILITY.filter(v => atLeast(v, opts.floor!)))] : [])))
-    .orderBy(t.page.sortKey)
-  const values = await db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson })
-    .from(t.propValue).innerJoin(t.page, eq(t.page.id, t.propValue.pageId))
-    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt)))
+/**
+ * A collection's members (manual order) with their property values. With `page`, only that slice is read,
+ * members and values alike; use it whenever no filter or sort has to see every row first.
+ */
+export async function collectionRows(db: DB, collectionId: string, opts: { publicOnly?: boolean, floor?: Visibility, page?: { limit: number, offset: number } } = {}): Promise<Row[]> {
+  const memberWhere = and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...(opts.publicOnly ? [eq(t.page.visibility, 'public')] : opts.floor ? [inArray(t.page.visibility, VISIBILITY.filter(v => atLeast(v, opts.floor!)))] : []))
+  const q = db.select().from(t.page).where(memberWhere).orderBy(t.page.sortKey)
+  const members = opts.page ? await q.limit(opts.page.limit).offset(opts.page.offset) : await q
+  const valueCols = { pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson }
+  const values = opts.page
+    ? (await Promise.all(chunk(members.map(m => m.id), 1).map(ids => db.select(valueCols).from(t.propValue).where(inArray(t.propValue.pageId, ids))))).flat()
+    : await db.select(valueCols).from(t.propValue).innerJoin(t.page, eq(t.page.id, t.propValue.pageId))
+      .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt)))
   const byPage = new Map<string, Props>()
   for (const v of values) {
     if (!byPage.has(v.pageId)) byPage.set(v.pageId, {})
@@ -24,6 +30,13 @@ export async function collectionRows(db: DB, collectionId: string, opts: { publi
     id: m.id, title: m.title, slug: m.slug, visibility: m.visibility, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
     props: byPage.get(m.id) ?? {},
   }))
+}
+
+/** How many members `collectionRows` would return without paging. Counts the parent index, reads no values. */
+export async function countMembers(db: DB, collectionId: string, floor?: Visibility) {
+  const [{ n }] = await db.select({ n: count() }).from(t.page)
+    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...(floor ? [inArray(t.page.visibility, VISIBILITY.filter(v => atLeast(v, floor)))] : [])))
+  return n
 }
 
 /** Everything a view embed or collection page needs in one round trip. */
