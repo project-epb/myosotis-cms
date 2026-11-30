@@ -93,26 +93,26 @@ export function Layout() {
     peekTimer.current = setTimeout(() => setPeek(false), 300)
   }
   const peeking = !mobile && collapsed && peek
-  // The render that ends a peek puts the aside back in the flow at width 0. Animating that width would sweep the
-  // page right and back, so the width transition only runs when the previous render was not peeking.
-  const wasPeeking = useRef(false)
-  const animateWidth = !resizing && !wasPeeking.current
-  useEffect(() => { wasPeeking.current = peeking })
 
   return (
     <div className="flex h-full">
       {!mobile && collapsed && !peek && <div className="fixed inset-y-0 left-0 w-2 z-40" onMouseEnter={peekIn} />}
       {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25 motion-safe:animate-fade-in" onClick={() => setDrawer(false)} />}
+      {/* Desktop: the aside is always fixed and only slides (transform), both ways. This spacer is what the page
+          flows around; it alone animates width, so the page moves on dock/undock and never on an edge peek. */}
+      {!mobile && <div className={cx('shrink-0', !resizing && 'transition-[width] duration-200 ease-out')} style={{ width: collapsed ? 0 : width }} />}
       <aside
+        inert={!mobile && collapsed && !peek}
         onMouseEnter={peeking ? peekIn : undefined}
         onMouseLeave={peeking ? peekOut : undefined}
-        style={mobile ? undefined : { width: collapsed && !peek ? 0 : width }}
-        className={cx('shrink-0 border-r border-line flex flex-col overflow-hidden',
+        style={mobile ? undefined : { width }}
+        className={cx('fixed left-0 border-r border-line flex flex-col overflow-hidden',
           mobile
-            ? cx('fixed inset-y-0 left-0 z-50 w-[82vw] max-w-80 bg-paper shadow-2xl transition-transform duration-200', !drawer && '-translate-x-full')
-            : peeking
-              ? 'fixed top-2 bottom-2 left-0 z-50 rounded-r-lg border-y bg-paper shadow-2xl motion-safe:animate-fade-in'
-              : cx('relative bg-sunken/60', animateWidth && 'transition-[width] duration-200', collapsed && 'border-r-0'))}>
+            ? cx('inset-y-0 z-50 w-[82vw] max-w-80 bg-paper shadow-2xl transition-transform duration-200', !drawer && '-translate-x-full')
+            : cx('transition-[translate,top,bottom,border-radius,box-shadow,background-color] duration-200 ease-out',
+              collapsed
+                ? cx('top-2 bottom-2 z-50 rounded-r-lg border-y bg-paper', peek ? 'shadow-2xl' : '-translate-x-[calc(100%+1px)]')
+                : 'top-0 bottom-0 z-40 bg-sunken/60'))}>
         <div className="h-12 flex items-center gap-1 px-3 shrink-0">
           <NavLink to="/" className="inline-flex items-center gap-1.5 min-w-0 font-serif text-[15px] font-semibold tracking-wide text-ink mr-auto pl-1">
             <img src={iconUrl(instance.icon)} alt="" className="size-5 rounded object-contain shrink-0" />
