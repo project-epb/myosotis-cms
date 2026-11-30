@@ -35,10 +35,10 @@ per IP. With a token, it serves what the token's role may read, without a limit.
 | Endpoint | Returns |
 | --- | --- |
 | `pages/:id` | A page: title, slugs, icon, cover, description, properties, `ancestors` (for breadcrumbs), children, backlinks, the markdown body and `refs` |
-| `collections/:id?view=<view id>` | A collection's properties and rows; with `view`, that view's filters, sorts and columns |
+| `collections/:id?view=<view id>&limit=&offset=` | A collection's properties and rows, with `total`; with `view`, that view's filters, sorts and columns |
 | `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
 | `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20) |
-| `spaces/:workspace/pages` | Every readable page in a workspace |
+| `spaces/:workspace/pages?limit=&offset=` | Every readable page in a workspace, in tree order |
 | `/files/:id?w=320\|800\|1600` | A file; with `w`, a webp thumbnail that wide (the original when it is narrower, or cannot be resized) |
 
 The body comes as markdown. `refs` describes everything it points at: mentioned
@@ -52,6 +52,9 @@ only in those three widths, and a thumbnail no smaller than the original is the
 original itself: use the original's URL for it, so one image keeps one URL, and
 describe it in a `srcset` by the original's width. SVG and GIF are never resized.
 The `?html=1` output already does this.
+
+`limit` (1–500) and `offset` page `collections` and `pages`; with `limit`, `pages` also returns
+`total`. Without `limit` the whole list comes back.
 
 Responses carry an `ETag`. Revalidate with `If-None-Match` and an unchanged
 answer costs a `304`.

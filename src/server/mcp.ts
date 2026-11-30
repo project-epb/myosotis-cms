@@ -7,7 +7,7 @@ import type { DB } from './db'
 import * as t from './db/schema'
 import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, rootOf, savePage } from './core/pages'
 import { ulid } from 'ulid'
-import { collectionRows } from './core/collections'
+import { collectionRows, countMembers } from './core/collections'
 import { search } from './core/search'
 import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, VISIBILITY, atLeast, readFloor, ownVisibility, slugsOf, type Role, type Visibility, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
@@ -227,11 +227,21 @@ async function saveSchema(ctx: Ctx, collectionId: string, schema: CollectionSche
   await savePage(ctx.db, collectionId, { userId: ctx.userId, base: col.shas, slots: { schema }, source: ctx.source, comment })
 }
 
+const relationIdsOf = (schema: CollectionSchema, props: Props) =>
+  schema.properties.filter(p => p.type === 'relation').flatMap(p => (props[p.id] as string[] | undefined) ?? [])
+
+/** Relation targets' titles for many rows in one lookup, instead of one per row. */
+async function relationTitles(db: DB, schema: CollectionSchema, rows: Props[]) {
+  return new Map(Object.entries(await pageTitles(db, rows.flatMap(p => relationIdsOf(schema, p)))).map(([id, r]) => [id, r.title]))
+}
+
+function readableProps(schema: CollectionSchema, props: Props, titles: Map<string, string>, origin: string) {
+  return Object.fromEntries(schema.properties.map(p => [p.name, readable(p, props[p.id], titles, origin)]))
+}
+
 async function propsOut(db: DB, schema: CollectionSchema | null, props: Props, origin: string) {
   if (!schema) return null
-  const relIds = schema.properties.filter(p => p.type === 'relation').flatMap(p => (props[p.id] as string[] | undefined) ?? [])
-  const titles = new Map(Object.entries(await pageTitles(db, relIds)).map(([id, r]) => [id, r.title]))
-  return Object.fromEntries(schema.properties.map(p => [p.name, readable(p, props[p.id], titles, origin)]))
+  return readableProps(schema, props, await relationTitles(db, schema, [props]), origin)
 }
 
 async function path(db: DB, id: string) {
@@ -310,21 +320,24 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('list_children', {
-    description: 'List the child pages of a page (omit page_id for the top level). Collections list their member pages.',
-    inputSchema: { page_id: z.string().optional() },
+    description: 'List the child pages of a page (omit page_id for the top level). Collections list their member pages. Returns "total"; page through with limit and offset.',
+    inputSchema: { page_id: z.string().optional(), limit: z.number().int().positive().max(500).optional().describe('Default 100'), offset: z.number().int().min(0).optional() },
     annotations: { readOnlyHint: true },
-  }, ({ page_id }) => run(async () => {
+  }, ({ page_id, limit, offset }) => run(async () => {
     if (page_id) await assertRead(ctx, page_id)
-    const all = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind, visibility: t.page.visibility }).from(t.page)
-      .where(and(page_id ? eq(t.page.parentId, page_id) : isNull(t.page.parentId), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
-    const kids = all
-      .filter(k => atLeast(k.visibility, minRead(ctx.principal.role)))
-      .filter(k => page_id || !ctx.principal.rootId || k.id === ctx.principal.rootId)
-      .map(({ visibility: _v, ...k }) => k)
+    // Visibility and workspace filters run in SQL, so limit/offset page what the token may read.
+    const where = and(
+      page_id ? eq(t.page.parentId, page_id) : isNull(t.page.parentId), isNull(t.page.deletedAt),
+      inArray(t.page.visibility, VISIBILITY.filter(v => atLeast(v, minRead(ctx.principal.role)))),
+      ...(!page_id && ctx.principal.rootId ? [eq(t.page.id, ctx.principal.rootId)] : []),
+    )
+    const [{ total }] = await db.select({ total: sql<number>`count(*)` }).from(t.page).where(where)
+    const kids = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind }).from(t.page)
+      .where(where).orderBy(asc(t.page.sortKey)).limit(limit ?? 100).offset(offset ?? 0)
     const counts = kids.length ? await db.select({ parentId: t.page.parentId, n: sql<number>`count(*)` }).from(t.page)
       .where(and(inArray(t.page.parentId, kids.map(k => k.id)), isNull(t.page.deletedAt))).groupBy(t.page.parentId) : []
     const n = new Map(counts.map(c => [c.parentId, c.n]))
-    return kids.map(k => ({ ...k, children: n.get(k.id) ?? 0 }))
+    return { total, children: kids.map(k => ({ ...k, children: n.get(k.id) ?? 0 })) }
   }))
 
   server.registerTool('read_page', {
@@ -424,22 +437,27 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('query_collection', {
-    description: 'List the members of a collection with readable property values. Optional "where" keeps rows whose property equals (or, for lists, contains) the given value.',
-    inputSchema: { collection_id: z.string(), where: z.record(z.string(), z.any()).optional(), limit: z.number().int().positive().max(500).optional() },
+    description: 'List the members of a collection with readable property values. Optional "where" keeps rows whose property equals (or, for lists, contains) the given value. Returns "total"; page through with limit and offset.',
+    inputSchema: { collection_id: z.string(), where: z.record(z.string(), z.any()).optional(), limit: z.number().int().positive().max(500).optional().describe('Default 100'), offset: z.number().int().min(0).optional() },
     annotations: { readOnlyHint: true },
-  }, ({ collection_id, where, limit }) => run(async () => {
+  }, ({ collection_id, where, limit, offset }) => run(async () => {
     await assertRead(ctx, collection_id)
     const schema = await getCollectionSchema(db, collection_id)
     if (!schema) throw new ToolError('Not a collection.')
-    const min = minRead(ctx.principal.role)
-    const rows = (await collectionRows(db, collection_id)).filter(r => atLeast(r.visibility, min))
-    const out = await Promise.all(rows.map(async r => ({ id: r.id, title: r.title, properties: await propsOut(db, schema, r.props, ctx.origin) as Record<string, unknown> })))
+    const floor = minRead(ctx.principal.role)
+    const slice = { limit: limit ?? 100, offset: offset ?? 0 }
+    const filtering = Object.keys(where ?? {}).length > 0
+    // Without "where", read only the requested slice; a filter has to see every row's readable values.
+    const rows = await collectionRows(db, collection_id, { floor, ...(filtering ? {} : { page: slice }) })
+    const titles = await relationTitles(db, schema, rows.map(r => r.props))
+    const out = rows.map(r => ({ id: r.id, title: r.title, properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown> }))
     const matches = (v: unknown, want: unknown): boolean => Array.isArray(v) ? v.some(x => matches(x, want)) : (v && typeof v === 'object' && 'title' in v) ? (v as { title: unknown }).title === want : v === want
-    const filtered = out.filter(r => Object.entries(where ?? {}).every(([k, want]) => k === 'title' ? r.title === want : matches(r.properties[k], want)))
-    const page = filtered.slice(0, limit ?? 100)
+    const filtered = filtering ? out.filter(r => Object.entries(where!).every(([k, want]) => k === 'title' ? r.title === want : matches(r.properties[k], want))) : out
+    const total = filtering ? filtered.length : await countMembers(db, collection_id, floor)
+    const page = filtering ? filtered.slice(slice.offset, slice.offset + slice.limit) : filtered
     const byId = new Map(rows.map(r => [r.id, r]))
     return {
-      properties: schema.properties.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total: filtered.length, rows: page,
+      properties: schema.properties.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total, rows: page,
       mentions: await mentionTitles(ctx, page.flatMap(r => textMentions(schema, byId.get(r.id)?.props ?? {}))),
     }
   }))
