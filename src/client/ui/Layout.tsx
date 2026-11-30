@@ -203,7 +203,7 @@ function Tree() {
   const { treeFollow } = usePrefs()
   const nav = useRef<HTMLUListElement>(null)
   // Follow the open page: expand its ancestors, then bring the deepest visible row into view.
-  // Collection members are not listed, so for them that row is their collection. Runs on navigation only,
+  // Members past the listing limit have no row, so for them that row is their collection. Runs on navigation only,
   // not on every tree refresh, so rows the reader collapsed stay collapsed.
   const hasActive = !!activeId && byId.has(activeId)
   useEffect(() => {
@@ -277,6 +277,9 @@ function Tree() {
   )
 }
 
+/** Members listed under an expanded collection in the sidebar; the rest are one click away in the collection. */
+const MEMBER_LIMIT = 50
+
 function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
   const { childMap, open: openSet, toggle, over, setOver, drop, zoneFor } = useContext(TreeContext)
   const { id: activeId } = useParams()
@@ -287,9 +290,11 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
   // HTML5 drag needs a mouse; on touch a long press would start a drag instead of scrolling.
   const coarse = useMediaQuery('(pointer: coarse)')
   const active = activeId === node.id
-  // Collection members are reached through the collection's views; listing hundreds of rows here is noise.
+  // New children come from the sidebar for pages only; a collection's members are added in its views.
   const showKids = node.kind !== 'collection'
-  const hasKids = showKids && kids.length > 0
+  const hasKids = kids.length > 0
+  // A big collection would swamp the tree: list the first members (manual order) and link to the rest.
+  const shown = node.kind === 'collection' ? kids.slice(0, MEMBER_LIMIT) : kids
   const zone = over?.id === node.id ? over.zone : null
 
   const [addChild, adding] = useOnce(async () => {
@@ -343,7 +348,18 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
         {node.kind === 'collection' && kids.length > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{kids.length}</span>}
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
       </Link>
-      {hasKids && open && <ul>{kids.map(k => <TreeItem key={k.id} node={k} depth={depth + 1} />)}</ul>}
+      {hasKids && open && (
+        <ul>
+          {shown.map(k => <TreeItem key={k.id} node={k} depth={depth + 1} />)}
+          {shown.length < kids.length && (
+            <li>
+              <Link to={`/p/${node.id}`} className="flex items-center h-7 rounded-md pr-1 text-[12.5px] text-muted hover:bg-sunken hover:text-ink" style={{ paddingLeft: 4 + (depth + 1) * 14 + 20 }}>
+                查看全部 {kids.length} 项
+              </Link>
+            </li>
+          )}
+        </ul>
+      )}
     </li>
   )
 }
