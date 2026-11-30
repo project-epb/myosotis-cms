@@ -107,20 +107,25 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   useEffect(() => {
-    setUsage(null); setConfirm(null); setError(''); setCopied(false)
+    // On close, keep everything as it was: the modal still shows it during its exit animation.
     if (!file) return
+    setUsage(null); setConfirm(null); setError(''); setCopied(false)
     setName(file.name)
     void api<Usage>(`/api/files/${file.id}/usage`).then(setUsage)
   }, [file])
-  if (!file) return null
+  // The last file shown, so the closing modal keeps its content (and handlers) while it animates out.
+  const last = useRef(file)
+  if (file) last.current = file
+  const shown = last.current
+  if (!shown) return null
 
   const rename = async () => {
-    if (name.trim() === file.name || !name.trim()) return
-    try { await api(`/api/files/${file.id}`, { method: 'PATCH', body: { name } }); onChanged() } catch (e) { setError(e instanceof Error ? e.message : '改名失败') }
+    if (name.trim() === shown.name || !name.trim()) return
+    try { await api(`/api/files/${shown.id}`, { method: 'PATCH', body: { name } }); onChanged() } catch (e) { setError(e instanceof Error ? e.message : '改名失败') }
   }
   const remove = async (force: boolean) => {
     try {
-      await api(`/api/files/${file.id}${force ? '?force=1' : ''}`, { method: 'DELETE' })
+      await api(`/api/files/${shown.id}${force ? '?force=1' : ''}`, { method: 'DELETE' })
       onClose(); onChanged()
     } catch (e) {
       const pages = e instanceof ApiError && e.status === 409 ? (e.body as { pages?: { id: string, title: string }[] })?.pages : null
@@ -129,12 +134,12 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
     }
   }
   return (
-    <Modal open onClose={onClose} wide closeButton={false}>
+    <Modal open={!!file} onClose={onClose} wide closeButton={false}>
       <div className="grid sm:grid-cols-[1fr_18rem] max-h-[85dvh] overflow-y-auto">
         <div className="bg-sunken flex items-center justify-center min-h-48 p-3">
-          {file.mime.startsWith('image/') ? <img src={`/files/${file.id}?w=1600`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />
-            : file.mime.startsWith('video/') ? <video key={file.id} src={`/files/${file.id}#t=0.001`} controls playsInline preload="metadata" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full rounded" />
-            : file.mime.startsWith('audio/') ? <audio key={file.id} src={`/files/${file.id}`} controls preload="metadata" className="w-full" />
+          {shown.mime.startsWith('image/') ? <img src={`/files/${shown.id}?w=1600`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />
+            : shown.mime.startsWith('video/') ? <video key={shown.id} src={`/files/${shown.id}#t=0.001`} controls playsInline preload="metadata" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full rounded" />
+            : shown.mime.startsWith('audio/') ? <audio key={shown.id} src={`/files/${shown.id}`} controls preload="metadata" className="w-full" />
             : <FileText size={48} className="text-muted" />}
         </div>
         <div className="p-4 space-y-3 text-sm">
@@ -144,13 +149,13 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
             <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="size-8 shrink-0"><X size={16} /></IconButton>
           </div>
           <div className="text-xs text-muted space-y-0.5">
-            <div>{file.mime} · {formatSize(file.size)}</div>
-            <div>上传于 {formatTime(file.createdAt)}</div>
-            <div className="font-mono break-all">file:{file.id}</div>
+            <div>{shown.mime} · {formatSize(shown.size)}</div>
+            <div>上传于 {formatTime(shown.createdAt)}</div>
+            <div className="font-mono break-all">file:{shown.id}</div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(snippet(file)); setCopied(true) }}><Copy size={13} /> {copied ? '已复制' : '复制插入代码'}</Button>
-            <a href={`/files/${file.id}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line text-[13px] hover:bg-sunken"><ExternalLink size={13} /> 打开</a>
+            <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(snippet(shown)); setCopied(true) }}><Copy size={13} /> {copied ? '已复制' : '复制插入代码'}</Button>
+            <a href={`/files/${shown.id}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line text-[13px] hover:bg-sunken"><ExternalLink size={13} /> 打开</a>
           </div>
           <div>
             <div className="text-xs text-muted mb-1">使用中的页面</div>

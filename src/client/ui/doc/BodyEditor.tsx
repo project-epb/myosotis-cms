@@ -162,9 +162,9 @@ export function BodyEditor({ value, onChange, onSave, emptyHint, pageId }: { val
         title="插入页面链接"
         placeholder="搜索页面…"
       />
-      {pageId && creating && (
+      {pageId && (
         <NewChild kind={creating} onClose={() => setCreating(null)}
-          onCreate={title => { setCreating(null); insert(`:page{#${createPageOptimistic(pageId, creating, title)}}`) }} />
+          onCreate={(kind, title) => { setCreating(null); insert(`:page{#${createPageOptimistic(pageId, kind, title)}}`) }} />
       )}
       <ViewPicker open={viewPicker} onClose={() => setViewPicker(false)} onPick={viewId => { setViewPicker(false); insert(`\n::view{#${viewId}}\n`) }} />
     </div>
@@ -172,11 +172,15 @@ export function BodyEditor({ value, onChange, onSave, emptyHint, pageId }: { val
 }
 
 /** Title for a child created from `/new`; the page is made under this one and linked where the cursor was. */
-function NewChild({ kind, onClose, onCreate }: { kind: 'page' | 'collection', onClose: () => void, onCreate: (title: string) => void }) {
+function NewChild({ kind, onClose, onCreate }: { kind: 'page' | 'collection' | null, onClose: () => void, onCreate: (kind: 'page' | 'collection', title: string) => void }) {
   const [title, setTitle] = useState('')
+  // Always mounted, so closing can animate; the last kind keeps the heading while it does.
+  const last = useRef(kind)
+  if (kind) last.current = kind
+  useEffect(() => { if (kind) setTitle('') }, [kind])
   return (
-    <Modal open onClose={onClose} title={kind === 'page' ? '新建子页面' : '新建子集合'}>
-      <form className="px-5 pb-4 flex gap-2" onSubmit={e => { e.preventDefault(); onCreate(title.trim()) }}>
+    <Modal open={!!kind} onClose={onClose} title={last.current === 'collection' ? '新建子集合' : '新建子页面'}>
+      <form className="px-5 pb-4 flex gap-2" onSubmit={e => { e.preventDefault(); if (kind) onCreate(kind, title.trim()) }}>
         <input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="标题（可留空）"
           className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
         <Button variant="solid" type="submit">创建</Button>
