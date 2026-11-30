@@ -347,31 +347,77 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const title = String(props[SYS.title] ?? '')
   const icon = typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null
   const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
-  await db.batch([
-    db.update(t.page).set({ title, slug, visibility, coverFile: firstImageFile(slots.main ?? ''), bodyLen, icon }).where(eq(t.page.id, pageId)),
-    db.delete(t.propValue).where(eq(t.propValue.pageId, pageId)),
-    ...chunk(values, 5).map(c => db.insert(t.propValue).values(c)),
-    db.delete(t.relation).where(eq(t.relation.fromPage, pageId)),
-    ...chunk(relations, 4).map(c => db.insert(t.relation).values(c)),
-    db.delete(t.pageLink).where(eq(t.pageLink.fromPage, pageId)),
-    ...chunk(links, 2).map(c => db.insert(t.pageLink).values(c).onConflictDoNothing()),
-    db.delete(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
-    ...(root ? chunk(slugs.map((s, i) => ({ rootId: root, slug: s, pageId, position: i })), 4).map(c => db.insert(t.pageSlug).values(c).onConflictDoNothing()) : []),
-    ...(page.kind === 'collection' ? [
-      db.delete(t.viewOwner).where(eq(t.viewOwner.collectionId, pageId)),
-      ...chunk((slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })), 2).map(c => db.insert(t.viewOwner).values(c).onConflictDoUpdate({ target: t.viewOwner.viewId, set: { collectionId: pageId } })),
-    ] : []),
+  const coverFile = firstImageFile(slots.main ?? '')
+  const slugRows = root ? slugs.map((s, i) => ({ rootId: root, slug: s, pageId, position: i })) : []
+  const viewRows = page.kind === 'collection' ? (slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })) : []
+
+  // D1 bills a written row (index entries included) far above a read one, and most saves change only a few
+  // derived rows (a body edit changes no property values at all). So read what is stored, all by indexed
+  // page keys, and write only the difference. The writes still go in one batch, the only atomic unit D1 has.
+  const [curValues, curRelations, curLinks, curSlugs, curViews] = await db.batch([
+    db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson, valueText: t.propValue.valueText, valueNum: t.propValue.valueNum }).from(t.propValue).where(eq(t.propValue.pageId, pageId)),
+    db.select({ fromPage: t.relation.fromPage, propertyId: t.relation.propertyId, toPage: t.relation.toPage, position: t.relation.position }).from(t.relation).where(eq(t.relation.fromPage, pageId)),
+    db.select({ fromPage: t.pageLink.fromPage, toPage: t.pageLink.toPage }).from(t.pageLink).where(eq(t.pageLink.fromPage, pageId)),
+    db.select({ rootId: t.pageSlug.rootId, slug: t.pageSlug.slug, pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
+    db.select({ viewId: t.viewOwner.viewId, collectionId: t.viewOwner.collectionId }).from(t.viewOwner).where(eq(t.viewOwner.collectionId, pageId)),
   ])
+  const dValues = diffRows(curValues, values, r => r.propertyId)
+  const dRelations = diffRows(curRelations, relations, r => `${r.propertyId}\n${r.toPage}`)
+  const dLinks = diffRows(curLinks, links.filter((l, i) => links.findIndex(x => x.toPage === l.toPage) === i), r => r.toPage)
+  const dSlugs = diffRows(curSlugs, slugRows, r => `${r.rootId}\n${r.slug}`)
+  const dViews = diffRows(curViews, viewRows, r => r.viewId)
+  const pageChanged = title !== page.title || slug !== page.slug || visibility !== page.visibility || coverFile !== page.coverFile || bodyLen !== page.bodyLen || icon !== page.icon
+
+  const writes = [
+    ...(pageChanged ? [db.update(t.page).set({ title, slug, visibility, coverFile, bodyLen, icon }).where(eq(t.page.id, pageId))] : []),
+    ...chunk(dValues.gone, 1).map(c => db.delete(t.propValue).where(and(eq(t.propValue.pageId, pageId), inArray(t.propValue.propertyId, c.map(r => r.propertyId))))),
+    ...chunk(dValues.put, 5).map(c => db.insert(t.propValue).values(c).onConflictDoUpdate({
+      target: [t.propValue.pageId, t.propValue.propertyId],
+      set: { valueJson: sql`excluded.value_json`, valueText: sql`excluded.value_text`, valueNum: sql`excluded.value_num` },
+    })),
+    ...dRelations.gone.map(r => db.delete(t.relation).where(and(eq(t.relation.fromPage, pageId), eq(t.relation.propertyId, r.propertyId), eq(t.relation.toPage, r.toPage)))),
+    ...chunk(dRelations.put, 4).map(c => db.insert(t.relation).values(c).onConflictDoUpdate({
+      target: [t.relation.fromPage, t.relation.propertyId, t.relation.toPage], set: { position: sql`excluded.position` },
+    })),
+    ...chunk(dLinks.gone, 1).map(c => db.delete(t.pageLink).where(and(eq(t.pageLink.fromPage, pageId), inArray(t.pageLink.toPage, c.map(r => r.toPage))))),
+    ...chunk(dLinks.put, 2).map(c => db.insert(t.pageLink).values(c).onConflictDoNothing()),
+    ...dSlugs.gone.map(r => db.delete(t.pageSlug).where(and(eq(t.pageSlug.rootId, r.rootId), eq(t.pageSlug.slug, r.slug), eq(t.pageSlug.pageId, pageId)))),
+    // A slug taken by another page keeps its owner (assertSlugsFree rejects that on save); only ours move.
+    ...chunk(dSlugs.put, 4).map(c => db.insert(t.pageSlug).values(c).onConflictDoUpdate({
+      target: [t.pageSlug.rootId, t.pageSlug.slug], set: { position: sql`excluded.position` }, setWhere: sql`${t.pageSlug.pageId} = excluded.page_id`,
+    })),
+    ...chunk(dViews.gone, 1).map(c => db.delete(t.viewOwner).where(and(eq(t.viewOwner.collectionId, pageId), inArray(t.viewOwner.viewId, c.map(r => r.viewId))))),
+    ...chunk(dViews.put, 2).map(c => db.insert(t.viewOwner).values(c).onConflictDoUpdate({ target: t.viewOwner.viewId, set: { collectionId: pageId } })),
+  ]
+  if (writes.length) await db.batch(writes as [typeof writes[number], ...typeof writes])
   const cascaded = visibility !== page.visibility
   if (cascaded) await propagateVisibility(db, pageId, visibility)
   await bumpEpoch(db)
   // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
-  // By rowid only: `where page_id = ?` scans every row of the index (see page.ftsRowid).
-  await db.run(sql`delete from page_fts where rowid = ${ftsRowid}`)
-  await db.run(sql`insert into page_fts (rowid, page_id, title, body) values (${ftsRowid}, ${pageId}, ${title}, ${searchBody})`)
+  // By rowid only: `where page_id = ?` scans every row of the index (see page.ftsRowid). An FTS5 write
+  // rewrites the document's trigram postings, so an unchanged document is left alone.
+  const stored = await db.get<{ title: string, body: string }>(sql`select title, body from page_fts where rowid = ${ftsRowid}`)
+  if (!stored || stored.title !== title || stored.body !== searchBody) {
+    await db.run(sql`delete from page_fts where rowid = ${ftsRowid}`)
+    await db.run(sql`insert into page_fts (rowid, page_id, title, body) values (${ftsRowid}, ${pageId}, ${title}, ${searchBody})`)
+  }
   return {
     node: { id: pageId, parentId: page.parentId, kind: page.kind, title, sortKey: page.sortKey, visibility, icon, bodyLen, updatedAt: page.updatedAt },
     cascaded,
+  }
+}
+
+/**
+ * What to write to turn `current` into `next`: rows whose key is gone, and rows that are new or differ (by
+ * their JSON; both sides list the same fields in the same order). Keys are the table's primary key columns
+ * besides the page's own id.
+ */
+function diffRows<T>(current: T[], next: T[], key: (r: T) => string): { gone: T[], put: T[] } {
+  const cur = new Map(current.map(r => [key(r), JSON.stringify(r)]))
+  const nextKeys = new Set(next.map(key))
+  return {
+    gone: current.filter(r => !nextKeys.has(key(r))),
+    put: next.filter(r => cur.get(key(r)) !== JSON.stringify(r)),
   }
 }
 
