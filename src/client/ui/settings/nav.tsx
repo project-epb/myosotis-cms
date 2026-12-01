@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router'
 import { Globe, Trash2, Info, KeyRound, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { api } from '../../api'
-import { useCurrentWorkspace, type WorkspaceInfo } from '../../store'
+import { useCurrentWorkspace, useWorkspaces, type WorkspaceInfo } from '../../store'
 import { cx } from '../primitives'
 
 export interface Me { id: string, name: string, email: string, instanceOwner: boolean }
@@ -53,11 +53,15 @@ export function settingsTabs(role: WorkspaceInfo['role'] | null, instanceOwner: 
   return tabs
 }
 
-/** Null until /api/me answers, so the admin group never pops in after the others. */
+/**
+ * Null until both /api/me and the workspace list have answered: deciding earlier would treat a deep link to a
+ * workspace or admin tab as forbidden and redirect it away.
+ */
 export function useSettingsTabs(): SettingsTab[] | null {
   const ws = useCurrentWorkspace()
+  const loaded = useWorkspaces().length > 0
   const m = useMe()
-  return m ? settingsTabs(ws?.role ?? null, m.instanceOwner) : null
+  return m && loaded ? settingsTabs(ws?.role ?? null, m.instanceOwner) : null
 }
 
 // Where "返回工作区" leads: the last address outside the settings. Per tab, and it survives a reload inside the settings.
