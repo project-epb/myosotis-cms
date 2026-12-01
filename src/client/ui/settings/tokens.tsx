@@ -93,7 +93,7 @@ export function Tokens({ seg }: { seg: string }) {
   const [fresh, setFresh] = useState<{ token: string, name: string, cap: TokenCap, pageId: string | null } | null>(null)
   const [formKey, setFormKey] = useState(0)
   const [editing, setEditing] = useState<string | null>(null)
-  const [rotating, setRotating] = useState<string | null>(null)
+  const [rotating, setRotating] = useState<Token | null>(null)
   const [deleting, setDeleting] = useState<Token | null>(null)
   const pageTitle = (id: string | null) => id ? `「${tree.find(n => n.id === id)?.title || '未命名'}」` : '整个工作区'
   const load = () => api<Token[]>(wsApi('/tokens')).then(setTokens)
@@ -134,19 +134,16 @@ export function Tokens({ seg }: { seg: string }) {
               <span className="text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>
               <span className="text-xs text-muted tabular-nums w-36 text-right">{t.lastUsedAt ? `最近使用 ${formatTime(t.lastUsedAt)}` : '从未使用'}</span>
               <div className="flex items-center gap-1">
-                <Button size="sm" title="编辑" onClick={() => { setEditing(t.id); setRotating(null) }}><Pencil size={13} /></Button>
-                {rotating === t.id
-                  ? <Button size="sm" variant="danger" onClick={async () => {
-                      const r = await api<{ token: string }>(wsApi(`/tokens/${t.id}/rotate`), { body: {} })
-                      setFresh({ token: r.token, name: t.name, cap: t.cap, pageId: t.pageId }); setRotating(null)
-                    }}>旧密钥将失效，确认</Button>
-                  : <Button size="sm" title="轮转密钥" onClick={() => setRotating(t.id)}><RefreshCw size={13} /></Button>}
+                <Button size="sm" title="编辑" onClick={() => setEditing(t.id)}><Pencil size={13} /></Button>
+                <Button size="sm" title="轮转密钥" onClick={() => setRotating(t)}><RefreshCw size={13} /></Button>
                 <Button size="sm" variant="danger" title="删除" onClick={() => setDeleting(t)}><Trash2 size={13} /></Button>
               </div>
             </li>
           ))}
         {!tokens.length && <li className="py-2 text-sm text-muted">还没有 Token</li>}
       </ul>
+      <RotateToken token={rotating} onClose={() => setRotating(null)}
+        onRotated={(t, key) => { setRotating(null); setFresh({ token: key, name: t.name || '未命名', cap: t.cap, pageId: t.pageId }) }} />
       <DeleteToken token={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); void load() }} />
     </section>
   )
@@ -223,6 +220,32 @@ function DeleteToken({ token, onClose, onDeleted }: { token: Token | null, onClo
           <Button type="submit" variant="danger" disabled={busy || typed.trim() !== name}>{busy ? '删除中…' : '删除'}</Button>
         </div>
       </form>
+    </Modal>
+  )
+}
+
+/** Rotating also cuts off everything still holding the old key, so it is a deliberate confirm, never an armed button. */
+function RotateToken({ token, onClose, onRotated }: { token: Token | null, onClose: () => void, onRotated: (t: Token, key: string) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { setError('') }, [token?.id])
+  const rotate = async () => {
+    if (!token) return
+    setBusy(true)
+    setError('')
+    try { onRotated(token, (await api<{ token: string }>(wsApi(`/tokens/${token.id}/rotate`), { body: {} })).token) } catch (e) { setError(e instanceof Error ? e.message : '轮转失败') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open={!!token} onClose={onClose} title="轮转密钥">
+      <div className="px-5 pb-4 space-y-3 text-sm">
+        <p className="text-ink-soft">将为「{token ? token.name || '未命名' : ''}」生成新密钥，旧密钥立即失效。正在使用它的网站、脚本和 AI 需要换成新密钥才能继续访问。</p>
+        {error && <p className="text-xs text-danger">{error}</p>}
+        <div className="flex justify-end gap-2">
+          {/* Focus on cancel: Enter right after opening must not rotate. */}
+          <Button autoFocus onClick={onClose}>取消</Button>
+          <Button disabled={busy} onClick={() => void rotate()} className="bg-[#c58a3a] text-white hover:opacity-90">{busy ? '轮转中…' : '轮转密钥'}</Button>
+        </div>
+      </div>
     </Modal>
   )
 }
