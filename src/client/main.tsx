@@ -7,7 +7,7 @@ import { LoginPage } from './ui/LoginPage'
 import { HomePage } from './ui/HomePage'
 import { PageRoute } from './ui/PageRoute'
 import { HistoryPage } from './ui/HistoryPage'
-import { SettingsPage } from './ui/SettingsPage'
+import { SettingsPage } from './ui/settings/SettingsPage'
 import { TrashPage } from './ui/TrashPage'
 import { FilesPage } from './ui/FilesPage'
 import { loadInstance } from './instance'
@@ -23,7 +23,7 @@ const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: 'p/:id', element: <PageRoute /> },
       { path: 'p/:id/history', element: <HistoryPage /> },
-      { path: 'settings', element: <SettingsPage /> },
+      { path: 'settings/*', element: <SettingsPage /> },
       { path: 'trash', element: <TrashPage /> },
       { path: 'files', element: <FilesPage /> },
     ],
