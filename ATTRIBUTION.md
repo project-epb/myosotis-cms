@@ -1,17 +1,17 @@
 # Attribution
 
 An additional term under section 7(b) of the GNU Affero General Public License,
-version 3 (`LICENSE`), applied to SILI cms by its copyright holder.
+version 3 (`LICENSE`), applied to Myosotis by its copyright holder.
 
 ## The attribution
 
-SILI cms displays its Appropriate Legal Notices at the end of the settings page
+Myosotis displays its Appropriate Legal Notices at the end of the settings page
 (`/settings`, source `src/client/ui/SettingsPage.tsx`). That section carries this
 author attribution:
 
-> Powered by SILI cms · © dragon-fish 及 SILI cms 贡献者
+> Powered by Myosotis · © dragon-fish 及 Myosotis 贡献者
 
-with a link to <https://github.com/project-epb/sili-cms>.
+with a link to <https://github.com/project-epb/myosotis-cms>.
 
 ## The term
 
@@ -22,7 +22,7 @@ Appropriate Legal Notices it displays:
 - **legible**, where users would look for the program's legal notices — a
   settings page, an About page or a footer;
 - **with its link** to the upstream repository;
-- **unaltered** in the words "Powered by SILI cms" and in the copyright line.
+- **unaltered** in the words "Powered by Myosotis" and in the copyright line.
   The copyright line may be translated, and further names may be added after it.
 
 You may restyle it, move it to another reasonable place, and add your own

@@ -1,8 +1,8 @@
 # Migrating from Notion
 
 The migration reads pages you have **published to the web** in Notion, the same
-data Notion's public pages load, and writes them into SILI cms. Nothing is lost
-silently. Blocks SILI cms cannot render yet are kept as placeholders, and links
+data Notion's public pages load, and writes them into Myosotis. Nothing is lost
+silently. Blocks Myosotis cannot render yet are kept as placeholders, and links
 to pages outside the migration stay as links to notion.so.
 
 It runs in three stages, each a script you run on your own machine.
@@ -39,7 +39,7 @@ the result looks right. It prints a report of anything it could not map.
 Set `DEV_IMPORT` to `"1"` on the instance, then:
 
 ```sh
-SILI_EMAIL=you@example.com SILI_PASSWORD='…' \
+MYO_CMS_EMAIL=you@example.com MYO_CMS_PASSWORD='…' \
   bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json
 ```
 

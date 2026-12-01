@@ -4,7 +4,7 @@ import { isImageRef, refUrl } from '@/shared/model'
 
 export interface InstanceInfo { name: string, icon: string | null, canRegister: boolean }
 
-const DEFAULT: InstanceInfo = { name: 'SILI cms', icon: null, canRegister: false }
+const DEFAULT: InstanceInfo = { name: 'Myosotis', icon: null, canRegister: false }
 let info = DEFAULT
 const listeners = new Set<() => void>()
 

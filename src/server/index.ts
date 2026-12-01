@@ -472,7 +472,7 @@ async function tokenFields(db: DB, workspaceId: string, body: { name?: string, c
 function newToken() {
   const raw = new Uint8Array(32)
   crypto.getRandomValues(raw)
-  return 'sili_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
+  return 'myocms_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 /** A token of this workspace, or 404. */
 async function ownToken(c: C) {

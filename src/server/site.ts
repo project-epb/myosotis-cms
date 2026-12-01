@@ -56,12 +56,12 @@ async function pageHref(db: DB, space: Space, pageId: string) {
 
 type HrefOf = (pageId: string) => Promise<string | null>
 
-/** Rewrite CMS links (sili:page/<id>) to reader URLs; pages without one become plain text. */
+/** Rewrite CMS links (myo:page/<id>) to reader URLs; pages without one become plain text. */
 async function relink(hrefOf: HrefOf, html: string) {
-  const ids = [...new Set([...html.matchAll(/href="sili:page\/([^"]+)"/g)].map(m => m[1]))]
+  const ids = [...new Set([...html.matchAll(/href="myo:page\/([^"]+)"/g)].map(m => m[1]))]
   const href = new Map<string, string | null>()
   for (const id of ids) href.set(id, await hrefOf(id))
-  return html.replace(/<a href="sili:page\/([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g, (_, id, rest, inner) =>
+  return html.replace(/<a href="myo:page\/([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g, (_, id, rest, inner) =>
     href.get(id) ? `<a href="${esc(href.get(id))}"${rest}>${inner}</a>` : `<span class="page-mention-hidden">${inner}</span>`)
 }
 
@@ -229,7 +229,7 @@ ${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))
 <nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>
 ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${cell(v, relLinks)}</dd>`).join('')}</dl>` : ''}
-<article class="prose prose-sili max-w-none">${body}</article>
+<article class="prose prose-myo max-w-none">${body}</article>
 ${childLinks.length ? `<section class="site-section">子页面<ul>${childLinks.join('')}</ul></section>` : ''}
 ${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
 <footer class="site-foot">${esc(mode.siteTitle)}</footer>

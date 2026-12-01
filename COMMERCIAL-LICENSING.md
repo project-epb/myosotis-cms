@@ -1,15 +1,15 @@
 # Commercial licensing
 
-SILI cms is **dual-licensed**. There are two separate grants, and you pick one:
+Myosotis is **dual-licensed**. There are two separate grants, and you pick one:
 
 ```
                ┌── GNU AGPL v3.0 only + attribution term   (free to everyone)
-SILI cms ──────┤
+Myosotis ──────┤
                └── separate commercial terms               (by agreement, this page)
 ```
 
 The free side is the unmodified AGPL (`LICENSE`) plus one additional term:
-keep the "Powered by SILI cms" attribution in the settings page
+keep the "Powered by Myosotis" attribution in the settings page
 (`ATTRIBUTION.md`). The name and logo are covered by neither grant
 (`TRADEMARKS.md`).
 
@@ -20,7 +20,7 @@ time.
 
 ## Does any of this apply to you?
 
-SILI cms is network software, so what decides your obligations is not
+Myosotis is network software, so what decides your obligations is not
 distribution but **whether your instance is a Public Service**:
 
 > **A Public Service** is a running instance made available to members of the
@@ -39,7 +39,7 @@ Service: what counts is who is given the application itself.
 | --- | --- |
 | Running an instance **used only by you** | **Nothing.** Modify anything; section 2 of the AGPL attaches no conditions |
 | Running an instance for your household, people you invite, your team or your company | Changes to the code: offer them to **those users** — nobody else |
-| **Distributing** a modified SILI cms | Its Corresponding Source, under the AGPL |
+| **Distributing** a modified Myosotis | Its Corresponding Source, under the AGPL |
 | Running a **Public Service**, paid or free | Offer its users the source of the **whole** instance under the AGPL — or take the commercial licence |
 
 Section 13 of the AGPL is why the second row reaches so few people: the source
@@ -53,7 +53,7 @@ is permitted, as long as everything it runs is offered to them under the AGPL.
 
 The free side is enough to:
 
-- deploy SILI cms for yourself, your team or your company, on your own
+- deploy Myosotis for yourself, your team or your company, on your own
   Cloudflare account
 - publish websites from its content through the CMS API, MCP or public pages
 - read, study, fork and learn from the code
@@ -65,10 +65,10 @@ You need the commercial licence to:
 - run a Public Service without offering its source — a hosted offering built
   on a closed fork, for example
 - combine the code into a work under a licence incompatible with the AGPL
-- remove the "Powered by SILI cms" attribution (white-label)
+- remove the "Powered by Myosotis" attribution (white-label)
 
 A website that only reads content through the CMS API is a separate program
-talking to SILI cms over the network, not a work based on it; the AGPL does not
+talking to Myosotis over the network, not a work based on it; the AGPL does not
 reach its code. Where the line falls in an unusual case is a question worth
 asking a lawyer rather than a README.
 

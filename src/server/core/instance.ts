@@ -13,7 +13,7 @@ export interface InstanceInfo {
   canRegister: boolean
 }
 
-export const DEFAULT_NAME = 'SILI cms'
+export const DEFAULT_NAME = 'Myosotis'
 const NAME_MAX = 40
 
 async function readSetting<T>(db: DB, key: string): Promise<T | undefined> {

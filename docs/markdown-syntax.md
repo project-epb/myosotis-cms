@@ -28,29 +28,29 @@
 
 编辑器工具栏的「插入」菜单可以直接插入下面这些块。下面每个示例左边是写法，右边是效果。
 
-```sili
+```myo
 文字可以有 :span[颜色]{.c-red}、:span[背景]{.bg-yellow}，也可以 :span[叠加]{.c-teal .bg-purple}。
 ```
 
-```sili
+```myo
 :::callout{icon="💡" color="gray_background"}
 标注内容；icon 也可以是 file:<id> 或图片地址
 :::
 ```
 
-```sili
+```myo
 :::toggle[点击展开]
 折叠的内容
 :::
 ```
 
-```sili
+```myo
 :::toggle[可折叠的二级标题]{heading=2}
 heading 取 1–4
 :::
 ```
 
-```sili
+```myo
 ::::columns
 :::column{ratio=0.4}
 左栏
@@ -62,7 +62,7 @@ heading 取 1–4
 ::::
 ```
 
-```sili
+```myo
 ::::tabs
 :::tab[标签一]
 内容一
@@ -74,7 +74,7 @@ heading 取 1–4
 ::::
 ```
 
-```sili
+```myo
 :::table{row-header=true}
 | 名字 | 等级 |
 | --- | --- |
@@ -82,11 +82,11 @@ heading 取 1–4
 :::
 ```
 
-```sili
+```myo
 ::bookmark{url="https://example.com" title="示例网站" description="书签卡片"}
 ```
 
-````sili
+````myo
 ```mermaid
 flowchart LR
   写作 --> 发布

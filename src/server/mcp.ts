@@ -20,7 +20,7 @@ import { fileBySha, importUrl, signUpload } from './core/ingest'
 // Properties are exchanged by *name* with readable values; ids stay internal, so agents cannot
 // mistype a random property id or silently invent select options.
 
-const INSTRUCTIONS = `SILI cms is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
+const INSTRUCTIONS = `Myosotis (myo) is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
 
 Concepts
 - Workspace: a set of top-level pages and everything under them, with its own files and settings. Your token belongs to one workspace and may be connected to one page (then it sees only that page's subtree). Slugs are unique within a workspace.
@@ -31,7 +31,7 @@ Concepts
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
 - Files: uploaded images and attachments of this workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_upload, then write the returned ref into a page. Keep existing references intact.
 
-Body syntax: call read_syntax (or read the resource sili://docs/syntax) before writing. Essentials:
+Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
 - Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
 
@@ -518,8 +518,8 @@ function buildOps(ctx: Ctx): Op[] {
 }
 
 function buildServer(ctx: Ctx) {
-  const server = new McpServer({ name: 'sili-cms', version: '1.0.0' }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
-  server.registerResource('syntax', 'sili://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
+  const server = new McpServer({ name: 'myo-cms', version: '1.0.0' }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
+  server.registerResource('syntax', 'myo://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
     async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: syntaxDoc }] }))
   for (const o of buildOps(ctx)) server.registerTool(o.name, o.config, o.cb)
   return server
@@ -530,7 +530,7 @@ function buildServer(ctx: Ctx) {
 export function v1Catalog(origin: string) {
   const ops = buildOps({} as Ctx)
   return {
-    description: 'sili-cms operations. POST /api/v1/<name> with a JSON body of the parameters; Authorization: Bearer <token>. The same operations are available over MCP at /mcp.',
+    description: 'Myosotis operations. POST /api/v1/<name> with a JSON body of the parameters; Authorization: Bearer <token>. The same operations are available over MCP at /mcp.',
     instructions: INSTRUCTIONS,
     syntax: `${origin}/api/docs/syntax`,
     operations: ops.map(o => ({ name: o.name, description: o.config.description, readOnly: !!o.config.annotations?.readOnlyHint, parameters: z.toJSONSchema(z.object(o.config.inputSchema)) })),
@@ -541,7 +541,7 @@ export function v1OpenApi(origin: string) {
   const cat = v1Catalog(origin)
   return {
     openapi: '3.1.0',
-    info: { title: 'sili-cms', version: '1', description: cat.description },
+    info: { title: 'Myosotis', version: '1', description: cat.description },
     servers: [{ url: origin }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
     security: [{ bearer: [] }],

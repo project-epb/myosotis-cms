@@ -99,7 +99,7 @@ Both return the file with its `ref` (`file:<id>`) to write into a page.
 curl -X POST https://your-instance/api/v1/search \
   -H "Authorization: Bearer <token>" -d '{"query":"…"}'
 
-claude mcp add --transport http --scope user sili https://your-instance/mcp \
+claude mcp add --transport http --scope user myo-cms https://your-instance/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
@@ -112,4 +112,4 @@ rewrite a whole page to change a line. Changes made through a token appear in th
 page history as "AI · token name", and editors with the page open see them
 straight away. The markdown dialect is described in
 [markdown-syntax.md](markdown-syntax.md), which agents read with `read_syntax` or
-as the MCP resource `sili://docs/syntax`.
+as the MCP resource `myo://docs/syntax`.

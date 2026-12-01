@@ -1,15 +1,15 @@
 # Name and logo
 
-The name **SILI cms** (also written "sili-cms") and its logo — `public/icon.svg`,
+The name **Myosotis** (also written "myosotis-cms", or "myo" for short) and its logo — `public/icon.svg`,
 wherever it appears in the repository — are not covered by `LICENSE`. All rights
 in them are reserved by dragon-fish.
 
 The code licence lets you fork, modify and run the code. It does not let you
-present your version as SILI cms.
+present your version as Myosotis.
 
 ## You may, without asking
 
-- **Refer to the project accurately**: "built on SILI cms", "a fork of SILI cms".
+- **Refer to the project accurately**: "built on Myosotis", "a fork of Myosotis".
 - **Show the unmodified logo** when linking to, writing about, reviewing or
   teaching the project.
 - **Keep the name and logo on your own deployment**, modified or not, as long as
@@ -21,7 +21,7 @@ the settings page are yours to set.
 ## You may not, without written permission
 
 - Use the name or logo as the name or branding of a fork, a redistribution or a
-  Public Service. The "Powered by SILI cms" attribution that `ATTRIBUTION.md`
+  Public Service. The "Powered by Myosotis" attribution that `ATTRIBUTION.md`
   requires is not branding and must stay.
 - Modify the logo, or use a name or mark confusingly similar to either.
 - Suggest that the project endorses, sponsors or operates your version.
@@ -30,7 +30,7 @@ the settings page are yours to set.
 
 Replace `public/icon.svg`, the default name in `src/server/core/instance.ts` and
 `src/client/instance.ts`, the `<title>` in `index.html` and `README.md` — but not
-the "Powered by SILI cms" attribution. Package names, database names and code
+the "Powered by Myosotis" attribution. Package names, database names and code
 symbols are not branding and may stay.
 
 ## Asking

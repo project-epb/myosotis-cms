@@ -13,6 +13,7 @@ interface Pending { pageId: string, base: SlotShas, slots: SlotsPayload, at: num
 let dbPromise: Promise<IDBDatabase> | null = null
 function idb(): Promise<IDBDatabase> {
   dbPromise ??= new Promise((resolve, reject) => {
+    // The product's former name; renaming the database would lose drafts saved before an upgrade.
     const req = indexedDB.open('sili', 1)
     req.onupgradeneeded = () => req.result.createObjectStore('pending', { keyPath: 'pageId' })
     req.onsuccess = () => resolve(req.result)

@@ -21,10 +21,10 @@ in the browser on demand; they are dependencies like any other.
 
 ## Services and names
 
-- **Cloudflare.** SILI cms runs on Cloudflare Workers, D1, R2 and Durable
+- **Cloudflare.** Myosotis runs on Cloudflare Workers, D1, R2 and Durable
   Objects under your own agreement with Cloudflare. Nothing here grants access
   to any of it.
-- **Notion and MediaWiki** are named in this repository to describe what SILI
+- **Notion and MediaWiki** are named in this repository to describe what Myosotis
   cms borrows ideas from and what the migration script reads. The Notion
   migration uses Notion's public page data under Notion's terms; you are
   responsible for having the right to import what you import.

@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports, questions and pull requests are all welcome. SILI cms was built for
+Bug reports, questions and pull requests are all welcome. Myosotis was built for
 one novel's setting wiki, so plenty of reasonable features are simply missing;
 proposing one is a fine first issue.
 

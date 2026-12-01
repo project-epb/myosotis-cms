@@ -4,8 +4,8 @@ import { Markdown } from '../Markdown'
 import { Modal } from '../primitives'
 
 // The reference lives in docs/markdown-syntax.md (also served to agents at /api/docs/syntax).
-// `sili` fences there (any fence length) are live examples: shown as source and rendered side by side.
-const EXAMPLE = /(`{3,})sili\n([\s\S]*?)\n\1(?!`)/g
+// `myo` fences there (any fence length) are live examples: shown as source and rendered side by side.
+const EXAMPLE = /(`{3,})myo\n([\s\S]*?)\n\1(?!`)/g
 
 export function SyntaxHelp({ open, onClose }: { open: boolean, onClose: () => void }) {
   const parts = useMemo(() => {

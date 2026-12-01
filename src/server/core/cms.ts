@@ -118,7 +118,7 @@ async function ancestors(db: DB, r: Reader, parentId: string | null, origin: str
 }
 
 export interface CmsPageOptions {
-  /** Also return the body rendered to sanitized HTML (links as sili:page/<id>). */
+  /** Also return the body rendered to sanitized HTML (links as myo:page/<id>). */
   html?: boolean
   /** Also return the parsed body (mdast with directive nodes, positions stripped). */
   ast?: boolean
@@ -155,7 +155,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))
   const files = await fileRows(db, [...fileIds(props, schema), ...refs.files, ...mediaIds])
   const html = opts.html ? renderHtml(body, {
-    page: pid => { const ref = publicRef(pid, l); return ref ? { title: ref.title, href: `sili:page/${ref.id}` } : l.titles[pid]?.workspaceId === r.workspaceId ? 'hidden' : null },
+    page: pid => { const ref = publicRef(pid, l); return ref ? { title: ref.title, href: `myo:page/${ref.id}` } : l.titles[pid]?.workspaceId === r.workspaceId ? 'hidden' : null },
     file: (fid, w) => fileUrl(fid, w, origin),
     image: fid => { const f = files.get(fid); return f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime } : null },
   }) : undefined

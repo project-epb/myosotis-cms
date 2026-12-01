@@ -128,7 +128,7 @@ function Instance() {
         <input ref={input} type="file" accept="image/*" hidden onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />
         <input value={name} onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() !== instance.name) void save({ name }) }}
           onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-          placeholder="SILI cms" className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+          placeholder="Myosotis" className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
         {instance.icon && <Button size="sm" variant="ghost" onClick={() => void save({ icon: null })}>恢复默认图标</Button>}
       </div>
       {error && <div className="text-xs text-danger mt-2">{error}</div>}
@@ -190,12 +190,12 @@ function PoweredBy() {
     <footer className="pt-6 border-t border-line text-[13px] text-muted space-y-1.5">
       <div className="flex items-center gap-2 text-ink">
         <img src={DEFAULT_ICON} alt="" className="size-5 rounded" />
-        <a href="https://github.com/project-epb/sili-cms" target="_blank" rel="noopener" className="font-medium hover:underline">Powered by SILI cms</a>
-        <span className="text-muted">· © dragon-fish 及 SILI cms 贡献者</span>
+        <a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener" className="font-medium hover:underline">Powered by Myosotis</a>
+        <span className="text-muted">· © dragon-fish 及 Myosotis 贡献者</span>
       </div>
-      <p>借鉴 Notion 与 MediaWiki 的自托管知识库与无头 CMS：用 markdown 写作，页面可以层层嵌套、组成数据库，再通过 API 和 MCP 交给网站与 AI 使用。</p>
+      <p>A self-hosted, Notion-like knowledge base that doubles as your website and headless CMS.<br />AI-native · Markdown-first · Fully versioned</p>
       <p>
-        开源于 <a href="https://github.com/project-epb/sili-cms" target="_blank" rel="noopener" className="text-accent hover:underline">GitHub</a>，AGPL-3.0 许可，欢迎 star、反馈与 PR。最初为一部小说的设定集而写。
+        开源于 <a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener" className="text-accent hover:underline">GitHub</a>，AGPL-3.0 许可，欢迎 star、反馈与 PR。最初为一部小说的设定集而写。
       </p>
     </footer>
   )
@@ -293,14 +293,15 @@ function Tokens() {
 }
 
 const MCP_CLIENTS = {
-  claude: { label: 'Claude Code', hint: '在终端运行，对所有目录生效：', snippet: (url: string, auth: string) => `claude mcp add --transport http --scope user sili ${url} --header "Authorization: ${auth}"` },
-  codex: { label: 'Codex', hint: '加到 ~/.codex/config.toml：', snippet: (url: string, auth: string) => `[mcp_servers.sili]\nurl = "${url}"\nhttp_headers = { Authorization = "${auth}" }` },
-  cursor: { label: 'Cursor 等', hint: '加到 ~/.cursor/mcp.json（多数客户端通用这个格式）：', snippet: (url: string, auth: string) => JSON.stringify({ mcpServers: { sili: { url, headers: { Authorization: auth } } } }, null, 2) },
-  opencode: { label: 'OpenCode', hint: '加到 opencode.json：', snippet: (url: string, auth: string) => JSON.stringify({ mcp: { sili: { type: 'remote', url, headers: { Authorization: auth } } } }, null, 2) },
+  claude: { label: 'Claude Code', hint: '在终端运行，对所有目录生效：', snippet: (url: string, auth: string) => `claude mcp add --transport http --scope user myo-cms ${url} --header "Authorization: ${auth}"` },
+  codex: { label: 'Codex', hint: '加到 ~/.codex/config.toml：', snippet: (url: string, auth: string) => `[mcp_servers.myo-cms]\nurl = "${url}"\nhttp_headers = { Authorization = "${auth}" }` },
+  cursor: { label: 'Cursor 等', hint: '加到 ~/.cursor/mcp.json（多数客户端通用这个格式）：', snippet: (url: string, auth: string) => JSON.stringify({ mcpServers: { 'myo-cms': { url, headers: { Authorization: auth } } } }, null, 2) },
+  opencode: { label: 'OpenCode', hint: '加到 opencode.json：', snippet: (url: string, auth: string) => JSON.stringify({ mcp: { 'myo-cms': { type: 'remote', url, headers: { Authorization: auth } } } }, null, 2) },
 }
 type McpClient = keyof typeof MCP_CLIENTS
 
 function McpSnippet({ token }: { token: string }) {
+  // `sili.` is the product's former name, kept so the choice survives the rename.
   const [client, setClient] = useState<McpClient>(() => (localStorage.getItem('sili.mcpClient') as McpClient) in MCP_CLIENTS ? localStorage.getItem('sili.mcpClient') as McpClient : 'claude')
   const pick = (c: McpClient) => { setClient(c); localStorage.setItem('sili.mcpClient', c) }
   const c = MCP_CLIENTS[client]

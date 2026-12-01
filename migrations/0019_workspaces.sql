@@ -54,7 +54,7 @@ ALTER TABLE `page_slug` ADD `workspace_id` text;--> statement-breakpoint
 -- itself, so that becomes explicit), else from any top-level page with sys.site.
 INSERT INTO `workspace` (id, name, icon, alias, site, created_at)
 SELECT '01M8RKZ3E3E8PYEWN95A1C41W9',
-  coalesce((SELECT json_extract(value, '$') FROM `setting` WHERE key = 'name'), 'SILI cms'),
+  coalesce((SELECT json_extract(value, '$') FROM `setting` WHERE key = 'name'), 'Myosotis'),
   NULL,
   (SELECT alias FROM `workspace_alias` ORDER BY created_at LIMIT 1),
   coalesce(
