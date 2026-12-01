@@ -1,4 +1,5 @@
-import type { CollectionSchema, Props, SlotRole, SlotsPayload, ViewDef, Visibility } from '@/shared/model'
+import type { CollectionSchema, Props, SlotRole, SlotsPayload, ViewDef } from '@/shared/model'
+import { wsApi } from './store'
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly body: any) { super(message) }
@@ -24,9 +25,12 @@ export type SlotShas = Partial<Record<SlotRole, string>>
 export interface PageRow {
   id: string
   parentId: string | null
+  workspaceId: string
   kind: 'page' | 'collection'
   title: string
   slug: string | null
+  memberAccess: number
+  isPublic: boolean
   sortKey: string
   latestRevId: string | null
   createdAt: number
@@ -39,12 +43,21 @@ export interface PageData {
   revId: string | null
   shas: SlotShas
   slots: SlotsPayload
+  /** The signed-in person's level on the page: 0 none … 3 full. */
+  access: number
   collection: { id: string, title: string, schema: CollectionSchema | null } | null
 }
 
-export interface TreeNode { id: string, parentId: string | null, kind: 'page' | 'collection', title: string, sortKey: string, visibility: Visibility, icon: string | null, bodyLen: number, updatedAt: number }
+export interface TreeNode {
+  id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
+  /** Effective member default access (0–3) and published-to-the-web, both inherited. */
+  memberAccess: number, isPublic: boolean,
+  icon: string | null, bodyLen: number, updatedAt: number,
+  /** The signed-in person's level (0–3); live messages leave it out, the tree keeps the last known one. */
+  access?: number
+}
 
-export interface ViewRow { id: string, title: string, slug: string | null, visibility: Visibility, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null }
+export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null }
 export interface ViewData {
   collection: { id: string, title: string }
   schema: CollectionSchema
@@ -61,7 +74,7 @@ export interface FileRow { id: string, name: string, mime: string, size: number,
 export async function uploadFile(file: File): Promise<FileRow> {
   const form = new FormData()
   form.append('file', file)
-  return api<FileRow>('/api/files', { form })
+  return api<FileRow>(wsApi('/files'), { form })
 }
 
 /** Read-modify-write of one page's props with conflict detection (used by table cells and inline option creation). */
@@ -86,7 +99,7 @@ export function newId(prefix: string) {
   return prefix + [...bytes].map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 10)
 }
 
-export interface MoveTarget { parentId: string | null, prevId?: string | null, nextId?: string | null }
+export interface MoveTarget { parentId: string | null, workspaceId?: string, prevId?: string | null, nextId?: string | null }
 export function movePage(id: string, to: MoveTarget) {
-  return api<{ parentId: string | null, sortKey: string }>(`/api/pages/${id}/move`, { body: to })
+  return api<{ parentId: string | null, sortKey: string, workspaceId: string }>(`/api/pages/${id}/move`, { body: to })
 }

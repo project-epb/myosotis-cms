@@ -5,7 +5,7 @@ import { renderHtml, type MentionIcon } from '@/shared/markdown'
 import { fileUrl, isImageRef, refUrl } from '@/shared/model'
 import { usePrefs } from '../prefs'
 import { api } from '../api'
-import { useTree } from '../store'
+import { useTree, wsApi } from '../store'
 import type { TreeNode } from '../api'
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
@@ -25,7 +25,7 @@ function useImageSizes(md: string) {
     const ids = [...new Set([...md.matchAll(/!\[[^\]]*\]\(file:([0-9A-Z]+)/g)].map(m => m[1]))].filter(id => !requested.has(id))
     if (ids.length) {
       ids.forEach(id => requested.add(id))
-      void api<Record<string, { width: number | null, height: number | null, mime: string }>>('/api/files/info', { body: { ids } })
+      void api<Record<string, { width: number | null, height: number | null, mime: string }>>(wsApi('/files/info'), { body: { ids } })
         .then(rows => {
           for (const id of ids) { const r = rows[id]; imageSizes.set(id, r ? { width: r.width ?? 0, height: r.height ?? 0, mime: r.mime } : null) }
           listeners.forEach(l => l())

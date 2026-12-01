@@ -8,9 +8,10 @@ import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
-  COALESCE_MS, SYS, coverProblem, ownVisibility, type Visibility, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
+  COALESCE_MS, SYS, coverProblem, level, ownAccess, ownPublic, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
 } from '@/shared/model'
+import { NONE, VIEW, levelOf, rebuildPersonalAccess, type Reader } from './access'
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly body?: unknown) { super(message) }
@@ -135,6 +136,7 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   if (input.slots.props) {
     // Dead key from before visibility levels; never written again.
     delete (input.slots.props as Props)['sys.published']
+    assertAccessProps(input.slots.props)
     await assertSlugsFree(db, current.page, input.slots.props)
     assertMedia(input.slots.props)
   }
@@ -181,23 +183,12 @@ export async function sealLatest(db: DB, pageId: string) {
   return { ok: true }
 }
 
-/** Top-level ancestor: the workspace slugs are unique within. */
-export async function rootOf(db: DB, pageId: string): Promise<string> {
-  let cur = pageId
-  for (let guard = 0; guard < 100; guard++) {
-    const [p] = await db.select({ parentId: t.page.parentId }).from(t.page).where(eq(t.page.id, cur))
-    if (!p?.parentId) return cur
-    cur = p.parentId
-  }
-  return cur
-}
-
 /** slug → title of the live page holding it in this workspace, for the given candidates (excluding `self`). */
-async function slugHolders(db: DB, rootId: string, slugs: string[], self: string) {
+async function slugHolders(db: DB, workspaceId: string, slugs: string[], self: string) {
   if (!slugs.length) return new Map<string, string>()
   const rows = await db.select({ slug: t.pageSlug.slug, title: t.page.title }).from(t.pageSlug)
     .innerJoin(t.page, eq(t.page.id, t.pageSlug.pageId))
-    .where(and(eq(t.pageSlug.rootId, rootId), inArray(t.pageSlug.slug, slugs), sql`${t.pageSlug.pageId} != ${self}`, isNull(t.page.deletedAt)))
+    .where(and(eq(t.pageSlug.workspaceId, workspaceId), inArray(t.pageSlug.slug, slugs), sql`${t.pageSlug.pageId} != ${self}`, isNull(t.page.deletedAt)))
   return new Map(rows.map(r => [r.slug, r.title || '未命名']))
 }
 
@@ -205,7 +196,7 @@ async function assertSlugsFree(db: DB, page: typeof t.page.$inferSelect, props: 
   const slugs = slugsOf(props)
   for (const slug of slugs) { const problem = slugProblem(slug); if (problem) throw new HttpError(400, problem) }
   if (new Set(slugs).size !== slugs.length) throw new HttpError(400, 'slug 有重复')
-  const taken = await slugHolders(db, await rootOf(db, page.id), slugs, page.id)
+  const taken = await slugHolders(db, page.workspaceId, slugs, page.id)
   if (taken.size) { const [slug, title] = [...taken][0]; throw new HttpError(400, `slug「${slug}」已被页面「${title}」使用`) }
 }
 
@@ -224,7 +215,7 @@ export async function reconcileSlugs(db: DB, ids: string[], userId: string, reas
   for (const id of ids.filter(i => holders.includes(i))) {
     const p = await loadPage(db, id)
     const slugs = slugsOf(p.slots.props ?? {})
-    const taken = await slugHolders(db, await rootOf(db, id), slugs, id)
+    const taken = await slugHolders(db, p.page.workspaceId, slugs, id)
     if (taken.size) {
       const props = { ...(p.slots.props ?? {}), [SYS.slugs]: slugs.filter(s => !taken.has(s)) }
       await savePage(db, id, { userId, base: p.shas, slots: { props }, forceNew: true, comment: `${reason}：移除已被占用的 slug ${[...taken.keys()].join('、')}` })
@@ -232,6 +223,12 @@ export async function reconcileSlugs(db: DB, ids: string[], userId: string, reas
       await materialize(db, id)
     }
   }
+}
+
+function assertAccessProps(props: Props) {
+  const a = props[SYS.access], p = props[SYS.public]
+  if (a !== undefined && ownAccess({ [SYS.access]: a }) === undefined) throw new HttpError(400, '成员权限无效')
+  if (p !== undefined && typeof p !== 'boolean') throw new HttpError(400, '公开设置无效')
 }
 
 function assertMedia(props: Props) {
@@ -258,6 +255,8 @@ function validateSchema(schema: CollectionSchema) {
 export interface CreateInput {
   userId: string
   parentId: string | null
+  /** Required for a top-level page; a child page always joins its parent's workspace. */
+  workspaceId?: string
   kind: 'page' | 'collection'
   title: string
   main?: string
@@ -274,11 +273,15 @@ export interface CreateInput {
 export async function createPage(db: DB, input: CreateInput): Promise<string> {
   const id = input.id ?? ulid()
   const now = input.createdAt ?? Date.now()
+  let workspaceId = input.workspaceId
   if (input.parentId) {
     const [parent] = await db.select().from(t.page).where(eq(t.page.id, input.parentId))
     if (!parent || parent.deletedAt) throw new HttpError(400, '父页面不存在')
+    workspaceId = parent.workspaceId
   }
-  await db.insert(t.page).values({ id, parentId: input.parentId, kind: input.kind, title: input.title, sortKey: input.sortKey ?? ulid(now), createdAt: now, updatedAt: now })
+  if (!workspaceId) throw new HttpError(400, '顶层页面需要指定工作区')
+  await db.insert(t.page).values({ id, parentId: input.parentId, workspaceId, createdBy: input.userId, kind: input.kind, title: input.title, sortKey: input.sortKey ?? ulid(now), createdAt: now, updatedAt: now })
+  await rebuildPersonalAccess(db, id)
   const slots: SlotsPayload = {
     main: input.main ?? '',
     props: { ...input.props, [SYS.title]: input.title },
@@ -311,7 +314,7 @@ function sortText(value: PropValue, def: { type: string, options?: { id: string,
 
 /**
  * Rebuild everything derived from the page's latest slots. Returns its tree entry, and whether descendants'
- * entries changed too (effective visibility is inherited).
+ * entries changed too (effective access settings are inherited).
  */
 export async function materialize(db: DB, pageId: string): Promise<{ node: TreeNode, cascaded: boolean }> {
   const { page, slots } = await loadPage(db, pageId)
@@ -322,9 +325,10 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
 
   const slugs = slugsOf(props)
   const slug = slugs[0] ?? null
-  const [parentRow] = page.parentId ? await db.select({ visibility: t.page.visibility }).from(t.page).where(eq(t.page.id, page.parentId)) : []
-  const visibility: Visibility = ownVisibility(props) ?? parentRow?.visibility ?? 'private'
-  const root = slugs.length ? await rootOf(db, pageId) : null
+  const [parentRow] = page.parentId ? await db.select({ memberAccess: t.page.memberAccess, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, page.parentId)) : []
+  const own = ownAccess(props)
+  const memberAccess = own !== undefined ? level(own) : parentRow?.memberAccess ?? 0
+  const isPublic = ownPublic(props) ?? parentRow?.isPublic ?? false
   const values = Object.entries(props).filter(([k]) => k.startsWith('sys.') || defs.has(k)).map(([k, v]) => {
     const st = sortText(v, defs.get(k))
     return { pageId, propertyId: k, valueJson: JSON.stringify(v), valueText: st.text, valueNum: st.num }
@@ -348,7 +352,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const icon = typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null
   const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
   const coverFile = firstImageFile(slots.main ?? '')
-  const slugRows = root ? slugs.map((s, i) => ({ rootId: root, slug: s, pageId, position: i })) : []
+  const slugRows = slugs.map((s, i) => ({ workspaceId: page.workspaceId, slug: s, pageId, position: i }))
   const viewRows = page.kind === 'collection' ? (slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })) : []
 
   // D1 bills a written row (index entries included) far above a read one, and most saves change only a few
@@ -358,18 +362,19 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson, valueText: t.propValue.valueText, valueNum: t.propValue.valueNum }).from(t.propValue).where(eq(t.propValue.pageId, pageId)),
     db.select({ fromPage: t.relation.fromPage, propertyId: t.relation.propertyId, toPage: t.relation.toPage, position: t.relation.position }).from(t.relation).where(eq(t.relation.fromPage, pageId)),
     db.select({ fromPage: t.pageLink.fromPage, toPage: t.pageLink.toPage }).from(t.pageLink).where(eq(t.pageLink.fromPage, pageId)),
-    db.select({ rootId: t.pageSlug.rootId, slug: t.pageSlug.slug, pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
+    db.select({ workspaceId: t.pageSlug.workspaceId, slug: t.pageSlug.slug, pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
     db.select({ viewId: t.viewOwner.viewId, collectionId: t.viewOwner.collectionId }).from(t.viewOwner).where(eq(t.viewOwner.collectionId, pageId)),
   ])
   const dValues = diffRows(curValues, values, r => r.propertyId)
   const dRelations = diffRows(curRelations, relations, r => `${r.propertyId}\n${r.toPage}`)
   const dLinks = diffRows(curLinks, links.filter((l, i) => links.findIndex(x => x.toPage === l.toPage) === i), r => r.toPage)
-  const dSlugs = diffRows(curSlugs, slugRows, r => `${r.rootId}\n${r.slug}`)
+  const dSlugs = diffRows(curSlugs, slugRows, r => `${r.workspaceId}\n${r.slug}`)
   const dViews = diffRows(curViews, viewRows, r => r.viewId)
-  const pageChanged = title !== page.title || slug !== page.slug || visibility !== page.visibility || coverFile !== page.coverFile || bodyLen !== page.bodyLen || icon !== page.icon
+  const accessChanged = memberAccess !== page.memberAccess || isPublic !== page.isPublic
+  const pageChanged = title !== page.title || slug !== page.slug || accessChanged || coverFile !== page.coverFile || bodyLen !== page.bodyLen || icon !== page.icon
 
   const writes = [
-    ...(pageChanged ? [db.update(t.page).set({ title, slug, visibility, coverFile, bodyLen, icon }).where(eq(t.page.id, pageId))] : []),
+    ...(pageChanged ? [db.update(t.page).set({ title, slug, memberAccess, isPublic, coverFile, bodyLen, icon }).where(eq(t.page.id, pageId))] : []),
     ...chunk(dValues.gone, 1).map(c => db.delete(t.propValue).where(and(eq(t.propValue.pageId, pageId), inArray(t.propValue.propertyId, c.map(r => r.propertyId))))),
     ...chunk(dValues.put, 5).map(c => db.insert(t.propValue).values(c).onConflictDoUpdate({
       target: [t.propValue.pageId, t.propValue.propertyId],
@@ -381,17 +386,17 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     })),
     ...chunk(dLinks.gone, 1).map(c => db.delete(t.pageLink).where(and(eq(t.pageLink.fromPage, pageId), inArray(t.pageLink.toPage, c.map(r => r.toPage))))),
     ...chunk(dLinks.put, 2).map(c => db.insert(t.pageLink).values(c).onConflictDoNothing()),
-    ...dSlugs.gone.map(r => db.delete(t.pageSlug).where(and(eq(t.pageSlug.rootId, r.rootId), eq(t.pageSlug.slug, r.slug), eq(t.pageSlug.pageId, pageId)))),
+    ...dSlugs.gone.map(r => db.delete(t.pageSlug).where(and(eq(t.pageSlug.workspaceId, r.workspaceId), eq(t.pageSlug.slug, r.slug), eq(t.pageSlug.pageId, pageId)))),
     // A slug taken by another page keeps its owner (assertSlugsFree rejects that on save); only ours move.
     ...chunk(dSlugs.put, 4).map(c => db.insert(t.pageSlug).values(c).onConflictDoUpdate({
-      target: [t.pageSlug.rootId, t.pageSlug.slug], set: { position: sql`excluded.position` }, setWhere: sql`${t.pageSlug.pageId} = excluded.page_id`,
+      target: [t.pageSlug.workspaceId, t.pageSlug.slug], set: { position: sql`excluded.position` }, setWhere: sql`${t.pageSlug.pageId} = excluded.page_id`,
     })),
     ...chunk(dViews.gone, 1).map(c => db.delete(t.viewOwner).where(and(eq(t.viewOwner.collectionId, pageId), inArray(t.viewOwner.viewId, c.map(r => r.viewId))))),
     ...chunk(dViews.put, 2).map(c => db.insert(t.viewOwner).values(c).onConflictDoUpdate({ target: t.viewOwner.viewId, set: { collectionId: pageId } })),
   ]
   if (writes.length) await db.batch(writes as [typeof writes[number], ...typeof writes])
-  const cascaded = visibility !== page.visibility
-  if (cascaded) await propagateVisibility(db, pageId, visibility)
+  const cascaded = accessChanged
+  if (cascaded) await propagateAccess(db, pageId, { memberAccess, isPublic })
   await bumpEpoch(db)
   // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
   // By rowid only: `where page_id = ?` scans every row of the index (see page.ftsRowid). An FTS5 write
@@ -402,7 +407,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     await db.run(sql`insert into page_fts (rowid, page_id, title, body) values (${ftsRowid}, ${pageId}, ${title}, ${searchBody})`)
   }
   return {
-    node: { id: pageId, parentId: page.parentId, kind: page.kind, title, sortKey: page.sortKey, visibility, icon, bodyLen, updatedAt: page.updatedAt },
+    node: { id: pageId, parentId: page.parentId, workspaceId: page.workspaceId, kind: page.kind, title, sortKey: page.sortKey, memberAccess, isPublic, icon, bodyLen, updatedAt: page.updatedAt },
     cascaded,
   }
 }
@@ -434,26 +439,30 @@ async function claimFtsRowid(db: DB, pageId: string): Promise<number> {
   return row.ftsRowid!
 }
 
-/** Push an effective visibility down to descendants that inherit it (those without their own setting). */
-async function propagateVisibility(db: DB, pageId: string, visibility: Visibility) {
-  let frontier: { id: string, visibility: Visibility }[] = [{ id: pageId, visibility }]
+type Inherited = { memberAccess: number, isPublic: boolean }
+
+/** Push effective access settings down to descendants that inherit them (those without their own setting). */
+async function propagateAccess(db: DB, pageId: string, value: Inherited) {
+  let frontier: { id: string, value: Inherited }[] = [{ id: pageId, value }]
   while (frontier.length) {
     const next: typeof frontier = []
     for (const parent of frontier) {
-      const kids = await db.select({ id: t.page.id, visibility: t.page.visibility }).from(t.page).where(and(eq(t.page.parentId, parent.id), isNull(t.page.deletedAt)))
+      const kids = await db.select({ id: t.page.id, memberAccess: t.page.memberAccess, isPublic: t.page.isPublic }).from(t.page).where(and(eq(t.page.parentId, parent.id), isNull(t.page.deletedAt)))
       if (!kids.length) continue
       const own = new Map<string, Props>()
       for (const c of chunk(kids.map(k => k.id), 1)) {
         const rows = await db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson }).from(t.propValue)
-          .where(and(inArray(t.propValue.pageId, c), eq(t.propValue.propertyId, SYS.visibility)))
+          .where(and(inArray(t.propValue.pageId, c), inArray(t.propValue.propertyId, [SYS.access, SYS.public, 'sys.visibility'])))
         for (const r of rows) own.set(r.pageId, { ...own.get(r.pageId), [r.propertyId]: JSON.parse(r.valueJson) })
       }
       for (const k of kids) {
-        if (ownVisibility(own.get(k.id) ?? {})) continue
+        const props = own.get(k.id) ?? {}
+        const oa = ownAccess(props), op = ownPublic(props)
+        const v = { memberAccess: oa !== undefined ? level(oa) : parent.value.memberAccess, isPublic: op ?? parent.value.isPublic }
         // Already equal means its subtree is consistent too; stop there.
-        if (k.visibility === parent.visibility) continue
-        await db.update(t.page).set({ visibility: parent.visibility }).where(eq(t.page.id, k.id))
-        next.push({ id: k.id, visibility: parent.visibility })
+        if (v.memberAccess === k.memberAccess && v.isPublic === k.isPublic) continue
+        await db.update(t.page).set(v).where(eq(t.page.id, k.id))
+        next.push({ id: k.id, value: v })
       }
     }
     frontier = next
@@ -487,77 +496,119 @@ export async function rollback(db: DB, pageId: string, revId: string, userId: st
 
 // ---- tree & lifecycle ----
 
-export async function listTree(db: DB) {
-  return db.select({ id: t.page.id, parentId: t.page.parentId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, visibility: t.page.visibility, icon: t.page.icon, bodyLen: t.page.bodyLen, updatedAt: t.page.updatedAt })
-    .from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.sortKey)
+export interface TreeEntry {
+  id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
+  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, updatedAt: number,
+  /** The reader's level on this page (see core/access). */
+  access: number
+}
+
+/** A workspace's live pages the reader may see, in sort order. A visible page under a hidden parent keeps its parentId. */
+export async function listTree(db: DB, r: Reader): Promise<TreeEntry[]> {
+  const rows = await db.select({ id: t.page.id, parentId: t.page.parentId, workspaceId: t.page.workspaceId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, memberAccess: t.page.memberAccess, isPublic: t.page.isPublic, icon: t.page.icon, bodyLen: t.page.bodyLen, updatedAt: t.page.updatedAt })
+    .from(t.page).where(and(eq(t.page.workspaceId, r.workspaceId), isNull(t.page.deletedAt))).orderBy(t.page.sortKey)
+  const personal = new Map<string, number>()
+  if (r.userId && r.personal) {
+    const own = await db.select({ pageId: t.pageAccess.pageId, level: t.pageAccess.level }).from(t.pageAccess)
+      .innerJoin(t.page, eq(t.page.id, t.pageAccess.pageId))
+      .where(and(eq(t.pageAccess.userId, r.userId), eq(t.page.workspaceId, r.workspaceId)))
+    for (const o of own) personal.set(o.pageId, o.level)
+  }
+  return rows.map(p => ({ ...p, access: levelOf(r, p, personal.get(p.id) ?? NONE) })).filter(p => p.access >= VIEW)
+}
+
+/** Live ids of `id` and everything below it. */
+async function subtreeIds(db: DB, id: string, workspaceId: string) {
+  const all = await db.select({ id: t.page.id, parentId: t.page.parentId }).from(t.page).where(and(eq(t.page.workspaceId, workspaceId), isNull(t.page.deletedAt)))
+  const out = [id]
+  for (let i = 0; i < out.length; i++) for (const p of all) if (p.parentId === out[i]) out.push(p.id)
+  return out
 }
 
 export async function deletePage(db: DB, id: string) {
-  const all = await db.select({ id: t.page.id, parentId: t.page.parentId }).from(t.page).where(isNull(t.page.deletedAt))
-  const doomed = new Set([id])
-  let grew = true
-  while (grew) {
-    grew = false
-    for (const p of all) if (p.parentId && doomed.has(p.parentId) && !doomed.has(p.id)) { doomed.add(p.id); grew = true }
-  }
+  const [self] = await db.select({ workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, id))
+  if (!self) throw new HttpError(404, '页面不存在')
+  const doomed = await subtreeIds(db, id, self.workspaceId)
   const at = Date.now()
-  for (const c of chunk([...doomed], 1)) await db.update(t.page).set({ deletedAt: at }).where(inArray(t.page.id, c))
+  for (const c of chunk(doomed, 1)) await db.update(t.page).set({ deletedAt: at }).where(inArray(t.page.id, c))
   // Trashed pages give their addresses back; restoring re-claims whichever are still free.
-  for (const c of chunk([...doomed], 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
+  for (const c of chunk(doomed, 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
   await bumpEpoch(db)
   notifyChange({ type: 'tree', pageId: id })
-  return [...doomed]
+  return doomed
+}
+
+/** Let `workspaceId` use every file the current revisions of `ids` reference (after a move between workspaces). */
+async function shareFiles(db: DB, ids: string[], workspaceId: string) {
+  const files = new Set<string>()
+  for (const c of chunk(ids, 1)) {
+    const rows = await db.selectDistinct({ fileId: t.fileRef.fileId }).from(t.fileRef)
+      .innerJoin(t.slot, eq(t.slot.contentSha1, t.fileRef.contentSha1))
+      .innerJoin(t.page, eq(t.page.latestRevId, t.slot.revId))
+      .where(inArray(t.page.id, c))
+    for (const r of rows) files.add(r.fileId)
+  }
+  for (const c of chunk([...files].map(fileId => ({ fileId, workspaceId })), 2)) await db.insert(t.fileWorkspace).values(c).onConflictDoNothing()
+}
+
+export interface MoveTo {
+  parentId: string | null
+  /** Target workspace of a top-level move; ignored under a parent. Defaults to the page's own. */
+  workspaceId?: string
+  prevId?: string | null
+  nextId?: string | null
 }
 
 /**
- * Re-parent and/or reorder. prevId/nextId are the visible neighbours at the drop position (either may be
- * absent); the new key is placed strictly between their keys, so only this row is written.
+ * Re-parent and/or reorder, possibly into another workspace. prevId/nextId are the visible neighbours at the
+ * drop position (either may be absent); the new key is placed strictly between their keys, so only this row
+ * is written.
  */
-export async function movePage(db: DB, id: string, to: { parentId: string | null, prevId?: string | null, nextId?: string | null }, userId: string) {
-  const all = await db.select({ id: t.page.id, parentId: t.page.parentId, sortKey: t.page.sortKey, deletedAt: t.page.deletedAt }).from(t.page)
-  const byId = new Map(all.map(p => [p.id, p]))
-  const self = byId.get(id)
+export async function movePage(db: DB, id: string, to: MoveTo, userId: string) {
+  const [self] = await db.select().from(t.page).where(eq(t.page.id, id))
   if (!self || self.deletedAt) throw new HttpError(404, '页面不存在')
+  let workspaceId = to.workspaceId ?? self.workspaceId
   if (to.parentId) {
-    let cursor: string | null = to.parentId
-    while (cursor) {
-      if (cursor === id) throw new HttpError(400, '不能把页面移动到它自己的子页面下')
-      cursor = byId.get(cursor)?.parentId ?? null
-    }
+    const [parent] = await db.select({ workspaceId: t.page.workspaceId, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, to.parentId))
+    if (!parent || parent.deletedAt) throw new HttpError(400, '目标页面不存在')
+    workspaceId = parent.workspaceId
+  } else {
+    const [ws] = await db.select({ id: t.workspace.id }).from(t.workspace).where(eq(t.workspace.id, workspaceId))
+    if (!ws) throw new HttpError(400, '工作区不存在')
   }
+  const siblingsWhere = and(to.parentId ? eq(t.page.parentId, to.parentId) : and(isNull(t.page.parentId), eq(t.page.workspaceId, workspaceId)), isNull(t.page.deletedAt))
+  const siblings = await db.select({ id: t.page.id, sortKey: t.page.sortKey }).from(t.page).where(siblingsWhere)
+  const subtree = await subtreeIds(db, id, self.workspaceId)
+  if (to.parentId && subtree.includes(to.parentId)) throw new HttpError(400, '不能把页面移动到它自己的子页面下')
   const neighbour = (nid: string | null | undefined) => {
     if (!nid) return null
-    const n = byId.get(nid)
-    if (!n || n.deletedAt || n.parentId !== to.parentId || nid === id) throw new HttpError(400, '相邻页面不在目标位置')
+    const n = siblings.find(x => x.id === nid)
+    if (!n || nid === id) throw new HttpError(400, '相邻页面不在目标位置')
     return n.sortKey
   }
   let prev = neighbour(to.prevId)
   const next = neighbour(to.nextId)
   // No neighbours given: append after the last sibling.
-  if (!to.prevId && !to.nextId) {
-    prev = all.filter(p => p.parentId === to.parentId && !p.deletedAt && p.id !== id).map(p => p.sortKey).sort().at(-1) ?? null
-  }
+  if (!to.prevId && !to.nextId) prev = siblings.filter(p => p.id !== id).map(p => p.sortKey).sort().at(-1) ?? null
   if (prev !== null && next !== null && prev >= next) throw new HttpError(400, '相邻页面顺序不对')
   const set = { parentId: to.parentId, sortKey: keyBetween(prev, next, ulid()) }
   // Sibling order shows on the public site, so even a pure reorder is a content change.
   await bumpEpoch(db)
   notifyChange({ type: 'tree', pageId: id, parentId: to.parentId })
-  const rootBefore = await rootOf(db, id)
   await db.update(t.page).set(set).where(eq(t.page.id, id))
-  if (self.parentId !== to.parentId) {
-    if (await rootOf(db, id) !== rootBefore) {
-      // New workspace: the whole subtree re-claims its slugs there, losing any that are taken.
-      const subtree = [id]
-      for (let i = 0; i < subtree.length; i++) for (const p of all) if (p.parentId === subtree[i] && !p.deletedAt) subtree.push(p.id)
-      await reconcileSlugs(db, subtree, userId, '移到其他工作空间')
-      // Visibility and collection membership follow the new parent; descendants inherit via propagation.
-      await materialize(db, id)
-    } else {
-      // Changing parent may change collection membership, which changes how props are indexed.
-      await materialize(db, id)
-    }
+  if (workspaceId !== self.workspaceId) {
+    // New workspace: the subtree moves along, re-claims its slugs there (losing any that are taken) and
+    // brings its files.
+    for (const c of chunk(subtree, 1)) await db.update(t.page).set({ workspaceId }).where(inArray(t.page.id, c))
+    await shareFiles(db, subtree, workspaceId)
+    await reconcileSlugs(db, subtree, userId, '移到其他工作区')
   }
-  return set
+  if (self.parentId !== to.parentId || workspaceId !== self.workspaceId) {
+    await rebuildPersonalAccess(db, id)
+    // Inherited access and collection membership follow the new parent; descendants inherit via propagation.
+    await materialize(db, id)
+  }
+  return { ...set, workspaceId }
 }
 
 // ---- references ----
@@ -591,7 +642,7 @@ export async function pageTitles(db: DB, ids: string[]) {
   if (!ids.length) return {}
   const rows = []
   for (const c of chunk([...new Set(ids)], 1)) {
-    rows.push(...await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind, visibility: t.page.visibility, parentId: t.page.parentId, icon: t.page.icon })
+    rows.push(...await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind, workspaceId: t.page.workspaceId, parentId: t.page.parentId, icon: t.page.icon })
       .from(t.page).where(and(inArray(t.page.id, c), isNull(t.page.deletedAt))))
   }
   return Object.fromEntries(rows.map(r => [r.id, r]))

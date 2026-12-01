@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { ancestors, refreshTree, setLocalTitle, useTree } from '../../store'
-import { SYS, VISIBILITY, VISIBILITY_LABEL, normalizeSlug, ownVisibility, slugProblem, slugsOf, type Props, type Visibility } from '@/shared/model'
+import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { Button, Modal, Popover, Spinner, cx, formatTime } from '../primitives'
 import { PagePicker } from '../PagePicker'
@@ -136,23 +136,27 @@ export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?:
   )
 }
 
-/** Visibility (own or inherited) and sys.slugs (first canonical, the rest aliases). */
+/** Access (as in Notion: member default and published to the web, own or inherited) and sys.slugs (first canonical, the rest aliases). */
 export function PublishRow({ draft }: { draft: Draft }) {
   const props = draft.draft.props ?? {}
-  const own = ownVisibility(props)
   const tree = useTree()
   const parentId = draft.data!.page.parentId
-  const inherited: Visibility = (parentId ? tree.find(n => n.id === parentId)?.visibility : undefined) ?? 'private'
-  const effective = own ?? inherited
-  const [visOpen, setVisOpen] = useState(false)
-  const setVisibility = (v: Visibility | null) => {
-    const next: Props = { ...props }
-    if (v) next[SYS.visibility] = v
-    else delete next[SYS.visibility]
-    draft.update('props', next)
-    setVisOpen(false)
-    // Descendants' inherited visibility reaches the tree when the save lands: its live message asks for a refetch.
-  }
+  const parent = parentId ? tree.find(n => n.id === parentId) : undefined
+  const inheritedAccess = accessAt(parent?.memberAccess ?? 0)
+  const inheritedPublic = parent?.isPublic ?? false
+  const ownA = ownAccess(props), ownP = ownPublic(props)
+  const members: Access = ownA ?? inheritedAccess
+  const pub = ownP ?? inheritedPublic
+  // Only full access may change who sees the page; others see where it stands.
+  const canChange = draft.data!.access >= level('full')
+  const [accessOpen, setAccessOpen] = useState(false)
+  // Descendants' inherited access reaches the tree when the save lands: its live message asks for a refetch.
+  const change = (patch: { access?: Access | null, public?: boolean | null }) => draft.update('props', setOwnAccess(props, patch))
+  const row = (active: boolean, onClick: () => void, label: string, hint?: string) => (
+    <button onClick={onClick} className={cx('w-full text-left px-2.5 py-1.5 rounded text-sm hover:bg-sunken', active && 'bg-accent-soft')}>
+      {label}{hint && <span className="block text-[11px] text-muted">{hint}</span>}
+    </button>
+  )
   const slugs = slugsOf(props)
   const [input, setInput] = useState('')
   const [problem, setProblem] = useState('')
@@ -170,22 +174,21 @@ export function PublishRow({ draft }: { draft: Draft }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted">
       <div className="relative">
-        <button onClick={() => setVisOpen(o => !o)} title="可见性：谁能看到这个页面"
-          className={cx('inline-flex items-center gap-1 h-6 px-2 rounded-full border', effective === 'public' ? 'border-accent/40 text-accent bg-accent-soft' : 'border-line hover:bg-sunken')}>
-          {effective === 'public' ? <Globe size={12} /> : effective === 'private' ? <Lock size={12} /> : <Users size={12} />}
-          {VISIBILITY_LABEL[effective]}{!own && <span className="text-muted/80">（继承）</span>}
-          <ChevronDown size={11} />
+        <button onClick={() => canChange && setAccessOpen(o => !o)} title={canChange ? '权限：谁能看到、修改这个页面' : '你没有修改权限设置的权限'}
+          className={cx('inline-flex items-center gap-1 h-6 px-2 rounded-full border', pub ? 'border-accent/40 text-accent bg-accent-soft' : 'border-line', canChange ? 'hover:bg-sunken' : 'cursor-default')}>
+          {pub ? <Globe size={12} /> : members === 'none' ? <Lock size={12} /> : <Users size={12} />}
+          {pub ? '公开' : members === 'none' ? '私人' : `成员${ACCESS_LABEL[members]}`}
+          {ownA === undefined && ownP === undefined && <span className="text-muted/80">（继承）</span>}
+          {canChange && <ChevronDown size={11} />}
         </button>
-        <Popover open={visOpen} onClose={() => setVisOpen(false)} className="w-60 p-1">
-          <button onClick={() => setVisibility(null)} className={cx('w-full text-left px-2.5 py-1.5 rounded text-sm hover:bg-sunken', !own && 'bg-accent-soft')}>
-            继承上级<span className="text-xs text-muted ml-1.5">当前：{VISIBILITY_LABEL[inherited]}</span>
-          </button>
-          {VISIBILITY.map(v => (
-            <button key={v} onClick={() => setVisibility(v)} className={cx('w-full text-left px-2.5 py-1.5 rounded text-sm hover:bg-sunken', own === v && 'bg-accent-soft')}>
-              {VISIBILITY_LABEL[v]}
-              <span className="block text-[11px] text-muted">{{ private: '只有你能看到', workspace: '工作区成员可读', workspace_edit: '工作区成员可读写', public: '任何人可读：网站（CMS）与公开站点' }[v]}</span>
-            </button>
-          ))}
+        <Popover open={accessOpen} onClose={() => setAccessOpen(false)} className="w-64 p-1">
+          <div className="px-2.5 pt-1 pb-0.5 text-[11px] text-muted">工作区成员</div>
+          {row(ownA === undefined, () => change({ access: null }), '继承上级', `当前：${ACCESS_LABEL[inheritedAccess]}`)}
+          {ACCESS.map(a => <div key={a}>{row(ownA === a, () => change({ access: a }), ACCESS_LABEL[a], a === 'none' ? '私人：只有你和被单独授权的人能看到' : ACCESS_HINT[a])}</div>)}
+          <div className="px-2.5 pt-2 pb-0.5 text-[11px] text-muted border-t border-line mt-1">发布到网络</div>
+          {row(ownP === undefined, () => change({ public: null }), '继承上级', `当前：${inheritedPublic ? '公开' : '不公开'}`)}
+          {row(ownP === true, () => change({ public: true }), '公开', '任何人可读：网站（CMS）与公开站点')}
+          {row(ownP === false, () => change({ public: false }), '不公开')}
           <div className="px-2.5 pt-1.5 pb-1 text-[11px] text-muted border-t border-line mt-1">子页面默认继承这里的设置。</div>
         </Popover>
       </div>

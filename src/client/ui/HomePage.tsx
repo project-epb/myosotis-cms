@@ -1,16 +1,16 @@
 import { Link } from 'react-router'
 import { FileText, Table2 } from 'lucide-react'
-import { useTree } from '../store'
+import { useCurrentWorkspace, useTree } from '../store'
 import { PageIcon } from './doc/PageMedia'
-import { useInstance } from '../instance'
 
 export function HomePage() {
   const tree = useTree()
-  const { name } = useInstance()
-  const roots = tree.filter(n => !n.parentId)
+  const ws = useCurrentWorkspace()
+  const ids = new Set(tree.map(n => n.id))
+  const roots = tree.filter(n => !n.parentId || !ids.has(n.parentId))
   return (
     <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 pb-20">
-      <h1 className="font-serif text-3xl font-semibold tracking-wide mb-2">{name}</h1>
+      <h1 className="font-serif text-3xl font-semibold tracking-wide mb-2">{ws?.name ?? ''}</h1>
       <p className="text-muted mb-12">按 <kbd className="px-1.5 py-0.5 rounded bg-sunken text-xs">⌘K</kbd> 搜索页面。</p>
       <div className="grid grid-cols-2 gap-3">
         {roots.map(n => (

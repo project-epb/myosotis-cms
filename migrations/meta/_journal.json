@@ -134,6 +134,20 @@
       "when": 1796013621804,
       "tag": "0018_wooden_goblin_queen",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796122607374,
+      "tag": "0019_workspaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796122635180,
+      "tag": "0020_workspaces_cleanup",
+      "breakpoints": true
     }
   ]
 }

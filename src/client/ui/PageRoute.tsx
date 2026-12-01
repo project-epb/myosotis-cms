@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
 import { usePageDraft } from '../draft'
-import { recordVisit } from '../store'
+import { currentWorkspace, recordVisit, switchWorkspace } from '../store'
 import { DocPage } from './doc/DocPage'
 import { CollectionPage } from './collection/CollectionPage'
 import { PageSkeleton, useLoading } from './skeletons'
@@ -16,6 +16,9 @@ export function PageView({ id }: { id: string }) {
   const draft = usePageDraft(id)
   const load = useLoading(!draft.data && !draft.notFound)
   useEffect(() => { if (id) recordVisit(id) }, [id])
+  // A link into another workspace (a bookmark, a shared URL) brings its sidebar along.
+  const ws = draft.data?.page.workspaceId
+  useEffect(() => { if (ws && currentWorkspace() && ws !== currentWorkspace()) void switchWorkspace(ws) }, [ws])
   if (draft.notFound) return <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 text-muted">页面不存在，或已被删除。</div>
   if (!draft.data) return load.skeleton ? <PageSkeleton /> : null
   if (draft.data.page.deletedAt) return <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 text-muted">这个页面已被删除，可以在<Link to="/trash" className="text-accent hover:underline">回收站</Link>里恢复。</div>

@@ -1,14 +1,15 @@
-// Usage: SILI_EMAIL=… SILI_PASSWORD=… bunx tsx scripts/notion/upload.ts <baseUrl> <bundle.json> [--reset]
+// Usage: SILI_EMAIL=… SILI_PASSWORD=… bunx tsx scripts/notion/upload.ts <baseUrl> <workspace id> <bundle.json> [--reset]
 //
 // Stage 3 of the Notion migration: push a bundle from convert.ts into a sili-cms instance through its
-// HTTP API. The instance needs DEV_IMPORT=1 while this runs. Files go up one by one through /api/files,
-// pages in parent-first batches, then every page is rematerialized once all of them exist.
+// HTTP API, into one workspace (its id is in the admin URL bar's API calls, or GET /api/workspaces). The
+// instance needs DEV_IMPORT=1 while this runs. Files go up one by one, pages in parent-first batches, then
+// every page is rematerialized once all of them exist. --reset wipes all pages first, in every workspace.
 import { readFileSync } from 'node:fs'
 
-const [base, bundlePath, flag] = process.argv.slice(2)
+const [base, workspace, bundlePath, flag] = process.argv.slice(2)
 const email = process.env.SILI_EMAIL, password = process.env.SILI_PASSWORD
-if (!base || !bundlePath || !email || !password) {
-  console.error('usage: SILI_EMAIL=… SILI_PASSWORD=… upload.ts <baseUrl> <bundle.json> [--reset]')
+if (!base || !workspace || !bundlePath || !email || !password) {
+  console.error('usage: SILI_EMAIL=… SILI_PASSWORD=… upload.ts <baseUrl> <workspace id> <bundle.json> [--reset]')
   process.exit(1)
 }
 const bundle = JSON.parse(readFileSync(bundlePath, 'utf8')) as { pages: { id: string }[], files: { key: string, path: string, name: string, mime: string }[] }
@@ -37,7 +38,7 @@ async function uploader() {
     const f = bundle.files[next++]
     const form = new FormData()
     form.append('file', new Blob([readFileSync(f.path)], { type: f.mime }), f.name)
-    const row = await call('/api/files', { method: 'POST', body: form })
+    const row = await call(`/api/workspaces/${workspace}/files`, { method: 'POST', body: form })
     fileIds[f.key] = row.id
     const n = Object.keys(fileIds).length
     if (n % 20 === 0 || n === bundle.files.length) console.log(`files ${n}/${bundle.files.length}`)
@@ -47,7 +48,7 @@ await Promise.all([uploader(), uploader(), uploader(), uploader()])
 
 const BATCH = 25
 for (let i = 0; i < bundle.pages.length; i += BATCH) {
-  await call('/api/dev/import', json({ reset: flag === '--reset' && i === 0, pages: bundle.pages.slice(i, i + BATCH), files: [], fileIds }))
+  await call(`/api/workspaces/${workspace}/dev/import`, json({ reset: flag === '--reset' && i === 0, pages: bundle.pages.slice(i, i + BATCH), files: [], fileIds }))
   console.log(`pages ${Math.min(i + BATCH, bundle.pages.length)}/${bundle.pages.length}`)
 }
 for (let offset = 0; ; offset += BATCH) {

@@ -9,21 +9,27 @@ import { THUMB_WIDTHS, thumbShrinks } from '@/shared/model'
 
 export const MAX_SIZE = 50 * 1024 * 1024
 
-/** `expectSha256`, when given, must match the content or nothing is stored. */
-export async function uploadFile(db: DB, bucket: R2Bucket, data: ArrayBuffer, name: string, mime: string, expectSha256?: string) {
+/** Let a workspace see and use a stored file. */
+export async function shareFile(db: DB, fileId: string, workspaceId: string) {
+  await db.insert(t.fileWorkspace).values({ fileId, workspaceId }).onConflictDoNothing()
+}
+
+/** A file for a workspace. `expectSha256`, when given, must match the content or nothing is stored. */
+export async function uploadFile(db: DB, bucket: R2Bucket, workspaceId: string, data: ArrayBuffer, name: string, mime: string, expectSha256?: string) {
   if (data.byteLength > MAX_SIZE) throw new HttpError(413, '文件超过 50 MB')
   const digest = await crypto.subtle.digest('SHA-256', data)
   const sha256 = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
   if (expectSha256 && sha256 !== expectSha256.toLowerCase()) throw new HttpError(400, 'Content does not match the sha256 the upload was signed for')
   const [existing] = await db.select().from(t.file).where(eq(t.file.sha256, sha256))
-  if (existing) return existing
+  // Same bytes from another workspace: stored once, now visible here too.
+  if (existing) { await shareFile(db, existing.id, workspaceId); return existing }
   const id = ulid()
   const r2Key = `files/${id}`
   await bucket.put(r2Key, data, { httpMetadata: { contentType: mime || 'application/octet-stream' } })
   // A fresh upload is referenced by nothing until the page that uses it saves; it is not an orphan yet.
   const dims = (mime ?? '').startsWith('image/') ? imageSize(new Uint8Array(data), mime) : null
   const row = { id, r2Key, sha256, size: data.byteLength, mime: mime || 'application/octet-stream', name, createdAt: Date.now(), orphanSince: null, width: dims?.width ?? null, height: dims?.height ?? null }
-  await db.insert(t.file).values(row)
+  await db.batch([db.insert(t.file).values(row), db.insert(t.fileWorkspace).values({ fileId: id, workspaceId })])
   return row
 }
 
@@ -101,19 +107,32 @@ export async function sweep(db: DB) {
   return { contentDeleted: dead.length }
 }
 
-export async function listOrphans(db: DB) {
-  return db.select().from(t.file).where(isNotNull(t.file.orphanSince)).orderBy(t.file.orphanSince)
+const ownedBy = (workspaceId: string) => sql`exists (select 1 from file_workspace fw where fw.file_id = "file"."id" and fw.workspace_id = ${workspaceId})`
+
+export async function listOrphans(db: DB, workspaceId: string) {
+  return db.select().from(t.file).where(and(isNotNull(t.file.orphanSince), ownedBy(workspaceId))).orderBy(t.file.orphanSince)
 }
 
-export async function deleteOrphans(db: DB, bucket: R2Bucket, ids: string[]) {
+/**
+ * Take a file away from a workspace. The bytes go only when no workspace has the file any more; until then the
+ * others keep it untouched.
+ */
+async function release(db: DB, bucket: R2Bucket, row: typeof t.file.$inferSelect, workspaceId: string) {
+  await db.delete(t.fileWorkspace).where(and(eq(t.fileWorkspace.fileId, row.id), eq(t.fileWorkspace.workspaceId, workspaceId)))
+  const [other] = await db.select({ ws: t.fileWorkspace.workspaceId }).from(t.fileWorkspace).where(eq(t.fileWorkspace.fileId, row.id)).limit(1)
+  if (other) return
+  await deleteObjects(bucket, row)
+  await db.batch([db.delete(t.fileRef).where(eq(t.fileRef.fileId, row.id)), db.delete(t.file).where(eq(t.file.id, row.id))])
+}
+
+export async function deleteOrphans(db: DB, bucket: R2Bucket, workspaceId: string, ids: string[]) {
   const deleted: string[] = []
   for (const id of ids) {
     // Re-check at delete time: a page may have started using the file since it was listed.
-    const [row] = await db.select().from(t.file).where(and(eq(t.file.id, id), isNotNull(t.file.orphanSince),
+    const [row] = await db.select().from(t.file).where(and(eq(t.file.id, id), isNotNull(t.file.orphanSince), ownedBy(workspaceId),
       sql`not exists (select 1 from ${t.fileRef} where ${t.fileRef.fileId} = ${t.file.id})`))
     if (!row) continue
-    await deleteObjects(bucket, row)
-    await db.delete(t.file).where(eq(t.file.id, id))
+    await release(db, bucket, row, workspaceId)
     deleted.push(id)
   }
   return deleted
@@ -122,46 +141,56 @@ export async function deleteOrphans(db: DB, bucket: R2Bucket, ids: string[]) {
 // ---- file manager ----
 
 /**
- * Live pages whose current revision references the file (body or properties). Written as raw SQL with
- * qualified names: drizzle leaves columns unqualified inside sql``, and content_sha1 exists in two tables.
+ * Live pages of the workspace whose current revision references the file (body or properties). Written as raw
+ * SQL with qualified names: drizzle leaves columns unqualified inside sql``, and content_sha1 exists in two tables.
  */
-const currentUse = sql`(select count(distinct p.id) from file_ref r
+const currentUse = (workspaceId: string) => sql`(select count(distinct p.id) from file_ref r
   join slot s on s.content_sha1 = r.content_sha1
-  join page p on p.latest_rev_id = s.rev_id and p.deleted_at is null
+  join page p on p.latest_rev_id = s.rev_id and p.deleted_at is null and p.workspace_id = ${workspaceId}
   where r.file_id = "file"."id")`
 
 export interface FileQuery { q?: string, kind?: 'image' | 'other' | 'orphan' | 'unused', sort?: 'new' | 'old' | 'big' | 'name', offset?: number, limit?: number }
 
-export async function listFiles(db: DB, query: FileQuery) {
+/** Files of one workspace. */
+export async function listFiles(db: DB, workspaceId: string, query: FileQuery) {
+  const use = currentUse(workspaceId)
   const where = and(
+    ownedBy(workspaceId),
     query.q ? sql`${t.file.name} like ${'%' + query.q.replace(/[\\%_]/g, m => '\\' + m) + '%'} escape '\\'` : undefined,
     query.kind === 'image' ? sql`${t.file.mime} like 'image/%'` : undefined,
     query.kind === 'other' ? sql`${t.file.mime} not like 'image/%'` : undefined,
     query.kind === 'orphan' ? isNotNull(t.file.orphanSince) : undefined,
     // Not used by any current page, though history may still point at it.
-    query.kind === 'unused' ? sql`${currentUse} = 0` : undefined,
+    query.kind === 'unused' ? sql`${use} = 0` : undefined,
   )
   const order = { new: desc(t.file.createdAt), old: t.file.createdAt, big: desc(t.file.size), name: t.file.name }[query.sort ?? 'new']
-  const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, width: t.file.width, height: t.file.height, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince, pages: currentUse.mapWith(Number) })
+  const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, width: t.file.width, height: t.file.height, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince, pages: use.mapWith(Number) })
     .from(t.file).where(where).orderBy(order).limit(query.limit ?? 60).offset(query.offset ?? 0)
   const [total] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(where)
-  const [all] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file)
+  const [all] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(ownedBy(workspaceId))
   return { files: rows, matched: total.n, total: all }
 }
 
-/** Where a file is used: pages whose current revision has it, and whether older revisions also do. */
-export async function fileUsage(db: DB, id: string) {
-  const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
+/** A file the workspace has, or 404. */
+export async function workspaceFile(db: DB, workspaceId: string, id: string) {
+  const [row] = await db.select().from(t.file).where(and(eq(t.file.id, id), ownedBy(workspaceId)))
   if (!row) throw new HttpError(404, '文件不存在')
+  return row
+}
+
+/** Where a file is used in a workspace: pages whose current revision has it, and whether older revisions also do. */
+export async function fileUsage(db: DB, workspaceId: string, id: string) {
+  const row = await workspaceFile(db, workspaceId, id)
   const current = await db.selectDistinct({ id: t.page.id, title: t.page.title }).from(t.fileRef)
     .innerJoin(t.slot, eq(t.slot.contentSha1, t.fileRef.contentSha1))
-    .innerJoin(t.page, and(eq(t.page.latestRevId, t.slot.revId), isNull(t.page.deletedAt)))
+    .innerJoin(t.page, and(eq(t.page.latestRevId, t.slot.revId), isNull(t.page.deletedAt), eq(t.page.workspaceId, workspaceId)))
     .where(eq(t.fileRef.fileId, id))
   const [hist] = await db.select({ n: sql<number>`count(*)` }).from(t.fileRef).where(eq(t.fileRef.fileId, id))
   return { file: row, pages: current, inHistory: hist.n > 0 }
 }
 
-export async function renameFile(db: DB, id: string, name: string) {
+export async function renameFile(db: DB, workspaceId: string, id: string, name: string) {
+  await workspaceFile(db, workspaceId, id)
   const clean = name.trim().replace(/[\\/]/g, '_').slice(0, 200)
   if (!clean) throw new HttpError(400, '文件名不能为空')
   await db.update(t.file).set({ name: clean }).where(eq(t.file.id, id))
@@ -170,14 +199,13 @@ export async function renameFile(db: DB, id: string, name: string) {
 }
 
 /**
- * Delete a file outright. Pages still showing it would get broken images, so that needs `force`; the
- * affected pages are returned either way. References from old revisions are dropped with it.
+ * Delete a file from a workspace. Pages still showing it would get broken images, so that needs `force`; the
+ * affected pages are returned either way. The bytes and their history references go once no workspace has it.
  */
-export async function deleteFile(db: DB, bucket: R2Bucket, id: string, force: boolean) {
-  const usage = await fileUsage(db, id)
+export async function deleteFile(db: DB, bucket: R2Bucket, workspaceId: string, id: string, force: boolean) {
+  const usage = await fileUsage(db, workspaceId, id)
   if (usage.pages.length && !force) throw new HttpError(409, '文件仍被页面使用', { pages: usage.pages })
-  await deleteObjects(bucket, usage.file)
-  await db.batch([db.delete(t.fileRef).where(eq(t.fileRef.fileId, id)), db.delete(t.file).where(eq(t.file.id, id))])
+  await release(db, bucket, usage.file, workspaceId)
   await bumpEpoch(db)
   return { deleted: id, brokenPages: usage.pages }
 }

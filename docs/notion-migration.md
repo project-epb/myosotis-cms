@@ -40,7 +40,7 @@ Set `DEV_IMPORT` to `"1"` on the instance, then:
 
 ```sh
 SILI_EMAIL=you@example.com SILI_PASSWORD='…' \
-  bunx tsx scripts/notion/upload.ts https://your-instance bundle.json
+  bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json
 ```
 
 Files go up first, then pages, parents before children. `--reset` empties the
