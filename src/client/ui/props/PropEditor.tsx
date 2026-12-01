@@ -9,6 +9,13 @@ import { OptionChip, Popover, cx } from '../primitives'
 
 // One editor per property type. Values are the persisted shapes from shared/model.
 
+/** A url property's value as a link target, or null: imported data holds plain words in url fields, and
+ *  using those as href turns them into relative links into this app. */
+const linkable = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null
+  try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:' ? v : null } catch { return null }
+}
+
 export function PropValueView({ def, value, compact }: { def: PropertyDef, value: PropValue | undefined, compact?: boolean }) {
   const navigate = useNavigate()
   useTree()
@@ -48,7 +55,12 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
       const d = value as DateValue
       return <span>{d.start}{d.end ? ` → ${d.end}` : ''}</span>
     }
-    case 'url': return <a href={value as string} target="_blank" rel="noopener" className="text-accent truncate" onClick={e => e.stopPropagation()}>{value as string}</a>
+    case 'url': {
+      const href = linkable(value)
+      return href
+        ? <a href={href} target="_blank" rel="noopener" className="text-accent truncate" onClick={e => e.stopPropagation()}>{href}</a>
+        : <span className={cx(compact && 'truncate')}>{String(value)}</span>
+    }
     case 'number': return <span className="tabular-nums">{String(value)}</span>
     default: {
       const text = String(value)
@@ -87,7 +99,7 @@ export function PropEditor(props: EditorProps) {
     case 'url': return (
       <div className="flex items-center gap-1 w-full">
         <TextInput value={(value as string) ?? ''} onChange={onChange} placeholder="https://" />
-        {typeof value === 'string' && value && <a href={value} target="_blank" rel="noopener" className="text-muted hover:text-ink"><ExternalLink size={14} /></a>}
+        {linkable(value) && <a href={linkable(value)!} target="_blank" rel="noopener" className="text-muted hover:text-ink"><ExternalLink size={14} /></a>}
       </div>
     )
     case 'number': return <NumberInput value={value as number | null} onChange={onChange} />
