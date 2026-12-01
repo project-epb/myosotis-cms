@@ -4,12 +4,13 @@ import { ulid } from 'ulid'
 import { getDb, type DB } from './db'
 import * as t from './db/schema'
 import { createAuth } from './auth'
-import { canRegister, instanceInfo, readPrefs, updateInstance, updatePrefs, type Prefs } from './core/instance'
+import { canRegister, instanceInfo, updateInstance } from './core/instance'
+import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
   HttpError, backlinks, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { TOKEN_CAPS, ownAccess, ownPublic, type MemberRole, type SlotsPayload, type TokenCap } from '@/shared/model'
+import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type SlotsPayload, type TokenCap } from '@/shared/model'
 import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -212,7 +213,7 @@ async function requirePage(c: C, pageId: string, need: number) {
   if (level < need) throw new HttpError(403, need >= FULL ? '需要完全访问权限' : '没有编辑权限')
   return { reader: r, level }
 }
-/** The first account runs the instance: its name, icon, reading preferences and maintenance. */
+/** The first account runs the instance: its name, icon and maintenance. */
 async function requireInstanceOwner(c: C) {
   const [first] = await c.var.db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
   if (first?.id !== c.var.userId) throw new HttpError(403, '只有实例所有者可以修改')
@@ -230,8 +231,8 @@ api.put('/instance', async c => {
   return c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER))
 })
 
-api.get('/prefs', async c => c.json(await readPrefs(c.var.db)))
-api.put('/prefs', async c => { await requireInstanceOwner(c); return c.json(await updatePrefs(c.var.db, await c.req.json<Partial<Prefs>>())) })
+api.get('/prefs', async c => c.json(await readPrefs(c.var.db, c.var.userId)))
+api.put('/prefs', async c => c.json(await updatePrefs(c.var.db, c.var.userId, await c.req.json<Partial<Prefs>>())))
 
 // ---- workspaces ----
 
@@ -240,11 +241,11 @@ api.post('/workspaces', async c => c.json({ id: await createWorkspace(c.var.db, 
 api.get('/workspaces/:ws', async c => {
   const role = await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner', 'member', 'guest'])
   const ws = (await getWorkspace(c.var.db, c.req.param('ws')))!
-  return c.json({ id: ws.id, name: ws.name, icon: ws.icon, alias: ws.alias, site: siteOf(ws), role })
+  return c.json({ id: ws.id, name: ws.name, icon: ws.icon, alias: ws.alias, font: ws.font, mentionIcons: ws.mentionIcons, site: siteOf(ws), role })
 })
 api.patch('/workspaces/:ws', async c => {
   await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
-  return c.json(await updateWorkspace(c.var.db, c.req.param('ws'), await c.req.json<{ name?: string, icon?: string | null }>()))
+  return c.json(await updateWorkspace(c.var.db, c.req.param('ws'), await c.req.json<{ name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean }>()))
 })
 api.put('/workspaces/:ws/site', async c => {
   await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])

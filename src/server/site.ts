@@ -2,12 +2,12 @@ import { and, eq, isNull } from 'drizzle-orm'
 import type { DB } from './db'
 import * as t from './db/schema'
 import { HttpError, loadPage } from './core/pages'
-import { readPrefs } from './core/instance'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, type SiteSettings } from './core/workspaces'
 import { cmsCollection, cmsPage } from './core/cms'
 import { collectionRows, findViewCollection } from './core/collections'
 import { applyView } from '@/shared/view'
+import type { BodyFont } from '@/shared/model'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
@@ -28,7 +28,7 @@ async function stylesheetHref(assets: Fetcher, origin: string) {
   return href ?? '/src/client/styles.css?direct'
 }
 
-interface Space { workspaceId: string, homeId: string | null, seg: string, title: string, settings: SiteSettings, reader: Reader }
+interface Space { workspaceId: string, homeId: string | null, seg: string, title: string, settings: SiteSettings, reader: Reader, font: BodyFont, mentionIcons: boolean }
 
 async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   // The workspace segment is its alias, or its id for workspaces without one.
@@ -45,7 +45,7 @@ async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   }
   // The site is named after its home page when that is public, else after the workspace.
   const [home] = homeId ? await db.select({ title: t.page.title, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, homeId)) : []
-  return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader }
+  return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader, font: ws.font, mentionIcons: ws.mentionIcons }
 }
 
 async function pageHref(db: DB, space: Space, pageId: string) {
@@ -161,7 +161,7 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
   return renderPage(db, assets, url, pageId, space.reader, {
     // Links reach public pages of this workspace only.
     hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
-    siteTitle: space.title, home: `/s/${encodeURIComponent(space.seg)}`,
+    siteTitle: space.title, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons,
     index: !!space.settings.index,
     canonical: space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null,
   })
@@ -178,16 +178,20 @@ export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token:
   if (!space) throw new HttpError(404, 'Not found')
   return renderPage(db, assets, url, share.pageId, space.reader, {
     hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
-    siteTitle: space.title, home: null, index: false, canonical: null, force: true,
+    siteTitle: space.title, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons,
   })
 }
 
-interface RenderMode { hrefOf: HrefOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean }
+interface RenderMode {
+  hrefOf: HrefOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
+  /** The workspace's typography settings. */
+  font: BodyFont, mentionIcons: boolean
+}
 
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind }).from(t.page).where(eq(t.page.id, pageId))
 
-  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true })
+  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true, mentionIcons: mode.mentionIcons })
   let body = await relink(mode.hrefOf, page.html ?? '')
   // Embedded views become static tables / galleries.
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
@@ -215,9 +219,8 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
   const description = page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
   const css = await stylesheetHref(assets, url.origin)
-  // The owner's body font choice (not a reader's custom font, which lives in their browser) applies here too.
-  const { font } = await readPrefs(db)
-  const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${font})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  // The workspace's body font; a reader's custom font lives in their browser and never applies here.
+  const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${mode.font})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(page.title || '未命名')}${mode.siteTitle ? ` · ${esc(mode.siteTitle)}` : ''}</title>
 <meta name="description" content="${esc(description)}">
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}

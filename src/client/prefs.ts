@@ -1,33 +1,32 @@
 import { useSyncExternalStore } from 'react'
 import { api } from './api'
+import type { BodyFont } from '@/shared/model'
 
-/** Reading preferences stored on the server, so every device of the owner shares them. */
+/** The signed-in person's interface habits, stored on the server so all their devices share them. */
 export interface Prefs {
-  mentionIcons: boolean
-  font: 'serif' | 'sans' | 'mono'
   treeFollow: boolean
   peekMode: 'side' | 'center' | 'page'
 }
 
-export const FONT_LABEL: Record<Prefs['font'], string> = { serif: '衬线', sans: '无衬线', mono: '等宽' }
 export const PEEK_MODE_LABEL: Record<Prefs['peekMode'], string> = { side: '侧边预览', center: '居中预览', page: '整页' }
 
 // Defaults match the server's, so the first paint before /api/prefs answers looks the same in the common case.
-let prefs: Prefs = { mentionIcons: true, font: 'serif', treeFollow: true, peekMode: 'side' }
-// Depends on the fonts installed on this machine, so it never leaves the browser.
+let prefs: Prefs = { treeFollow: true, peekMode: 'side' }
+// Body font: this browser's custom font, else the current workspace's. The custom one depends on the fonts
+// installed on this machine, so it never leaves the browser.
 // The product's former name; renaming the key would reset this setting on every device.
 const CUSTOM_FONT_KEY = 'sili.customFont'
 let customFont = localStorage.getItem(CUSTOM_FONT_KEY) ?? ''
+let workspaceFont: BodyFont = 'serif'
 const listeners = new Set<() => void>()
 
 function applyFont() {
-  const css = customFont.trim() || `var(--font-${prefs.font})`
+  const css = customFont.trim() || `var(--font-${workspaceFont})`
   document.documentElement.style.setProperty('--body-font', css)
 }
 
 function set(next: Prefs) {
   prefs = next
-  applyFont()
   listeners.forEach(l => l())
 }
 
@@ -45,6 +44,13 @@ export function setCustomFont(value: string) {
   else localStorage.removeItem(CUSTOM_FONT_KEY)
   applyFont()
   listeners.forEach(l => l())
+}
+
+/** Follows the workspace switcher (see Layout). */
+export function setWorkspaceFont(font: BodyFont) {
+  if (font === workspaceFont) return
+  workspaceFont = font
+  applyFont()
 }
 
 applyFont()

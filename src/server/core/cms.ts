@@ -6,7 +6,7 @@ import { VIEW, accessWhere, permitted, type Reader } from './access'
 import { search } from './search'
 import { collectionRows, countMembers, findViewCollection, type Row } from './collections'
 import { applyView } from '@/shared/view'
-import { extractRefs, parseMd, renderHtml } from '@/shared/markdown'
+import { extractRefs, mentionIconOf, parseMd, renderHtml } from '@/shared/markdown'
 import { SYS, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
 // The read model for websites: what a reader (anonymous, or a token) may see inside one workspace.
@@ -124,6 +124,8 @@ export interface CmsPageOptions {
   ast?: boolean
   /** Render a page the reader may not see (share links); what it links to still follows the reader. */
   force?: boolean
+  /** Put the target's icon before page mentions in `html` (public and shared pages; the CMS API never does). */
+  mentionIcons?: boolean
 }
 
 /** mdast without source positions: smaller, and nothing a renderer needs. */
@@ -155,7 +157,11 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))
   const files = await fileRows(db, [...fileIds(props, schema), ...refs.files, ...mediaIds])
   const html = opts.html ? renderHtml(body, {
-    page: pid => { const ref = publicRef(pid, l); return ref ? { title: ref.title, href: `myo:page/${ref.id}` } : l.titles[pid]?.workspaceId === r.workspaceId ? 'hidden' : null },
+    page: pid => {
+      const ref = publicRef(pid, l)
+      if (!ref) return l.titles[pid]?.workspaceId === r.workspaceId ? 'hidden' : null
+      return { title: ref.title, href: `myo:page/${ref.id}`, icon: opts.mentionIcons ? mentionIconOf(l.titles[pid], fid => fileUrl(fid, 320, origin)) : undefined }
+    },
     file: (fid, w) => fileUrl(fid, w, origin),
     image: fid => { const f = files.get(fid); return f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime } : null },
   }) : undefined

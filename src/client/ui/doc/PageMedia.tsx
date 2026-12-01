@@ -82,18 +82,41 @@ export function PageIconAndActions({ draft }: { draft: Draft }) {
 }
 
 function MediaPicker({ draft, field, label, trigger }: { draft: Draft, field: typeof SYS.icon | typeof SYS.cover, label?: string, trigger?: React.ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const fileInput = useRef<HTMLInputElement>(null)
-  const isIcon = field === SYS.icon
+  const value = (draft.draft.props ?? {})[field]
   const set = (v: string | null) => {
     const props: Props = { ...(draft.draft.props ?? {}) }
     if (v) props[field] = v
     else delete props[field]
     draft.update('props', props)
-    if (isIcon) setLocalIcon(draft.data!.page.id, v)
+    if (field === SYS.icon) setLocalIcon(draft.data!.page.id, v)
+  }
+  return <MediaPopover kind={field === SYS.icon ? 'icon' : 'cover'} value={typeof value === 'string' ? value : null} onChange={set}
+    label={label} trigger={trigger} align={label === '更换封面' ? 'right' : 'left'} />
+}
+
+/**
+ * Pick an icon (emoji, image URL or upload) or a cover (image URL or upload). Shared by pages and anything else
+ * with an icon, so they all offer the same choices.
+ */
+export function MediaPopover({ kind, value, onChange, label, trigger, align = 'left', disabled }: {
+  kind: 'icon' | 'cover'
+  value: string | null
+  onChange: (v: string | null) => void | Promise<void>
+  /** A text button; or `trigger`, a custom element (the current icon) that opens the picker. */
+  label?: string
+  trigger?: React.ReactNode
+  align?: 'left' | 'right'
+  disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
+  const isIcon = kind === 'icon'
+  const set = async (v: string | null) => {
+    setError('')
+    try { await onChange(v) } catch (e) { setError(e instanceof Error ? e.message : '保存失败'); return }
     setOpen(false)
     setText('')
   }
@@ -101,23 +124,23 @@ function MediaPicker({ draft, field, label, trigger }: { draft: Draft, field: ty
     if (!f) return
     setBusy(true)
     setError('')
-    try { set(`file:${(await uploadFile(f)).id}`) } catch (e) { setError(e instanceof Error ? e.message : '上传失败') } finally { setBusy(false) }
+    try { await set(`file:${(await uploadFile(f)).id}`) } catch (e) { setError(e instanceof Error ? e.message : '上传失败') } finally { setBusy(false) }
   }
   const submitText = () => {
     const v = text.trim()
     if (!v) return
     const problem = isIcon ? iconProblem(v) : coverProblem(v)
     if (problem) { setError(problem); return }
-    set(v)
+    void set(v)
   }
   return (
     <div className="relative inline-block">
       {trigger
-        ? <button onClick={() => setOpen(true)} title="更换图标" className="rounded-lg hover:bg-sunken p-1 -m-1">{trigger}</button>
-        : <Button size="sm" onClick={() => setOpen(true)} className={cx(!isIcon && label === '更换封面' && 'bg-surface/90 backdrop-blur')}>
+        ? <button disabled={disabled} onClick={() => setOpen(true)} title="更换图标" className="rounded-lg enabled:hover:bg-sunken p-1 -m-1">{trigger}</button>
+        : <Button size="sm" disabled={disabled} onClick={() => setOpen(true)} className={cx(!isIcon && label === '更换封面' && 'bg-surface/90 backdrop-blur')}>
             {isIcon ? <Smile size={14} /> : <ImagePlus size={14} />} {label}
           </Button>}
-      <Popover open={open} onClose={() => setOpen(false)} align={label === '更换封面' ? 'right' : 'left'} className={cx('w-72 p-2 space-y-2')}>
+      <Popover open={open} onClose={() => setOpen(false)} align={align} className={cx('w-72 p-2 space-y-2')}>
         <div className="flex gap-1.5">
           <input autoFocus value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') submitText() }}
             placeholder={isIcon ? '输入一个 emoji 或图片地址' : '图片地址 https://…'}
@@ -126,7 +149,7 @@ function MediaPicker({ draft, field, label, trigger }: { draft: Draft, field: ty
         </div>
         <div className="flex items-center gap-1.5">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => fileInput.current?.click()}>{busy ? <Spinner /> : <ImagePlus size={14} />} 上传图片</Button>
-          {(draft.draft.props ?? {})[field] !== undefined && <Button size="sm" variant="danger" onClick={() => set(null)}><Trash2 size={13} /> 移除</Button>}
+          {value !== null && <Button size="sm" variant="danger" onClick={() => void set(null)}><Trash2 size={13} /> 移除</Button>}
         </div>
         {error && <div className="text-xs text-danger">{error}</div>}
         <input ref={fileInput} type="file" accept="image/*" hidden onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />

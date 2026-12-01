@@ -93,6 +93,10 @@ export const workspace = sqliteTable('workspace', {
   alias: text(),
   /** Public site settings as JSON: home page, indexing, canonical template (see SiteSettings). */
   site: text().notNull().default('{}'),
+  /** Body font of this workspace's pages, in the admin and on public and shared pages. */
+  font: text({ enum: ['serif', 'sans', 'mono'] }).notNull().default('serif'),
+  /** Show the target page's icon before page mentions (admin, public and shared pages; never in CMS output). */
+  mentionIcons: integer('mention_icons', { mode: 'boolean' }).notNull().default(true),
   createdAt: integer('created_at').notNull(),
 }, t => [uniqueIndex('workspace_alias_unique').on(t.alias)])
 

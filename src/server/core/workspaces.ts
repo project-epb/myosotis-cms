@@ -4,7 +4,7 @@ import type { DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError } from './pages'
 import { bumpEpoch } from '../cache'
-import { aliasProblem, iconProblem, type MemberRole } from '@/shared/model'
+import { BODY_FONTS, aliasProblem, iconProblem, type BodyFont, type MemberRole } from '@/shared/model'
 
 export interface SiteSettings {
   /** Page shown at /s/<workspace>. Must be public to show. */
@@ -44,7 +44,7 @@ export async function createWorkspace(db: DB, userId: string, name: string) {
 
 /** The workspaces a person belongs to, oldest first. Someone in none (a fresh account) gets one. */
 export async function listWorkspaces(db: DB, userId: string) {
-  const rows = () => db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, role: t.workspaceMember.role })
+  const rows = () => db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, font: t.workspace.font, mentionIcons: t.workspace.mentionIcons, role: t.workspaceMember.role })
     .from(t.workspaceMember).innerJoin(t.workspace, eq(t.workspace.id, t.workspaceMember.workspaceId))
     .where(eq(t.workspaceMember.userId, userId)).orderBy(asc(t.workspace.createdAt))
   const list = await rows()
@@ -53,7 +53,7 @@ export async function listWorkspaces(db: DB, userId: string) {
   return rows()
 }
 
-export async function updateWorkspace(db: DB, id: string, patch: { name?: string, icon?: string | null }) {
+export async function updateWorkspace(db: DB, id: string, patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean }) {
   const set: Partial<Workspace> = {}
   if (patch.name !== undefined) {
     const name = patch.name.trim()
@@ -66,6 +66,11 @@ export async function updateWorkspace(db: DB, id: string, patch: { name?: string
     if (problem) throw new HttpError(400, problem)
     set.icon = patch.icon || null
   }
+  if (patch.font !== undefined) {
+    if (!BODY_FONTS.includes(patch.font)) throw new HttpError(400, '未知的字体')
+    set.font = patch.font
+  }
+  if (patch.mentionIcons !== undefined) set.mentionIcons = patch.mentionIcons === true
   if (Object.keys(set).length) await db.update(t.workspace).set(set).where(eq(t.workspace.id, id))
   await bumpEpoch(db)
   return getWorkspace(db, id)
