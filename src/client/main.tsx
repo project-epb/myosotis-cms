@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createBrowserRouter, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import './styles.css'
 import { Layout } from './ui/Layout'
 import { LoginPage } from './ui/LoginPage'
@@ -8,9 +8,9 @@ import { HomePage } from './ui/HomePage'
 import { PageRoute } from './ui/PageRoute'
 import { HistoryPage } from './ui/HistoryPage'
 import { SettingsPage } from './ui/settings/SettingsPage'
-import { TrashPage } from './ui/TrashPage'
 import { FilesPage } from './ui/FilesPage'
 import { loadInstance } from './instance'
+import { TRASH_PATH } from './ui/settings/nav'
 
 void loadInstance()
 
@@ -24,7 +24,8 @@ const router = createBrowserRouter([
       { path: 'p/:id', element: <PageRoute /> },
       { path: 'p/:id/history', element: <HistoryPage /> },
       { path: 'settings/*', element: <SettingsPage /> },
-      { path: 'trash', element: <TrashPage /> },
+      // Old address; the trash is a settings tab now.
+      { path: 'trash', element: <Navigate to={TRASH_PATH} replace /> },
       { path: 'files', element: <FilesPage /> },
     ],
   },
