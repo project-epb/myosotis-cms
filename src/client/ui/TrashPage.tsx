@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { FileText, RotateCcw, Table2, Trash2 } from 'lucide-react'
 import { api } from '../api'
-import { refreshTree } from '../store'
+import { refreshTree, wsApi } from '../store'
 import { RowsSkeleton, useLoading } from './skeletons'
 import { Button, Modal, formatTime } from './primitives'
 
@@ -14,7 +14,7 @@ export function TrashPage() {
   const [purging, setPurging] = useState<TrashEntry | null>(null)
   const [error, setError] = useState('')
   const navigate = useNavigate()
-  const load = () => api<TrashEntry[]>('/api/trash').then(setItems)
+  const load = () => api<TrashEntry[]>(wsApi('/trash')).then(setItems)
   useEffect(() => { void load() }, [])
 
   const restore = async (e: TrashEntry) => {

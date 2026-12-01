@@ -518,7 +518,7 @@ const linkedViewsByCollection = new Map<string, Set<string>>()
 const iconProps = (b: Json) => {
   // Everything crawled was readable anonymously (published to the web in Notion): the root is public and
   // every other page inherits that.
-  const p: Record<string, unknown> = b.id === crawl.roots[0] ? { 'sys.visibility': 'public' } : {}
+  const p: Record<string, unknown> = b.id === crawl.roots[0] ? { 'sys.access': 'edit', 'sys.public': true } : {}
   const icon = b.format?.page_icon
   if (icon) {
     const v = iconValue(icon, `${b.id}.icon`)

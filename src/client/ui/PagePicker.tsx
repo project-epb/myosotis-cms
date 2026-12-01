@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Table2 } from 'lucide-react'
-import { useTree, ancestors, recentVisits } from '../store'
+import { useTree, ancestors, recentVisits, wsApi } from '../store'
 import { Modal, cx } from './primitives'
 import { api } from '../api'
 import { PageIcon } from './doc/PageMedia'
@@ -58,7 +58,7 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
     if (!fullText || !open || !needle) return
     let stale = false
     const timer = setTimeout(() => {
-      api<{ id: string, title: string, kind: string, snippet: string }[]>(`/api/search?q=${encodeURIComponent(needle)}`)
+      api<{ id: string, title: string, kind: string, snippet: string }[]>(wsApi(`/search?q=${encodeURIComponent(needle)}`))
         .then(r => { if (!stale) setBodyHits(r.filter(h => h.snippet)) })
         .catch(() => {})
     }, 200)

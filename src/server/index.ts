@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import { desc, eq, asc } from 'drizzle-orm'
+import { and, desc, eq, asc } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { getDb, type DB } from './db'
 import * as t from './db/schema'
@@ -7,18 +7,23 @@ import { createAuth } from './auth'
 import { canRegister, instanceInfo, readPrefs, updateInstance, updatePrefs, type Prefs } from './core/instance'
 import {
   HttpError, backlinks, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
-  loadRevision, movePage, pageTitles, parentCollection, rollback, rootOf, savePage, sealLatest,
+  loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { ROLES, readFloor, type Role, type Visibility } from '@/shared/model'
+import { TOKEN_CAPS, ownAccess, ownPublic, type MemberRole, type SlotsPayload, type TokenCap } from '@/shared/model'
+import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor } from './core/access'
+import {
+  assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
+  updateSite, updateWorkspace, type SiteSettings,
+} from './core/workspaces'
 import { findViewCollection, queryView } from './core/collections'
-import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
+import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, workspaceFile, type FileQuery } from './core/files'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { importUrl, receiveUpload } from './core/ingest'
 import { cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
-import { getAlias, releaseAlias, renderSharedPage, renderSitePage, renderSitemap, setAlias } from './site'
+import { renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached } from './cache'
 import { withLive } from './live/notify'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
@@ -62,7 +67,7 @@ app.get('/api/instance', async c => c.json(await instanceInfo(c.var.db, c.env.AL
 
 app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, c.req.param('id'), Number(c.req.query('w')) || undefined))
 
-// ---- CMS (public, token) ----
+// ---- tokens ----
 
 async function tokenHash(token: string) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
@@ -75,9 +80,14 @@ async function findToken(db: DB, token: string, ctx: { waitUntil(p: Promise<unkn
   return row ?? null
 }
 
-// The CMS read model. Anonymous readers see public pages; a token reads what its role allows, limited to
-// its workspace if bound. Responses are cached per reader class and carry the content epoch as an ETag.
-type CmsVars = Vars & { floor: Visibility, tokenRoot: string | null, readerKey: string }
+const tokenActor = (row: typeof t.apiToken.$inferSelect): Actor =>
+  ({ kind: 'token', userId: row.userId, workspaceId: row.workspaceId, cap: row.cap, pageId: row.pageId, name: row.name })
+
+// ---- CMS (public, token) ----
+
+// The CMS read model. Anonymous readers see public pages; a token reads what its level and its creator's
+// access allow inside its workspace. Responses are cached per reader and carry the content epoch as an ETag.
+type CmsVars = Vars & { actor: Actor, readerKey: string }
 const cms = new Hono<{ Bindings: Env, Variables: CmsVars }>()
 cms.use('*', async (c, next) => {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
@@ -89,24 +99,30 @@ cms.use('*', async (c, next) => {
     const { success } = await c.env.ANON_CMS_LIMIT.limit({ key: ip })
     if (!success) return c.json({ error: 'Too many anonymous requests; use an API token' }, 429, { 'retry-after': '60' })
   }
-  c.set('floor', row ? readFloor(row.scope) : 'public')
-  c.set('tokenRoot', row?.rootId ?? null)
-  c.set('readerKey', `${row ? readFloor(row.scope) : 'public'}:${row?.rootId ?? '-'}`)
+  c.set('actor', row ? tokenActor(row) : { kind: 'anon' })
+  // Per token, not per level: what a token reads also depends on its creator and connected page.
+  c.set('readerKey', row ? `token:${row.id}` : 'anon')
   await next()
 })
-const cmsScope = async (c: { var: { db: DB, tokenRoot: string | null } }, pageId: string) => {
-  if (c.var.tokenRoot && await rootOf(c.var.db, pageId) !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
+type CmsC = { var: { db: DB, actor: Actor } }
+/** The reader for the workspace a page lives in; 404 when the page does not exist. */
+async function pageReaderOf(c: CmsC, pageId: string) {
+  const ws = await workspaceOf(c.var.db, pageId)
+  if (!ws) throw new HttpError(404, 'Not found')
+  return readerFor(c.var.db, c.var.actor, ws)
 }
-const spaceScope = (c: { var: { tokenRoot: string | null } }, rootId: string) => {
-  if (c.var.tokenRoot && rootId !== c.var.tokenRoot) throw new HttpError(404, 'Not found')
+async function spaceReaderOf(c: CmsC, seg: string) {
+  const ws = await resolveWorkspace(c.var.db, seg)
+  if (!ws) throw new HttpError(404, 'Not found')
+  return readerFor(c.var.db, c.var.actor, ws.id)
 }
 const cmsCached = (c: { var: { db: DB, readerKey: string }, req: { url: string, header(n: string): string | undefined } }, build: () => Promise<Response>) => {
   const url = new URL(c.req.url)
   return cached(c.var.db, url.origin, ['cms', c.var.readerKey, url.pathname + url.search], build, c.req.header('if-none-match'))
 }
 cms.get('/pages/:id', c => cmsCached(c, async () => {
-  await cmsScope(c, c.req.param('id'))
-  return c.json(await cmsPage(c.var.db, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', floor: c.var.floor }))
+  const r = await pageReaderOf(c, c.req.param('id'))
+  return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1' }))
 }))
 /** Opt-in paging (`limit` 1–500, `offset`); without `limit` the whole list comes back. */
 const pagingOf = (c: { req: { query(n: string): string | undefined } }) => {
@@ -115,35 +131,35 @@ const pagingOf = (c: { req: { query(n: string): string | undefined } }) => {
   return { limit: Math.min(Math.max(Math.floor(limit), 1), 500), offset: Math.max(Math.floor(Number(c.req.query('offset')) || 0), 0) }
 }
 cms.get('/collections/:id', c => cmsCached(c, async () => {
-  await cmsScope(c, c.req.param('id'))
-  return c.json(await cmsCollection(c.var.db, c.req.param('id'), new URL(c.req.url).origin, c.var.floor, c.req.query('view') || undefined, pagingOf(c)))
+  const r = await pageReaderOf(c, c.req.param('id'))
+  return c.json(await cmsCollection(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, c.req.query('view') || undefined, pagingOf(c)))
 }))
-cms.get('/spaces/:rootId/slugs/:slug', c => cmsCached(c, async () => {
-  spaceScope(c, c.req.param('rootId'))
-  return c.json(await cmsSlug(c.var.db, c.req.param('rootId'), decodeURIComponent(c.req.param('slug')), c.var.floor))
+cms.get('/spaces/:ws/slugs/:slug', c => cmsCached(c, async () => {
+  const r = await spaceReaderOf(c, c.req.param('ws'))
+  return c.json(await cmsSlug(c.var.db, r, decodeURIComponent(c.req.param('slug'))))
 }))
-cms.get('/spaces/:rootId/search', c => cmsCached(c, async () => {
-  spaceScope(c, c.req.param('rootId'))
+cms.get('/spaces/:ws/search', c => cmsCached(c, async () => {
+  const r = await spaceReaderOf(c, c.req.param('ws'))
   const q = (c.req.query('q') ?? '').trim()
   if (!q) throw new HttpError(400, 'Missing q')
   const limit = Math.min(Math.max(Number(c.req.query('limit')) || 20, 1), 50)
   const offset = Math.max(Number(c.req.query('offset')) || 0, 0)
-  return c.json(await cmsSearch(c.var.db, c.req.param('rootId'), q, c.var.floor, limit, offset))
+  return c.json(await cmsSearch(c.var.db, r, q, limit, offset))
 }))
-cms.get('/spaces/:rootId/pages', c => cmsCached(c, async () => {
-  spaceScope(c, c.req.param('rootId'))
-  return c.json(await cmsPages(c.var.db, c.req.param('rootId'), c.var.floor, pagingOf(c)))
+cms.get('/spaces/:ws/pages', c => cmsCached(c, async () => {
+  const r = await spaceReaderOf(c, c.req.param('ws'))
+  return c.json(await cmsPages(c.var.db, r, pagingOf(c)))
 }))
 app.route('/api/cms', cms)
 
-// ---- MCP and /api/v1: one set of operations, permissions checked per operation by token role ----
+// ---- MCP and /api/v1: one set of operations, permissions checked per operation ----
 async function opsContext(c: { req: { header(n: string): string | undefined, url: string }, var: { db: DB }, env: Env, executionCtx: { waitUntil(p: Promise<unknown>): void } }): Promise<OpsCtx | null> {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
   const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
   if (!row) return null
-  // Tokens act on behalf of the single owner; `source` keeps their revisions apart from the owner's own edits.
-  const [owner] = await c.var.db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
-  return { db: c.var.db, userId: owner.id, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, principal: { role: row.scope, rootId: row.rootId }, files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } }
+  // `source` keeps a token's revisions apart from its creator's own edits.
+  const reader = await readerFor(c.var.db, tokenActor(row), row.workspaceId)
+  return { db: c.var.db, userId: row.userId, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, reader, files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } }
 }
 app.all('/mcp', async c => {
   const ctx = await opsContext(c)
@@ -179,60 +195,140 @@ api.use('*', async (c, next) => {
   await next()
 })
 
+const me = (c: C): Actor => ({ kind: 'user', userId: c.var.userId })
+
+/** The signed-in person in a workspace they belong to; 404 for anyone else. */
+async function wsReader(c: C, wsId: string, roles: MemberRole[] = ['owner', 'member', 'guest']) {
+  await assertRole(c.var.db, wsId, c.var.userId, roles)
+  return readerFor(c.var.db, me(c), wsId)
+}
+/** The signed-in person's reader for a page's workspace, after checking they have at least `need` on it. */
+async function requirePage(c: C, pageId: string, need: number) {
+  const ws = await workspaceOf(c.var.db, pageId)
+  if (!ws) throw new HttpError(404, '页面不存在')
+  const r = await readerFor(c.var.db, me(c), ws)
+  const level = await pageLevel(c.var.db, r, pageId)
+  if (level < VIEW) throw new HttpError(404, '页面不存在')
+  if (level < need) throw new HttpError(403, need >= FULL ? '需要完全访问权限' : '没有编辑权限')
+  return { reader: r, level }
+}
+/** The first account runs the instance: its name, icon, reading preferences and maintenance. */
+async function requireInstanceOwner(c: C) {
+  const [first] = await c.var.db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
+  if (first?.id !== c.var.userId) throw new HttpError(403, '只有实例所有者可以修改')
+}
+
 api.get('/me', async c => {
   const [u] = await c.var.db.select().from(t.user).where(eq(t.user.id, c.var.userId))
-  return c.json({ id: u.id, name: u.name, email: u.email })
+  const [first] = await c.var.db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
+  return c.json({ id: u.id, name: u.name, email: u.email, instanceOwner: first?.id === u.id })
 })
 
 api.put('/instance', async c => {
+  await requireInstanceOwner(c)
   await updateInstance(c.var.db, await c.req.json<{ name?: string | null, icon?: string | null }>())
   return c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER))
 })
 
 api.get('/prefs', async c => c.json(await readPrefs(c.var.db)))
-api.put('/prefs', async c => c.json(await updatePrefs(c.var.db, await c.req.json<Partial<Prefs>>())))
+api.put('/prefs', async c => { await requireInstanceOwner(c); return c.json(await updatePrefs(c.var.db, await c.req.json<Partial<Prefs>>())) })
 
-api.get('/tree', async c => c.json(await listTree(c.var.db)))
+// ---- workspaces ----
+
+api.get('/workspaces', async c => c.json(await listWorkspaces(c.var.db, c.var.userId)))
+api.post('/workspaces', async c => c.json({ id: await createWorkspace(c.var.db, c.var.userId, (await c.req.json<{ name?: string }>()).name ?? '') }))
+api.get('/workspaces/:ws', async c => {
+  const role = await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner', 'member', 'guest'])
+  const ws = (await getWorkspace(c.var.db, c.req.param('ws')))!
+  return c.json({ id: ws.id, name: ws.name, icon: ws.icon, alias: ws.alias, site: siteOf(ws), role })
+})
+api.patch('/workspaces/:ws', async c => {
+  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
+  return c.json(await updateWorkspace(c.var.db, c.req.param('ws'), await c.req.json<{ name?: string, icon?: string | null }>()))
+})
+api.put('/workspaces/:ws/site', async c => {
+  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
+  return c.json(await updateSite(c.var.db, c.req.param('ws'), await c.req.json<SiteSettings>()))
+})
+api.put('/workspaces/:ws/alias', async c => {
+  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
+  return c.json(await setAlias(c.var.db, c.req.param('ws'), (await c.req.json<{ alias: string }>()).alias ?? ''))
+})
+api.delete('/workspaces/:ws/alias', async c => {
+  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
+  return c.json(await releaseAlias(c.var.db, c.req.param('ws')))
+})
+api.get('/workspaces/:ws/members', async c => {
+  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner', 'member'])
+  return c.json(await listMembers(c.var.db, c.req.param('ws')))
+})
+
+api.get('/workspaces/:ws/tree', async c => c.json(await listTree(c.var.db, await wsReader(c, c.req.param('ws')))))
+api.get('/workspaces/:ws/search', async c => c.json((await search(c.var.db, await wsReader(c, c.req.param('ws')), c.req.query('q') ?? '')).hits))
+
+// ---- pages ----
 
 api.post('/pages', async c => {
-  const body = await c.req.json<{ id?: string, parentId: string | null, kind: 'page' | 'collection', title?: string }>()
+  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string }>()
   // Clients may pick the id (ULID) so a new page can open before the server answers.
   if (body.id !== undefined) {
     if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(body.id)) throw new HttpError(400, '页面 id 格式不对')
     const [dup] = await c.var.db.select({ id: t.page.id }).from(t.page).where(eq(t.page.id, body.id))
     if (dup) throw new HttpError(409, '页面 id 已存在')
   }
-  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, kind: body.kind, title: body.title ?? '' })
+  if (body.parentId) await requirePage(c, body.parentId, EDIT)
+  else await assertRole(c.var.db, body.workspaceId ?? '', c.var.userId, ['owner', 'member'])
+  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '' })
   return c.json({ id })
 })
 
-async function pagePayload(c: C, id: string) {
+async function pagePayload(c: C, id: string, level: number) {
   const db = c.var.db
   const loaded = await loadPage(db, id)
   const col = await parentCollection(db, loaded.page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
-  return { ...loaded, collection: col ? { id: col.id, title: col.title, schema } : null }
+  return { ...loaded, access: level, collection: col ? { id: col.id, title: col.title, schema } : null }
 }
 
-api.get('/pages/:id', async c => c.json(await pagePayload(c, c.req.param('id'))))
+api.get('/pages/:id', async c => {
+  const { level } = await requirePage(c, c.req.param('id'), VIEW)
+  return c.json(await pagePayload(c, c.req.param('id'), level))
+})
+
+/** Level a save needs: full when it changes access settings or a collection's structure, else edit. */
+async function levelForSave(db: DB, id: string, slots: SlotsPayload) {
+  const cur = await loadPage(db, id)
+  if (slots.schema && JSON.stringify(slots.schema) !== JSON.stringify(cur.slots.schema ?? null)) return FULL
+  if (slots.props) {
+    const before = cur.slots.props ?? {}, after = slots.props
+    if (ownAccess(before) !== ownAccess(after) || ownPublic(before) !== ownPublic(after)) return FULL
+  }
+  return EDIT
+}
 
 api.put('/pages/:id', async c => {
-  const body = await c.req.json<{ base: Record<string, string>, slots: Record<string, unknown>, comment?: string, seal?: boolean }>()
+  const body = await c.req.json<{ base: Record<string, string>, slots: SlotsPayload, comment?: string, seal?: boolean }>()
+  await requirePage(c, c.req.param('id'), await levelForSave(c.var.db, c.req.param('id'), body.slots))
   return c.json(await savePage(c.var.db, c.req.param('id'), { userId: c.var.userId, base: body.base, slots: body.slots, comment: body.comment, seal: body.seal }))
 })
-api.post('/pages/:id/seal', async c => c.json(await sealLatest(c.var.db, c.req.param('id'))))
+api.post('/pages/:id/seal', async c => { await requirePage(c, c.req.param('id'), VIEW); return c.json(await sealLatest(c.var.db, c.req.param('id'))) })
 
 api.post('/pages/:id/move', async c => {
-  const body = await c.req.json<{ parentId: string | null, prevId?: string | null, nextId?: string | null }>()
+  const body = await c.req.json<{ parentId: string | null, workspaceId?: string, prevId?: string | null, nextId?: string | null }>()
+  await requirePage(c, c.req.param('id'), FULL)
+  if (body.parentId) await requirePage(c, body.parentId, EDIT)
+  else if (body.workspaceId) await assertRole(c.var.db, body.workspaceId, c.var.userId, ['owner', 'member'])
   return c.json(await movePage(c.var.db, c.req.param('id'), body, c.var.userId))
 })
 
-api.delete('/pages/:id', async c => c.json({ deleted: await deletePage(c.var.db, c.req.param('id')) }))
+api.delete('/pages/:id', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json({ deleted: await deletePage(c.var.db, c.req.param('id')) }) })
 
-api.get('/search', async c => c.json((await search(c.var.db, c.req.query('q') ?? '')).hits))
-
-api.get('/pages/:id/shares', async c => c.json(await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, c.req.param('id'))).orderBy(desc(t.shareLink.createdAt))))
+api.get('/pages/:id/shares', async c => {
+  await requirePage(c, c.req.param('id'), FULL)
+  return c.json(await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, c.req.param('id'))).orderBy(desc(t.shareLink.createdAt)))
+})
 api.post('/pages/:id/shares', async c => {
+  await requirePage(c, c.req.param('id'), FULL)
   const raw = new Uint8Array(18)
   crypto.getRandomValues(raw)
   const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_')
@@ -240,11 +336,14 @@ api.post('/pages/:id/shares', async c => {
   await bumpEpoch(c.var.db)
   return c.json({ token })
 })
-api.delete('/shares/:token', async c => { await c.var.db.delete(t.shareLink).where(eq(t.shareLink.token, c.req.param('token'))); await bumpEpoch(c.var.db); return c.json({ ok: true }) })
-
-api.get('/workspaces/:id/alias', async c => c.json(await getAlias(c.var.db, c.req.param('id'))))
-api.put('/workspaces/:id/alias', async c => c.json(await setAlias(c.var.db, c.req.param('id'), (await c.req.json<{ alias: string }>()).alias ?? '')))
-api.delete('/workspaces/:id/alias', async c => c.json(await releaseAlias(c.var.db, c.req.param('id'))))
+api.delete('/shares/:token', async c => {
+  const [share] = await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, c.req.param('token')))
+  if (!share) throw new HttpError(404, 'Not found')
+  await requirePage(c, share.pageId, FULL)
+  await c.var.db.delete(t.shareLink).where(eq(t.shareLink.token, share.token))
+  await bumpEpoch(c.var.db)
+  return c.json({ ok: true })
+})
 
 // Live updates: the admin UI keeps a WebSocket to the hub and refetches on change messages.
 api.get('/live', async c => {
@@ -252,110 +351,170 @@ api.get('/live', async c => {
   return await c.env.LIVE.get(c.env.LIVE.idFromName('hub')).fetch(c.req.raw) as unknown as Response
 })
 
-api.get('/trash', async c => c.json(await listTrash(c.var.db)))
-api.post('/trash/:id/restore', async c => c.json(await restorePage(c.var.db, c.req.param('id'), c.var.userId)))
-api.delete('/trash/:id', async c => c.json(await purgePage(c.var.db, c.req.param('id'))))
+/** Trash entries are listed and restored by whoever has full access to them. */
+api.get('/workspaces/:ws/trash', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const keep = async (ids: string[]) => {
+    const out = new Set<string>()
+    for (const id of ids) if (await pageLevel(c.var.db, r, id) >= FULL) out.add(id)
+    return out
+  }
+  return c.json(await listTrash(c.var.db, r.workspaceId, keep))
+})
+api.post('/trash/:id/restore', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json(await restorePage(c.var.db, c.req.param('id'), c.var.userId)) })
+api.delete('/trash/:id', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json(await purgePage(c.var.db, c.req.param('id'))) })
 
-api.get('/pages/:id/backlinks', async c => c.json(await backlinks(c.var.db, c.req.param('id'))))
-api.get('/pages/:id/revisions', async c => c.json(await listRevisions(c.var.db, c.req.param('id'))))
-api.get('/revisions/:id', async c => c.json(await loadRevision(c.var.db, c.req.param('id'))))
+api.get('/pages/:id/backlinks', async c => {
+  const { reader } = await requirePage(c, c.req.param('id'), VIEW)
+  const back = await backlinks(c.var.db, c.req.param('id'))
+  const seen = await permitted(c.var.db, reader, [...back.links.map(l => l.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
+  return c.json({
+    links: back.links.filter(l => seen.has(l.id)),
+    relations: back.relations.map(r => ({ ...r, pages: r.pages.filter(p => seen.has(p.id)) })).filter(r => r.pages.length),
+  })
+})
+api.get('/pages/:id/revisions', async c => { await requirePage(c, c.req.param('id'), VIEW); return c.json(await listRevisions(c.var.db, c.req.param('id'))) })
+api.get('/revisions/:id', async c => {
+  const rev = await loadRevision(c.var.db, c.req.param('id'))
+  await requirePage(c, rev.rev.pageId, VIEW)
+  return c.json(rev)
+})
 api.post('/pages/:id/rollback', async c => {
   const { revId } = await c.req.json<{ revId: string }>()
+  const target = await loadRevision(c.var.db, revId)
+  await requirePage(c, c.req.param('id'), await levelForSave(c.var.db, c.req.param('id'), target.slots))
   return c.json(await rollback(c.var.db, c.req.param('id'), revId, c.var.userId))
 })
 
-api.post('/titles', async c => {
+/** Titles for mentions and chips, in the caller's current workspace; pages they may not see are left out. */
+api.post('/workspaces/:ws/titles', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
   const { ids } = await c.req.json<{ ids: string[] }>()
-  return c.json(await pageTitles(c.var.db, ids))
+  const seen = await permitted(c.var.db, r, ids)
+  return c.json(Object.fromEntries(Object.entries(await pageTitles(c.var.db, ids)).filter(([id]) => seen.has(id))))
 })
 
-api.get('/collections/:id/rows', async c => c.json(await queryView(c.var.db, c.req.param('id'), c.req.query('view'), c.req.query('raw') === '1')))
+api.get('/collections/:id/rows', async c => {
+  const { reader } = await requirePage(c, c.req.param('id'), VIEW)
+  return c.json(await queryView(c.var.db, reader, c.req.param('id'), c.req.query('view'), c.req.query('raw') === '1'))
+})
 api.get('/views/:id', async c => {
   const colId = await findViewCollection(c.var.db, c.req.param('id'))
   if (!colId) throw new HttpError(404, 'view 不存在')
-  return c.json(await queryView(c.var.db, colId, c.req.param('id')))
+  const { reader } = await requirePage(c, colId, VIEW)
+  return c.json(await queryView(c.var.db, reader, colId, c.req.param('id')))
 })
 
-api.post('/files', async c => {
+// ---- files: each workspace sees its own ----
+
+api.post('/workspaces/:ws/files', async c => {
+  await wsReader(c, c.req.param('ws'))
   const form = await c.req.formData()
   const f = form.get('file')
   if (!f || typeof f === 'string') throw new HttpError(400, '缺少文件')
-  return c.json(await uploadFile(c.var.db, c.env.FILES, await f.arrayBuffer(), f.name, f.type))
+  return c.json(await uploadFile(c.var.db, c.env.FILES, c.req.param('ws'), await f.arrayBuffer(), f.name, f.type))
 })
-api.post('/files/import', async c => {
+api.post('/workspaces/:ws/files/import', async c => {
+  await wsReader(c, c.req.param('ws'))
   const { url } = await c.req.json<{ url: string }>()
-  return c.json(await importUrl(c.var.db, c.env.FILES, url))
+  return c.json(await importUrl(c.var.db, c.env.FILES, c.req.param('ws'), url))
 })
-api.post('/files/info', async c => {
+api.post('/workspaces/:ws/files/info', async c => {
+  await wsReader(c, c.req.param('ws'))
   const { ids } = await c.req.json<{ ids: string[] }>()
   const out: Record<string, unknown> = {}
-  for (const id of new Set(ids)) {
-    const [row] = await c.var.db.select().from(t.file).where(eq(t.file.id, id))
-    if (row) out[id] = row
-  }
-  return c.json(out)
+  for (const id of new Set(ids)) out[id] = await workspaceFile(c.var.db, c.req.param('ws'), id).catch(() => undefined)
+  return c.json(Object.fromEntries(Object.entries(out).filter(([, v]) => v)))
 })
-
-api.get('/files', async c => {
+api.get('/workspaces/:ws/files', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner', 'member'])
   const q = c.req.query()
-  return c.json(await listFiles(c.var.db, { q: q.q, kind: q.kind as FileQuery['kind'], sort: q.sort as FileQuery['sort'], offset: Number(q.offset ?? 0), limit: Math.min(200, Number(q.limit ?? 60)) }))
+  return c.json(await listFiles(c.var.db, c.req.param('ws'), { q: q.q, kind: q.kind as FileQuery['kind'], sort: q.sort as FileQuery['sort'], offset: Number(q.offset ?? 0), limit: Math.min(200, Number(q.limit ?? 60)) }))
 })
-api.post('/files/backfill-sizes', async c => c.json(await backfillImageSizes(c.var.db, c.env.FILES, Math.min(50, Number((await c.req.json<{ limit?: number }>()).limit ?? 20)))))
-api.get('/files/:id/usage', async c => c.json(await fileUsage(c.var.db, c.req.param('id'))))
-api.patch('/files/:id', async c => c.json(await renameFile(c.var.db, c.req.param('id'), (await c.req.json<{ name: string }>()).name)))
-api.delete('/files/:id', async c => c.json(await deleteFile(c.var.db, c.env.FILES, c.req.param('id'), c.req.query('force') === '1')))
-api.get('/orphans', async c => c.json(await listOrphans(c.var.db)))
-api.post('/orphans/sweep', async c => c.json(await sweep(c.var.db)))
-api.post('/orphans/delete', async c => {
+api.get('/workspaces/:ws/files/:id/usage', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner', 'member'])
+  return c.json(await fileUsage(c.var.db, c.req.param('ws'), c.req.param('id')))
+})
+api.patch('/workspaces/:ws/files/:id', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner'])
+  return c.json(await renameFile(c.var.db, c.req.param('ws'), c.req.param('id'), (await c.req.json<{ name: string }>()).name))
+})
+api.delete('/workspaces/:ws/files/:id', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner'])
+  return c.json(await deleteFile(c.var.db, c.env.FILES, c.req.param('ws'), c.req.param('id'), c.req.query('force') === '1'))
+})
+api.get('/workspaces/:ws/orphans', async c => { await wsReader(c, c.req.param('ws'), ['owner']); return c.json(await listOrphans(c.var.db, c.req.param('ws'))) })
+api.post('/workspaces/:ws/orphans/delete', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner'])
   const { ids } = await c.req.json<{ ids: string[] }>()
-  return c.json({ deleted: await deleteOrphans(c.var.db, c.env.FILES, ids) })
+  return c.json({ deleted: await deleteOrphans(c.var.db, c.env.FILES, c.req.param('ws'), ids) })
+})
+// Instance maintenance: the sweep and the size backfill work on all files at once.
+api.post('/orphans/sweep', async c => { await requireInstanceOwner(c); return c.json(await sweep(c.var.db)) })
+api.post('/files/backfill-sizes', async c => {
+  await requireInstanceOwner(c)
+  return c.json(await backfillImageSizes(c.var.db, c.env.FILES, Math.min(50, Number((await c.req.json<{ limit?: number }>()).limit ?? 20))))
 })
 
-api.get('/tokens', async c => c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, scope: t.apiToken.scope, rootId: t.apiToken.rootId, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt }).from(t.apiToken).orderBy(desc(t.apiToken.createdAt))))
-// Scope and workspace binding are validated the same way on create and edit.
-async function tokenFields(db: DB, body: { name?: string, scope?: Role, rootId?: string | null }) {
-  const role: Role = body.scope && (ROLES as readonly string[]).includes(body.scope) ? body.scope : 'public_reader'
-  if (body.rootId) {
-    const [root] = await db.select({ parentId: t.page.parentId }).from(t.page).where(eq(t.page.id, body.rootId))
-    if (!root || root.parentId) throw new HttpError(400, '只能绑定到顶层页面（工作区）')
-  }
-  return { name: body.name?.trim() || '未命名', scope: role, rootId: body.rootId || null }
+// ---- API tokens: managed by the workspace's owners ----
+
+api.get('/workspaces/:ws/tokens', async c => {
+  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
+  return c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, cap: t.apiToken.cap, pageId: t.apiToken.pageId, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt })
+    .from(t.apiToken).where(eq(t.apiToken.workspaceId, c.req.param('ws'))).orderBy(desc(t.apiToken.createdAt)))
+})
+// Level and connected page are validated the same way on create and edit.
+async function tokenFields(db: DB, workspaceId: string, body: { name?: string, cap?: TokenCap, pageId?: string | null }) {
+  const cap: TokenCap = body.cap && (TOKEN_CAPS as readonly string[]).includes(body.cap) ? body.cap : 'public'
+  if (body.pageId && await workspaceOf(db, body.pageId) !== workspaceId) throw new HttpError(400, '连接的页面不在这个工作区')
+  return { name: body.name?.trim() || '未命名', cap, pageId: body.pageId || null }
 }
 function newToken() {
   const raw = new Uint8Array(32)
   crypto.getRandomValues(raw)
   return 'sili_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
 }
-api.post('/tokens', async c => {
-  const fields = await tokenFields(c.var.db, await c.req.json())
+/** A token of this workspace, or 404. */
+async function ownToken(c: C) {
+  const ws = c.req.param('ws')!, id = c.req.param('id')!
+  await assertRole(c.var.db, ws, c.var.userId, ['owner'])
+  const [row] = await c.var.db.select({ id: t.apiToken.id }).from(t.apiToken).where(and(eq(t.apiToken.id, id), eq(t.apiToken.workspaceId, ws)))
+  if (!row) throw new HttpError(404, 'Not found')
+  return row.id
+}
+api.post('/workspaces/:ws/tokens', async c => {
+  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
+  const fields = await tokenFields(c.var.db, c.req.param('ws'), await c.req.json())
   const token = newToken()
-  await c.var.db.insert(t.apiToken).values({ id: ulid(), ...fields, tokenHash: await tokenHash(token), createdAt: Date.now() })
+  await c.var.db.insert(t.apiToken).values({ id: ulid(), ...fields, userId: c.var.userId, workspaceId: c.req.param('ws'), tokenHash: await tokenHash(token), createdAt: Date.now() })
   return c.json({ token })
 })
-api.patch('/tokens/:id', async c => {
-  const fields = await tokenFields(c.var.db, await c.req.json())
-  const [row] = await c.var.db.update(t.apiToken).set(fields).where(eq(t.apiToken.id, c.req.param('id'))).returning({ id: t.apiToken.id })
-  if (!row) throw new HttpError(404, 'Not found')
+api.patch('/workspaces/:ws/tokens/:id', async c => {
+  const id = await ownToken(c)
+  await c.var.db.update(t.apiToken).set(await tokenFields(c.var.db, c.req.param('ws'), await c.req.json())).where(eq(t.apiToken.id, id))
   return c.json({ ok: true })
 })
 // Rotation replaces the secret in place: the old one stops working on the next request (lookups are not cached).
-api.post('/tokens/:id/rotate', async c => {
+api.post('/workspaces/:ws/tokens/:id/rotate', async c => {
+  const id = await ownToken(c)
   const token = newToken()
-  const [row] = await c.var.db.update(t.apiToken).set({ tokenHash: await tokenHash(token) }).where(eq(t.apiToken.id, c.req.param('id'))).returning({ id: t.apiToken.id })
-  if (!row) throw new HttpError(404, 'Not found')
+  await c.var.db.update(t.apiToken).set({ tokenHash: await tokenHash(token) }).where(eq(t.apiToken.id, id))
   return c.json({ token })
 })
-api.delete('/tokens/:id', async c => {
-  await c.var.db.delete(t.apiToken).where(eq(t.apiToken.id, c.req.param('id')))
+api.delete('/workspaces/:ws/tokens/:id', async c => {
+  const id = await ownToken(c)
+  await c.var.db.delete(t.apiToken).where(eq(t.apiToken.id, id))
   return c.json({ ok: true })
 })
 
-api.post('/dev/import', async c => {
+api.post('/workspaces/:ws/dev/import', async c => {
   if (c.env.DEV_IMPORT !== '1') throw new HttpError(404, 'Not found')
-  return c.json(await importBundle(c.var.db, c.env.FILES, c.var.userId, await c.req.json()))
+  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
+  return c.json(await importBundle(c.var.db, c.env.FILES, c.var.userId, c.req.param('ws'), await c.req.json()))
 })
 // Rebuilds derived rows (search text, links, slugs) in batches; idempotent, run after index format changes.
 api.post('/rematerialize', async c => {
+  await requireInstanceOwner(c)
   const { offset, limit } = await c.req.json<{ offset: number, limit: number }>()
   return c.json(await rematerializeAll(c.var.db, offset, limit))
 })

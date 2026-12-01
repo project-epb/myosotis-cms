@@ -30,13 +30,21 @@ manager can offer them for deletion.
 
 ## In the app
 
-**Settings** holds everything else:
+**Settings** holds everything else, in two parts.
 
-- the instance name and icon, shown in the sidebar, the login page and the browser
-  tab;
-- API tokens and their roles ([API](api.md));
-- public sites: a workspace alias, a home page, search-engine indexing and a
-  canonical URL template.
+For the current workspace (its owners):
 
-Page visibility (private, workspace, workspace-editable, public) is set on each
-page and inherited by its children.
+- its name and icon, shown in the workspace switcher;
+- its public site: an alias, a home page, search-engine indexing and a canonical
+  URL template;
+- its API tokens, their levels and connected pages ([API](api.md));
+- its members.
+
+For the instance (the first account):
+
+- the instance name and icon, shown on the login page, in the browser tab and in
+  the workspace menu;
+- reading preferences.
+
+Page access (member default and published to the web) is set on each page and
+inherited by its children.

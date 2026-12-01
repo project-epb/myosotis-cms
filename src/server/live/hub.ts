@@ -1,8 +1,9 @@
 import { DurableObject } from 'cloudflare:workers'
 
-// One hub per instance (single owner): every open admin tab holds a WebSocket here and gets a short
-// message whenever any page changes, whoever changed it (editor, MCP, /api/v1). Hibernating sockets cost
-// nothing while idle. Messages are hints to refetch, never the content itself.
+// One hub per instance: every open admin tab holds a WebSocket here and gets a short message whenever any
+// page changes, whoever changed it (editor, MCP, /api/v1). Hibernating sockets cost nothing while idle.
+// Messages are hints to refetch, never the content itself. They are not filtered by access: tree entries
+// carry titles, so this must change before a second person can sign in (spec: 2026-12-01-workspaces, Out).
 
 export interface ChangeMessage {
   type: 'page' | 'tree'
@@ -14,16 +15,16 @@ export interface ChangeMessage {
   source?: string
   /**
    * `page` messages: the page's sidebar tree entry after the save, so clients patch their tree instead of
-   * refetching all of it (a full read of the page table). Absent when other entries changed too (a visibility
-   * change reaches inheriting descendants); clients then refetch.
+   * refetching all of it (a full read of the page table). Absent when other entries changed too (an access
+   * change reaches inheriting descendants); clients then refetch. It has no `access`: that depends on the viewer.
    */
   node?: TreeNode
 }
 
-/** One entry of /api/tree. */
+/** One entry of the workspace tree, without the viewer's own level. */
 export interface TreeNode {
-  id: string, parentId: string | null, kind: 'page' | 'collection', title: string, sortKey: string,
-  visibility: string, icon: string | null, bodyLen: number, updatedAt: number
+  id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
+  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, updatedAt: number
 }
 
 export class LiveHub extends DurableObject {

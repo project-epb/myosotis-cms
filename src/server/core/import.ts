@@ -31,15 +31,15 @@ export interface ImportBundle {
  * pages must arrive parent-first; `reset` only on the first batch. Files are uploaded separately through
  * /api/files and their ids passed in `fileIds` (placeholder key → file id).
  */
-export async function importBundle(db: DB, bucket: R2Bucket, userId: string, bundle: ImportBundle & { fileIds?: Record<string, string> }) {
+export async function importBundle(db: DB, bucket: R2Bucket, userId: string, workspaceId: string, bundle: ImportBundle & { fileIds?: Record<string, string> }) {
   if (bundle.reset) {
-    for (const table of [t.page, t.revision, t.slot, t.content, t.propValue, t.relation, t.pageLink, t.fileRef, t.viewOwner]) await db.delete(table)
+    for (const table of [t.page, t.revision, t.slot, t.content, t.propValue, t.relation, t.pageLink, t.pageSlug, t.pageAccess, t.pageGrant, t.fileRef, t.viewOwner]) await db.delete(table)
     await db.run(sql`delete from page_fts`)
   }
   const keyToId = new Map<string, string>(Object.entries(bundle.fileIds ?? {}))
   for (const f of bundle.files ?? []) {
     const bin = Uint8Array.from(atob(f.base64), ch => ch.charCodeAt(0))
-    const row = await uploadFile(db, bucket, bin.buffer, f.name, f.mime)
+    const row = await uploadFile(db, bucket, workspaceId, bin.buffer, f.name, f.mime)
     keyToId.set(f.key, row.id)
   }
   const swapBody = (md: string) => md.replace(/file:(fk_[A-Za-z0-9]+)/g, (m, key) => keyToId.has(key) ? `file:${keyToId.get(key)}` : m)
@@ -48,7 +48,7 @@ export async function importBundle(db: DB, bucket: R2Bucket, userId: string, bun
 
   for (const p of bundle.pages) {
     await createPage(db, {
-      id: p.id, userId, parentId: p.parentId, kind: p.kind, title: p.title, createdAt: p.createdAt, sortKey: p.sortKey,
+      id: p.id, userId, parentId: p.parentId, workspaceId, kind: p.kind, title: p.title, createdAt: p.createdAt, sortKey: p.sortKey,
       main: swapBody(p.main), props: swapProps(p.props), schema: p.schema, views: p.views,
     })
   }

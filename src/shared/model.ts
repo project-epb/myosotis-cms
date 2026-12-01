@@ -55,8 +55,10 @@ export const SYS = {
   title: 'sys.title',
   /** Addresses: the first is canonical, the rest are aliases that redirect to it. */
   slugs: 'sys.slugs',
-  /** Own visibility setting; absent means inherit from the parent. */
-  visibility: 'sys.visibility',
+  /** Own member default access (an Access name); absent means inherit from the parent. */
+  access: 'sys.access',
+  /** Own "published to the web" setting (boolean); absent means inherit from the parent. */
+  public: 'sys.public',
   /** An emoji, an image URL, or `file:<id>`. */
   icon: 'sys.icon',
   /** An image URL or `file:<id>`. */
@@ -71,28 +73,72 @@ export const COVER_FROM_PAGE = 'sys.cover'
 /** Page mentions inside plain-text property values use the body's token, `:page{#<id>}`. */
 export const TEXT_MENTION = /:page\{#([^}\s]+)\}/g
 
-/** API token roles, least privileged first. */
-export const ROLES = ['public_reader', 'reader', 'editor', 'admin'] as const
-export type Role = typeof ROLES[number]
-export const ROLE_LABEL: Record<Role, string> = { public_reader: '公开读者', reader: '读者', editor: '编辑', admin: '管理员' }
-export const ROLE_HINT: Record<Role, string> = {
-  public_reader: '只读公开页面，给网站用',
-  reader: '读公开与工作区可见的页面',
-  editor: '另可修改「工作区可编辑」的页面',
-  admin: '读写全部页面，包括私人页面和结构操作',
+// ---- access (modelled on Notion) ----
+
+/** Page access levels, lowest first. Stored as their index (0–3) so SQL can compare them. */
+export const ACCESS = ['none', 'view', 'edit', 'full'] as const
+export type Access = typeof ACCESS[number]
+export const ACCESS_LABEL: Record<Access, string> = { none: '无权限', view: '可查看', edit: '可编辑', full: '完全访问' }
+export const ACCESS_HINT: Record<Access, string> = {
+  none: '看不到这个页面',
+  view: '只能阅读',
+  edit: '可以修改正文和属性、新建子页面',
+  full: '另可修改权限与公开、移动、删除、修改集合结构',
+}
+export const level = (a: Access) => ACCESS.indexOf(a)
+export const accessAt = (n: number): Access => ACCESS[Math.max(0, Math.min(3, n))]
+
+export const MEMBER_ROLES = ['owner', 'member', 'guest'] as const
+export type MemberRole = typeof MEMBER_ROLES[number]
+export const MEMBER_ROLE_LABEL: Record<MemberRole, string> = { owner: '所有者', member: '成员', guest: '访客' }
+
+/** What an API token may do at most, least first. `public` reads published pages only. */
+export const TOKEN_CAPS = ['public', 'view', 'edit', 'full'] as const
+export type TokenCap = typeof TOKEN_CAPS[number]
+export const TOKEN_CAP_LABEL: Record<TokenCap, string> = { public: '公开读者', view: '读者', edit: '编辑', full: '完全访问' }
+export const TOKEN_CAP_HINT: Record<TokenCap, string> = {
+  public: '只读公开页面，给网站用',
+  view: '读成员可见与公开的页面',
+  edit: '另可修改成员可编辑的页面',
+  full: '等同你本人：读写你能访问的全部页面，包括私人页面和结构操作',
 }
 
-/** Visibility levels, lowest first. */
-export const VISIBILITY = ['private', 'workspace', 'workspace_edit', 'public'] as const
-export type Visibility = typeof VISIBILITY[number]
-export const VISIBILITY_LABEL: Record<Visibility, string> = { private: '私人', workspace: '工作区可读', workspace_edit: '工作区可编辑', public: '公开' }
-export const atLeast = (v: Visibility, min: Visibility) => VISIBILITY.indexOf(v) >= VISIBILITY.indexOf(min)
-/** Lowest visibility a role may read. Anonymous readers count as public_reader. */
-export const readFloor = (role: Role): Visibility => role === 'admin' ? 'private' : role === 'public_reader' ? 'public' : 'workspace'
-/** The page's own setting, or undefined to inherit. */
-export function ownVisibility(props: Props): Visibility | undefined {
-  const v = props['sys.visibility']
-  return typeof v === 'string' && (VISIBILITY as readonly string[]).includes(v) ? v as Visibility : undefined
+// Before access levels a page had one visibility; pages whose own setting predates them keep it in props.
+// It is read through this table and replaced by sys.access / sys.public the next time access is changed.
+const LEGACY_VISIBILITY: Record<string, { access: Access, public: boolean }> = {
+  private: { access: 'none', public: false },
+  workspace: { access: 'view', public: false },
+  workspace_edit: { access: 'edit', public: false },
+  public: { access: 'edit', public: true },
+}
+export const LEGACY_VISIBILITY_KEY = 'sys.visibility'
+
+/** The page's own member default access, or undefined to inherit. */
+export function ownAccess(props: Props): Access | undefined {
+  const v = props[SYS.access]
+  if (typeof v === 'string' && (ACCESS as readonly string[]).includes(v)) return v as Access
+  const legacy = props[LEGACY_VISIBILITY_KEY]
+  return typeof legacy === 'string' ? LEGACY_VISIBILITY[legacy]?.access : undefined
+}
+/** The page's own public setting, or undefined to inherit. */
+export function ownPublic(props: Props): boolean | undefined {
+  const v = props[SYS.public]
+  if (typeof v === 'boolean') return v
+  const legacy = props[LEGACY_VISIBILITY_KEY]
+  return typeof legacy === 'string' ? LEGACY_VISIBILITY[legacy]?.public : undefined
+}
+/**
+ * Change the page's own access settings: undefined keeps a setting, null makes it inherit. The legacy key is
+ * converted on the way, so a page never holds both.
+ */
+export function setOwnAccess(props: Props, patch: { access?: Access | null, public?: boolean | null }): Props {
+  const access = patch.access === undefined ? ownAccess(props) : patch.access ?? undefined
+  const pub = patch.public === undefined ? ownPublic(props) : patch.public ?? undefined
+  const next = { ...props }
+  delete next[LEGACY_VISIBILITY_KEY]; delete next[SYS.access]; delete next[SYS.public]
+  if (access !== undefined) next[SYS.access] = access
+  if (pub !== undefined) next[SYS.public] = pub
+  return next
 }
 
 // Reserved so an alias never shadows a system path or impersonates the service.

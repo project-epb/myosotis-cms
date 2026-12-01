@@ -12,7 +12,7 @@ import { PageIcon } from './doc/PageMedia'
 import { ulid } from 'ulid'
 import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
-import { iconUrl, useInstance } from '../instance'
+import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { TreeSkeleton, useLoading } from './skeletons'
 
 // Docked sidebar width in px. It depends on the screen, so it lives in this browser only.
@@ -24,7 +24,6 @@ const COLLAPSE_SLACK = 40
 const clampWidth = (w: number) => Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w))
 
 export function Layout() {
-  const instance = useInstance()
   const loaded = useTreeLoaded()
   const treeLoad = useLoading(!loaded)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar') === 'closed')
@@ -48,13 +47,13 @@ export function Layout() {
   useEffect(() => { localStorage.setItem('sidebar-width', String(width)) }, [width])
   useEffect(() => { if (!collapsed || mobile) setPeek(false) }, [collapsed, mobile])
   // Live updates (another tab, an agent, our own saves). A save carries its tree entry and is patched in place;
-  // anything else (create, move, delete, a visibility cascade, a reconnect) refetches the tree, debounced.
-  // /api/tree reads the whole page table, and D1 bills by rows read, so saves must not trigger it.
+  // anything else (create, move, delete, an access cascade, a reconnect) refetches the tree, debounced.
+  // The tree request reads the whole workspace's pages, and D1 bills by rows read, so saves must not trigger it.
   useEffect(() => {
     startLive()
     let timer: ReturnType<typeof setTimeout> | null = null
     return onLive(m => {
-      if (m.type === 'page' && m.node) { patchTreeNode(m.node); return }
+      if (m.type === 'page' && m.node && patchTreeNode(m.node)) return
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => void refreshTree().catch(() => {}), 300)
     })
@@ -120,10 +119,7 @@ export function Layout() {
                 ? cx('top-2 bottom-2 z-50 rounded-r-lg border-y bg-paper', peek ? 'shadow-2xl' : '-translate-x-[calc(100%+1px)]')
                 : 'top-0 bottom-0 z-40 bg-sunken/60'))}>
         <div className="h-12 flex items-center gap-1 px-3 shrink-0">
-          <NavLink to="/" className="inline-flex items-center gap-1.5 min-w-0 font-serif text-[15px] font-semibold tracking-wide text-ink mr-auto pl-1">
-            <img src={iconUrl(instance.icon)} alt="" className="size-5 rounded object-contain shrink-0" />
-            <span className="truncate">{instance.name}</span>
-          </NavLink>
+          <WorkspaceSwitcher />
           <IconButton title="搜索 (⌘K)" onClick={() => setSearch(true)}><Search size={15} /></IconButton>
           {peeking
             ? <IconButton title="固定侧边栏 (⌘\)" onClick={() => setCollapsed(false)}><PanelLeftOpen size={15} /></IconButton>
@@ -193,13 +189,16 @@ const DRAG_KIND = 'tree'
 function Tree() {
   const tree = useTree()
   const { childMap, byId } = useMemo(() => {
+    const byId = new Map(tree.map(n => [n.id, n]))
     const childMap = new Map<string | null, TreeNode[]>()
     for (const n of tree) {
-      const list = childMap.get(n.parentId) ?? []
+      // A page shared with the reader under a parent they cannot see shows at the top.
+      const key = n.parentId && byId.has(n.parentId) ? n.parentId : null
+      const list = childMap.get(key) ?? []
       list.push(n)
-      childMap.set(n.parentId, list)
+      childMap.set(key, list)
     }
-    return { childMap, byId: new Map(tree.map(n => [n.id, n])) }
+    return { childMap, byId }
   }, [tree])
   const [open, setOpen] = useState(() => new Set<string>(JSON.parse(localStorage.getItem('tree-open') ?? '[]')))
   const [over, setOver] = useState<TreeCtx['over']>(null)

@@ -5,13 +5,14 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { DB } from './db'
 import * as t from './db/schema'
-import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, rootOf, savePage } from './core/pages'
+import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
+import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, type Reader } from './core/access'
 import { ulid } from 'ulid'
 import { collectionRows, countMembers } from './core/collections'
 import { search } from './core/search'
-import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, VISIBILITY, atLeast, readFloor, ownVisibility, slugsOf, type Role, type Visibility, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { ACCESS, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
-import { listFiles } from './core/files'
+import { listFiles, shareFile } from './core/files'
 import { extractRefs } from '@/shared/markdown'
 import { fileBySha, importUrl, signUpload } from './core/ingest'
 
@@ -22,13 +23,13 @@ import { fileBySha, importUrl, signUpload } from './core/ingest'
 const INSTRUCTIONS = `SILI cms is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
 
 Concepts
-- Workspace: a top-level page and everything under it. Slugs are unique within a workspace; your token may be limited to one.
+- Workspace: a set of top-level pages and everything under them, with its own files and settings. Your token belongs to one workspace and may be connected to one page (then it sees only that page's subtree). Slugs are unique within a workspace.
 - Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is a revision; nothing is lost and the owner can roll back.
 - Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
-- Visibility: private < workspace < workspace_edit < public, inherited from the parent unless set. public pages are what websites read through the CMS API and the public site.
+- Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and properties, full also changes access, moves, trashes and edits collection structure.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
-- Files: uploaded images and attachments, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_upload, then write the returned ref into a page. Files are shared by all workspaces, so these tools need a token that is not bound to one. Keep existing references intact.
+- Files: uploaded images and attachments of this workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_upload, then write the returned ref into a page. Keep existing references intact.
 
 Body syntax: call read_syntax (or read the resource sili://docs/syntax) before writing. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
@@ -39,10 +40,10 @@ Working rules
 - read_page before update_page and pass its "base" unchanged. A conflict means someone edited meanwhile: re-read, merge, retry.
 - Prefer "edits" (exact find-and-replace) over rewriting the whole markdown; keep the author's wording unless asked to rewrite.
 - Use existing select options; create new ones only when asked to (create_missing_options).
-- Your permissions follow your token's role; a "not found" may mean the page is not visible to you.`
+- Your permissions follow your token's level and your own access; a "not found" may mean the page is not visible to you.`
 
-export interface Principal { role: Role, rootId: string | null }
-export type Ctx = { db: DB, userId: string, source: string, origin: string, principal: Principal, files: { bucket: R2Bucket, secret: string } }
+/** `reader` is the token resolved in its own workspace. */
+export type Ctx = { db: DB, userId: string, source: string, origin: string, reader: Reader, files: { bucket: R2Bucket, secret: string } }
 
 class ToolError extends Error { status = 400 }
 class Forbidden extends ToolError { status = 403 }
@@ -66,42 +67,39 @@ async function run(fn: () => Promise<unknown>) {
 }
 
 // ---- access ----
-// Readers see workspace-visible and public pages, public readers only public ones, admins everything.
-// Editors may change workspace_edit pages; structure (properties, moves, trash, visibility, new
-// workspaces) is admin-only. A token bound to a workspace sees nothing outside it.
+// Levels come from core/access: a capped token acts as a plain member of its workspace, a full one as its
+// creator. Unreadable and missing look the same, so a token cannot probe for private pages.
 
-const minRead = readFloor
+const NOT_FOUND = 'Page not found (or in the trash).'
 
-async function pageMeta(ctx: Ctx, pageId: string) {
-  const [p] = await ctx.db.select({ visibility: t.page.visibility, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))
-  if (!p || p.deletedAt) throw new NotFound('Page not found (or in the trash).')
-  return p
-}
-async function inScope(ctx: Ctx, pageId: string) {
-  return !ctx.principal.rootId || await rootOf(ctx.db, pageId) === ctx.principal.rootId
+async function levelOn(ctx: Ctx, pageId: string) {
+  const [p] = await ctx.db.select({ deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))
+  if (!p || p.deletedAt) return 0
+  return pageLevel(ctx.db, ctx.reader, pageId)
 }
 async function canRead(ctx: Ctx, pageId: string) {
-  const p = await pageMeta(ctx, pageId).catch(() => null)
-  return !!p && atLeast(p.visibility, minRead(ctx.principal.role)) && await inScope(ctx, pageId)
+  return await levelOn(ctx, pageId) >= VIEW
 }
 async function assertRead(ctx: Ctx, pageId: string) {
-  // Unreadable and missing look the same, so a token cannot probe for private pages.
-  if (!await canRead(ctx, pageId)) throw new NotFound('Page not found (or in the trash).')
+  if (!await canRead(ctx, pageId)) throw new NotFound(NOT_FOUND)
 }
-async function assertWrite(ctx: Ctx, pageId: string) {
-  await assertRead(ctx, pageId)
-  const { role } = ctx.principal
-  if (role === 'admin') return
-  if (role === 'editor' && (await pageMeta(ctx, pageId)).visibility === 'workspace_edit') return
-  throw new Forbidden(role === 'editor' ? 'Editors can only change pages whose visibility is workspace_edit.' : 'This token is read-only.')
+async function assertLevel(ctx: Ctx, pageId: string, need: number, what: string) {
+  const level = await levelOn(ctx, pageId)
+  if (level < VIEW) throw new NotFound(NOT_FOUND)
+  if (level < need) throw new Forbidden(`${what} needs ${ACCESS[need]} access to the page; you have ${ACCESS[level]}.`)
 }
-// Files belong to no workspace: a token limited to one must not list or add them.
+const assertWrite = (ctx: Ctx, pageId: string) => assertLevel(ctx, pageId, EDIT, 'Changing this page')
+/** New top-level pages: owners and members of the workspace, through a token that is not tied to one page. */
+function assertTopLevel(ctx: Ctx) {
+  const r = ctx.reader
+  if (r.scopePageId) throw new Forbidden('This token is connected to one page and cannot reach the top level.')
+  if (r.publicOnly || r.cap < EDIT || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Creating top-level pages needs an edit token of a workspace owner or member.')
+}
+// Files belong to the workspace; reading them is for its owners and members, adding them needs edit.
 function assertFiles(ctx: Ctx, write: boolean) {
-  if (ctx.principal.rootId) throw new Forbidden('Files are shared by all workspaces; this token is limited to one.')
-  if (write && ctx.principal.role !== 'admin' && ctx.principal.role !== 'editor') throw new Forbidden('Adding files needs an editor or admin token.')
-}
-function assertAdmin(ctx: Ctx, what: string) {
-  if (ctx.principal.role !== 'admin') throw new Forbidden(`${what} needs an admin token.`)
+  const r = ctx.reader
+  if (r.publicOnly || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Files are for owners and members of the workspace.')
+  if (write && r.cap < EDIT) throw new Forbidden('Adding files needs an edit or full token.')
 }
 
 // ---- references: what :page{#id} tokens point at, and what points here ----
@@ -114,21 +112,14 @@ const textMentions = (schema: CollectionSchema | null, props: Props) =>
 async function mentionTitles(ctx: Ctx, ids: string[]): Promise<Record<string, string | null>> {
   const uniq = [...new Set(ids)]
   const titles = await pageTitles(ctx.db, uniq)
-  const out: Record<string, string | null> = {}
-  for (const id of uniq) {
-    const p = titles[id]
-    out[id] = p && atLeast(p.visibility, minRead(ctx.principal.role)) && await inScope(ctx, id) ? p.title : null
-  }
-  return out
+  const seen = await permitted(ctx.db, ctx.reader, uniq)
+  return Object.fromEntries(uniq.map(id => [id, seen.has(id) ? titles[id]?.title ?? null : null]))
 }
 
 async function inbound(ctx: Ctx, pageId: string) {
   const back = await backlinks(ctx.db, pageId)
-  const readable = async (list: { id: string, title: string }[]) => {
-    const out = []
-    for (const p of list) if (await canRead(ctx, p.id)) out.push({ id: p.id, title: p.title })
-    return out
-  }
+  const seen = await permitted(ctx.db, ctx.reader, [...back.links.map(p => p.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
+  const readable = async (list: { id: string, title: string }[]) => list.filter(p => seen.has(p.id)).map(p => ({ id: p.id, title: p.title }))
   const referenced_by = []
   for (const r of back.relations) {
     const pages = await readable(r.pages)
@@ -272,8 +263,7 @@ function buildOps(ctx: Ctx): Op[] {
     inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional() },
     annotations: { readOnlyHint: true },
   }, ({ query, limit, offset }) => run(async () => {
-    const floor = minRead(ctx.principal.role)
-    const r = await search(db, query, { visibilities: VISIBILITY.filter(v => atLeast(v, floor)), rootId: ctx.principal.rootId, limit: limit ?? 20, offset: offset ?? 0 })
+    const r = await search(db, ctx.reader, query, { limit: limit ?? 20, offset: offset ?? 0 })
     return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, h.id), snippet: h.snippet }))) }
   }))
 
@@ -292,7 +282,7 @@ function buildOps(ctx: Ctx): Op[] {
     annotations: { readOnlyHint: true },
   }, ({ query, kind, limit }) => run(async () => {
     assertFiles(ctx, false)
-    const r = await listFiles(db, { q: query, kind, limit: limit ?? 20 })
+    const r = await listFiles(db, ctx.reader.workspaceId, { q: query, kind, limit: limit ?? 20 })
     return { matched: r.matched, files: r.files.map(fileOut) }
   }))
 
@@ -310,26 +300,27 @@ function buildOps(ctx: Ctx): Op[] {
     },
   }, ({ url, name, mime, size, sha256 }) => run(async () => {
     assertFiles(ctx, true)
-    if (url) return { file: fileOut(await importUrl(db, ctx.files.bucket, url)) }
+    const ws = ctx.reader.workspaceId
+    if (url) return { file: fileOut(await importUrl(db, ctx.files.bucket, ws, url)) }
     if (!name || !size || !sha256) throw new ToolError('Give either url, or name, mime, size and sha256.')
     const existing = await fileBySha(db, sha256)
-    if (existing) return { existing: true, file: fileOut(existing) }
-    const { ticket, exp } = await signUpload(ctx.files.secret, { name: name.replace(/[\\/]/g, '_'), mime: mime || 'application/octet-stream', size, sha256 })
+    if (existing) { await shareFile(db, existing.id, ws); return { existing: true, file: fileOut(existing) } }
+    const { ticket, exp } = await signUpload(ctx.files.secret, { name: name.replace(/[\\/]/g, '_'), mime: mime || 'application/octet-stream', size, sha256, workspaceId: ws })
     const upload_url = `${ctx.origin}/api/uploads/${ticket}`
     return { upload_url, method: 'PUT', expires_at: new Date(exp).toISOString(), curl: `curl -T <path> "${upload_url}"` }
   }))
 
   server.registerTool('list_children', {
-    description: 'List the child pages of a page (omit page_id for the top level). Collections list their member pages. Returns "total"; page through with limit and offset.',
+    description: 'List the child pages of a page (omit page_id for the top level of your workspace, or your connected page). Collections list their member pages. Returns "total"; page through with limit and offset.',
     inputSchema: { page_id: z.string().optional(), limit: z.number().int().positive().max(500).optional().describe('Default 100'), offset: z.number().int().min(0).optional() },
     annotations: { readOnlyHint: true },
   }, ({ page_id, limit, offset }) => run(async () => {
     if (page_id) await assertRead(ctx, page_id)
-    // Visibility and workspace filters run in SQL, so limit/offset page what the token may read.
+    // Access filters run in SQL, so limit/offset page what the token may read.
+    const scope = ctx.reader.scopePageId
     const where = and(
-      page_id ? eq(t.page.parentId, page_id) : isNull(t.page.parentId), isNull(t.page.deletedAt),
-      inArray(t.page.visibility, VISIBILITY.filter(v => atLeast(v, minRead(ctx.principal.role)))),
-      ...(!page_id && ctx.principal.rootId ? [eq(t.page.id, ctx.principal.rootId)] : []),
+      page_id ? eq(t.page.parentId, page_id) : scope ? eq(t.page.id, scope) : isNull(t.page.parentId), isNull(t.page.deletedAt),
+      accessWhere(ctx.reader, VIEW),
     )
     const [{ total }] = await db.select({ total: sql<number>`count(*)` }).from(t.page).where(where)
     const kids = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind }).from(t.page)
@@ -351,7 +342,7 @@ function buildOps(ctx: Ctx): Op[] {
     const schema = col ? await getCollectionSchema(db, col.id) : null
     return {
       id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, page_id),
-      visibility: p.page.visibility, visibility_setting: ownVisibility(p.slots.props ?? {}) ?? 'inherit',
+      access: { members: ACCESS[p.page.memberAccess], members_setting: ownAccess(p.slots.props ?? {}) ?? 'inherit', public: p.page.isPublic, public_setting: ownPublic(p.slots.props ?? {}) ?? 'inherit', yours: ACCESS[await levelOn(ctx, page_id)] },
       slugs: slugsOf(p.slots.props ?? {}), collection: col?.id ?? null,
       icon: (p.slots.props ?? {})[SYS.icon] ?? null, cover: (p.slots.props ?? {})[SYS.cover] ?? null,
       description: (p.slots.props ?? {})[SYS.description] ?? null,
@@ -365,15 +356,15 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('create_page', {
-    description: 'Create a page under parent_id (null for top level). Under a collection, the page becomes a member and may take properties by name.',
+    description: 'Create a page under parent_id (null for the top level of your workspace). Under a collection, the page becomes a member and may take properties by name.',
     inputSchema: {
       parent_id: z.string().nullable(), title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional(),
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
     },
   }, ({ parent_id, title, markdown, properties, create_missing_options }) => run(async () => {
     if (parent_id) await assertWrite(ctx, parent_id)
-    else assertAdmin(ctx, 'Creating a top-level page (a new workspace)')
-    if (create_missing_options) assertAdmin(ctx, 'Creating select options')
+    else assertTopLevel(ctx)
+    if (create_missing_options && parent_id) await assertLevel(ctx, parent_id, FULL, 'Creating select options')
     let edit: SchemaEdit | null = null
     if (parent_id) {
       const parent = await loadPage(db, parent_id)
@@ -381,7 +372,7 @@ function buildOps(ctx: Ctx): Op[] {
     }
     const props = applyProps(edit, {}, properties)
     if (edit?.changed) await saveSchema(ctx, parent_id!, edit.schema, '新增选项')
-    const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
+    const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: ctx.reader.workspaceId, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
     return { id, title }
   }))
 
@@ -399,19 +390,21 @@ function buildOps(ctx: Ctx): Op[] {
       markdown: z.string().optional(),
       properties: z.record(z.string(), z.any()).optional(),
       slugs: z.array(z.string()).optional().describe('Replaces all addresses: first is canonical, the rest are aliases that redirect to it'),
-      visibility: z.enum(['inherit', ...VISIBILITY]).optional().describe('Who can see the page; "inherit" follows the parent. public = readable by the website (CMS) and the public site'),
+      access: z.enum(['inherit', ...ACCESS]).optional().describe('Member default access; "inherit" follows the parent. Needs full access'),
+      public: z.union([z.boolean(), z.literal('inherit')]).optional().describe('Published to the web: readable by websites (CMS) and the public site; "inherit" follows the parent. Needs full access'),
       icon: z.string().nullable().optional().describe('An emoji, an image URL, or file:<id>; null removes it'),
       cover: z.string().nullable().optional().describe('An image URL or file:<id>; null removes it'),
       description: z.string().nullable().optional().describe('One-line plain-text summary sites use as the meta description; null removes it'),
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
     },
-  }, ({ page_id, base, title, edits, markdown, properties, slugs, visibility, icon, cover, description, create_missing_options }) => run(async () => {
+  }, ({ page_id, base, title, edits, markdown, properties, slugs, access, public: pub, icon, cover, description, create_missing_options }) => run(async () => {
     if (edits && markdown !== undefined) throw new ToolError('Give either "edits" or "markdown", not both.')
     await assertWrite(ctx, page_id)
-    if (visibility !== undefined) assertAdmin(ctx, 'Changing visibility')
-    if (create_missing_options) assertAdmin(ctx, 'Creating select options')
+    const changesAccess = access !== undefined || pub !== undefined
+    if (changesAccess) await assertLevel(ctx, page_id, FULL, 'Changing access')
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
+    if (create_missing_options && col) await assertLevel(ctx, col.id, FULL, 'Creating select options')
     const edit = await schemaEdit(db, col?.id, !!create_missing_options)
     const slots: Record<string, unknown> = {}
     if (markdown !== undefined) slots.main = markdown
@@ -420,14 +413,12 @@ function buildOps(ctx: Ctx): Op[] {
       ...(title !== undefined ? { [SYS.title]: title } : {}),
       ...(slugs !== undefined ? { [SYS.slugs]: slugs } : {}),
     }
-    if (Object.keys(sys).length || icon !== undefined || cover !== undefined || description !== undefined || visibility !== undefined || (properties && Object.keys(properties).length)) {
-      const props: Props = { ...applyProps(edit, p.slots.props ?? {}, properties), ...sys }
+    if (Object.keys(sys).length || icon !== undefined || cover !== undefined || description !== undefined || changesAccess || (properties && Object.keys(properties).length)) {
+      let props: Props = { ...applyProps(edit, p.slots.props ?? {}, properties), ...sys }
       if (icon === null) delete props[SYS.icon]; else if (icon !== undefined) props[SYS.icon] = icon
       if (cover === null) delete props[SYS.cover]; else if (cover !== undefined) props[SYS.cover] = cover
       if (description === null || description === '') delete props[SYS.description]; else if (description !== undefined) props[SYS.description] = description
-      if (visibility !== undefined) {
-        if (visibility === 'inherit') delete props[SYS.visibility]; else props[SYS.visibility] = visibility
-      }
+      if (changesAccess) props = setOwnAccess(props, { access: access === undefined ? undefined : access === 'inherit' ? null : access, public: pub === undefined ? undefined : pub === 'inherit' ? null : pub })
       slots.props = props
     }
     if (edit?.changed) await saveSchema(ctx, col!.id, edit.schema, '新增选项')
@@ -444,16 +435,15 @@ function buildOps(ctx: Ctx): Op[] {
     await assertRead(ctx, collection_id)
     const schema = await getCollectionSchema(db, collection_id)
     if (!schema) throw new ToolError('Not a collection.')
-    const floor = minRead(ctx.principal.role)
     const slice = { limit: limit ?? 100, offset: offset ?? 0 }
     const filtering = Object.keys(where ?? {}).length > 0
     // Without "where", read only the requested slice; a filter has to see every row's readable values.
-    const rows = await collectionRows(db, collection_id, { floor, ...(filtering ? {} : { page: slice }) })
+    const rows = await collectionRows(db, collection_id, { reader: ctx.reader, ...(filtering ? {} : { page: slice }) })
     const titles = await relationTitles(db, schema, rows.map(r => r.props))
     const out = rows.map(r => ({ id: r.id, title: r.title, properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown> }))
     const matches = (v: unknown, want: unknown): boolean => Array.isArray(v) ? v.some(x => matches(x, want)) : (v && typeof v === 'object' && 'title' in v) ? (v as { title: unknown }).title === want : v === want
     const filtered = filtering ? out.filter(r => Object.entries(where!).every(([k, want]) => k === 'title' ? r.title === want : matches(r.properties[k], want))) : out
-    const total = filtering ? filtered.length : await countMembers(db, collection_id, floor)
+    const total = filtering ? filtered.length : await countMembers(db, collection_id, ctx.reader)
     const page = filtering ? filtered.slice(slice.offset, slice.offset + slice.limit) : filtered
     const byId = new Map(rows.map(r => [r.id, r]))
     return {
@@ -473,8 +463,7 @@ function buildOps(ctx: Ctx): Op[] {
       multiple: z.boolean().optional().describe('relation: allow several targets (default true)'),
     },
   }, ({ collection_id, name, type, options, target_collection_id, multiple }) => run(async () => {
-    assertAdmin(ctx, 'Adding properties')
-    await assertRead(ctx, collection_id)
+    await assertLevel(ctx, collection_id, FULL, 'Adding properties')
     const col = await loadPage(db, collection_id)
     if (col.page.kind !== 'collection') throw new ToolError('Not a collection.')
     const schema = structuredClone(col.slots.schema ?? { properties: [] })
@@ -496,24 +485,23 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('move_page', {
-    description: 'Move a page under another parent (null for top level), optionally right after a sibling. Moving into another workspace drops slugs that are taken there.',
+    description: 'Move a page under another parent (null for the top level of your workspace), optionally right after a sibling. Needs full access to the page and edit access to the new parent.',
     inputSchema: { page_id: z.string(), parent_id: z.string().nullable(), after_id: z.string().optional().describe('Place right after this sibling; default is the end') },
   }, ({ page_id, parent_id, after_id }) => run(async () => {
-    assertAdmin(ctx, 'Moving pages')
-    await assertRead(ctx, page_id)
-    if (parent_id) await assertRead(ctx, parent_id)
-    else if (ctx.principal.rootId) throw new Forbidden('A workspace-bound token cannot create top-level pages.')
+    await assertLevel(ctx, page_id, FULL, 'Moving pages')
+    if (parent_id) await assertLevel(ctx, parent_id, EDIT, 'Moving pages under this parent')
+    else assertTopLevel(ctx)
     let prevId: string | null = null, nextId: string | null = null
     if (after_id) {
       const sibs = await db.select({ id: t.page.id }).from(t.page)
-        .where(and(parent_id ? eq(t.page.parentId, parent_id) : isNull(t.page.parentId), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
+        .where(and(parent_id ? eq(t.page.parentId, parent_id) : and(isNull(t.page.parentId), eq(t.page.workspaceId, ctx.reader.workspaceId)), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
       const list = sibs.map(s => s.id).filter(id => id !== page_id)
       const at = list.indexOf(after_id)
       if (at < 0) throw new ToolError('after_id is not a child of parent_id.')
       prevId = after_id
       nextId = list[at + 1] ?? null
     }
-    await movePage(db, page_id, { parentId: parent_id, prevId, nextId }, ctx.userId)
+    await movePage(db, page_id, { parentId: parent_id, workspaceId: ctx.reader.workspaceId, prevId, nextId }, ctx.userId)
     return { moved: page_id, parent_id, path: await path(db, page_id) }
   }))
 
@@ -522,8 +510,7 @@ function buildOps(ctx: Ctx): Op[] {
     inputSchema: { page_id: z.string() },
     annotations: { destructiveHint: true },
   }, ({ page_id }) => run(async () => {
-    assertAdmin(ctx, 'Moving pages to the trash')
-    await assertRead(ctx, page_id)
+    await assertLevel(ctx, page_id, FULL, 'Moving pages to the trash')
     return { trashed: await deletePage(db, page_id) }
   }))
 
@@ -541,7 +528,7 @@ function buildServer(ctx: Ctx) {
 // ---- /api/v1: the same operations as plain JSON over HTTP ----
 
 export function v1Catalog(origin: string) {
-  const ops = buildOps({ principal: { role: 'admin', rootId: null } } as Ctx)
+  const ops = buildOps({} as Ctx)
   return {
     description: 'sili-cms operations. POST /api/v1/<name> with a JSON body of the parameters; Authorization: Bearer <token>. The same operations are available over MCP at /mcp.',
     instructions: INSTRUCTIONS,

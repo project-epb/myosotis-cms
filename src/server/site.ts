@@ -1,27 +1,19 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import type { DB } from './db'
 import * as t from './db/schema'
-import { HttpError, loadPage, rootOf } from './core/pages'
-import { bumpEpoch } from './cache'
+import { HttpError, loadPage } from './core/pages'
 import { readPrefs } from './core/instance'
+import { permitted, readerFor, type Reader } from './core/access'
+import { resolveWorkspace, siteOf, getWorkspace, type SiteSettings } from './core/workspaces'
 import { cmsCollection, cmsPage } from './core/cms'
 import { collectionRows, findViewCollection } from './core/collections'
 import { applyView } from '@/shared/view'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, aliasProblem, isImageRef, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type Props, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
-// Read-only public site, like Notion's "publish to web": every `public` page is readable under
-// /s/<workspace>/<page>. Workspace settings (sys.site on the root page) only pick the home page, search
-// indexing and canonical URLs. Data comes from the CMS read model, so the site and the CMS API always
+// Read-only public site, like Notion's "publish to web": every public page is readable under
+// /s/<workspace>/<page>. Workspace site settings only pick the home page, search indexing and canonical
+// URLs. Data comes from the CMS read model with an anonymous reader, so the site and the CMS API always
 // agree about what is public.
-
-export interface SiteSettings {
-  /** Page shown at /s/<workspace>; defaults to the workspace root. Must be public to show. */
-  home?: string
-  index?: boolean
-  /** e.g. https://example.com/wiki/{slug} */
-  canonical?: string
-}
-export const siteSettings = (props: Props): SiteSettings => (props['sys.site'] && typeof props['sys.site'] === 'object' ? props['sys.site'] as SiteSettings : {})
 
 const CACHE_SECONDS = 60
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -36,23 +28,24 @@ async function stylesheetHref(assets: Fetcher, origin: string) {
   return href ?? '/src/client/styles.css?direct'
 }
 
-interface Space { rootId: string, homeId: string, seg: string, title: string, settings: SiteSettings }
+interface Space { workspaceId: string, homeId: string | null, seg: string, title: string, settings: SiteSettings, reader: Reader }
 
 async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
-  // The workspace segment is its alias, or the root page id for workspaces without one.
-  const [byAlias] = await db.select({ rootId: t.workspaceAlias.rootId }).from(t.workspaceAlias).where(eq(t.workspaceAlias.alias, seg.toLowerCase()))
-  const id = byAlias?.rootId ?? seg
-  const [root] = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, slug: t.page.slug, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, id))
-  if (!root || root.parentId || root.deletedAt) return null
-  const settings = siteSettings((await loadPage(db, root.id)).slots.props ?? {})
-  const homeId = settings.home ?? root.id
-  // A private root's title is not shown; the home page's title names the site instead.
-  const visible = async (id: string) => (await db.select({ v: t.page.visibility, title: t.page.title }).from(t.page).where(eq(t.page.id, id)))[0]
-  const rootRow = await visible(root.id)
-  const homeRow = homeId === root.id ? rootRow : await visible(homeId)
-  const title = rootRow?.v === 'public' ? root.title : homeRow?.v === 'public' ? homeRow.title : ''
-  const [alias] = await db.select({ alias: t.workspaceAlias.alias }).from(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, root.id))
-  return { rootId: root.id, homeId, seg: alias?.alias ?? root.id, title, settings }
+  // The workspace segment is its alias, or its id for workspaces without one.
+  const ws = await resolveWorkspace(db, seg)
+  if (!ws) return null
+  const settings = siteOf(ws)
+  const reader = await readerFor(db, { kind: 'anon' }, ws.id)
+  // Without a chosen home, the first public top-level page.
+  let homeId = settings.home ?? null
+  if (!homeId) {
+    const [first] = await db.select({ id: t.page.id }).from(t.page)
+      .where(and(eq(t.page.workspaceId, ws.id), isNull(t.page.parentId), isNull(t.page.deletedAt), eq(t.page.isPublic, true))).orderBy(t.page.sortKey).limit(1)
+    homeId = first?.id ?? null
+  }
+  // The site is named after its home page when that is public, else after the workspace.
+  const [home] = homeId ? await db.select({ title: t.page.title, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, homeId)) : []
+  return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader }
 }
 
 async function pageHref(db: DB, space: Space, pageId: string) {
@@ -89,12 +82,12 @@ function cell(v: unknown, links: Map<string, string>): string {
 }
 
 /** A collection view rendered as static HTML, public members only. */
-async function renderView(db: DB, hrefOf: HrefOf, collectionId: string, view: ViewDef | undefined) {
+async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: string, view: ViewDef | undefined) {
   const col = await loadPage(db, collectionId)
   const schema: CollectionSchema = col.slots.schema ?? { properties: [] }
   const v = view ?? col.slots.views?.[0]
-  const rows = applyView(await collectionRows(db, collectionId, { publicOnly: true }), schema, v)
-  const readable = new Map((await cmsCollection(db, collectionId, '').catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
+  const rows = applyView(await collectionRows(db, collectionId, { reader }), schema, v)
+  const readable = new Map((await cmsCollection(db, reader, collectionId, '').catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
   const links = new Map<string, string>()
   for (const r of rows) { const h = await hrefOf(r.id); if (h) links.set(r.id, h) }
   const defs = (v?.columns ?? []).map(id => schema.properties.find(p => p.id === id)).filter((d): d is NonNullable<typeof d> => !!d && !d.internal)
@@ -159,61 +152,57 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
   let pageId = space.homeId
   if (pageSeg) {
     const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
-      .where(and(eq(t.pageSlug.rootId, space.rootId), eq(t.pageSlug.slug, pageSeg)))
+      .where(and(eq(t.pageSlug.workspaceId, space.workspaceId), eq(t.pageSlug.slug, pageSeg)))
     if (hit && hit.position > 0) return Response.redirect(new URL(await pageHref(db, space, hit.pageId), url).toString(), 301)
     pageId = hit?.pageId ?? pageSeg
-    if (await rootOf(db, pageId) !== space.rootId) throw new HttpError(404, 'Not found')
   }
-  const [meta] = await db.select({ visibility: t.page.visibility, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))
-  if (!meta || meta.deletedAt || meta.visibility !== 'public') throw new HttpError(404, 'Not found')
+  if (!pageId || !(await permitted(db, space.reader, [pageId])).has(pageId)) throw new HttpError(404, 'Not found')
   const slug = slugsOf((await loadPage(db, pageId)).slots.props ?? {})[0]
-  return renderPage(db, assets, url, pageId, {
-    // The CMS already hides non-public targets; here only other workspaces are cut.
-    hrefOf: async id => await rootOf(db, id) === space.rootId ? pageHref(db, space, id) : null,
+  return renderPage(db, assets, url, pageId, space.reader, {
+    // Links reach public pages of this workspace only.
+    hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
     siteTitle: space.title, home: `/s/${encodeURIComponent(space.seg)}`,
     index: !!space.settings.index,
     canonical: space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null,
   })
 }
 
-/** Site URL of a page if it is public in a workspace whose site is on; used where nothing else applies. */
-async function publicSiteHref(db: DB, id: string) {
-  const [p] = await db.select({ visibility: t.page.visibility, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, id))
-  if (!p || p.deletedAt || p.visibility !== 'public') return null
-  const space = await resolveSpace(db, await rootOf(db, id))
-  return space ? pageHref(db, space, id) : null
-}
-
-/** A shared page: readable by anyone holding the token, whatever its visibility. Never indexed. */
+/** A shared page: readable by anyone holding the token, whatever its access. Never indexed. */
 export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token: string): Promise<Response> {
   const [share] = await db.select().from(t.shareLink).where(eq(t.shareLink.token, token))
-  const [meta] = share ? await db.select({ deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, share.pageId)) : []
+  const [meta] = share ? await db.select({ deletedAt: t.page.deletedAt, workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, share.pageId)) : []
   if (!share || !meta || meta.deletedAt) throw new HttpError(404, 'Not found')
-  const [root] = await db.select({ title: t.page.title }).from(t.page).where(eq(t.page.id, await rootOf(db, share.pageId)))
-  return renderPage(db, assets, url, share.pageId, { hrefOf: id => publicSiteHref(db, id), siteTitle: root?.title ?? '', home: null, index: false, canonical: null, force: true })
+  const ws = await getWorkspace(db, meta.workspaceId)
+  // Links out of a shared page go to the workspace's public site, when the target is public.
+  const space = ws ? await resolveSpace(db, ws.id) : null
+  if (!space) throw new HttpError(404, 'Not found')
+  return renderPage(db, assets, url, share.pageId, space.reader, {
+    hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
+    siteTitle: space.title, home: null, index: false, canonical: null, force: true,
+  })
 }
 
 interface RenderMode { hrefOf: HrefOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean }
 
-async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, mode: RenderMode): Promise<Response> {
+async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind }).from(t.page).where(eq(t.page.id, pageId))
 
-  const page = await cmsPage(db, pageId, url.origin, { force: mode.force, html: true })
+  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true })
   let body = await relink(mode.hrefOf, page.html ?? '')
   // Embedded views become static tables / galleries.
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
     const colId = await findViewCollection(db, m[1])
     const col = colId ? await loadPage(db, colId) : null
-    body = body.replace(m[0], col && (col.page.visibility === 'public' || mode.force) ? await renderView(db, mode.hrefOf, colId!, col.slots.views?.find(v => v.id === m[1])) : '')
+    body = body.replace(m[0], col && (col.page.isPublic || mode.force) ? await renderView(db, reader, mode.hrefOf, colId!, col.slots.views?.find(v => v.id === m[1])) : '')
   }
-  if (meta.kind === 'collection') body += await renderView(db, mode.hrefOf, pageId, undefined)
+  if (meta.kind === 'collection') body += await renderView(db, reader, mode.hrefOf, pageId, undefined)
 
   const crumbs: string[] = []
   for (let cur = (await db.select({ p: t.page.parentId }).from(t.page).where(eq(t.page.id, pageId)))[0]?.p; cur;) {
-    const [p] = await db.select({ id: t.page.id, title: t.page.title, parentId: t.page.parentId, visibility: t.page.visibility }).from(t.page).where(eq(t.page.id, cur))
+    const [p] = await db.select({ id: t.page.id, title: t.page.title, parentId: t.page.parentId, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, cur))
     if (!p) break
-    const h = p.visibility === 'public' ? await mode.hrefOf(p.id) : null
-    crumbs.unshift(h ? `<a href="${esc(h)}">${esc(p.title || '未命名')}</a>` : p.visibility === 'public' ? esc(p.title || '未命名') : '…')
+    const h = p.isPublic ? await mode.hrefOf(p.id) : null
+    crumbs.unshift(h ? `<a href="${esc(h)}">${esc(p.title || '未命名')}</a>` : p.isPublic ? esc(p.title || '未命名') : '…')
     cur = p.parentId
   }
   const linked = async (items: { id: string, title: string }[]) => (await Promise.all(items.map(async i => { const h = await mode.hrefOf(i.id); return h ? `<li><a href="${esc(h)}">${esc(i.title || '未命名')}</a></li>` : '' }))).filter(Boolean)
@@ -257,38 +246,9 @@ ${back.length ? `<section class="site-section">引用这一页的页面<ul>${bac
 export async function renderSitemap(db: DB, url: URL, spaceSeg: string): Promise<Response> {
   const space = await resolveSpace(db, spaceSeg)
   if (!space || !space.settings.index) throw new HttpError(404, 'Not found')
-  const pages = await db.select({ id: t.page.id, updatedAt: t.page.updatedAt }).from(t.page).where(and(eq(t.page.visibility, 'public'), isNull(t.page.deletedAt)))
-  const mine: string[] = []
-  for (const p of pages) if (await rootOf(db, p.id) === space.rootId) mine.push(`<url><loc>${esc(new URL(await pageHref(db, space, p.id), url).toString())}</loc><lastmod>${new Date(p.updatedAt).toISOString()}</lastmod></url>`)
-  return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${mine.join('')}</urlset>`, { headers: { 'content-type': 'application/xml' } })
-}
-
-// ---- workspace aliases ----
-
-export async function getAlias(db: DB, rootId: string) {
-  const [row] = await db.select({ alias: t.workspaceAlias.alias }).from(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, rootId))
-  return { alias: row?.alias ?? null }
-}
-
-/** Claim or change a workspace's alias; first come, first served. Changing releases the old one. */
-export async function setAlias(db: DB, rootId: string, raw: string) {
-  const alias = raw.trim().toLowerCase()
-  const problem = aliasProblem(alias)
-  if (problem) throw new HttpError(400, problem)
-  const [root] = await db.select({ parentId: t.page.parentId, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, rootId))
-  if (!root || root.parentId || root.deletedAt) throw new HttpError(400, '只有工作区（顶层页面）可以设置别名')
-  const [taken] = await db.select({ rootId: t.workspaceAlias.rootId }).from(t.workspaceAlias).where(eq(t.workspaceAlias.alias, alias))
-  if (taken && taken.rootId !== rootId) throw new HttpError(409, `别名「${alias}」已被占用`)
-  await db.batch([
-    db.delete(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, rootId)),
-    db.insert(t.workspaceAlias).values({ alias, rootId, createdAt: Date.now() }),
-  ])
-  await bumpEpoch(db)
-  return { alias }
-}
-
-export async function releaseAlias(db: DB, rootId: string) {
-  await db.delete(t.workspaceAlias).where(eq(t.workspaceAlias.rootId, rootId))
-  await bumpEpoch(db)
-  return { alias: null }
+  const pages = await db.select({ id: t.page.id, updatedAt: t.page.updatedAt }).from(t.page)
+    .where(and(eq(t.page.workspaceId, space.workspaceId), eq(t.page.isPublic, true), isNull(t.page.deletedAt)))
+  const urls: string[] = []
+  for (const p of pages) urls.push(`<url><loc>${esc(new URL(await pageHref(db, space, p.id), url).toString())}</loc><lastmod>${new Date(p.updatedAt).toISOString()}</lastmod></url>`)
+  return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`, { headers: { 'content-type': 'application/xml' } })
 }

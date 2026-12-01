@@ -1,5 +1,4 @@
 import { SYS, type CollectionSchema, type PropertyDef, type Props, type PropValue, type ViewDef, type ViewFilter } from './model'
-import type { Visibility } from './model'
 
 // View evaluation shared by the server (CMS, embeds) and the client (live preview of unsaved view edits).
 
@@ -7,7 +6,7 @@ export interface Row {
   id: string
   title: string
   slug: string | null
-  visibility: Visibility
+  isPublic: boolean
   createdAt: number
   updatedAt: number
   props: Props

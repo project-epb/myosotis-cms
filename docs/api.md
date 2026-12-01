@@ -8,29 +8,43 @@ Three ways in, one permission model.
 | HTTP operations | Scripts, `curl` | `POST /api/v1/<operation>` |
 | MCP | Claude Code and other agents | `/mcp` |
 
-## Tokens and visibility
+## Workspaces, access and tokens
 
-Create tokens in **Settings**. Each token has a role and may be bound to one
-workspace (a top-level page). Name, role and workspace can be edited later
-without changing the secret; rotating replaces the secret and the old one stops
-working immediately:
+A workspace holds a set of top-level pages with everything under them, its own
+files, API tokens and public site. Its people are owners, members or guests.
 
-| Role | Reads | Writes |
-| --- | --- | --- |
-| `public_reader` | public pages | — |
-| `reader` | workspace and public pages | — |
-| `editor` | workspace and public pages | pages set to workspace-editable |
-| `admin` | everything, private pages included | everything, structure included |
+Page access works like Notion. Each page has a member default access (`none`,
+`view`, `edit` or `full`) and a public switch ("publish to the web"); both are
+inherited from the parent unless set, and top-level pages start private. People
+may also be granted access to a page and its subtree, and whoever creates a page
+has full access to it and everything below it. Someone's access to a page is the
+highest of these that applies to them; owners and members get the member default,
+guests only what is granted to them. `view` reads, `edit` changes bodies and
+properties and adds child pages, `full` also changes access, moves, trashes and
+edits collection structure.
 
-A token acts on behalf of the account that created it and never exceeds it. Every
-page has a visibility — private, workspace, workspace-editable or public —
-inherited from its parent unless set. Send the token as
-`Authorization: Bearer <token>`.
+Workspace owners create tokens in **Settings**. A token belongs to one workspace
+and has a level, and may be connected to one page so that it reaches only that
+page's subtree. Name, level and connected page can be edited later without
+changing the secret; rotating replaces the secret and the old one stops working
+immediately:
+
+| Level | Acts as |
+| --- | --- |
+| `public` | an anonymous reader: public pages, read only |
+| `view` | a member of the workspace who may read |
+| `edit` | a member who may also change pages members may edit |
+| `full` | the person who created it, with all of their access |
+
+A token never exceeds the person who created it: if they leave the workspace or
+lose access, so does the token. Send it as `Authorization: Bearer <token>`.
 
 ## CMS
 
 Without a token, the CMS serves public pages only and allows 60 requests a minute
-per IP. With a token, it serves what the token's role may read, without a limit.
+per IP. With a token, it serves what the token may read in its workspace, without
+a limit. `:workspace` is a workspace's id or its alias. Links to pages of another
+workspace come back as missing.
 
 | Endpoint | Returns |
 | --- | --- |
@@ -38,7 +52,7 @@ per IP. With a token, it serves what the token's role may read, without a limit.
 | `collections/:id?view=<view id>&limit=&offset=` | A collection's properties and rows, with `total`; with `view`, that view's filters, sorts and columns |
 | `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
 | `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20) |
-| `spaces/:workspace/pages?limit=&offset=` | Every readable page in a workspace, in tree order |
+| `spaces/:workspace/pages?limit=&offset=` | Every readable page in a workspace (or the token's connected page), in tree order |
 | `/files/:id?w=320\|800\|1600` | A file; with `w`, a webp thumbnail that wide (the original when it is narrower, or cannot be resized) |
 
 The body comes as markdown. `refs` describes everything it points at: mentioned
@@ -67,8 +81,9 @@ tools: `search`, `list_children`, `read_page`, `create_page`, `update_page`,
 `query_collection`, `add_property`, `move_page`, `trash_page`, `read_syntax`,
 `search_files` and `create_upload`.
 
-Files are shared by all workspaces, so `search_files` and `create_upload` need a
-token that is not bound to one; adding files needs `editor` or `admin`.
+Files belong to workspaces: `search_files` finds the token's workspace's files,
+and adding one needs an `edit` or `full` token of an owner or member. The same
+bytes uploaded in two workspaces are stored once.
 `create_upload` takes either a `url` (http(s), downloaded by the server, or a
 `data:` URL) or a file's `name`, `mime`, `size` and `sha256`. Content that is
 already stored comes back at once; otherwise it returns a signed link, valid for

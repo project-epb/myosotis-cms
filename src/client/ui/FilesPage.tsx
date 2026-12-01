@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Copy, ExternalLink, FileText, Play, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react'
 import { ApiError, api, uploadFile } from '../api'
+import { wsApi } from '../store'
 import { Button, IconButton, Modal, Spinner, cx, formatTime } from './primitives'
 import { FileGridSkeleton, useLoading } from './skeletons'
 
@@ -34,7 +35,7 @@ export function FilesPage() {
 
   const load = useCallback(async (offset = 0) => {
     const params = new URLSearchParams({ q, kind, sort, offset: String(offset), limit: String(PAGE) })
-    const res = await api<FileList>(`/api/files?${params}`)
+    const res = await api<FileList>(wsApi(`/files?${params}`))
     setData(prev => offset && prev ? { ...res, files: [...prev.files, ...res.files] } : res)
   }, [q, kind, sort])
   useEffect(() => { const t = setTimeout(() => void load(0), q ? 250 : 0); return () => clearTimeout(t) }, [load, q])
@@ -111,7 +112,7 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
     if (!file) return
     setUsage(null); setConfirm(null); setError(''); setCopied(false)
     setName(file.name)
-    void api<Usage>(`/api/files/${file.id}/usage`).then(setUsage)
+    void api<Usage>(wsApi(`/files/${file.id}/usage`)).then(setUsage)
   }, [file])
   // The last file shown, so the closing modal keeps its content (and handlers) while it animates out.
   const last = useRef(file)
@@ -121,11 +122,11 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
 
   const rename = async () => {
     if (name.trim() === shown.name || !name.trim()) return
-    try { await api(`/api/files/${shown.id}`, { method: 'PATCH', body: { name } }); onChanged() } catch (e) { setError(e instanceof Error ? e.message : '改名失败') }
+    try { await api(wsApi(`/files/${shown.id}`), { method: 'PATCH', body: { name } }); onChanged() } catch (e) { setError(e instanceof Error ? e.message : '改名失败') }
   }
   const remove = async (force: boolean) => {
     try {
-      await api(`/api/files/${shown.id}${force ? '?force=1' : ''}`, { method: 'DELETE' })
+      await api(wsApi(`/files/${shown.id}${force ? '?force=1' : ''}`), { method: 'DELETE' })
       onClose(); onChanged()
     } catch (e) {
       const pages = e instanceof ApiError && e.status === 409 ? (e.body as { pages?: { id: string, title: string }[] })?.pages : null

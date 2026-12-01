@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, materialize, reconcileSlugs } from './pages'
+import { rebuildPersonalAccess } from './access'
 import { bumpEpoch } from '../cache'
 import { notifyChange } from '../live/notify'
 
@@ -10,9 +11,9 @@ import { notifyChange } from '../live/notify'
 
 type Deleted = { id: string, parentId: string | null, title: string, kind: 'page' | 'collection', deletedAt: number }
 
-async function deletedPages(db: DB): Promise<Deleted[]> {
+async function deletedPages(db: DB, workspaceId: string): Promise<Deleted[]> {
   const rows = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, kind: t.page.kind, deletedAt: t.page.deletedAt })
-    .from(t.page).where(isNotNull(t.page.deletedAt))
+    .from(t.page).where(and(isNotNull(t.page.deletedAt), eq(t.page.workspaceId, workspaceId)))
   return rows as Deleted[]
 }
 
@@ -29,16 +30,21 @@ function isRoot(byId: Map<string, Deleted>, p: Deleted) {
   return !parent || parent.deletedAt !== p.deletedAt
 }
 
-export async function listTrash(db: DB) {
-  const all = await deletedPages(db)
-  const byId = new Map(all.map(p => [p.id, p]))
-  return all.filter(p => isRoot(byId, p))
+/** Trash entries of a workspace; `keep` filters them (the caller's access). */
+export async function listTrash(db: DB, workspaceId: string, keep: (ids: string[]) => Promise<Set<string>>) {
+  const all = await deletedPages(db, workspaceId)
+  const byId = new Map(all.map(x => [x.id, x]))
+  const roots = all.filter(p => isRoot(byId, p))
+  const allowed = await keep(roots.map(p => p.id))
+  return roots.filter(p => allowed.has(p.id))
     .map(p => ({ id: p.id, title: p.title, kind: p.kind, deletedAt: p.deletedAt, count: batchOf(all, p).length }))
     .sort((a, b) => b.deletedAt - a.deletedAt)
 }
 
 async function trashRoot(db: DB, id: string) {
-  const all = await deletedPages(db)
+  const [self] = await db.select({ workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, id))
+  if (!self) throw new HttpError(404, '回收站里没有这个页面')
+  const all = await deletedPages(db, self.workspaceId)
   const byId = new Map(all.map(p => [p.id, p]))
   const root = byId.get(id)
   if (!root || !isRoot(byId, root)) throw new HttpError(404, '回收站里没有这个页面')
@@ -57,6 +63,7 @@ export async function restorePage(db: DB, id: string, userId: string) {
   // Slugs were released on delete; take back whichever are still free in the (possibly new) workspace.
   await reconcileSlugs(db, ids, userId, '从回收站恢复')
   // The restored page may sit under a new parent (or at the top), which changes what it inherits.
+  await rebuildPersonalAccess(db, id)
   await materialize(db, id)
   notifyChange({ type: 'tree', pageId: id })
   return { restored: ids, parentId }
@@ -79,6 +86,9 @@ export async function purgePage(db: DB, id: string) {
       db.delete(t.relation).where(inArray(t.relation.fromPage, c)),
       db.delete(t.pageLink).where(inArray(t.pageLink.fromPage, c)),
       db.delete(t.viewOwner).where(inArray(t.viewOwner.collectionId, c)),
+      db.delete(t.pageAccess).where(inArray(t.pageAccess.pageId, c)),
+      db.delete(t.pageGrant).where(inArray(t.pageGrant.pageId, c)),
+      db.delete(t.shareLink).where(inArray(t.shareLink.pageId, c)),
       db.delete(t.page).where(inArray(t.page.id, c)),
     ])
   }

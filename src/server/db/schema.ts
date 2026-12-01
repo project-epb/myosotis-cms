@@ -61,15 +61,15 @@ export const rateLimit = sqliteTable('rate_limit', {
 })
 
 /**
- * Derived from sys.slugs: one row per address, unique within a workspace (the page's top-level ancestor).
+ * Derived from sys.slugs: one row per address, unique within the page's workspace.
  * Rows of trashed pages are removed, which is what frees their slugs.
  */
 export const pageSlug = sqliteTable('page_slug', {
-  rootId: text('root_id').notNull(),
+  workspaceId: text('workspace_id').notNull(),
   slug: text().notNull(),
   pageId: text('page_id').notNull(),
   position: integer().notNull(),
-}, t => [primaryKey({ columns: [t.rootId, t.slug] }), index('page_slug_page_idx').on(t.pageId)])
+}, t => [primaryKey({ columns: [t.workspaceId, t.slug] }), index('page_slug_page_idx').on(t.pageId)])
 
 /** Small key/value counters. `epoch` goes up on every content change; read caches key on it. */
 /** Instance settings the owner edits in the settings page: key → JSON value. */
@@ -83,12 +83,48 @@ export const meta = sqliteTable('meta', {
   value: integer().notNull(),
 })
 
-/** Short public name of a workspace for its site URL (/s/<alias>): one per workspace, globally unique. */
-export const workspaceAlias = sqliteTable('workspace_alias', {
-  alias: text().primaryKey(),
-  rootId: text('root_id').notNull(),
+/** A workspace: a set of top-level pages with their own site, members, tokens and files. */
+export const workspace = sqliteTable('workspace', {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  /** An emoji, an image URL, or `file:<id>`. */
+  icon: text(),
+  /** Short public name for the site URL (/s/<alias>); globally unique, see aliasProblem. */
+  alias: text(),
+  /** Public site settings as JSON: home page, indexing, canonical template (see SiteSettings). */
+  site: text().notNull().default('{}'),
   createdAt: integer('created_at').notNull(),
-}, t => [uniqueIndex('workspace_alias_root_unique').on(t.rootId)])
+}, t => [uniqueIndex('workspace_alias_unique').on(t.alias)])
+
+export const workspaceMember = sqliteTable('workspace_member', {
+  workspaceId: text('workspace_id').notNull(),
+  userId: text('user_id').notNull(),
+  role: text({ enum: ['owner', 'member', 'guest'] }).notNull(),
+  createdAt: integer('created_at').notNull(),
+}, t => [primaryKey({ columns: [t.workspaceId, t.userId] }), index('workspace_member_user_idx').on(t.userId)])
+
+/** A page shared with one person (Notion's "invite"); applies to its subtree unless a nearer grant says otherwise. Level: see ACCESS. */
+export const pageGrant = sqliteTable('page_grant', {
+  pageId: text('page_id').notNull(),
+  userId: text('user_id').notNull(),
+  level: integer().notNull(),
+}, t => [primaryKey({ columns: [t.pageId, t.userId] }), index('page_grant_user_idx').on(t.userId)])
+
+/**
+ * Derived from page_grant and page.created_by: each person's personal access to each page, inherited down the
+ * tree. Lets reads filter by access in SQL. Rebuilt for a subtree on create, move, restore and grant changes.
+ */
+export const pageAccess = sqliteTable('page_access', {
+  pageId: text('page_id').notNull(),
+  userId: text('user_id').notNull(),
+  level: integer().notNull(),
+}, t => [primaryKey({ columns: [t.pageId, t.userId] }), index('page_access_user_idx').on(t.userId, t.level)])
+
+/** Which workspaces may see and use a file. Bytes are stored once per sha256; visibility is per workspace. */
+export const fileWorkspace = sqliteTable('file_workspace', {
+  fileId: text('file_id').notNull(),
+  workspaceId: text('workspace_id').notNull(),
+}, t => [primaryKey({ columns: [t.fileId, t.workspaceId] }), index('file_workspace_ws_idx').on(t.workspaceId)])
 
 /** Unlisted read links for single pages, independent of visibility; deleting the row revokes the link. */
 export const shareLink = sqliteTable('share_link', {
@@ -103,11 +139,16 @@ export const page = sqliteTable('page', {
   id: text().primaryKey(),
   parentId: text('parent_id'),
   kind: text({ enum: ['page', 'collection'] }).notNull(),
-  // title / slug / visibility are materialized from the props slot (sys.*); the slot is the truth.
+  /** Same as the parent's; a top-level page's is chosen when it is created or moved. */
+  workspaceId: text('workspace_id').notNull(),
+  createdBy: text('created_by'),
+  // title / slug / access are materialized from the props slot (sys.*); the slot is the truth.
   title: text().notNull().default(''),
   slug: text(),
-  /** Effective visibility: own sys.visibility, else inherited from the parent. */
-  visibility: text({ enum: ['private', 'workspace', 'workspace_edit', 'public'] }).notNull().default('private'),
+  /** Effective member default access (ACCESS level): own sys.access, else inherited; top level defaults to none. */
+  memberAccess: integer('member_access').notNull().default(0),
+  /** Effective "published to the web": own sys.public, else inherited. */
+  isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
   sortKey: text('sort_key').notNull(),
   latestRevId: text('latest_rev_id'),
   // First uploaded image in the body; gallery views can use it as the card cover.
@@ -127,6 +168,7 @@ export const page = sqliteTable('page', {
   deletedAt: integer('deleted_at'),
 }, t => [
   index('page_parent_idx').on(t.parentId, t.sortKey),
+  index('page_workspace_idx').on(t.workspaceId, t.sortKey),
   // The sidebar tree (live pages in sort order) walks this instead of scanning the table, trash included, and sorting.
   index('page_live_sort_idx').on(t.sortKey).where(sql`deleted_at is null`),
 ])
@@ -216,10 +258,13 @@ export const apiToken = sqliteTable('api_token', {
   id: text().primaryKey(),
   name: text().notNull(),
   tokenHash: text('token_hash').notNull(),
-  /** Access role, see ROLES in shared/model. */
-  scope: text({ enum: ['public_reader', 'reader', 'editor', 'admin'] }).notNull().default('public_reader'),
-  /** Workspace (top-level page) the token is limited to; null for all. */
-  rootId: text('root_id'),
+  /** The person it acts for; it never exceeds their access. */
+  userId: text('user_id').notNull(),
+  workspaceId: text('workspace_id').notNull(),
+  /** Upper bound of what it may do, see TOKEN_CAPS in shared/model. */
+  cap: text({ enum: ['public', 'view', 'edit', 'full'] }).notNull(),
+  /** Connected page: the token sees only this page's subtree. Null for the whole workspace. */
+  pageId: text('page_id'),
   createdAt: integer('created_at').notNull(),
   lastUsedAt: integer('last_used_at'),
 }, t => [uniqueIndex('api_token_hash_unique').on(t.tokenHash)])

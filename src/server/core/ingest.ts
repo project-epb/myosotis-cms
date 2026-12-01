@@ -51,24 +51,25 @@ async function download(url: URL) {
   return { data: data.buffer, mime, name: last || `download.${extOf(mime)}` }
 }
 
-/** Stores the file behind an http(s) or data: URL; same dedup and size limit as an upload. */
-export async function importUrl(db: DB, bucket: R2Bucket, raw: string) {
+/** Stores the file behind an http(s) or data: URL for a workspace; same dedup and size limit as an upload. */
+export async function importUrl(db: DB, bucket: R2Bucket, workspaceId: string, raw: string) {
   if (raw.startsWith('data:')) {
     const f = parseDataUrl(raw)
-    return uploadFile(db, bucket, f.data, f.name, f.mime)
+    return uploadFile(db, bucket, workspaceId, f.data, f.name, f.mime)
   }
   let url: URL
   try { url = new URL(raw) } catch { throw new HttpError(400, 'Not a URL') }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new HttpError(400, 'Only http(s) and data: URLs can be imported')
   const f = await download(url)
-  return uploadFile(db, bucket, f.data, f.name, f.mime)
+  return uploadFile(db, bucket, workspaceId, f.data, f.name, f.mime)
 }
 
 // ---- signed upload links ----
-// A ticket is base64url(JSON payload) + "." + base64url(HMAC). It pins name, mime, size, sha256 and expiry, so a
-// leaked link can only ever upload that one file, which dedup then folds into the same row. Nothing is stored.
+// A ticket is base64url(JSON payload) + "." + base64url(HMAC). It pins name, mime, size, sha256, workspace and
+// expiry, so a leaked link can only ever upload that one file, which dedup then folds into the same row.
+// Nothing is stored.
 
-export interface UploadTicket { name: string, mime: string, size: number, sha256: string, exp: number }
+export interface UploadTicket { name: string, mime: string, size: number, sha256: string, workspaceId: string, exp: number }
 export const UPLOAD_TTL_MS = 10 * 60 * 1000
 
 const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -107,7 +108,7 @@ export async function receiveUpload(db: DB, bucket: R2Bucket, secret: string, ti
   if (Number(declared) !== p.size) throw new HttpError(400, `Expected ${p.size} bytes, got Content-Length ${declared}`)
   const data = await req.arrayBuffer()
   if (data.byteLength !== p.size) throw new HttpError(400, `Expected ${p.size} bytes, received ${data.byteLength}`)
-  return uploadFile(db, bucket, data, p.name, p.mime, p.sha256)
+  return uploadFile(db, bucket, p.workspaceId, data, p.name, p.mime, p.sha256)
 }
 
 export async function fileBySha(db: DB, sha256: string) {

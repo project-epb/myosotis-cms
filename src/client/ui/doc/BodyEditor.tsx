@@ -7,7 +7,7 @@ import { ViewPicker } from '../collection/ViewPicker'
 import { Button, Modal, cx, useMediaQuery } from '../primitives'
 import { MarkdownEditor, type MarkdownEditorHandle, type SlashCommand } from './MarkdownEditor'
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
-import { createPageOptimistic, useTree } from '../../store'
+import { createPageOptimistic, useTree, wsApi } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
 
 export type BodyMode = 'write' | 'read' | 'split'
@@ -43,7 +43,7 @@ export function BodyEditor({ value, onChange, onSave, emptyHint, pageId }: { val
     setImporting(true); setImported(null)
     const map = new Map<string, string>(), failed: { url: string, error: string }[] = []
     for (const url of external) {
-      try { map.set(url, `file:${(await api<FileRow>('/api/files/import', { body: { url } })).id}`) }
+      try { map.set(url, `file:${(await api<FileRow>(wsApi('/files/import'), { body: { url } })).id}`) }
       catch (e) { failed.push({ url, error: e instanceof Error ? e.message : String(e) }) }
     }
     // Replace whole image syntax, not the bare URL, so a plain link to the same address is left alone.

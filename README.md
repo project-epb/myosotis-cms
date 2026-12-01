@@ -19,7 +19,7 @@ English · [简体中文](README.zh-CN.md)
 - **Pages and databases.** Nest pages as deep as you like. A database is a page too: give it properties (select, number, date, relation, files…) and show it as a table or a gallery, with filters and sorts. Embed any view in any page.
 - **Write in markdown.** Callouts, toggles, columns, tabs, page mentions, code highlighting and diagrams, all in plain text with a toolbar and live preview. Paste or drop files to upload them.
 - **Nothing gets lost.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it. Give a page several slugs and the old ones redirect.
-- **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Per-page visibility (private, workspace, public) is inherited down the tree, and responses revalidate with ETags.
+- **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Notion-style page access (private, members, published to the web) is inherited down the tree, and workspaces keep unrelated projects apart, and responses revalidate with ETags.
 - **Made for AI.** An MCP server and a matching HTTP API let agents search, read and edit with find-and-replace instead of rewriting whole pages. Their edits are labelled in the history, and they appear live in any editor that has the page open.
 - **Share without a website.** Public pages get a server-rendered site of their own, and any page can have a private share link.
 - **Runs on Cloudflare's free plan.** One Worker with D1, R2 and a Durable Object, on your own account.
