@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { CircleHelp, ImageDown, X } from 'lucide-react'
 import { api, uploadFile, type FileRow } from '../../api'
 import { Markdown } from '../Markdown'
@@ -9,6 +10,7 @@ import { MarkdownEditor, type MarkdownEditorHandle, type SlashCommand } from './
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
 import { createPageOptimistic, useTree, wsApi } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
+import { useInPeek } from '../peek'
 
 export type BodyMode = 'write' | 'read' | 'split'
 
@@ -16,13 +18,48 @@ export type BodyMode = 'write' | 'read' | 'split'
 const EXTERNAL_IMAGE = /!\[[^\]]*\]\(\s*<?((?:https?:\/\/|data:)[^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g
 const externalImages = (md: string) => [...new Set([...md.matchAll(EXTERNAL_IMAGE)].map(m => m[1]))]
 
+const MODE_PARAM = 'mode'
+const isMode = (v: string | null): v is BodyMode => v === 'write' || v === 'read' || v === 'split'
+
+/**
+ * The page's body mode lives in `?mode=write|split` (reading is the bare URL), pushed on each switch so the back
+ * button returns to the previous mode and a reload keeps editing. A page opening empty starts writing, recorded with
+ * replace. A peek keeps its mode in state: the URL's `mode` belongs to the page underneath.
+ */
+function useBodyMode(empty: boolean): [BodyMode, (m: BodyMode | ((m: BodyMode) => BodyMode)) => void] {
+  const inPeek = !!useInPeek()
+  const [params, setParams] = useSearchParams()
+  const [local, setLocal] = useState<BodyMode>(empty ? 'write' : 'read')
+  const fromUrl = params.get(MODE_PARAM)
+  const mode = inPeek ? local : isMode(fromUrl) ? fromUrl : 'read'
+  useEffect(() => {
+    if (!inPeek && empty && !fromUrl) setParams(prev => withMode(prev, 'write'), { replace: true })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- decided once, when the page opens
+  const set = useCallback((next: BodyMode | ((m: BodyMode) => BodyMode)) => {
+    if (inPeek) return setLocal(next)
+    const prev = new URLSearchParams(window.location.search)
+    const cur = prev.get(MODE_PARAM), from = isMode(cur) ? cur : 'read'
+    const m = typeof next === 'function' ? next(from) : next
+    // Re-picking the current mode must not add a history entry.
+    if (m !== from) setParams(withMode(prev, m))
+  }, [inPeek, setParams])
+  return [mode, set]
+}
+
+function withMode(prev: URLSearchParams, m: BodyMode) {
+  const next = new URLSearchParams(prev)
+  if (m === 'read') next.delete(MODE_PARAM)
+  else next.set(MODE_PARAM, m)
+  return next
+}
+
 /**
  * Body with read / write / split modes. Writing uses the CodeMirror editor: `[[` completes page
  * mentions, pasted or dropped files upload and insert `![](file:<id>)`.
  */
 export function BodyEditor({ value, onChange, onSave, emptyHint, pageId }: { value: string, onChange: (v: string) => void, onSave: () => void, emptyHint?: string, pageId?: string }) {
   // Pages with content open for reading, empty ones for writing.
-  const [mode, setMode] = useState<BodyMode>(() => value.trim() ? 'read' : 'write')
+  const [mode, setMode] = useBodyMode(!value.trim())
   const [picker, setPicker] = useState(false)
   const [help, setHelp] = useState(false)
   const [viewPicker, setViewPicker] = useState(false)
@@ -61,7 +98,7 @@ export function BodyEditor({ value, onChange, onSave, emptyHint, pageId }: { val
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onSave])
+  }, [onSave, setMode])
 
   const insert = (text: string) => editor.current?.insert(text)
 
