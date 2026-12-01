@@ -99,7 +99,7 @@ Both return the file with its `ref` (`file:<id>`) to write into a page.
 curl -X POST https://your-instance/api/v1/search \
   -H "Authorization: Bearer <token>" -d '{"query":"…"}'
 
-claude mcp add --transport http --scope user myo https://your-instance/mcp \
+claude mcp add --transport http --scope user myo-cms https://your-instance/mcp \
   --header "Authorization: Bearer <token>"
 ```
 

@@ -518,7 +518,7 @@ function buildOps(ctx: Ctx): Op[] {
 }
 
 function buildServer(ctx: Ctx) {
-  const server = new McpServer({ name: 'myosotis', version: '1.0.0' }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
+  const server = new McpServer({ name: 'myo-cms', version: '1.0.0' }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
   server.registerResource('syntax', 'myo://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
     async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: syntaxDoc }] }))
   for (const o of buildOps(ctx)) server.registerTool(o.name, o.config, o.cb)

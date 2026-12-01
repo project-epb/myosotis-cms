@@ -39,7 +39,7 @@ the result looks right. It prints a report of anything it could not map.
 Set `DEV_IMPORT` to `"1"` on the instance, then:
 
 ```sh
-MYO_EMAIL=you@example.com MYO_PASSWORD='…' \
+MYO_CMS_EMAIL=you@example.com MYO_CMS_PASSWORD='…' \
   bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json
 ```
 

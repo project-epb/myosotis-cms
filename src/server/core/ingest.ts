@@ -28,7 +28,7 @@ function parseDataUrl(url: string) {
 
 async function download(url: URL) {
   // A stalled remote must not hold the request open; 30 s covers 50 MB on any reasonable host.
-  const res = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'myosotis (file import)' }, signal: AbortSignal.timeout(30_000) })
+  const res = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'myo-cms (file import)' }, signal: AbortSignal.timeout(30_000) })
     .catch(e => { throw new HttpError(502, `Fetching the URL failed: ${e instanceof Error && e.name === 'TimeoutError' ? 'timed out' : String(e)}`) })
   if (!res.ok || !res.body) throw new HttpError(502, `Fetching the URL failed: HTTP ${res.status}`)
   // The declared length is checked first and the actual bytes counted while reading: the header may lie.
