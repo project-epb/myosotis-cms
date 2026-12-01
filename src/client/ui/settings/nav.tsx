@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router'
-import { BookOpen, Globe, KeyRound, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { BookOpen, Globe, Info, KeyRound, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { api } from '../../api'
 import { useCurrentWorkspace, type WorkspaceInfo } from '../../store'
 import { cx } from '../primitives'
@@ -20,10 +20,14 @@ export function useMe(): Me | null {
   return useSyncExternalStore(subscribe, () => me)
 }
 
-export type SettingsGroup = 'workspace' | 'me' | 'admin'
-export const GROUP_LABEL: Record<SettingsGroup, string> = { workspace: '工作区', me: '个人', admin: '网站管理' }
+export type SettingsGroup = 'workspace' | 'me' | 'admin' | 'about'
+/** An empty label: the group shows no heading. */
+export const GROUP_LABEL: Record<SettingsGroup, string> = { workspace: '工作区', me: '个人', admin: '网站管理', about: '' }
 
 export interface SettingsTab { group: SettingsGroup, id: string, label: string, icon: LucideIcon, path: string }
+
+// Holds the attribution (ATTRIBUTION.md): every reader must be able to open it.
+export const ABOUT_PATH = '/settings/about'
 
 const tab = (group: SettingsGroup, id: string, label: string, icon: LucideIcon): SettingsTab => ({ group, id, label, icon, path: `/settings/${group}/${id}` })
 
@@ -37,6 +41,7 @@ export function settingsTabs(role: WorkspaceInfo['role'] | null, instanceOwner: 
   }
   tabs.push(tab('me', 'prefs', '偏好', SlidersHorizontal), tab('me', 'account', '账号', UserRound))
   if (instanceOwner) tabs.push(tab('admin', 'instance', '实例', Server), tab('admin', 'reading', '阅读', BookOpen))
+  tabs.push({ group: 'about', id: 'about', label: '关于', icon: Info, path: ABOUT_PATH })
   return tabs
 }
 
@@ -62,9 +67,11 @@ export function SettingsNav({ large }: { large?: boolean }) {
     <div className={large ? 'space-y-6' : 'space-y-4 pt-1'}>
       {groups.map(g => (
         <div key={g}>
-          <div className={cx('px-2 mb-1 text-muted truncate', large ? 'text-[13px]' : 'text-[11px] uppercase tracking-wider')}>
-            {GROUP_LABEL[g]}{g === 'workspace' && ws ? <span className="normal-case tracking-normal"> · {ws.name}</span> : null}
-          </div>
+          {GROUP_LABEL[g] && (
+            <div className={cx('px-2 mb-1 text-muted truncate', large ? 'text-[13px]' : 'text-[11px] uppercase tracking-wider')}>
+              {GROUP_LABEL[g]}{g === 'workspace' && ws ? <span className="normal-case tracking-normal"> · {ws.name}</span> : null}
+            </div>
+          )}
           <ul className={large ? 'rounded-lg border border-line divide-y divide-line overflow-hidden' : ''}>
             {tabs.filter(t => t.group === g).map(t => (
               <li key={t.id}>

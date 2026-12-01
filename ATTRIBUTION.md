@@ -5,9 +5,10 @@ version 3 (`LICENSE`), applied to Myosotis by its copyright holder.
 
 ## The attribution
 
-Myosotis displays its Appropriate Legal Notices at the end of the settings page
-(`/settings`, source `src/client/ui/settings/PoweredBy.tsx`). That section carries this
-author attribution:
+Myosotis displays its Appropriate Legal Notices on the About tab of the settings
+(`/settings/about`, source `src/client/ui/settings/PoweredBy.tsx`), linked from a
+"Powered by Myosotis" line at the foot of the settings sidebar. That section
+carries this author attribution:
 
 > Powered by Myosotis · © dragon-fish 及 Myosotis 贡献者
 

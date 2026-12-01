@@ -14,7 +14,7 @@ import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { TreeSkeleton, useLoading } from './skeletons'
-import { SettingsNav, lastAppPath, rememberAppPath } from './settings/nav'
+import { ABOUT_PATH, SettingsNav, lastAppPath, rememberAppPath } from './settings/nav'
 
 // Docked sidebar width in px. It depends on the screen, so it lives in this browser only.
 const SIDEBAR_MIN = 200
@@ -134,6 +134,9 @@ export function Layout() {
         <nav className="flex-1 overflow-y-auto scroll-thin px-2 pb-4">
           {inSettings ? <SettingsNav /> : loaded ? <div className={treeLoad.reveal}><Tree /></div> : treeLoad.skeleton && <TreeSkeleton />}
         </nav>
+        {inSettings && (
+          <Link to={ABOUT_PATH} className="px-4 pb-2 text-[11px] text-muted hover:text-ink shrink-0">Powered by Myosotis</Link>
+        )}
         {inSettings ? (
           <div className="border-t border-line p-2 flex items-center gap-1 shrink-0">
             <Link to={lastAppPath()} className="inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink">

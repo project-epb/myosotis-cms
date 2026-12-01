@@ -3,7 +3,7 @@ import { DEFAULT_ICON } from '../../instance'
 // Keeping this section on the settings pages is a licence term (ATTRIBUTION.md); removing it requires a commercial licence.
 export function PoweredBy() {
   return (
-    <footer className="pt-6 border-t border-line text-[13px] text-muted space-y-1.5">
+    <footer className="text-[13px] text-muted space-y-1.5">
       <div className="flex items-center gap-2 text-ink">
         <img src={DEFAULT_ICON} alt="" className="size-5 rounded" />
         <a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener" className="font-medium hover:underline">Powered by Myosotis</a>

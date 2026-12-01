@@ -39,7 +39,6 @@ function Shell({ title, eyebrow, back, children }: { title: string, eyebrow?: st
       {eyebrow && <div className="text-[13px] text-muted mb-1">{eyebrow}</div>}
       <h1 className="font-serif text-2xl font-semibold tracking-wide mb-6">{title}</h1>
       {children}
-      <div className="mt-16"><PoweredBy /></div>
     </div>
   )
 }
@@ -47,13 +46,14 @@ function Shell({ title, eyebrow, back, children }: { title: string, eyebrow?: st
 function TabPage({ tab, back }: { tab: SettingsTab, back: boolean }) {
   const ws = useCurrentWorkspace()
   const me = useMe()
-  const eyebrow = tab.group === 'workspace' && ws ? `${GROUP_LABEL.workspace} · ${ws.name} · ${MEMBER_ROLE_LABEL[ws.role]}` : GROUP_LABEL[tab.group]
+  const eyebrow = tab.group === 'workspace' && ws ? `${GROUP_LABEL.workspace} · ${ws.name} · ${MEMBER_ROLE_LABEL[ws.role]}` : GROUP_LABEL[tab.group] || undefined
   return (
     <Shell title={tab.label} eyebrow={eyebrow} back={back}>
       {tab.group === 'workspace' ? <WorkspaceTab id={tab.id} />
         : tab.path === '/settings/me/prefs' ? <CustomFont />
         : tab.path === '/settings/me/account' ? me && <Account me={me} />
         : tab.path === '/settings/admin/instance' ? <Instance />
+        : tab.group === 'about' ? <PoweredBy />
         : <Reading />}
     </Shell>
   )
