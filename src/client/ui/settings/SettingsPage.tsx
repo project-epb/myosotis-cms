@@ -9,6 +9,7 @@ import { MOBILE_QUERY } from '../Layout'
 import { GROUP_LABEL, SettingsNav, useMe, useSettingsTabs, type SettingsTab } from './nav'
 import { Members, PublicSite, WorkspaceGeneral, type WorkspaceDetail } from './workspace'
 import { Tokens } from './tokens'
+import { Trash } from './trash'
 import { Instance } from './admin'
 import { Account, Preferences } from './me'
 import { PoweredBy } from './PoweredBy'
@@ -64,6 +65,7 @@ function WorkspaceTab({ id }: { id: string }) {
   const reload = () => ws ? api<WorkspaceDetail>(`/api/workspaces/${ws.id}`).then(setDetail) : Promise.resolve()
   useEffect(() => { setDetail(null); void reload() }, [ws?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   if (id === 'members') return <Members key={ws?.id} />
+  if (id === 'trash') return <Trash key={ws?.id} />
   if (!detail) return null
   if (id === 'tokens') return <Tokens key={detail.id} seg={detail.alias ?? detail.id} />
   if (id === 'site') return <PublicSite ws={detail} onSaved={reload} />

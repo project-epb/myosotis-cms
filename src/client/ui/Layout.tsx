@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Trash2, Images } from 'lucide-react'
+import { ArrowLeft, ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { refreshTree, setLocalPosition, useTree, useTreeLoaded, createPageOptimistic, patchTreeNode, useCurrentWorkspace } from '../store'
 import { loadPrefs, setWorkspaceFont, usePrefs } from '../prefs'
@@ -43,7 +43,8 @@ export function Layout() {
   const navigate = useNavigate()
   useEffect(() => { setDrawer(false) }, [location.pathname])
   // In the settings the sidebar is the settings nav; its back button returns to where the reader came from.
-  const inSettings = location.pathname === '/settings' || location.pathname.startsWith('/settings/')
+  // /trash is the trash tab's old address and redirects there; it must not become the way back.
+  const inSettings = location.pathname === '/settings' || location.pathname.startsWith('/settings/') || location.pathname === '/trash'
   useEffect(() => { if (!inSettings) rememberAppPath(location.pathname + location.search) }, [inSettings, location.pathname, location.search])
   const hidden = mobile ? !drawer : collapsed
   const hide = () => mobile ? setDrawer(false) : setCollapsed(true)
@@ -140,8 +141,9 @@ export function Layout() {
           <Link to={ABOUT_PATH} className="px-4 pb-2 text-[11px] text-muted hover:text-ink shrink-0">Powered by Myosotis</Link>
         )}
         {inSettings ? (
-          <div className="border-t border-line p-2 flex items-center gap-1 shrink-0">
-            <Link to={lastAppPath()} className="inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink">
+          <div className="border-t border-line p-2 shrink-0">
+            {/* The whole row is the target: a bare text link is hard to hit with a finger. */}
+            <Link to={lastAppPath()} className="flex w-full items-center gap-1.5 h-9 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink">
               <ArrowLeft size={14} /> 返回工作区
             </Link>
           </div>
@@ -150,9 +152,6 @@ export function Layout() {
           <NewTopLevel />
           <NavLink to="/files" title="文件" className={({ isActive }) => cx('ml-auto inline-flex items-center h-7 px-2 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
             <Images size={14} />
-          </NavLink>
-          <NavLink to="/trash" title="回收站" className={({ isActive }) => cx('inline-flex items-center h-7 px-2 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
-            <Trash2 size={14} />
           </NavLink>
           <NavLink to="/settings" className={({ isActive }) => cx('inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
             <Settings size={14} /> 设置

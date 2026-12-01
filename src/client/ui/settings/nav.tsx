@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router'
-import { Globe, Info, KeyRound, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { Globe, Trash2, Info, KeyRound, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { api } from '../../api'
 import { useCurrentWorkspace, type WorkspaceInfo } from '../../store'
 import { cx } from '../primitives'
@@ -32,6 +32,7 @@ export const GROUP_LABEL: Record<SettingsGroup, string> = { workspace: '工作�
 export interface SettingsTab { group: SettingsGroup, id: string, label: string, icon: LucideIcon, path: string }
 
 // Holds the attribution (ATTRIBUTION.md): every reader must be able to open it.
+export const TRASH_PATH = '/settings/workspace/trash'
 export const ABOUT_PATH = '/settings/about'
 
 const tab = (group: SettingsGroup, id: string, label: string, icon: LucideIcon): SettingsTab => ({ group, id, label, icon, path: `/settings/${group}/${id}` })
@@ -43,6 +44,8 @@ export function settingsTabs(role: WorkspaceInfo['role'] | null, instanceOwner: 
     tabs.push(tab('workspace', 'general', '基本', Settings2))
     if (role !== 'guest') tabs.push(tab('workspace', 'members', '成员', Users))
     if (role === 'owner') tabs.push(tab('workspace', 'tokens', 'API Token', KeyRound), tab('workspace', 'site', '公开站点', Globe))
+    // Everyone: the list holds only the pages the reader could delete.
+    tabs.push(tab('workspace', 'trash', '回收站', Trash2))
   }
   tabs.push(tab('me', 'prefs', '偏好', SlidersHorizontal), tab('me', 'account', '账号', UserRound))
   if (instanceOwner) tabs.push(tab('admin', 'instance', '实例', Server))
