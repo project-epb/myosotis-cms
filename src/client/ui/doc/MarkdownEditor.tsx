@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { EditorState, RangeSetBuilder, StateEffect, StateField, Transaction, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, keymap, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
@@ -215,7 +215,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
       placeholderExt(placeholder ?? ''),
       theme,
-      EditorView.updateListener.of(u => { if (u.docChanged) cb.current.onChange(u.state.doc.toString()) }),
+      // Only the writer's own edits report back. Echoing a sync from `value` would mark the draft dirty and
+      // autosave it on a base the next remote save makes stale: a conflict the user never caused.
+      EditorView.updateListener.of(u => {
+        if (u.docChanged && u.transactions.some(tr => tr.docChanged && !tr.annotation(Transaction.remote))) cb.current.onChange(u.state.doc.toString())
+      }),
       EditorView.domEventHandlers({
         paste: e => {
           const files = [...(e.clipboardData?.files ?? [])]
@@ -247,7 +251,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
     const v = view.current
     if (!v || v.state.doc.toString() === value) return
     const head = Math.min(v.state.selection.main.head, value.length)
-    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, selection: { anchor: head } })
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, selection: { anchor: head }, annotations: Transaction.remote.of(true) })
   }, [value])
 
   // Titles live in the tree store; re-render mention chips when it changes.
