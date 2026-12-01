@@ -1,5 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
+  // Resource names keep the product's former name: R2 buckets cannot be renamed, D1 renames need a data
+  // migration, and renaming the Worker detaches its custom domains.
   "name": "sili-cms",
   "main": "./src/server/index.ts",
   "compatibility_date": "2026-11-01",

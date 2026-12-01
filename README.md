@@ -2,13 +2,15 @@
 
 <img src="public/icon.svg" alt="" width="72" />
 
-# SILI cms
+# Myosotis
 
-**A self-hosted knowledge base and headless CMS: Notion's pages and databases, MediaWiki's memory, and an API your website and AI can use.**
+**A self-hosted, Notion-like knowledge base that doubles as your website and headless CMS.**
+
+`AI-native` · `Markdown-first` · `Fully versioned`
 
 English · [简体中文](README.zh-CN.md)
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/project-epb/sili-cms)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/project-epb/myosotis-cms)
 
 <img src="docs/images/home.jpg" alt="A workspace home page with a cover, a callout and linked pages" />
 
@@ -17,10 +19,10 @@ English · [简体中文](README.zh-CN.md)
 ## Features
 
 - **Pages and databases.** Nest pages as deep as you like. A database is a page too: give it properties (select, number, date, relation, files…) and show it as a table or a gallery, with filters and sorts. Embed any view in any page.
-- **Write in markdown.** Callouts, toggles, columns, tabs, page mentions, code highlighting and diagrams, all in plain text with a toolbar and live preview. Paste or drop files to upload them.
-- **Nothing gets lost.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it. Give a page several slugs and the old ones redirect.
-- **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Notion-style page access (private, members, published to the web) is inherited down the tree, and workspaces keep unrelated projects apart, and responses revalidate with ETags.
-- **Made for AI.** An MCP server and a matching HTTP API let agents search, read and edit with find-and-replace instead of rewriting whole pages. Their edits are labelled in the history, and they appear live in any editor that has the page open.
+- **Markdown-first.** Callouts, toggles, columns, tabs, page mentions, code highlighting and diagrams, all in plain text with a toolbar and live preview. Paste or drop files to upload them.
+- **Fully versioned.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it. Give a page several slugs and the old ones redirect.
+- **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Notion-style page access (private, members, published to the web) is inherited down the tree, workspaces keep unrelated projects apart, and responses revalidate with ETags.
+- **AI-native.** An MCP server and a matching HTTP API let agents search, read and edit with find-and-replace instead of rewriting whole pages. Their edits are labelled in the history, and they appear live in any editor that has the page open.
 - **Share without a website.** Public pages get a server-rendered site of their own, and any page can have a private share link.
 - **Runs on Cloudflare's free plan.** One Worker with D1, R2 and a Durable Object, on your own account.
 - **Comes from Notion easily.** A migration script brings over published pages, databases, views and files.
@@ -43,7 +45,7 @@ Click **Deploy to Cloudflare** above, then open your new site and create your ac
 Or hand it to your coding agent. Copy this:
 
 ```text
-Deploy SILI cms (https://github.com/project-epb/sili-cms) to my Cloudflare account.
+Deploy Myosotis (https://github.com/project-epb/myosotis-cms) to my Cloudflare account.
 Follow the "By hand" section of docs/deployment.md in that repository: clone it,
 install with Bun, create the D1 database and R2 bucket, put the database id into
 wrangler.jsonc, set BETTER_AUTH_SECRET to a freshly generated random string of
@@ -62,12 +64,12 @@ create my account right away.
 
 ## Background
 
-SILI cms was written for the setting wiki of one novel series, and it shows: it is strong at linked pages, structured character and place records, revision history and feeding a website, and it skips what a team office suite needs. There is a single owner account for now, and the interface is in Chinese. If you need something it does not do, issues and pull requests are welcome.
+Myosotis was written for the setting wiki of one novel series, and it shows: it is strong at linked pages, structured character and place records, revision history and feeding a website, and it skips what a team office suite needs. There is a single owner account for now, and the interface is in Chinese. If you need something it does not do, issues and pull requests are welcome.
 
 ## Would you rather not host it yourself?
 
-We are considering a hosted version. If you would use one, tell us in [Discussions](https://github.com/project-epb/sili-cms/discussions): what you would use it for, and what a fair price would be. This is a voluntary interest survey, nothing more.
+We are considering a hosted version. If you would use one, tell us in [Discussions](https://github.com/project-epb/myosotis-cms/discussions): what you would use it for, and what a fair price would be. This is a voluntary interest survey, nothing more.
 
 ## License
 
-[GNU AGPL v3.0](LICENSE), with one additional term: keep the "Powered by SILI cms" line in the settings page ([ATTRIBUTION.md](ATTRIBUTION.md)). Running it for yourself, your team or your company asks nothing more of you. A commercial licence is available for closed public services and white-labelling. See [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md).
+[GNU AGPL v3.0](LICENSE), with one additional term: keep the "Powered by Myosotis" line in the settings page ([ATTRIBUTION.md](ATTRIBUTION.md)). Running it for yourself, your team or your company asks nothing more of you. A commercial licence is available for closed public services and white-labelling. See [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md).

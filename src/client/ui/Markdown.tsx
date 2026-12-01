@@ -77,7 +77,7 @@ export function Markdown({ md, className, toc }: { md: string, className?: strin
 
   return (
     <>
-      <div ref={ref} onClick={onClick} className={`prose prose-sili admin-prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
+      <div ref={ref} onClick={onClick} className={`prose prose-myo admin-prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
       {mounts.map((m, i) => createPortal(<EmbeddedView viewId={m.viewId} />, m.el, `${m.viewId}-${i}`))}
       {toc && <Toc root={ref} html={html} />}
       {zoom && <Lightbox {...zoom} onClose={() => setZoom(null)} />}

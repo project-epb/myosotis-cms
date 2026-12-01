@@ -15,6 +15,7 @@ export const PEEK_MODE_LABEL: Record<Prefs['peekMode'], string> = { side: 'ä¾§è¾
 // Defaults match the server's, so the first paint before /api/prefs answers looks the same in the common case.
 let prefs: Prefs = { mentionIcons: true, font: 'serif', treeFollow: true, peekMode: 'side' }
 // Depends on the fonts installed on this machine, so it never leaves the browser.
+// The product's former name; renaming the key would reset this setting on every device.
 const CUSTOM_FONT_KEY = 'sili.customFont'
 let customFont = localStorage.getItem(CUSTOM_FONT_KEY) ?? ''
 const listeners = new Set<() => void>()

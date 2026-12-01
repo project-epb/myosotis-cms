@@ -48,11 +48,11 @@ export function EditorToolbar({ editor, onMention, onImage, onView, onHelp }: {
       <Menu open={menu === 'color'} onOpen={() => setMenu('color')} onClose={close} icon={<Palette size={15} />} title="颜色" wide>
         <div className="px-1 pb-1 text-xs text-muted">文字颜色</div>
         <div className="grid grid-cols-5 gap-1 mb-2">
-          {COLORS.map(c => <button key={c} onClick={() => { ed()?.wrap(':span[', `]{.c-${c}}`, '文字'); close() }} className={cx('prose-sili h-7 rounded hover:bg-sunken text-sm font-medium')}><span className={`c-${c}`}>{COLOR_NAME[c]}</span></button>)}
+          {COLORS.map(c => <button key={c} onClick={() => { ed()?.wrap(':span[', `]{.c-${c}}`, '文字'); close() }} className={cx('prose-myo h-7 rounded hover:bg-sunken text-sm font-medium')}><span className={`c-${c}`}>{COLOR_NAME[c]}</span></button>)}
         </div>
         <div className="px-1 pb-1 text-xs text-muted">背景颜色</div>
         <div className="grid grid-cols-5 gap-1">
-          {COLORS.map(c => <button key={c} onClick={() => { ed()?.wrap(':span[', `]{.bg-${c}}`, '文字'); close() }} className="prose-sili h-7 rounded hover:bg-sunken text-sm"><span className={`bg-${c}`}>{COLOR_NAME[c]}</span></button>)}
+          {COLORS.map(c => <button key={c} onClick={() => { ed()?.wrap(':span[', `]{.bg-${c}}`, '文字'); close() }} className="prose-myo h-7 rounded hover:bg-sunken text-sm"><span className={`bg-${c}`}>{COLOR_NAME[c]}</span></button>)}
         </div>
       </Menu>
       <Sep />

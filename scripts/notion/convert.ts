@@ -6,7 +6,7 @@
 // - Page ids are derived from Notion ids (same 128 bits, ULID alphabet): references resolve no matter
 //   which page is converted first, and later partial imports link up by themselves.
 // - Pages outside the crawl (private or out of scope) become external notion.so links.
-// - Anything without a sili equivalent is kept as a `::notion{type=…}` placeholder, never dropped.
+// - Anything without a Myosotis equivalent is kept as a `::notion{type=…}` placeholder, never dropped.
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -89,7 +89,7 @@ function hostOf(b: Json): Json | null {
   return null
 }
 /**
- * Where each Notion collection lives in sili: the full-page database itself, the page holding an inline
+ * Where each Notion collection lives in Myosotis: the full-page database itself, the page holding an inline
  * database, or — when the original host is private but rows are reachable through a linked view on a
  * public page — adopted under the first such page. The id stays derived from the original host.
  */

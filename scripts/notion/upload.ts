@@ -1,15 +1,15 @@
-// Usage: SILI_EMAIL=… SILI_PASSWORD=… bunx tsx scripts/notion/upload.ts <baseUrl> <workspace id> <bundle.json> [--reset]
+// Usage: MYO_EMAIL=… MYO_PASSWORD=… bunx tsx scripts/notion/upload.ts <baseUrl> <workspace id> <bundle.json> [--reset]
 //
-// Stage 3 of the Notion migration: push a bundle from convert.ts into a sili-cms instance through its
+// Stage 3 of the Notion migration: push a bundle from convert.ts into a Myosotis instance through its
 // HTTP API, into one workspace (its id is in the admin URL bar's API calls, or GET /api/workspaces). The
 // instance needs DEV_IMPORT=1 while this runs. Files go up one by one, pages in parent-first batches, then
 // every page is rematerialized once all of them exist. --reset wipes all pages first, in every workspace.
 import { readFileSync } from 'node:fs'
 
 const [base, workspace, bundlePath, flag] = process.argv.slice(2)
-const email = process.env.SILI_EMAIL, password = process.env.SILI_PASSWORD
+const email = process.env.MYO_EMAIL, password = process.env.MYO_PASSWORD
 if (!base || !workspace || !bundlePath || !email || !password) {
-  console.error('usage: SILI_EMAIL=… SILI_PASSWORD=… upload.ts <baseUrl> <workspace id> <bundle.json> [--reset]')
+  console.error('usage: MYO_EMAIL=… MYO_PASSWORD=… upload.ts <baseUrl> <workspace id> <bundle.json> [--reset]')
   process.exit(1)
 }
 const bundle = JSON.parse(readFileSync(bundlePath, 'utf8')) as { pages: { id: string }[], files: { key: string, path: string, name: string, mime: string }[] }

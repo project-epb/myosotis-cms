@@ -28,7 +28,7 @@ function parseDataUrl(url: string) {
 
 async function download(url: URL) {
   // A stalled remote must not hold the request open; 30 s covers 50 MB on any reasonable host.
-  const res = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'sili-cms (file import)' }, signal: AbortSignal.timeout(30_000) })
+  const res = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'myosotis (file import)' }, signal: AbortSignal.timeout(30_000) })
     .catch(e => { throw new HttpError(502, `Fetching the URL failed: ${e instanceof Error && e.name === 'TimeoutError' ? 'timed out' : String(e)}`) })
   if (!res.ok || !res.body) throw new HttpError(502, `Fetching the URL failed: HTTP ${res.status}`)
   // The declared length is checked first and the actual bytes counted while reading: the header may lie.
@@ -79,7 +79,7 @@ const unb64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replac
 async function ticketKey(secret: string) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'HKDF', false, ['deriveKey'])
   return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: new TextEncoder().encode('sili-cms upload ticket v1') },
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: new TextEncoder().encode('myosotis upload ticket v1') },
     base, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign', 'verify'])
 }
 

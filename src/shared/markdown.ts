@@ -19,7 +19,7 @@ import { iconProblem, thumbShrinks, type ThumbWidth } from './model'
 //   ::::tabs / :::tab[title]             tab group (rendered stacked for now)
 //   ::bookmark{url title description}    link card;  ::video{src}  ::embed{src}  ::toc
 //   :emoji[name]{src}                    custom emoji image
-//   ::notion{type id} / :notion[‣]{…}    Notion content without a sili equivalent; data kept, shown as unsupported
+//   ::notion{type id} / :notion[‣]{…}    Notion content without a Myosotis equivalent; data kept, shown as unsupported
 
 interface Node { type: string, children?: Node[], [key: string]: unknown }
 
@@ -97,8 +97,8 @@ const BODY_SIZES = '(max-width: 48rem) 100vw, 48rem'
 
 const schema = {
   ...defaultSchema,
-  // CMS output links pages as sili:page/<id>; without this the sanitizer drops those hrefs entirely.
-  protocols: { ...defaultSchema.protocols, href: [...(defaultSchema.protocols?.href ?? []), 'sili'] },
+  // CMS output links pages as myo:page/<id>; without this the sanitizer drops those hrefs entirely.
+  protocols: { ...defaultSchema.protocols, href: [...(defaultSchema.protocols?.href ?? []), 'myo'] },
   tagNames: [...(defaultSchema.tagNames ?? []), 'ruby', 'rt', 'rp', 'details', 'summary', 'kbd', 'sup', 'sub', 'aside', 'mark', 'u', 'video', 'audio', 'section'],
   attributes: {
     ...defaultSchema.attributes,

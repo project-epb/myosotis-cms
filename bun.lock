@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "sili-cms",
+      "name": "myosotis-cms",
       "dependencies": {
         "@cfworker/json-schema": "^4.1.6",
         "@codemirror/autocomplete": "^6.20.4",

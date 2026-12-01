@@ -1,6 +1,6 @@
 # Deployment
 
-SILI cms is one Cloudflare Worker with a D1 database, an R2 bucket and a Durable
+Myosotis is one Cloudflare Worker with a D1 database, an R2 bucket and a Durable
 Object. Everything runs on your own Cloudflare account.
 
 ## Plan
@@ -13,7 +13,7 @@ allowances. A personal knowledge base stays far below all of them. Move to
 
 ## One click
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/project-epb/sili-cms)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/project-epb/myosotis-cms)
 
 The button forks the repository into your GitHub account, creates the D1 database,
 R2 bucket and Durable Object, and asks for one secret, `BETTER_AUTH_SECRET`. Any
@@ -29,7 +29,7 @@ You need [Bun](https://bun.sh) and a Cloudflare account. Wrangler comes with the
 dependencies.
 
 ```sh
-git clone https://github.com/project-epb/sili-cms && cd sili-cms
+git clone https://github.com/project-epb/myosotis-cms && cd myosotis-cms
 bun install
 bunx wrangler login
 bunx wrangler d1 create sili-cms-db         # put the printed database_id into wrangler.jsonc
