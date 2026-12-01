@@ -7,7 +7,9 @@ import { TOKEN_CAPS, type MemberRole, type TokenCap } from '@/shared/model'
 // - the page's member default access, if they are an owner or member of its workspace;
 // - their personal access (page_access: nearest grant, or full under a page they created);
 // - view, if the page is public.
-// A token below `full` counts as an ordinary member capped at its level; a `full` token is its creator.
+// A token is capped at its level. Connected to a page, it gets its creator's access inside that subtree (the
+// creator shared the subtree with it, as with a Notion integration); unconnected, a token below `full` counts as
+// an ordinary member and a `full` token is its creator. A `public` token reads published pages only.
 // Levels are integers (none 0, view 1, edit 2, full 3) so reads filter in SQL.
 
 export const NONE = 0, VIEW = 1, EDIT = 2, FULL = 3
@@ -25,7 +27,7 @@ export interface Reader {
   role: MemberRole | null
   /** Upper bound from a token; FULL for people. */
   cap: number
-  /** Personal access counts (people and full tokens); false for capped tokens, which act as a plain member. */
+  /** Personal access counts (people, full tokens, tokens connected to a page); capped by `cap`. */
   personal: boolean
   /** Only public pages, read only. */
   publicOnly: boolean
@@ -48,7 +50,7 @@ export async function readerFor(db: DB, actor: Actor, workspaceId: string): Prom
     const scoped = { ...publicOnly, scopePageId: actor.pageId }
     if (actor.cap === 'public') return scoped
     const role = await memberRole(db, workspaceId, actor.userId)
-    return { ...scoped, userId: actor.userId, role, cap: TOKEN_CAPS.indexOf(actor.cap), personal: actor.cap === 'full', publicOnly: false }
+    return { ...scoped, userId: actor.userId, role, cap: TOKEN_CAPS.indexOf(actor.cap), personal: actor.cap === 'full' || !!actor.pageId, publicOnly: false }
   }
   const role = await memberRole(db, workspaceId, actor.userId)
   return { workspaceId, userId: actor.userId, role, cap: FULL, personal: true, publicOnly: false, scopePageId: null }
@@ -63,7 +65,7 @@ export function levelOf(r: Reader, page: { workspaceId: string, memberAccess: nu
   if (r.publicOnly) return pub
   const member = isMember(r) ? Math.min(page.memberAccess, r.cap) : NONE
   // Personal access needs some membership: a grant to someone outside the workspace gives nothing.
-  const own = r.personal && r.role ? personal : NONE
+  const own = r.personal && r.role ? Math.min(personal, r.cap) : NONE
   return Math.max(pub, member, own)
 }
 
@@ -107,7 +109,7 @@ export function accessWhere(r: Reader, need: number, alias = 'page'): SQL {
   if (need <= VIEW) parts.push(sql`${a}.is_public = 1`)
   if (!r.publicOnly) {
     if (isMember(r) && r.cap >= need) parts.push(sql`${a}.member_access >= ${need}`)
-    if (r.personal && r.role && r.userId) parts.push(sql`exists (select 1 from page_access pa where pa.page_id = ${a}.id and pa.user_id = ${r.userId} and pa.level >= ${need})`)
+    if (r.personal && r.role && r.userId && r.cap >= need) parts.push(sql`exists (select 1 from page_access pa where pa.page_id = ${a}.id and pa.user_id = ${r.userId} and pa.level >= ${need})`)
   }
   const reach = parts.length ? sql.join(parts, sql` or `) : sql`0`
   const scope = r.scopePageId

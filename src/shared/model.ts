@@ -95,12 +95,17 @@ export const MEMBER_ROLE_LABEL: Record<MemberRole, string> = { owner: '所有者
 /** What an API token may do at most, least first. `public` reads published pages only. */
 export const TOKEN_CAPS = ['public', 'view', 'edit', 'full'] as const
 export type TokenCap = typeof TOKEN_CAPS[number]
-export const TOKEN_CAP_LABEL: Record<TokenCap, string> = { public: '公开读者', view: '读者', edit: '编辑', full: '完全访问' }
-export const TOKEN_CAP_HINT: Record<TokenCap, string> = {
-  public: '只读公开页面，给网站用',
-  view: '读成员可见与公开的页面',
-  edit: '另可修改成员可编辑的页面',
-  full: '等同你本人：读写你能访问的全部页面，包括私人页面和结构操作',
+export const TOKEN_CAP_LABEL: Record<TokenCap, string> = { public: '公开读者', view: '只读', edit: '可编辑', full: '完全访问' }
+/** What a token at each level may do, with or without a connected page (its title). */
+export function tokenCapSummary(cap: TokenCap, page: string | null): string {
+  const at = page ? `「${page}」及其子页面` : ''
+  switch (cap) {
+    // Same reach as an anonymous visitor, minus the rate limit: a leaked website key exposes nothing unpublished.
+    case 'public': return page ? `和匿名访客一样只能读取${at}中已发布的页面，但不限速；泄露了也不会暴露未发布的内容，适合部署在网站上` : '和匿名访客一样只能读取已发布的页面，但不限速；泄露了也不会暴露未发布的内容，适合部署在网站上'
+    case 'view': return page ? `可以读取${at}，包括私人页面；不能修改` : '可以读取成员能看到的页面和已发布的页面；看不到私人页面，不能修改'
+    case 'edit': return page ? `可以读取和修改${at}，包括私人页面；不能改权限、移动或删除` : '可以读取成员能看到的页面，修改成员可编辑的页面；看不到私人页面'
+    case 'full': return page ? `在${at}里等同你本人，包括改权限、移动和删除` : '等同你本人：读写你能访问的全部页面，包括私人页面、权限和结构'
+  }
 }
 
 // Before access levels a page had one visibility; pages whose own setting predates them keep it in props.
