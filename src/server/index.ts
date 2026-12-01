@@ -25,7 +25,7 @@ import { cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms
 import { importBundle, rematerializeAll } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { renderSharedPage, renderSitePage, renderSitemap } from './site'
-import { bumpEpoch, cached } from './cache'
+import { bumpEpoch, cached, setDeployment } from './cache'
 import { withLive } from './live/notify'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
@@ -41,6 +41,8 @@ interface Env {
   DEV_IMPORT: string
   /** "true" lets the first visitor create the owner account while the instance has none. */
   ALLOW_REGISTER?: string
+  /** This deployment's version; part of every public cache key. */
+  CF_VERSION_METADATA?: WorkerVersionMetadata
 }
 
 type Vars = { db: DB, userId: string }
@@ -56,6 +58,7 @@ app.onError((err, c) => {
 
 app.use('*', async (c, next) => {
   c.set('db', getDb(c.env.DB))
+  setDeployment(c.env.CF_VERSION_METADATA?.id)
   // Changes made while handling this request notify the live hub (see live/notify.ts).
   await withLive({ hub: c.env.LIVE, waitUntil: p => c.executionCtx.waitUntil(p) }, () => next())
 })

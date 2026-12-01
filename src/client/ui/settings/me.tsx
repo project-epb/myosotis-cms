@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { LogOut } from 'lucide-react'
-import { api } from '../../api'
+import { api, ApiError } from '../../api'
 import { Button, cx } from '../primitives'
 import { PEEK_MODE_LABEL, savePrefs, setCustomFont, useCustomFont, usePrefs, type Prefs } from '../../prefs'
-import type { Me } from './nav'
+import { reloadMe, type Me } from './nav'
 
 /** The signed-in person's habits (synced) and this browser's custom font. */
 export function Preferences() {
@@ -45,12 +45,78 @@ export function Preferences() {
 
 export function Account({ me }: { me: Me }) {
   return (
-    <section className="space-y-4">
-      <dl className="grid grid-cols-[4rem_1fr] gap-y-2 text-sm">
-        <dt className="text-muted">名称</dt><dd className="truncate">{me.name}</dd>
-        <dt className="text-muted">邮箱</dt><dd className="truncate">{me.email}</dd>
-      </dl>
-      <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
+    <section className="space-y-8">
+      <AccountName me={me} />
+      <PasswordForm />
+      <div>
+        <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
+      </div>
     </section>
+  )
+}
+
+const authMessage = (e: unknown, fallback: string) => (e instanceof ApiError ? (e.body as { message?: string } | null)?.message : undefined) ?? fallback
+
+function AccountName({ me }: { me: Me }) {
+  const [name, setName] = useState(me.name)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const save = async () => {
+    const v = name.trim()
+    if (v === me.name) return
+    setError(''); setSaved(false)
+    if (!v) { setError('名称不能为空'); return }
+    try { await api('/api/auth/update-user', { body: { name: v } }); reloadMe(); setSaved(true) } catch (e) { setError(authMessage(e, '保存失败')) }
+  }
+  return (
+    <dl className="grid grid-cols-[4rem_1fr] items-center gap-y-3 text-sm">
+      <dt className="text-muted">名称</dt>
+      <dd>
+        <input value={name} maxLength={40} onChange={e => { setName(e.target.value); setSaved(false) }} onBlur={() => void save()}
+          onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+          className="w-full max-w-xs h-8 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+        {error && <div className="text-xs text-danger mt-1">{error}</div>}
+        {saved && <div className="text-xs text-muted mt-1">已保存</div>}
+      </dd>
+      <dt className="text-muted">邮箱</dt><dd className="truncate">{me.email}</dd>
+    </dl>
+  )
+}
+
+/** Changing the password signs out every other session: it is usually done because the old one may have leaked. */
+function PasswordForm() {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [again, setAgain] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+  const problem = !next ? '' : next.length < 8 ? '新密码至少 8 位' : again && again !== next ? '两次输入的新密码不一致' : ''
+  const ready = !!current && next.length >= 8 && again === next
+  const submit = async () => {
+    if (!ready) return
+    setBusy(true); setError(''); setDone(false)
+    try {
+      await api('/api/auth/change-password', { body: { currentPassword: current, newPassword: next, revokeOtherSessions: true } })
+      setCurrent(''); setNext(''); setAgain(''); setDone(true)
+    } catch (e) {
+      const code = e instanceof ApiError ? (e.body as { code?: string } | null)?.code : undefined
+      setError(code === 'INVALID_PASSWORD' ? '当前密码不正确' : authMessage(e, '修改失败'))
+    } finally { setBusy(false) }
+  }
+  const field = 'w-full max-w-xs h-8 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent'
+  return (
+    <form onSubmit={e => { e.preventDefault(); void submit() }}>
+      <h2 className="text-[15px] font-medium mb-1">修改密码</h2>
+      <p className="text-[13px] text-muted mb-3">修改后，你在其他设备上的登录会失效，这台设备保持登录。</p>
+      <div className="space-y-2">
+        <input type="password" autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} placeholder="当前密码" className={cx(field, 'block')} />
+        <input type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} placeholder="新密码（至少 8 位）" className={cx(field, 'block')} />
+        <input type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} placeholder="再输一遍新密码" className={cx(field, 'block')} />
+      </div>
+      {(problem || error) && <div className="text-xs text-danger mt-2">{problem || error}</div>}
+      {done && <div className="text-xs text-muted mt-2">密码已修改</div>}
+      <Button type="submit" variant="solid" disabled={busy || !ready} className="mt-3">{busy ? '修改中…' : '修改密码'}</Button>
+    </form>
   )
 }

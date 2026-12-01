@@ -143,7 +143,8 @@ const SITE_CSS = `body{background:var(--paper);color:var(--ink);margin:0}
 .site-section{margin-top:3rem;font:13px var(--font-sans);color:var(--muted)}.site-section ul{list-style:none;padding:0;margin:.5rem 0 0}.site-section li{margin:.25rem 0}.site-section a{color:var(--accent);text-decoration:none}
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);white-space:nowrap}.site-table th{color:var(--muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
 .site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--ink);background:var(--surface)}.site-card-cover{aspect-ratio:4/5;background:var(--sunken)}.site-card-cover img{width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--ink-soft)}
-.site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--muted)}`
+.site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--muted)}
+.site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--ink);text-decoration:underline}`
 
 export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg: string, pageSeg: string | undefined): Promise<Response> {
   const space = await resolveSpace(db, spaceSeg)
@@ -235,7 +236,7 @@ ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${
 <article class="prose prose-myo max-w-none">${body}</article>
 ${childLinks.length ? `<section class="site-section">子页面<ul>${childLinks.join('')}</ul></section>` : ''}
 ${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
-<footer class="site-foot">${esc(mode.siteTitle)}</footer>
+<footer class="site-foot">${esc(mode.siteTitle)}<span class="site-powered"> · <a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener">Powered by Myosotis</a></span></footer>
 </main>${ENHANCE}</body></html>`
   const res = new Response(html, { headers: {
     'content-type': 'text/html; charset=utf-8',

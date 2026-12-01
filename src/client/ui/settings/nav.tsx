@@ -20,6 +20,11 @@ export function useMe(): Me | null {
   return useSyncExternalStore(subscribe, () => me)
 }
 
+/** After the person changes their own name. */
+export function reloadMe() {
+  meRequest = api<Me>('/api/me').then(m => { me = m; listeners.forEach(l => l()) }).catch(() => { meRequest = null })
+}
+
 export type SettingsGroup = 'workspace' | 'me' | 'admin' | 'about'
 /** An empty label: the group shows no heading. */
 export const GROUP_LABEL: Record<SettingsGroup, string> = { workspace: '工作区', me: '个人', admin: '网站管理', about: '' }
