@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Copy, Trash2, Pencil, RefreshCw, Link2 } from 'lucide-react'
 import { api } from '../../api'
-import { Button, cx, formatTime } from '../primitives'
+import { Button, Modal, cx, formatTime } from '../primitives'
 import { TOKEN_CAPS, TOKEN_CAP_LABEL, tokenCapSummary, type TokenCap } from '@/shared/model'
 import { useTree, wsApi } from '../../store'
 import { PagePicker } from '../PagePicker'
@@ -94,6 +94,7 @@ export function Tokens({ seg }: { seg: string }) {
   const [formKey, setFormKey] = useState(0)
   const [editing, setEditing] = useState<string | null>(null)
   const [rotating, setRotating] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<Token | null>(null)
   const pageTitle = (id: string | null) => id ? `「${tree.find(n => n.id === id)?.title || '未命名'}」` : '整个工作区'
   const load = () => api<Token[]>(wsApi('/tokens')).then(setTokens)
   useEffect(() => { void load() }, [])
@@ -140,12 +141,13 @@ export function Tokens({ seg }: { seg: string }) {
                       setFresh({ token: r.token, name: t.name, cap: t.cap, pageId: t.pageId }); setRotating(null)
                     }}>旧密钥将失效，确认</Button>
                   : <Button size="sm" title="轮转密钥" onClick={() => setRotating(t.id)}><RefreshCw size={13} /></Button>}
-                <Button size="sm" variant="danger" title="删除" onClick={async () => { await api(wsApi(`/tokens/${t.id}`), { method: 'DELETE' }); void load() }}><Trash2 size={13} /></Button>
+                <Button size="sm" variant="danger" title="删除" onClick={() => setDeleting(t)}><Trash2 size={13} /></Button>
               </div>
             </li>
           ))}
         {!tokens.length && <li className="py-2 text-sm text-muted">还没有 Token</li>}
       </ul>
+      <DeleteToken token={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); void load() }} />
     </section>
   )
 }
@@ -187,5 +189,40 @@ function TokenEditor({ token, onDone }: { token: Token, onDone: () => void }) {
       <TokenForm init={{ name: token.name, cap: token.cap, pageId: token.pageId }} submitLabel="保存（密钥不变）" onCancel={onDone}
         onSubmit={async v => { await api(wsApi(`/tokens/${token.id}`), { method: 'PATCH', body: v }); onDone() }} />
     </li>
+  )
+}
+
+/**
+ * Deleting cuts off whatever uses the token (a production website, an agent) at once and cannot be undone,
+ * so it asks for the token's name typed out, not a click that a slip of the pointer can give.
+ */
+function DeleteToken({ token, onClose, onDeleted }: { token: Token | null, onClose: () => void, onDeleted: () => void }) {
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const name = token ? token.name || '未命名' : ''
+  useEffect(() => { setTyped(''); setError('') }, [token?.id])
+  const confirm = async () => {
+    if (!token || typed.trim() !== name) return
+    setBusy(true)
+    setError('')
+    try { await api(wsApi(`/tokens/${token.id}`), { method: 'DELETE' }); onDeleted() } catch (e) { setError(e instanceof Error ? e.message : '删除失败') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open={!!token} onClose={onClose} title="删除 Token">
+      <form className="px-5 pb-4 space-y-3 text-sm" onSubmit={e => { e.preventDefault(); void confirm() }}>
+        <p className="text-ink-soft">删除后，正在使用「{name}」的网站、脚本和 AI 会立即失去访问权限。此操作无法撤销。</p>
+        <label className="block">
+          <span className="text-xs text-muted">输入 Token 名称 <code className="font-mono text-ink select-all">{name}</code> 以确认</span>
+          <input autoFocus value={typed} onChange={e => setTyped(e.target.value)} spellCheck={false} autoComplete="off"
+            className="mt-1 w-full h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-danger" />
+        </label>
+        {error && <p className="text-xs text-danger">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={onClose}>取消</Button>
+          <Button type="submit" variant="danger" disabled={busy || typed.trim() !== name}>{busy ? '删除中…' : '删除'}</Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
