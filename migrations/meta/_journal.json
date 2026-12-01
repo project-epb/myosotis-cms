@@ -148,6 +148,13 @@
       "when": 1796122635180,
       "tag": "0020_workspaces_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796155728651,
+      "tag": "0021_typography_prefs",
+      "breakpoints": true
     }
   ]
 }

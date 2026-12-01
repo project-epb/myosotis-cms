@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
-import { renderHtml, type MentionIcon } from '@/shared/markdown'
-import { fileUrl, isImageRef, refUrl } from '@/shared/model'
-import { usePrefs } from '../prefs'
+import { mentionIconOf, renderHtml } from '@/shared/markdown'
+import { fileUrl } from '@/shared/model'
 import { api } from '../api'
-import { useTree, wsApi } from '../store'
-import type { TreeNode } from '../api'
+import { useCurrentWorkspace, useTree, wsApi } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
 import { Toc } from './doc/Toc'
@@ -45,12 +43,12 @@ export function Markdown({ md, className, toc }: { md: string, className?: strin
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
   const [zoom, setZoom] = useState<{ thumb: string, full: string } | null>(null)
   const sizesVersion = useImageSizes(md)
-  const { mentionIcons } = usePrefs()
+  const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true
 
   const html = useMemo(() => {
     const byId = new Map(tree.map(n => [n.id, n]))
     return renderHtml(md, {
-      page: id => { const n = byId.get(id); return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIcon(n) : undefined } : null },
+      page: id => { const n = byId.get(id); return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, id => fileUrl(id, 320)) : undefined } : null },
       file: (id, w) => fileUrl(id, w),
       image: id => imageSizes.get(id) ?? null,
     })
@@ -83,12 +81,6 @@ export function Markdown({ md, className, toc }: { md: string, className?: strin
       {zoom && <Lightbox {...zoom} onClose={() => setZoom(null)} />}
     </>
   )
-}
-
-/** Same choice as the sidebar tree: own icon, else a glyph for a collection, a page, or an empty page. */
-function mentionIcon(n: TreeNode): MentionIcon {
-  if (n.icon) return isImageRef(n.icon) ? { image: refUrl(n.icon, id => fileUrl(id, 320)) } : { emoji: n.icon }
-  return { glyph: n.kind === 'collection' ? 'collection' : n.bodyLen ? 'page' : 'page-empty' }
 }
 
 /** A body image's original, full screen. Shows the thumbnail already on screen until the original loads. */

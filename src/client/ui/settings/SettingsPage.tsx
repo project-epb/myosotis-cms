@@ -9,8 +9,8 @@ import { MOBILE_QUERY } from '../Layout'
 import { GROUP_LABEL, SettingsNav, useMe, useSettingsTabs, type SettingsTab } from './nav'
 import { Members, PublicSite, WorkspaceGeneral, type WorkspaceDetail } from './workspace'
 import { Tokens } from './tokens'
-import { Instance, Reading } from './admin'
-import { Account, CustomFont } from './me'
+import { Instance } from './admin'
+import { Account, Preferences } from './me'
 import { PoweredBy } from './PoweredBy'
 
 /** `/settings/<group>/<tab>`. The sidebar shows the tab list meanwhile; on phones `/settings` itself is that list. */
@@ -50,11 +50,10 @@ function TabPage({ tab, back }: { tab: SettingsTab, back: boolean }) {
   return (
     <Shell title={tab.label} eyebrow={eyebrow} back={back}>
       {tab.group === 'workspace' ? <WorkspaceTab id={tab.id} />
-        : tab.path === '/settings/me/prefs' ? <CustomFont />
+        : tab.path === '/settings/me/prefs' ? <Preferences />
         : tab.path === '/settings/me/account' ? me && <Account me={me} />
         : tab.path === '/settings/admin/instance' ? <Instance />
-        : tab.group === 'about' ? <PoweredBy />
-        : <Reading />}
+        : <PoweredBy />}
     </Shell>
   )
 }

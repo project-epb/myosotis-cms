@@ -92,6 +92,11 @@ export const MEMBER_ROLES = ['owner', 'member', 'guest'] as const
 export type MemberRole = typeof MEMBER_ROLES[number]
 export const MEMBER_ROLE_LABEL: Record<MemberRole, string> = { owner: '所有者', member: '成员', guest: '访客' }
 
+/** A workspace's body font; the CSS variable is `--font-<name>`. */
+export const BODY_FONTS = ['serif', 'sans', 'mono'] as const
+export type BodyFont = typeof BODY_FONTS[number]
+export const BODY_FONT_LABEL: Record<BodyFont, string> = { serif: '衬线', sans: '无衬线', mono: '等宽' }
+
 /** What an API token may do at most, least first. `public` reads published pages only. */
 export const TOKEN_CAPS = ['public', 'view', 'edit', 'full'] as const
 export type TokenCap = typeof TOKEN_CAPS[number]

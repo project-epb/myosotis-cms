@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Trash2, Images } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
-import { refreshTree, setLocalPosition, useTree, useTreeLoaded, createPageOptimistic, patchTreeNode } from '../store'
-import { loadPrefs, usePrefs } from '../prefs'
+import { refreshTree, setLocalPosition, useTree, useTreeLoaded, createPageOptimistic, patchTreeNode, useCurrentWorkspace } from '../store'
+import { loadPrefs, setWorkspaceFont, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
@@ -50,6 +50,8 @@ export function Layout() {
   const show = () => mobile ? setDrawer(true) : setCollapsed(false)
 
   useEffect(() => { refreshTree().catch(() => {}); loadPrefs().catch(() => {}) }, [])
+  const wsFont = useCurrentWorkspace()?.font
+  useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])
   useEffect(() => { localStorage.setItem('sidebar-width', String(width)) }, [width])
   useEffect(() => { if (!collapsed || mobile) setPeek(false) }, [collapsed, mobile])
   // Live updates (another tab, an agent, our own saves). A save carries its tree entry and is patched in place;

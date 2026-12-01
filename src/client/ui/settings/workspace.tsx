@@ -1,38 +1,55 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { api } from '../../api'
-import { Button, Spinner } from '../primitives'
-import { aliasProblem, type MemberRole } from '@/shared/model'
-import { MEMBER_ROLE_LABEL } from '@/shared/model'
+import { Button, Spinner, cx } from '../primitives'
+import { BODY_FONTS, BODY_FONT_LABEL, MEMBER_ROLE_LABEL, aliasProblem, type BodyFont, type MemberRole } from '@/shared/model'
 import { loadWorkspaces, useTree, wsApi } from '../../store'
 import { PagePicker } from '../PagePicker'
-import { PageIcon } from '../doc/PageMedia'
+import { MediaPopover, PageIcon } from '../doc/PageMedia'
 
 export interface SiteSettings { home?: string, index?: boolean, canonical?: string }
-export interface WorkspaceDetail { id: string, name: string, icon: string | null, alias: string | null, site: SiteSettings, role: MemberRole }
+export interface WorkspaceDetail { id: string, name: string, icon: string | null, alias: string | null, font: BodyFont, mentionIcons: boolean, site: SiteSettings, role: MemberRole }
 
-/** The workspace's own name and icon, shown in the switcher. */
+/** The workspace's name and icon (shown in the switcher) and the typography of its pages. */
 export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetail, editable: boolean, onSaved: () => void }) {
   const [name, setName] = useState(ws.name)
-  const [icon, setIcon] = useState(ws.icon ?? '')
   const [error, setError] = useState('')
-  useEffect(() => { setName(ws.name); setIcon(ws.icon ?? '') }, [ws.name, ws.icon])
-  const save = async (patch: { name?: string, icon?: string | null }) => {
+  useEffect(() => { setName(ws.name) }, [ws.name])
+  const save = async (patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean }) => {
     setError('')
     try { await api(`/api/workspaces/${ws.id}`, { method: 'PATCH', body: patch }); await loadWorkspaces(); onSaved() } catch (e) { setError(e instanceof Error ? e.message : '保存失败') }
   }
+  const choice = (active: boolean) => cx('h-8 px-3 rounded-md border text-sm disabled:opacity-60', active ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-ink-soft enabled:hover:border-line-strong')
   return (
-    <section>
-      <p className="text-[13px] text-muted mb-3">页面、文件、Token 和公开站点都按工作区分开。图标可以是一个 emoji 或图片地址。</p>
-      <div className="flex items-center gap-2">
-        <span className="size-9 shrink-0 rounded-lg border border-line bg-surface flex items-center justify-center">{icon ? <PageIcon icon={icon} size={20} /> : <span className="text-muted text-sm">{[...name][0]}</span>}</span>
-        <input value={icon} disabled={!editable} onChange={e => setIcon(e.target.value)} onBlur={() => { if (icon !== (ws.icon ?? '')) void save({ icon: icon.trim() || null }) }}
-          placeholder="图标" className="w-24 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent disabled:opacity-60" />
-        <input value={name} disabled={!editable} onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() !== ws.name) void save({ name }) }}
-          onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-          className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent disabled:opacity-60" />
+    <section className="space-y-8">
+      <div>
+        <p className="text-[13px] text-muted mb-3">页面、文件、Token 和公开站点都按工作区分开。</p>
+        <div className="flex items-center gap-3">
+          <MediaPopover kind="icon" value={ws.icon} disabled={!editable} onChange={async v => { await save({ icon: v }) }}
+            trigger={<span className="size-9 shrink-0 rounded-lg border border-line bg-surface flex items-center justify-center">{ws.icon ? <PageIcon icon={ws.icon} size={20} /> : <span className="text-muted text-sm">{[...name][0]}</span>}</span>} />
+          <input value={name} disabled={!editable} onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() !== ws.name) void save({ name }) }}
+            onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+            className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent disabled:opacity-60" />
+        </div>
       </div>
-      {error && <div className="text-xs text-danger mt-2">{error}</div>}
+      <div>
+        <h2 className="text-[15px] font-medium mb-1">排版</h2>
+        <p className="text-[13px] text-muted mb-3">这个工作区的页面在后台、公开站点和分享页上都这样显示。</p>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="w-16 shrink-0 text-muted">正文字体</span>
+            {BODY_FONTS.map(f => (
+              <button key={f} disabled={!editable} onClick={() => void save({ font: f })} className={choice(ws.font === f)}
+                style={{ fontFamily: `var(--font-${f})` }}>{BODY_FONT_LABEL[f]}</button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" disabled={!editable} checked={ws.mentionIcons} onChange={e => void save({ mentionIcons: e.target.checked })} className="accent-[var(--accent)]" />
+            页面链接前显示目标页面的图标
+          </label>
+        </div>
+      </div>
+      {error && <div className="text-xs text-danger">{error}</div>}
     </section>
   )
 }

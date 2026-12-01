@@ -1,11 +1,16 @@
 import { useSyncExternalStore } from 'react'
 import { ulid } from 'ulid'
 import { api, type TreeNode } from './api'
+import type { BodyFont } from '@/shared/model'
 
 // Tiny global store for the current workspace and its page tree. The tree doubles as the title cache for
 // mentions and pickers.
 
-export interface WorkspaceInfo { id: string, name: string, icon: string | null, alias: string | null, role: 'owner' | 'member' | 'guest' }
+export interface WorkspaceInfo {
+  id: string, name: string, icon: string | null, alias: string | null, role: 'owner' | 'member' | 'guest'
+  /** Typography of this workspace's pages, in the admin as on its public site. */
+  font: BodyFont, mentionIcons: boolean
+}
 
 let workspaces: WorkspaceInfo[] = []
 let current: string | null = null
