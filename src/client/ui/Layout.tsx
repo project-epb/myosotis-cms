@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
-import { ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Trash2, Images } from 'lucide-react'
+import { ArrowLeft, ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Trash2, Images } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { refreshTree, setLocalPosition, useTree, useTreeLoaded, createPageOptimistic, patchTreeNode } from '../store'
 import { loadPrefs, usePrefs } from '../prefs'
@@ -14,6 +14,7 @@ import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { TreeSkeleton, useLoading } from './skeletons'
+import { ABOUT_PATH, SettingsNav, lastAppPath, rememberAppPath } from './settings/nav'
 
 // Docked sidebar width in px. It depends on the screen, so it lives in this browser only.
 const SIDEBAR_MIN = 200
@@ -22,6 +23,8 @@ const SIDEBAR_DEFAULT = 256
 // Releasing a resize this far below the minimum collapses the sidebar instead.
 const COLLAPSE_SLACK = 40
 const clampWidth = (w: number) => Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w))
+/** Phones: the sidebar becomes an overlay drawer. */
+export const MOBILE_QUERY = '(max-width: 767px)'
 
 export function Layout() {
   const loaded = useTreeLoaded()
@@ -34,11 +37,14 @@ export function Layout() {
   const peekTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [search, setSearch] = useState(false)
   // Phones get an overlay drawer instead of the docked sidebar; it closes on every navigation.
-  const mobile = useMediaQuery('(max-width: 767px)')
+  const mobile = useMediaQuery(MOBILE_QUERY)
   const [drawer, setDrawer] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
   useEffect(() => { setDrawer(false) }, [location.pathname])
+  // In the settings the sidebar is the settings nav; its back button returns to where the reader came from.
+  const inSettings = location.pathname === '/settings' || location.pathname.startsWith('/settings/')
+  useEffect(() => { if (!inSettings) rememberAppPath(location.pathname + location.search) }, [inSettings, location.pathname, location.search])
   const hidden = mobile ? !drawer : collapsed
   const hide = () => mobile ? setDrawer(false) : setCollapsed(true)
   const show = () => mobile ? setDrawer(true) : setCollapsed(false)
@@ -126,8 +132,18 @@ export function Layout() {
             : <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>}
         </div>
         <nav className="flex-1 overflow-y-auto scroll-thin px-2 pb-4">
-          {loaded ? <div className={treeLoad.reveal}><Tree /></div> : treeLoad.skeleton && <TreeSkeleton />}
+          {inSettings ? <SettingsNav /> : loaded ? <div className={treeLoad.reveal}><Tree /></div> : treeLoad.skeleton && <TreeSkeleton />}
         </nav>
+        {inSettings && (
+          <Link to={ABOUT_PATH} className="px-4 pb-2 text-[11px] text-muted hover:text-ink shrink-0">Powered by Myosotis</Link>
+        )}
+        {inSettings ? (
+          <div className="border-t border-line p-2 flex items-center gap-1 shrink-0">
+            <Link to={lastAppPath()} className="inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink">
+              <ArrowLeft size={14} /> 返回工作区
+            </Link>
+          </div>
+        ) : (
         <div className="border-t border-line p-2 flex items-center gap-1 shrink-0">
           <NewTopLevel />
           <NavLink to="/files" title="文件" className={({ isActive }) => cx('ml-auto inline-flex items-center h-7 px-2 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
@@ -140,6 +156,7 @@ export function Layout() {
             <Settings size={14} /> 设置
           </NavLink>
         </div>
+        )}
         {!mobile && !collapsed && (
           <div onPointerDown={startResize} title="拖动调整宽度"
             className={cx('absolute inset-y-0 right-0 w-1.5 cursor-col-resize hover:bg-accent/30', resizing && 'bg-accent/40')} />

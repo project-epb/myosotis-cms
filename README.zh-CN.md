@@ -72,4 +72,4 @@ Myosotis 最初是为一部系列小说的设定集写的，所以功能有明�
 
 ## 许可证
 
-[GNU AGPL v3.0](LICENSE)，附加一条：保留设置页里「Powered by Myosotis」这一行（[ATTRIBUTION.md](ATTRIBUTION.md)）。自己用、团队用、公司内部用，都没有其他要求。闭源的公开服务和白标需要商业授权，见 [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md)。
+[GNU AGPL v3.0](LICENSE)，附加一条：保留设置里「关于」中「Powered by Myosotis」这一行（[ATTRIBUTION.md](ATTRIBUTION.md)）。自己用、团队用、公司内部用，都没有其他要求。闭源的公开服务和白标需要商业授权，见 [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md)。
