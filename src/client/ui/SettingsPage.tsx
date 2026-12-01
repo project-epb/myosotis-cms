@@ -4,7 +4,7 @@ import { Copy, KeyRound, Trash2, LogOut, Globe, Search, Pencil, RefreshCw, Users
 import { api, uploadFile } from '../api'
 import { DEFAULT_ICON, iconUrl, saveInstance, useInstance } from '../instance'
 import { Button, Spinner, cx, formatTime } from './primitives'
-import { MEMBER_ROLE_LABEL, TOKEN_CAPS, TOKEN_CAP_HINT, TOKEN_CAP_LABEL, aliasProblem, type MemberRole, type TokenCap } from '@/shared/model'
+import { MEMBER_ROLE_LABEL, TOKEN_CAPS, TOKEN_CAP_LABEL, aliasProblem, tokenCapSummary, type MemberRole, type TokenCap } from '@/shared/model'
 import { loadWorkspaces, useCurrentWorkspace, useTree, wsApi } from '../store'
 import { FONT_LABEL, PEEK_MODE_LABEL, savePrefs, setCustomFont, useCustomFont, usePrefs, type Prefs } from '../prefs'
 import { PagePicker } from './PagePicker'
@@ -30,7 +30,7 @@ export function SettingsPage() {
           <div className="text-[13px] text-muted -mb-6">工作区 · {MEMBER_ROLE_LABEL[detail.role]}</div>
           <WorkspaceGeneral ws={detail} editable={owner} onSaved={reload} />
           {owner && <PublicSite ws={detail} onSaved={reload} />}
-          {owner && <Tokens />}
+          {owner && <Tokens seg={detail.alias ?? detail.id} />}
           {detail.role !== 'guest' && <Members />}
           <section>
             <h2 className="text-[15px] font-medium mb-1">文件</h2>
@@ -201,33 +201,93 @@ function PoweredBy() {
   )
 }
 
-/** A token's connected page: it sees only that page's subtree. */
-function ConnectedPage({ pageId, onChange }: { pageId: string | null, onChange: (id: string | null) => void }) {
+/** Level, scope and a plain sentence of what the token may do; shared by the create form and the editor. */
+function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
+  init: { name: string, cap: TokenCap, pageId: string | null }
+  submitLabel: string
+  onSubmit: (v: { name: string, cap: TokenCap, pageId: string | null }) => Promise<void>
+  onCancel?: () => void
+}) {
   const tree = useTree()
+  const [name, setName] = useState(init.name)
+  const [cap, setCap] = useState<TokenCap>(init.cap)
+  const [scoped, setScoped] = useState(!!init.pageId)
+  const [pageId, setPageId] = useState<string | null>(init.pageId)
   const [picking, setPicking] = useState(false)
+  const [error, setError] = useState('')
+  const page = pageId ? tree.find(n => n.id === pageId) : undefined
+  const pageTitle = scoped && pageId ? (page?.title || '未命名') : null
+  const unreadable = cap === 'public' && scoped && page && !page.isPublic
+  const submit = async () => {
+    if (scoped && !pageId) { setError('请选择要连接的页面'); return }
+    setError('')
+    try { await onSubmit({ name, cap, pageId: scoped ? pageId : null }) } catch (e) { setError(e instanceof Error ? e.message : '保存失败') }
+  }
+  const choice = (active: boolean) => cx('flex-1 min-w-32 text-left rounded-md border px-3 py-2 text-sm', active ? 'border-accent bg-accent-soft' : 'border-line bg-surface hover:border-line-strong')
   return (
-    <span className="relative inline-flex items-center gap-1">
-      <Button size="sm" variant="outline" onClick={() => setPicking(true)} title="只能访问这个页面及其子页面">
-        <Link2 size={13} /> {pageId ? (tree.find(n => n.id === pageId)?.title || '未命名') : '整个工作区'}
-      </Button>
-      {pageId && <Button size="sm" onClick={() => onChange(null)}>不限</Button>}
-      <PagePicker open={picking} onClose={() => setPicking(false)} title="连接到页面" placeholder="搜索页面…" onPick={id => { setPicking(false); onChange(id) }} />
-    </span>
+    <div className="space-y-3">
+      <input value={name} onChange={e => setName(e.target.value)} placeholder="用途，比如 my-website、claude" autoFocus={!!onCancel}
+        className="h-8 w-full rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+      <div>
+        <div className="text-xs text-muted mb-1.5">能做什么</div>
+        <div className="flex flex-wrap gap-2">
+          {TOKEN_CAPS.map(c => (
+            <button key={c} type="button" onClick={() => setCap(c)} className={choice(cap === c)}>{TOKEN_CAP_LABEL[c]}</button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="text-xs text-muted mb-1.5">能访问哪里</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setScoped(false)} className={choice(!scoped)}>整个工作区</button>
+          <button type="button" onClick={() => { setScoped(true); if (!pageId) setPicking(true) }} className={choice(scoped)}>
+            <span className="inline-flex items-center gap-1.5"><Link2 size={13} /> {scoped && pageId ? `「${page?.title || '未命名'}」及其子页面` : '某个页面及其子页面'}</span>
+          </button>
+          {scoped && <Button size="sm" onClick={() => setPicking(true)}>换一个页面</Button>}
+          <PagePicker open={picking} onClose={() => setPicking(false)} title="连接到页面" placeholder="搜索页面…" onPick={id => { setPicking(false); setPageId(id) }} />
+        </div>
+      </div>
+      <p className="text-[13px] text-ink-soft">这个 Token {tokenCapSummary(cap, pageTitle)}。</p>
+      {unreadable && <p className="text-xs text-[#c58a3a]">「{page?.title || '未命名'}」没有发布到网络，公开读者什么也读不到。要读未发布的内容，请选「只读」。</p>}
+      {error && <p className="text-xs text-danger">{error}</p>}
+      <div className="flex gap-2">
+        <Button variant="solid" onClick={() => void submit()}>{submitLabel}</Button>
+        {onCancel && <Button onClick={onCancel}>取消</Button>}
+      </div>
+    </div>
   )
 }
 
-function Tokens() {
+/** How to use a token right after it is made: the CMS for every level, the API and MCP for the others. */
+function TokenUsage({ token, cap, pageId, seg }: { token: string, cap: TokenCap, pageId: string | null, seg: string }) {
+  const cms = pageId ? `${location.origin}/api/cms/pages/${pageId}` : `${location.origin}/api/cms/spaces/${seg}/pages`
+  return (
+    <div className="mt-2 space-y-2">
+      <div>
+        <div className="text-xs text-muted mb-1">网站读取内容（<a href="https://github.com/project-epb/myosotis-cms/blob/master/docs/api.md#cms" target="_blank" rel="noopener" className="text-accent hover:underline">CMS 接口说明</a>）：</div>
+        <code className="block font-mono text-xs break-all">{`curl ${cms} -H "Authorization: Bearer ${token}"`}</code>
+      </div>
+      {cap !== 'public' && (
+        <>
+          <div>
+            <div className="text-xs text-muted mb-1">脚本调用（<a href="/api/v1" target="_blank" className="text-accent hover:underline">全部操作</a>）：</div>
+            <code className="block font-mono text-xs break-all">{`curl -X POST ${location.origin}/api/v1/search -H "Authorization: Bearer ${token}" -d '{"query":"…"}'`}</code>
+          </div>
+          <McpSnippet token={token} />
+        </>
+      )}
+    </div>
+  )
+}
+
+function Tokens({ seg }: { seg: string }) {
   const tree = useTree()
   const [tokens, setTokens] = useState<Token[]>([])
-  const [name, setName] = useState('')
-  const [cap, setCap] = useState<TokenCap>('public')
-  const [pageId, setPageId] = useState<string | null>(null)
-  const [freshCap, setFreshCap] = useState<TokenCap>('public')
-  const pageTitle = (id: string | null) => id ? (tree.find(n => n.id === id)?.title || '未命名') : '整个工作区'
-  const [fresh, setFresh] = useState<string | null>(null)
-  const [freshName, setFreshName] = useState('')
+  const [fresh, setFresh] = useState<{ token: string, name: string, cap: TokenCap, pageId: string | null } | null>(null)
+  const [formKey, setFormKey] = useState(0)
   const [editing, setEditing] = useState<string | null>(null)
   const [rotating, setRotating] = useState<string | null>(null)
+  const pageTitle = (id: string | null) => id ? `「${tree.find(n => n.id === id)?.title || '未命名'}」` : '整个工作区'
   const load = () => api<Token[]>(wsApi('/tokens')).then(setTokens)
   useEffect(() => { void load() }, [])
 
@@ -235,33 +295,25 @@ function Tokens() {
     <section>
       <h2 className="text-[15px] font-medium mb-1 flex items-center gap-2"><KeyRound size={15} /> API Token</h2>
       <p className="text-[13px] text-muted mb-4">
-        网站用「公开读者」读 <code className="font-mono text-xs">/api/cms/*</code>（只有公开页面，不输出内部属性）。
-        脚本和 AI 用 <code className="font-mono text-xs">/api/v1</code> 或 MCP（<code className="font-mono text-xs">/mcp</code>），能做什么由级别和你自己的权限共同决定，修改会在历史里标出来源。
-        Token 只能访问这个工作区，也可以连接到一个页面，只访问它的子页面。Token 只在创建时显示一次。
+        给网站、脚本和 AI 用。网站读 <code className="font-mono text-xs">/api/cms/*</code>，脚本和 AI 用 <code className="font-mono text-xs">/api/v1</code> 或 MCP（<code className="font-mono text-xs">/mcp</code>），修改会在历史里标出来源。
+        Token 只在这个工作区里有效，权限不会超过你本人；连接到一个页面，就等于把这个页面及其子页面分享给它。密钥只在创建时显示一次。
       </p>
-      <div className="flex flex-wrap gap-2 mb-4">
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="用途，比如 my-website" className="h-8 flex-1 min-w-40 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
-        <select value={cap} onChange={e => setCap(e.target.value as TokenCap)} className="h-8 rounded-md border border-line bg-surface px-2 text-sm outline-none" title={TOKEN_CAP_HINT[cap]}>
-          {TOKEN_CAPS.map(r => <option key={r} value={r}>{TOKEN_CAP_LABEL[r]}</option>)}
-        </select>
-        <ConnectedPage pageId={pageId} onChange={setPageId} />
-        <Button variant="solid" onClick={async () => { const r = await api<{ token: string }>(wsApi('/tokens'), { body: { name, cap, pageId } }); setFresh(r.token); setFreshCap(cap); setFreshName(name || '未命名'); setName(''); setPageId(null); void load() }}>创建</Button>
+      <div className="rounded-lg border border-line p-3 mb-4">
+        <TokenForm key={formKey} init={{ name: '', cap: 'view', pageId: null }} submitLabel="创建 Token" onSubmit={async v => {
+          const r = await api<{ token: string }>(wsApi('/tokens'), { body: v })
+          setFresh({ token: r.token, name: v.name || '未命名', cap: v.cap, pageId: v.pageId })
+          setFormKey(k => k + 1)
+          void load()
+        }} />
       </div>
-      <p className="text-xs text-muted -mt-2 mb-4">{TOKEN_CAP_LABEL[cap]}：{TOKEN_CAP_HINT[cap]}</p>
       {fresh && (
         <div className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 mb-4 text-sm">
-          <div className="text-xs text-muted mb-1">「{freshName}」的新 Token（关闭页面后无法再次查看）</div>
+          <div className="text-xs text-muted mb-1">「{fresh.name}」的密钥（关闭页面后无法再次查看）</div>
           <div className="flex items-center gap-2">
-            <code className="font-mono text-xs break-all flex-1">{fresh}</code>
-            <Button size="sm" onClick={() => void navigator.clipboard.writeText(fresh)}><Copy size={13} /> 复制</Button>
+            <code className="font-mono text-xs break-all flex-1">{fresh.token}</code>
+            <Button size="sm" onClick={() => void navigator.clipboard.writeText(fresh.token)}><Copy size={13} /> 复制</Button>
           </div>
-          {freshCap !== 'public' && (
-            <div className="mt-2">
-              <div className="text-xs text-muted mb-1">用 curl 调用（<a href="/api/v1" target="_blank" className="text-accent hover:underline">全部操作</a>）：</div>
-              <code className="block font-mono text-xs break-all mb-2">{`curl -X POST ${location.origin}/api/v1/search -H "Authorization: Bearer ${fresh}" -d '{"query":"…"}'`}</code>
-              <McpSnippet token={fresh} />
-            </div>
-          )}
+          <TokenUsage token={fresh.token} cap={fresh.cap} pageId={fresh.pageId} seg={seg} />
         </div>
       )}
       <ul className="divide-y divide-line border-y border-line">
@@ -270,8 +322,8 @@ function Tokens() {
           : (
             <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
               <span className="flex-1 min-w-24 truncate">{t.name}</span>
-              <span className={cx('text-[11px] px-1.5 rounded', t.cap === 'public' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={TOKEN_CAP_HINT[t.cap]}>{TOKEN_CAP_LABEL[t.cap]}</span>
-              <span className="text-[11px] text-muted truncate max-w-28">{pageTitle(t.pageId)}</span>
+              <span className={cx('text-[11px] px-1.5 rounded', t.cap === 'public' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={tokenCapSummary(t.cap, t.pageId ? tree.find(n => n.id === t.pageId)?.title || '未命名' : null)}>{TOKEN_CAP_LABEL[t.cap]}</span>
+              <span className="text-[11px] text-muted truncate max-w-32">{pageTitle(t.pageId)}</span>
               <span className="text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>
               <span className="text-xs text-muted tabular-nums w-36 text-right">{t.lastUsedAt ? `最近使用 ${formatTime(t.lastUsedAt)}` : '从未使用'}</span>
               <div className="flex items-center gap-1">
@@ -279,7 +331,7 @@ function Tokens() {
                 {rotating === t.id
                   ? <Button size="sm" variant="danger" onClick={async () => {
                       const r = await api<{ token: string }>(wsApi(`/tokens/${t.id}/rotate`), { body: {} })
-                      setFresh(r.token); setFreshCap(t.cap); setFreshName(t.name); setRotating(null)
+                      setFresh({ token: r.token, name: t.name, cap: t.cap, pageId: t.pageId }); setRotating(null)
                     }}>旧密钥将失效，确认</Button>
                   : <Button size="sm" title="轮转密钥" onClick={() => setRotating(t.id)}><RefreshCw size={13} /></Button>}
                 <Button size="sm" variant="danger" title="删除" onClick={async () => { await api(wsApi(`/tokens/${t.id}`), { method: 'DELETE' }); void load() }}><Trash2 size={13} /></Button>
@@ -324,22 +376,10 @@ function McpSnippet({ token }: { token: string }) {
 }
 
 function TokenEditor({ token, onDone }: { token: Token, onDone: () => void }) {
-  const [name, setName] = useState(token.name)
-  const [cap, setCap] = useState<TokenCap>(token.cap)
-  const [pageId, setPageId] = useState<string | null>(token.pageId)
-  const save = async () => { await api(wsApi(`/tokens/${token.id}`), { method: 'PATCH', body: { name, cap, pageId } }); onDone() }
   return (
-    <li className="py-2 space-y-1.5">
-      <div className="flex flex-wrap gap-2">
-        <input value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') onDone() }} autoFocus className="h-8 flex-1 min-w-32 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
-        <select value={cap} onChange={e => setCap(e.target.value as TokenCap)} className="h-8 rounded-md border border-line bg-surface px-2 text-sm outline-none" title={TOKEN_CAP_HINT[cap]}>
-          {TOKEN_CAPS.map(r => <option key={r} value={r}>{TOKEN_CAP_LABEL[r]}</option>)}
-        </select>
-        <ConnectedPage pageId={pageId} onChange={setPageId} />
-        <Button variant="solid" onClick={() => void save()}>保存</Button>
-        <Button onClick={onDone}>取消</Button>
-      </div>
-      <p className="text-xs text-muted">{TOKEN_CAP_LABEL[cap]}：{TOKEN_CAP_HINT[cap]}。保存后立即生效，密钥不变。</p>
+    <li className="py-3">
+      <TokenForm init={{ name: token.name, cap: token.cap, pageId: token.pageId }} submitLabel="保存（密钥不变）" onCancel={onDone}
+        onSubmit={async v => { await api(wsApi(`/tokens/${token.id}`), { method: 'PATCH', body: v }); onDone() }} />
     </li>
   )
 }
