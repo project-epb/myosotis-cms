@@ -75,6 +75,13 @@ function fileRef(cacheKey: string): string | null {
 
 // ---------- pages, collections ----------
 const isPage = (b: Json) => b && (b.type === 'page' || b.type === 'collection_view_page')
+/**
+ * Collection a database block shows. A linked view that was copied from elsewhere carries neither
+ * collection_pointer nor collection_id; only its view records point at the collection.
+ */
+const collectionOf = (b: Json): string | null =>
+  b?.format?.collection_pointer?.id ?? b?.collection_id
+  ?? (b?.view_ids ?? []).map((v: string) => view.get(v)?.format?.collection_pointer?.id).find(Boolean) ?? null
 /** Nearest enclosing page-like block (page, full-page database, or inline database block). */
 function hostOf(b: Json): Json | null {
   let cur = b
@@ -103,7 +110,7 @@ function placeCollections() {
       if (h?.kind === 'block' && crawled.has(h.id)) { colPlace.set(cid, { id: sid(host.id), parent: sid(h.id), create: 'inline', host: host.id }); continue }
     }
     for (const b of block.values()) {
-      if (b.type !== 'collection_view' || (b.format?.collection_pointer?.id ?? b.collection_id) !== cid) continue
+      if (b.type !== 'collection_view' || collectionOf(b) !== cid) continue
       const h = hostOf(b)
       if (h?.kind === 'block' && crawled.has(h.id)) { colPlace.set(cid, { id: sid(c.parent_id), parent: sid(h.id), create: 'adopted', host: b.id }); break }
     }
@@ -314,8 +321,8 @@ function one(b: Json, ctx: Ctx, listIndex: number): string | null {
       return 'internal' in t ? `:page{#${t.internal}}` : `[${escapeText(t.title || 'Notion 页面')}](${t.external})`
     }
     case 'collection_view': {
-      const cid = b.format?.collection_pointer?.id ?? b.collection_id
-      const place = cid ? colPlace.get(cid) : null
+      const cid = collectionOf(b)
+      const place = cid && colPlace.get(cid)
       if (!place) {
         bump('linked database outside crawl')
         return `::notion{type="collection_view" id=${attr(b.id)}}`
@@ -548,7 +555,7 @@ for (const id of crawled) {
   if (!b) continue
   const ctx: Ctx = { pageId: id, linkedViews: [] }
   if (b.type === 'collection_view_page') {
-    const cid = b.collection_id ?? b.format?.collection_pointer?.id
+    const cid = collectionOf(b)
     if (!cid || !collection.has(cid)) continue
     const c = collection.get(cid)
     const { defs } = schemaOf(cid)
@@ -600,7 +607,7 @@ const order = new Map<string, number>()
 for (const p of out.values()) {
   const b = block.get(p.notionId)
   const kids: string[] = [...(b?.content ?? [])]
-  const cid = b?.type === 'collection_view_page' ? (b.collection_id ?? b.format?.collection_pointer?.id) : b?.type === 'collection_view' ? (b.format?.collection_pointer?.id ?? b.collection_id) : null
+  const cid = b?.type === 'collection_view_page' || b?.type === 'collection_view' ? collectionOf(b) : null
   if (cid) {
     const res = Object.values<Json>(queries.get(cid) ?? {})[0]
     kids.push(...(res?.collection_group_results?.blockIds ?? res?.blockIds ?? []))
