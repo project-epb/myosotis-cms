@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Copy, Trash2, Pencil, RefreshCw, Link2 } from 'lucide-react'
 import { api } from '../../api'
-import { Button, cx, formatTime } from '../primitives'
+import { Button, Modal, cx, formatTime } from '../primitives'
 import { TOKEN_CAPS, TOKEN_CAP_LABEL, tokenCapSummary, type TokenCap } from '@/shared/model'
 import { useTree, wsApi } from '../../store'
 import { PagePicker } from '../PagePicker'
@@ -93,7 +93,8 @@ export function Tokens({ seg }: { seg: string }) {
   const [fresh, setFresh] = useState<{ token: string, name: string, cap: TokenCap, pageId: string | null } | null>(null)
   const [formKey, setFormKey] = useState(0)
   const [editing, setEditing] = useState<string | null>(null)
-  const [rotating, setRotating] = useState<string | null>(null)
+  const [rotating, setRotating] = useState<Token | null>(null)
+  const [deleting, setDeleting] = useState<Token | null>(null)
   const pageTitle = (id: string | null) => id ? `「${tree.find(n => n.id === id)?.title || '未命名'}」` : '整个工作区'
   const load = () => api<Token[]>(wsApi('/tokens')).then(setTokens)
   useEffect(() => { void load() }, [])
@@ -133,19 +134,17 @@ export function Tokens({ seg }: { seg: string }) {
               <span className="text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>
               <span className="text-xs text-muted tabular-nums w-36 text-right">{t.lastUsedAt ? `最近使用 ${formatTime(t.lastUsedAt)}` : '从未使用'}</span>
               <div className="flex items-center gap-1">
-                <Button size="sm" title="编辑" onClick={() => { setEditing(t.id); setRotating(null) }}><Pencil size={13} /></Button>
-                {rotating === t.id
-                  ? <Button size="sm" variant="danger" onClick={async () => {
-                      const r = await api<{ token: string }>(wsApi(`/tokens/${t.id}/rotate`), { body: {} })
-                      setFresh({ token: r.token, name: t.name, cap: t.cap, pageId: t.pageId }); setRotating(null)
-                    }}>旧密钥将失效，确认</Button>
-                  : <Button size="sm" title="轮转密钥" onClick={() => setRotating(t.id)}><RefreshCw size={13} /></Button>}
-                <Button size="sm" variant="danger" title="删除" onClick={async () => { await api(wsApi(`/tokens/${t.id}`), { method: 'DELETE' }); void load() }}><Trash2 size={13} /></Button>
+                <Button size="sm" title="编辑" onClick={() => setEditing(t.id)}><Pencil size={13} /></Button>
+                <Button size="sm" title="轮转密钥" onClick={() => setRotating(t)}><RefreshCw size={13} /></Button>
+                <Button size="sm" variant="danger" title="删除" onClick={() => setDeleting(t)}><Trash2 size={13} /></Button>
               </div>
             </li>
           ))}
         {!tokens.length && <li className="py-2 text-sm text-muted">还没有 Token</li>}
       </ul>
+      <RotateToken token={rotating} onClose={() => setRotating(null)}
+        onRotated={(t, key) => { setRotating(null); setFresh({ token: key, name: t.name || '未命名', cap: t.cap, pageId: t.pageId }) }} />
+      <DeleteToken token={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); void load() }} />
     </section>
   )
 }
@@ -187,5 +186,66 @@ function TokenEditor({ token, onDone }: { token: Token, onDone: () => void }) {
       <TokenForm init={{ name: token.name, cap: token.cap, pageId: token.pageId }} submitLabel="保存（密钥不变）" onCancel={onDone}
         onSubmit={async v => { await api(wsApi(`/tokens/${token.id}`), { method: 'PATCH', body: v }); onDone() }} />
     </li>
+  )
+}
+
+/**
+ * Deleting cuts off whatever uses the token (a production website, an agent) at once and cannot be undone,
+ * so it asks for the token's name typed out, not a click that a slip of the pointer can give.
+ */
+function DeleteToken({ token, onClose, onDeleted }: { token: Token | null, onClose: () => void, onDeleted: () => void }) {
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const name = token ? token.name || '未命名' : ''
+  useEffect(() => { setTyped(''); setError('') }, [token?.id])
+  const confirm = async () => {
+    if (!token || typed.trim() !== name) return
+    setBusy(true)
+    setError('')
+    try { await api(wsApi(`/tokens/${token.id}`), { method: 'DELETE' }); onDeleted() } catch (e) { setError(e instanceof Error ? e.message : '删除失败') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open={!!token} onClose={onClose} title="删除 Token">
+      <form className="px-5 pb-4 space-y-3 text-sm" onSubmit={e => { e.preventDefault(); void confirm() }}>
+        <p className="text-ink-soft">删除后，正在使用「{name}」的网站、脚本和 AI 会立即失去访问权限。此操作无法撤销。</p>
+        <label className="block">
+          <span className="text-xs text-muted">输入 Token 名称 <code className="font-mono text-ink select-all">{name}</code> 以确认</span>
+          <input autoFocus value={typed} onChange={e => setTyped(e.target.value)} spellCheck={false} autoComplete="off"
+            className="mt-1 w-full h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-danger" />
+        </label>
+        {error && <p className="text-xs text-danger">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={onClose}>取消</Button>
+          <Button type="submit" variant="danger" disabled={busy || typed.trim() !== name}>{busy ? '删除中…' : '删除'}</Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+/** Rotating also cuts off everything still holding the old key, so it is a deliberate confirm, never an armed button. */
+function RotateToken({ token, onClose, onRotated }: { token: Token | null, onClose: () => void, onRotated: (t: Token, key: string) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { setError('') }, [token?.id])
+  const rotate = async () => {
+    if (!token) return
+    setBusy(true)
+    setError('')
+    try { onRotated(token, (await api<{ token: string }>(wsApi(`/tokens/${token.id}/rotate`), { body: {} })).token) } catch (e) { setError(e instanceof Error ? e.message : '轮转失败') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open={!!token} onClose={onClose} title="轮转密钥">
+      <div className="px-5 pb-4 space-y-3 text-sm">
+        <p className="text-ink-soft">将为「{token ? token.name || '未命名' : ''}」生成新密钥，旧密钥立即失效。正在使用它的网站、脚本和 AI 需要换成新密钥才能继续访问。</p>
+        {error && <p className="text-xs text-danger">{error}</p>}
+        <div className="flex justify-end gap-2">
+          {/* Focus on cancel: Enter right after opening must not rotate. */}
+          <Button autoFocus onClick={onClose}>取消</Button>
+          <Button disabled={busy} onClick={() => void rotate()} className="bg-[#c58a3a] text-white hover:opacity-90">{busy ? '轮转中…' : '轮转密钥'}</Button>
+        </div>
+      </div>
+    </Modal>
   )
 }
