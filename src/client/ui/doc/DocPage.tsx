@@ -24,9 +24,37 @@ export function DocPage({ draft }: { draft: Draft }) {
         <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
         {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
         <PageBody draft={draft} room={room} />
+        <StartAs draft={draft} body={room?.ready ? room.value : data.slots.main ?? ''} />
         <ChildPages pageId={data.page.id} />
         <Backlinks pageId={data.page.id} />
       </article>
+    </div>
+  )
+}
+
+/**
+ * A fresh page from the sidebar's + is always a plain page; until it gets a body or children it can still
+ * become a collection. Hidden as soon as anything is typed (the server re-checks the page's whole history).
+ */
+function StartAs({ draft, body }: { draft: Draft, body: string }) {
+  const data = draft.data!
+  const hasKids = useTree().some(n => n.parentId === data.page.id)
+  const [error, setError] = useState('')
+  const [convert, busy] = useOnce(async () => {
+    try {
+      await api(`/api/pages/${data.page.id}/convert`, { body: {} })
+      await draft.reload()
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
+  })
+  if (!data.convertible || body.trim() || hasKids) return null
+  return (
+    <div className="mt-6 flex items-center gap-2 text-[13px] text-muted">
+      <span>开始使用</span>
+      <button disabled={busy} onClick={() => void convert()}
+        className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
+        <Table2 size={13} /> 转换为集合
+      </button>
+      {error && <span className="text-danger">{error}</span>}
     </div>
   )
 }

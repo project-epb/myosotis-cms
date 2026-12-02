@@ -309,10 +309,42 @@ export async function createPage(db: DB, input: CreateInput): Promise<string> {
   }
   if (input.kind === 'collection') {
     slots.schema = input.schema ?? { properties: [] }
-    slots.views = input.views ?? [{ id: ulid(), name: '表格', type: 'table', filters: [], sorts: [], columns: (input.schema?.properties ?? []).map(p => p.id) }]
+    slots.views = input.views ?? defaultViews(slots.schema)
   }
   await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: '创建页面', source: input.source, direct: true })
   return id
+}
+
+const defaultViews = (schema: CollectionSchema): ViewDef[] =>
+  [{ id: ulid(), name: '表格', type: 'table', filters: [], sorts: [], columns: schema.properties.map(p => p.id) }]
+
+/**
+ * Why a page cannot become a collection, or null when it can. Only a page that never had a body qualifies (one
+ * whose body was written and cleared still has that writing in its history), with no children (they would turn
+ * into members) and not itself a collection's member (collections do not nest).
+ */
+export async function blockedFromCollection(db: DB, page: typeof t.page.$inferSelect): Promise<string | null> {
+  if (page.kind !== 'page') return '已经是集合了'
+  if (await parentCollection(db, page)) return '集合的成员不能转换为集合'
+  const [child] = await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.parentId, page.id), isNull(t.page.deletedAt))).limit(1)
+  if (child) return '有子页面的页面不能转换为集合'
+  const [written] = await db.select({ rev: t.slot.revId }).from(t.slot)
+    .innerJoin(t.revision, eq(t.revision.id, t.slot.revId))
+    .where(and(eq(t.revision.pageId, page.id), eq(t.slot.role, 'main'), sql`${t.slot.contentSha1} != ${await sha1('')}`)).limit(1)
+  if (written) return '写过正文的页面不能转换为集合'
+  return null
+}
+
+/** Turn an untouched page into an empty collection, as if it had been created as one. */
+export async function convertToCollection(db: DB, id: string, userId: string) {
+  const [page] = await db.select().from(t.page).where(eq(t.page.id, id))
+  if (!page || page.deletedAt) throw new HttpError(404, '页面不存在')
+  const blocked = await blockedFromCollection(db, page)
+  if (blocked) throw new HttpError(409, blocked)
+  // The kind goes first: the save below announces the page, and its tree entry must already say collection.
+  await db.update(t.page).set({ kind: 'collection' }).where(eq(t.page.id, id))
+  const schema: CollectionSchema = { properties: [] }
+  return savePage(db, id, { userId, base: {}, slots: { schema, views: defaultViews(schema) }, forceNew: true, comment: '转换为集合', direct: true })
 }
 
 // ---- derived tables ----
