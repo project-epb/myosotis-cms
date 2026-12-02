@@ -137,6 +137,13 @@ export interface SaveInput {
 
 export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
 
+/** Emptied, or cut below half while losing at least 200 characters. Ordinary editing stays well short of it. */
+function largeDeletion(before: string, after: string) {
+  if (!before.trim()) return false
+  if (!after.trim()) return true
+  return after.length < before.length / 2 && before.length - after.length >= 200
+}
+
 export async function savePage(db: DB, id: string, input: SaveInput): Promise<SaveResult> {
   if (!input.direct && (input.slots.main !== undefined || input.bodyEdits)) {
     const { main, ...slots } = input.slots
@@ -170,7 +177,10 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   const now = Date.now()
   const [latest] = current.revId ? await db.select().from(t.revision).where(eq(t.revision.id, current.revId)) : []
   const source = input.source ?? 'web'
-  const canMerge = !input.forceNew && latest && !latest.sealed && latest.userId === input.userId && latest.source === source && now - latest.updatedAt < COALESCE_MS
+  // A big deletion never merges: merging overwrites the open revision, and whatever was written in it and then
+  // deleted (a select-all slip) would be gone from the history. The text before the deletion stays a revision.
+  const deletes = changed.includes('main') && largeDeletion(current.slots.main ?? '', input.slots.main ?? '')
+  const canMerge = !input.forceNew && !deletes && latest && !latest.sealed && latest.userId === input.userId && latest.source === source && now - latest.updatedAt < COALESCE_MS
   const shas = { ...current.shas, ...newShas }
 
   let revId: string
@@ -309,10 +319,42 @@ export async function createPage(db: DB, input: CreateInput): Promise<string> {
   }
   if (input.kind === 'collection') {
     slots.schema = input.schema ?? { properties: [] }
-    slots.views = input.views ?? [{ id: ulid(), name: '表格', type: 'table', filters: [], sorts: [], columns: (input.schema?.properties ?? []).map(p => p.id) }]
+    slots.views = input.views ?? defaultViews(slots.schema)
   }
   await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: '创建页面', source: input.source, direct: true })
   return id
+}
+
+const defaultViews = (schema: CollectionSchema): ViewDef[] =>
+  [{ id: ulid(), name: '表格', type: 'table', filters: [], sorts: [], columns: schema.properties.map(p => p.id) }]
+
+/**
+ * Why a page cannot become a collection, or null when it can. Only a page that never had a body qualifies (one
+ * whose body was written and cleared still has that writing in its history), with no children (they would turn
+ * into members) and not itself a collection's member (collections do not nest).
+ */
+export async function blockedFromCollection(db: DB, page: typeof t.page.$inferSelect): Promise<string | null> {
+  if (page.kind !== 'page') return '已经是集合了'
+  if (await parentCollection(db, page)) return '集合的成员不能转换为集合'
+  const [child] = await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.parentId, page.id), isNull(t.page.deletedAt))).limit(1)
+  if (child) return '有子页面的页面不能转换为集合'
+  const [written] = await db.select({ rev: t.slot.revId }).from(t.slot)
+    .innerJoin(t.revision, eq(t.revision.id, t.slot.revId))
+    .where(and(eq(t.revision.pageId, page.id), eq(t.slot.role, 'main'), sql`${t.slot.contentSha1} != ${await sha1('')}`)).limit(1)
+  if (written) return '写过正文的页面不能转换为集合'
+  return null
+}
+
+/** Turn an untouched page into an empty collection, as if it had been created as one. */
+export async function convertToCollection(db: DB, id: string, userId: string) {
+  const [page] = await db.select().from(t.page).where(eq(t.page.id, id))
+  if (!page || page.deletedAt) throw new HttpError(404, '页面不存在')
+  const blocked = await blockedFromCollection(db, page)
+  if (blocked) throw new HttpError(409, blocked)
+  // The kind goes first: the save below announces the page, and its tree entry must already say collection.
+  await db.update(t.page).set({ kind: 'collection' }).where(eq(t.page.id, id))
+  const schema: CollectionSchema = { properties: [] }
+  return savePage(db, id, { userId, base: {}, slots: { schema, views: defaultViews(schema) }, forceNew: true, comment: '转换为集合', direct: true })
 }
 
 // ---- derived tables ----

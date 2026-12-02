@@ -7,7 +7,7 @@ import { createAuth } from './auth'
 import { canRegister, instanceInfo, updateInstance } from './core/instance'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
-  HttpError, backlinks, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
+  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
 import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type SlotsPayload, type TokenCap } from '@/shared/model'
@@ -298,7 +298,9 @@ async function pagePayload(c: C, id: string, level: number) {
   const loaded = await loadPage(db, id)
   const col = await parentCollection(db, loaded.page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
-  return { ...loaded, access: level, collection: col ? { id: col.id, title: col.title, schema } : null }
+  // Asked only of an empty page someone may restructure: most pages have a body and skip the history lookup.
+  const convertible = level >= FULL && loaded.page.kind === 'page' && !loaded.slots.main && !(await blockedFromCollection(db, loaded.page))
+  return { ...loaded, access: level, collection: col ? { id: col.id, title: col.title, schema } : null, convertible }
 }
 
 api.get('/pages/:id', async c => {
@@ -332,6 +334,10 @@ api.get('/pages/:id/room', async c => {
   req.headers.set('x-myo-write', level >= EDIT ? '1' : '0')
   req.headers.set('x-partykit-room', id)
   return roomStub(c.env.ROOMS, id).fetch(req)
+})
+api.post('/pages/:id/convert', async c => {
+  await requirePage(c, c.req.param('id'), FULL)
+  return c.json(await convertToCollection(c.var.db, c.req.param('id'), c.var.userId))
 })
 api.post('/pages/:id/seal', async c => { await requirePage(c, c.req.param('id'), VIEW); return c.json(await sealLatest(c.var.db, c.req.param('id'))) })
 
