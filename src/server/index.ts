@@ -27,6 +27,7 @@ import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
 import { withLive } from './live/notify'
+import { roomStub } from './live/rooms'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
 interface Env {
@@ -35,6 +36,8 @@ interface Env {
   ASSETS: Fetcher
   ANON_CMS_LIMIT: RateLimit
   LIVE: DurableObjectNamespace
+  /** One Yjs room per page body (live/room.ts). */
+  ROOMS: DurableObjectNamespace
   /** Cloudflare Images, for thumbnails. Optional: without it every file is served as uploaded. */
   IMAGES?: ImagesBinding
   BETTER_AUTH_SECRET: string
@@ -60,7 +63,7 @@ app.use('*', async (c, next) => {
   c.set('db', getDb(c.env.DB))
   setDeployment(c.env.CF_VERSION_METADATA?.id)
   // Changes made while handling this request notify the live hub (see live/notify.ts).
-  await withLive({ hub: c.env.LIVE, waitUntil: p => c.executionCtx.waitUntil(p) }, () => next())
+  await withLive({ hub: c.env.LIVE, rooms: c.env.ROOMS, waitUntil: p => c.executionCtx.waitUntil(p) }, () => next())
 })
 
 app.on(['GET', 'POST'], '/api/auth/*', async c => {
@@ -315,6 +318,17 @@ api.put('/pages/:id', async c => {
   await requirePage(c, c.req.param('id'), await levelForSave(c.var.db, c.req.param('id'), body.slots))
   return c.json(await savePage(c.var.db, c.req.param('id'), { userId: c.var.userId, base: body.base, slots: body.slots, comment: body.comment, seal: body.seal }))
 })
+// The page's live body: a WebSocket to its room. The room trusts these headers, so they are always set here.
+api.get('/pages/:id/room', async c => {
+  if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') throw new HttpError(426, '需要 WebSocket')
+  const id = c.req.param('id')
+  const { level } = await requirePage(c, id, VIEW)
+  const req = new Request(c.req.raw)
+  req.headers.set('x-myo-user', c.var.userId)
+  req.headers.set('x-myo-write', level >= EDIT ? '1' : '0')
+  req.headers.set('x-partykit-room', id)
+  return roomStub(c.env.ROOMS, id).fetch(req)
+})
 api.post('/pages/:id/seal', async c => { await requirePage(c, c.req.param('id'), VIEW); return c.json(await sealLatest(c.var.db, c.req.param('id'))) })
 
 api.post('/pages/:id/move', async c => {
@@ -536,3 +550,4 @@ export default {
 } satisfies ExportedHandler<Env>
 
 export { LiveHub } from './live/hub'
+export { PageRoom } from './live/room'

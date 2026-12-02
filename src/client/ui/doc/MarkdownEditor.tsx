@@ -1,11 +1,14 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { EditorState, RangeSetBuilder, StateEffect, StateField, Transaction, type Extension } from '@codemirror/state'
+import { EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, keymap, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { tags } from '@lezer/highlight'
+import type * as Y from 'yjs'
+import type { Awareness } from 'y-protocols/awareness'
+import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { getTree, titleOf, useTree } from '../../store'
 
 export interface MarkdownEditorHandle {
@@ -189,24 +192,55 @@ const theme = EditorView.theme({
   '.cm-completionDetail': { marginLeft: '0.75em', color: 'var(--muted)', fontStyle: 'normal', fontSize: '12px' },
 })
 
+const MUTED_CARET = '#a3a3a3'
+
+/**
+ * The awareness as the editor's remote cursors see it: the user's own other tabs and devices read 「你*」 in a
+ * muted colour instead of their own name, since the person typing knows who that is.
+ */
+function relabelOwn(awareness: Awareness, userId: string): Awareness {
+  const getStates = () => {
+    const out = new Map<number, Record<string, unknown>>()
+    for (const [id, st] of awareness.getStates()) {
+      const user = st.user as { id?: string } | undefined
+      out.set(id, user?.id === userId ? { ...st, user: { ...user, name: '你*', color: MUTED_CARET, colorLight: MUTED_CARET + '33' } } : st)
+    }
+    return out
+  }
+  return new Proxy(awareness, {
+    get: (target, prop) => {
+      if (prop === 'getStates') return getStates
+      const v = Reflect.get(target, prop, target)
+      return typeof v === 'function' ? v.bind(target) : v
+    },
+  })
+}
+
+/**
+ * The page body editor, bound to the room's Y.Text: edits from every collaborator merge as they arrive, and
+ * undo covers only this tab's own edits.
+ */
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
-  value: string
-  onChange: (v: string) => void
+  text: Y.Text
+  awareness: Awareness
+  userId: string
+  readOnly?: boolean
   onFiles: (files: File[]) => void
   placeholder?: string
   slash?: SlashCommand[]
-}>(function MarkdownEditor({ value, onChange, onFiles, placeholder, slash }, ref) {
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, placeholder, slash }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
-  const cb = useRef({ onChange, onFiles, slash })
-  cb.current = { onChange, onFiles, slash }
+  const cb = useRef({ onFiles, slash })
+  cb.current = { onFiles, slash }
   const tree = useTree()
 
   useEffect(() => {
     const extensions: Extension[] = [
-      history(),
-      keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+      yCollab(text, relabelOwn(awareness, userId)),
+      keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
+      EditorState.readOnly.of(!!readOnly),
       markdown({ base: markdownLanguage }),
       syntaxHighlighting(highlight),
       decorationField,
@@ -215,11 +249,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
       placeholderExt(placeholder ?? ''),
       theme,
-      // Only the writer's own edits report back. Echoing a sync from `value` would mark the draft dirty and
-      // autosave it on a base the next remote save makes stale: a conflict the user never caused.
-      EditorView.updateListener.of(u => {
-        if (u.docChanged && u.transactions.some(tr => tr.docChanged && !tr.annotation(Transaction.remote))) cb.current.onChange(u.state.doc.toString())
-      }),
       EditorView.domEventHandlers({
         paste: e => {
           const files = [...(e.clipboardData?.files ?? [])]
@@ -239,20 +268,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
         },
       }),
     ]
-    const v = new EditorView({ parent: host.current!, state: EditorState.create({ doc: value, extensions }) })
+    const v = new EditorView({ parent: host.current!, state: EditorState.create({ doc: text.toString(), extensions }) })
     view.current = v
     return () => { v.destroy(); view.current = null }
-    // Built once per mount; later value changes are synced below.
+    // Built once per document; every later change, local or remote, flows through yCollab.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // Outside changes (conflict resolution, reload, rollback) replace the document.
-  useEffect(() => {
-    const v = view.current
-    if (!v || v.state.doc.toString() === value) return
-    const head = Math.min(v.state.selection.main.head, value.length)
-    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, selection: { anchor: head }, annotations: Transaction.remote.of(true) })
-  }, [value])
+  }, [text, awareness, userId, readOnly])
 
   // Titles live in the tree store; re-render mention chips when it changes.
   useEffect(() => { view.current?.dispatch({ effects: refreshTitles.of(null) }) }, [tree])

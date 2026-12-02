@@ -5,7 +5,7 @@ import { api } from '../../api'
 import { refreshTree, useTree, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
-import { BodyEditor } from './BodyEditor'
+import { PageBody } from './BodyEditor'
 import { PageCover, PageIcon, PageIconAndActions } from './PageMedia'
 import { useOnce } from '../primitives'
 import { PropertyPanel } from './PropertyPanel'
@@ -22,7 +22,7 @@ export function DocPage({ draft }: { draft: Draft }) {
         <TitleInput draft={draft} />
         <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
         {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
-        <BodyEditor pageId={data.page.id} value={draft.draft.main ?? ''} onChange={v => draft.update('main', v)} onSave={() => void draft.save()} />
+        <PageBody draft={draft} />
         <ChildPages pageId={data.page.id} />
         <Backlinks pageId={data.page.id} />
       </article>

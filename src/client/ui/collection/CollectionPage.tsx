@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Plus, Settings2, Table2, LayoutGrid, X } from 'lucide-react'
 import { api, movePage, newId, type ViewData, type ViewRow } from '../../api'
@@ -8,7 +8,7 @@ import { applyView } from '@/shared/view'
 import { COVER_FROM_BODY, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
-import { BodyEditor } from '../doc/BodyEditor'
+import { PageBody } from '../doc/BodyEditor'
 import { PageCover, PageIconAndActions } from '../doc/PageMedia'
 import { Button, Spinner, cx, useOnce } from '../primitives'
 import { TableView } from './TableView'
@@ -26,7 +26,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const view = views.find(v => v.id === viewId) ?? views[0]
   const [rows, setRows] = useState<ViewRow[] | null>(null)
   const [schemaOpen, setSchemaOpen] = useState(false)
-  const [showDesc, setShowDesc] = useState(() => !!(draft.draft.main ?? '').trim())
+  const [showDesc, setShowDesc] = useState(() => !!(draft.data!.slots.main ?? '').trim())
   const navigate = useNavigate()
 
   const loadRows = useCallback(async () => {
@@ -34,13 +34,29 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     setRows(data.rows)
   }, [colId])
   useEffect(() => { void loadRows() }, [loadRows])
-  // Rows change when a member is edited, added, moved or removed anywhere (other tabs, agents).
+  // Rows change when a member is edited, added, moved or removed anywhere (this tab, other tabs, agents). A saved
+  // member arrives as its row and is patched in place; D1 bills the full reread by rows read, so only what a row
+  // cannot carry (create, move, trash, a schema change, a reconnect) rereads the table.
+  const schemaSha = useRef(draft.data!.shas.schema)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null
+    const reread = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => void loadRows(), 300) }
     return onLive(m => {
-      if (m.type !== 'reconnect' && m.parentId !== colId && m.pageId !== colId && m.type !== 'tree') return
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => void loadRows(), 300)
+      if (m.type === 'page' && m.parentId === colId && m.row) {
+        const row = m.row
+        setRows(rs => {
+          if (rs && rs.some(r => r.id === row.id)) return rs.map(r => r.id === row.id ? row : r)
+          reread()
+          return rs
+        })
+        return
+      }
+      if (m.type === 'page' && m.pageId === colId) {
+        // The collection itself: only its schema changes what members' rows hold.
+        if (m.shas?.schema === schemaSha.current) return
+        schemaSha.current = m.shas?.schema
+      } else if (m.type !== 'reconnect' && m.type !== 'tree' && m.parentId !== colId) return
+      reread()
     })
   }, [colId, loadRows])
   useEffect(() => { if (view) localStorage.setItem(`view:${colId}`, view.id) }, [colId, view])
@@ -85,7 +101,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
             <PublishRow draft={draft} />
             {!showDesc && <button onClick={() => setShowDesc(true)} className="text-[13px] text-muted hover:text-ink">+ 描述</button>}
           </div>
-          {showDesc && <div className="mb-8"><BodyEditor pageId={draft.data!.page.id} value={draft.draft.main ?? ''} onChange={v => draft.update('main', v)} onSave={() => void draft.save()} emptyHint="集合描述…" /></div>}
+          {showDesc && <div className="mb-8"><PageBody draft={draft} emptyHint="集合描述…" /></div>}
         </div>
 
         <div className="flex flex-wrap items-center gap-1 border-b border-line mb-1">
@@ -110,7 +126,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
 
         {rowLoad.skeleton && (view?.type === 'gallery' ? <GallerySkeleton /> : <div className="pt-3"><RowsSkeleton /></div>)}
         <div className={rowLoad.reveal}>
-        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onRowsChange={loadRows} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} />}
+        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} />}
         {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} onMove={view.sorts.length ? undefined : moveRow} />}
         {shown && <div className="mt-2 text-xs text-muted">{shown.length} 项{rows && shown.length !== rows.length ? ` · 共 ${rows.length} 项` : ''}</div>}
         </div>

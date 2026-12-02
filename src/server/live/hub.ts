@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
+import type { Row } from '@/shared/view'
 
 // One hub per instance: every open admin tab holds a WebSocket here and gets a short message whenever any
 // page changes, whoever changed it (editor, MCP, /api/v1). Hibernating sockets cost nothing while idle.
@@ -19,6 +20,8 @@ export interface ChangeMessage {
    * change reaches inheriting descendants); clients then refetch. It has no `access`: that depends on the viewer.
    */
   node?: TreeNode
+  /** `page` messages for a collection member: its row as the collection's rows endpoint lists it. */
+  row?: Row
 }
 
 /** One entry of the workspace tree, without the viewer's own level. */

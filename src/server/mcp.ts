@@ -194,18 +194,6 @@ function applyProps(edit: SchemaEdit | null, current: Props, patch: Record<strin
 }
 
 /** Exact find-and-replace over the body; any miss or ambiguous match aborts the whole edit. */
-function applyEdits(body: string, edits: { old_text: string, new_text: string, replace_all?: boolean }[]) {
-  let out = body
-  edits.forEach((e, i) => {
-    const count = out.split(e.old_text).length - 1
-    const which = edits.length > 1 ? `Edit ${i + 1}: ` : ''
-    if (count === 0) throw new ToolError(`${which}old_text not found in the body (after earlier edits). Re-read the page and copy the text exactly.`)
-    if (count > 1 && !e.replace_all) throw new ToolError(`${which}old_text occurs ${count} times. Include more surrounding text to make it unique, or set replace_all.`)
-    out = e.replace_all ? out.split(e.old_text).join(e.new_text) : out.replace(e.old_text, () => e.new_text)
-  })
-  return out
-}
-
 async function schemaEdit(db: DB, collectionId: string | null | undefined, createOptions: boolean): Promise<SchemaEdit | null> {
   if (!collectionId) return null
   const schema = await getCollectionSchema(db, collectionId)
@@ -377,7 +365,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_page', {
-    description: 'Edit a page. Pass "base" from read_page unchanged. Change the body with "edits" (exact find-and-replace, preferred) or "markdown" (replaces the whole body), not both. Properties merge by name (null clears one). "slugs" replaces the page addresses (unique within the workspace). Only given fields change.',
+    description: 'Edit a page. Pass "base" from read_page unchanged. Change the body with "edits" (exact find-and-replace, preferred: applied to the body as it is now, so they succeed while others edit elsewhere in it) or "markdown" (replaces the whole body; fails if the body changed since "base"), not both. Properties merge by name (null clears one). "slugs" replaces the page addresses (unique within the workspace). Only given fields change.',
     inputSchema: {
       page_id: z.string(),
       base: z.record(z.string(), z.string()),
@@ -408,7 +396,6 @@ function buildOps(ctx: Ctx): Op[] {
     const edit = await schemaEdit(db, col?.id, !!create_missing_options)
     const slots: Record<string, unknown> = {}
     if (markdown !== undefined) slots.main = markdown
-    if (edits?.length) slots.main = applyEdits(p.slots.main ?? '', edits)
     const sys: Props = {
       ...(title !== undefined ? { [SYS.title]: title } : {}),
       ...(slugs !== undefined ? { [SYS.slugs]: slugs } : {}),
@@ -422,8 +409,12 @@ function buildOps(ctx: Ctx): Op[] {
       slots.props = props
     }
     if (edit?.changed) await saveSchema(ctx, col!.id, edit.schema, '新增选项')
-    if (!Object.keys(slots).length) throw new ToolError('Nothing to change.')
-    const res = await savePage(db, page_id, { userId: ctx.userId, base, slots, source: ctx.source })
+    if (!Object.keys(slots).length && !edits?.length) throw new ToolError('Nothing to change.')
+    // The body is edited live in its room: edits apply to whatever it holds now, while others keep typing.
+    const res = await savePage(db, page_id, {
+      userId: ctx.userId, base, slots, source: ctx.source,
+      bodyEdits: edits?.length ? edits : undefined, cursorName: ctx.source.replace(/^agent:/, ''),
+    })
     return { ok: true, base: res.shas }
   }))
 

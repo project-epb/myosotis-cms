@@ -1,0 +1,269 @@
+import * as Y from 'yjs'
+import { YServer } from 'y-partyserver'
+import type { Connection, ConnectionContext, WSMessage } from 'partyserver'
+import * as awarenessProtocol from 'y-protocols/awareness'
+import * as encoding from 'lib0/encoding'
+import { and, eq } from 'drizzle-orm'
+import { ulid } from 'ulid'
+import { getDb, type DB } from '../db'
+import * as t from '../db/schema'
+import { HttpError, loadPage, savePage, sha1, type SaveResult } from '../core/pages'
+import { applyEdits, applyTextDiff } from '../core/body'
+import { withLive } from './notify'
+import type { RoomWrite } from './rooms'
+
+// One room per page: the live Yjs document of its body (`main`). D1 revisions stay the record every reader
+// uses; the room is the buffer collaborators type into. Every body write goes through it (see rooms.ts):
+// writing `main` to D1 behind its back would fork the two, and pouring D1 text back into the document would
+// merge with collaborators' copies of the old one and duplicate the body.
+
+interface RoomEnv { DB: D1Database, LIVE: DurableObjectNamespace, ROOMS: DurableObjectNamespace }
+
+/** Who a revision is attributed to. */
+interface Author { userId: string, source: string }
+const keyOf = (a: Author) => `${a.userId}\n${a.source}`
+
+/** Set by the Worker on the upgrade request after checking the session and the page's access. */
+interface Member { userId: string, canWrite: boolean, stale?: boolean }
+const memberOf = (conn: Connection): Member | undefined => (conn.state as { myo?: Member } | null)?.myo
+
+/** Transaction origin for server-side writes; connections are the origin of collaborators' updates. */
+class ServerWrite { constructor(readonly author: Author) {} }
+const LOAD = Symbol('load')
+const SYNC_D1 = Symbol('sync-d1')
+
+const IDLE_MS = 2000
+const MAX_WAIT_MS = 10_000
+const AGENT_CURSOR_MS = 5000
+const AGENT_COLOR = '#8b5cf6'
+/** Close code telling a client its local copy belongs to an older incarnation of this room. */
+export const STALE_COPY = 4409
+
+export class PageRoom extends YServer<RoomEnv> {
+  static options = { hibernate: true }
+
+  private text!: Y.Text
+  /** Author of the body changes not yet in D1. */
+  private pending: Author | null = null
+  private firstPendingAt = 0
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private flushing: Promise<unknown> = Promise.resolve()
+  private cursorTimer: ReturnType<typeof setTimeout> | null = null
+
+  private get db(): DB { return getDb(this.env.DB) }
+  private kv(key: string): string | undefined {
+    return this.ctx.storage.sql.exec<{ v: string }>('select v from kv where k = ?', key).toArray()[0]?.v
+  }
+  private setKv(key: string, value: string | null) {
+    if (value === null) this.ctx.storage.sql.exec('delete from kv where k = ?', key)
+    else this.ctx.storage.sql.exec('insert into kv (k, v) values (?, ?) on conflict(k) do update set v = excluded.v', key, value)
+  }
+
+  async onLoad() {
+    const sql = this.ctx.storage.sql
+    sql.exec('create table if not exists ydoc (id integer primary key autoincrement, data blob not null)')
+    sql.exec('create table if not exists kv (k text primary key, v text not null)')
+    const doc = this.document
+    this.text = doc.getText('main')
+    const rows = sql.exec<{ data: ArrayBuffer }>('select data from ydoc order by id').toArray()
+    for (const r of rows) Y.applyUpdate(doc, new Uint8Array(r.data), LOAD)
+
+    // Every update is stored as it arrives, so an evicted room loses nothing typed.
+    doc.on('update', (update: Uint8Array, origin: unknown) => {
+      if (origin === LOAD) return
+      sql.exec('insert into ydoc (data) values (?)', update)
+    })
+    // A different author's update closes the previous author's revision first, so revisions never mix them.
+    doc.on('beforeTransaction', (tr: Y.Transaction) => {
+      const a = this.authorOf(tr.origin)
+      if (a && this.pending && keyOf(a) !== keyOf(this.pending)) void this.flushNow()
+    })
+    this.text.observe((_e, tr) => {
+      const a = this.authorOf(tr.origin)
+      if (a) this.markPending(a)
+    })
+
+    const d1 = await this.d1Main()
+    if (!rows.length) {
+      doc.transact(() => {
+        this.text.insert(0, d1.text)
+        doc.getMap('meta').set('gen', ulid())
+      }, SYNC_D1)
+      this.setKv('sha', d1.sha)
+    } else if (this.kv('sha') !== d1.sha) {
+      // D1 changed without this room (should not happen): adopt it as an edit rather than rebuilding.
+      doc.transact(() => applyTextDiff(this.text, d1.text), SYNC_D1)
+      this.setKv('sha', d1.sha)
+    }
+    const pending = this.kv('pending')
+    if (pending) this.markPending(JSON.parse(pending))
+  }
+
+  /** The body D1 holds now; the text is read only when its hash differs from the one this room last wrote. */
+  private async d1Main(): Promise<{ sha: string, text: string }> {
+    const [page] = await this.db.select({ rev: t.page.latestRevId }).from(t.page).where(eq(t.page.id, this.name))
+    if (!page) throw new HttpError(404, '页面不存在')
+    const [slot] = page.rev ? await this.db.select({ sha: t.slot.contentSha1 }).from(t.slot).where(and(eq(t.slot.revId, page.rev), eq(t.slot.role, 'main'))) : []
+    const sha = slot?.sha ?? await sha1('')
+    if (sha === this.kv('sha')) return { sha, text: '' }
+    return { sha, text: (await loadPage(this.db, this.name)).slots.main ?? '' }
+  }
+
+  private authorOf(origin: unknown): Author | null {
+    if (origin instanceof ServerWrite) return origin.author
+    const m = origin && typeof origin === 'object' && 'state' in origin ? memberOf(origin as Connection) : undefined
+    return m ? { userId: m.userId, source: 'web' } : null
+  }
+
+  private markPending(a: Author) {
+    const now = Date.now()
+    if (!this.pending) { this.firstPendingAt = now; this.setKv('pending', JSON.stringify(a)) }
+    this.pending = a
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => void this.flushNow(), Math.max(0, Math.min(IDLE_MS, this.firstPendingAt + MAX_WAIT_MS - now)))
+  }
+
+  /** Write the pending author's changes as a revision. The text is read now, before any later update lands. */
+  private flushNow(opts: { seal?: boolean } = {}) {
+    if (!this.pending) return this.flushing
+    const author = this.pending, text = this.text.toString()
+    this.pending = null
+    if (this.timer) { clearTimeout(this.timer); this.timer = null }
+    this.setKv('pending', null)
+    this.flushing = this.flushing
+      .then(() => this.save(author, text, { seal: opts.seal }))
+      .catch(e => console.error('room flush failed', this.name, e))
+    return this.flushing
+  }
+
+  private async save(author: Author, text: string, opts: { slots?: RoomWrite['slots'], base?: RoomWrite['base'], forceNew?: boolean, comment?: string, seal?: boolean }): Promise<SaveResult> {
+    const live = { hub: this.env.LIVE, rooms: this.env.ROOMS, waitUntil: (p: Promise<unknown>) => this.ctx.waitUntil(p) }
+    const res = await withLive(live, () => savePage(this.db, this.name, {
+      userId: author.userId, source: author.source, base: opts.base ?? {}, slots: { ...opts.slots, main: text },
+      direct: true, forceNew: opts.forceNew, comment: opts.comment, seal: opts.seal,
+    }))
+    if (res.shas.main) this.setKv('sha', res.shas.main)
+    this.compact()
+    return res
+  }
+
+  /** One snapshot instead of every update since the last one. */
+  private compact() {
+    const sql = this.ctx.storage.sql
+    const [{ n }] = sql.exec<{ n: number }>('select count(*) as n from ydoc').toArray()
+    if (n < 2) return
+    const state = Y.encodeStateAsUpdate(this.document)
+    this.ctx.storage.transactionSync(() => {
+      sql.exec('delete from ydoc')
+      sql.exec('insert into ydoc (data) values (?)', state)
+    })
+  }
+
+  // ---- writes from the API, MCP and rollback ----
+
+  async onRequest(req: Request): Promise<Response> {
+    if (req.method !== 'POST' || new URL(req.url).pathname !== '/write') return new Response('Not found', { status: 404 })
+    try {
+      return Response.json({ ok: true, result: await this.write(await req.json()) })
+    } catch (e) {
+      if (e instanceof HttpError) return Response.json({ ok: false, status: e.status, error: e.message, body: e.body })
+      throw e
+    }
+  }
+
+  private async write(w: RoomWrite): Promise<SaveResult> {
+    await this.flushNow()
+    const current = this.text.toString()
+    let next = current
+    if (w.edits) next = applyEdits(current, w.edits)
+    else if (w.markdown !== undefined) {
+      // A whole-body replacement is only safe on the text it was based on.
+      // Someone typing during the hash makes the base stale too.
+      if ((w.baseMain ?? null) !== await sha1(current) || this.text.toString() !== current) {
+        const page = await loadPage(this.db, this.name)
+        throw new HttpError(409, '页面已被其他地方修改', { conflict: true, roles: ['main'], revId: page.revId, shas: page.shas, slots: page.slots })
+      }
+      next = w.markdown
+    }
+    const author = { userId: w.userId, source: w.source }
+    let last: number | null = null
+    this.document.transact(() => { last = applyTextDiff(this.text, next) }, new ServerWrite(author))
+    // Saved at once, not after the idle wait: the caller gets the new base back.
+    this.pending = null
+    if (this.timer) { clearTimeout(this.timer); this.timer = null }
+    this.setKv('pending', null)
+    const done = this.flushing.then(() => this.save(author, next, { slots: w.slots, base: w.base, forceNew: w.forceNew, comment: w.comment, seal: w.seal }))
+    this.flushing = done.catch(() => {})
+    const res = await done
+    if (last !== null && w.cursorName) this.showAgentCursor(w.cursorName, last)
+    return res
+  }
+
+  /** The agent's cursor rests after its last change for a few seconds; it has no connection of its own. */
+  private showAgentCursor(name: string, index: number) {
+    const aw = this.document.awareness
+    const pos = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(this.text, index))
+    aw.setLocalState({ user: { name, color: AGENT_COLOR, agent: true }, cursor: { anchor: pos, head: pos } })
+    this.broadcastAwareness()
+    if (this.cursorTimer) clearTimeout(this.cursorTimer)
+    this.cursorTimer = setTimeout(() => { aw.setLocalState(null); this.broadcastAwareness() }, AGENT_CURSOR_MS)
+  }
+
+  // The base class only relays awareness changes that arrive from connections; the room's own state goes out here.
+  private broadcastAwareness() {
+    const aw = this.document.awareness
+    const encoder = encoding.createEncoder()
+    encoding.writeVarUint(encoder, 1) // y-protocols messageAwareness
+    encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(aw, [aw.clientID]))
+    const msg = encoding.toUint8Array(encoder)
+    for (const c of this.getConnections()) { try { c.send(msg) } catch { /* closing */ } }
+  }
+
+  // ---- connections ----
+
+  onConnect(conn: Connection, ctx: ConnectionContext) {
+    const h = ctx.request.headers
+    const member: Member = { userId: h.get('x-myo-user') ?? '', canWrite: h.get('x-myo-write') === '1' }
+    // A local copy from another incarnation of this room cannot merge: it would duplicate the body.
+    const gen = new URL(ctx.request.url).searchParams.get('gen')
+    if (gen && gen !== this.document.getMap('meta').get('gen')) member.stale = true
+    conn.setState((prev: object | null) => ({ ...prev, myo: member }))
+    // Closing inside onConnect is lost: the handshake has not completed yet. Close right after it.
+    if (member.stale) { setTimeout(() => conn.close(STALE_COPY, 'stale copy'), 0); return }
+    super.onConnect(conn, ctx)
+  }
+
+  isReadOnly(conn: Connection) { return !memberOf(conn)?.canWrite }
+
+  handleMessage(conn: Connection, message: WSMessage) {
+    if (memberOf(conn)?.stale) return
+    super.handleMessage(conn, message)
+  }
+
+  onClose(conn: Connection, code: number, reason: string, wasClean: boolean) {
+    super.onClose(conn, code, reason, wasClean)
+    this.left(conn)
+  }
+
+  // Clients say so when they leave the page: a socket's close can reach a hibernated room late.
+  onCustomMessage(conn: Connection, message: string) {
+    if (message === 'leave') this.left(conn)
+  }
+
+  /** The writer's last connection is leaving: close their revision so the next visit starts a new one. */
+  private left(conn: Connection) {
+    const uid = memberOf(conn)?.userId
+    if (!uid || [...this.getConnections()].some(c => c.id !== conn.id && c.readyState === WebSocket.OPEN && memberOf(c)?.userId === uid)) return
+    if (this.pending?.userId === uid && this.pending.source === 'web') void this.flushNow({ seal: true })
+    // The idle flush may have written their changes already.
+    else this.flushing = this.flushing.then(() => this.sealOwn(uid)).catch(e => console.error('room seal failed', this.name, e))
+  }
+
+  private async sealOwn(userId: string) {
+    const [page] = await this.db.select({ rev: t.page.latestRevId }).from(t.page).where(eq(t.page.id, this.name))
+    if (!page?.rev) return
+    await this.db.update(t.revision).set({ sealed: true })
+      .where(and(eq(t.revision.id, page.rev), eq(t.revision.userId, userId), eq(t.revision.source, 'web'), eq(t.revision.sealed, false)))
+  }
+
+}
