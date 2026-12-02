@@ -36,6 +36,8 @@ const IDLE_MS = 2000
 const MAX_WAIT_MS = 10_000
 const AGENT_CURSOR_MS = 5000
 const AGENT_COLOR = '#8b5cf6'
+/** A collaborator whose presence was not renewed for this long is gone (clients renew every 15 seconds). */
+const PRESENCE_TIMEOUT_MS = 35_000
 /** Close code telling a client its local copy belongs to an older incarnation of this room. */
 export const STALE_COPY = 4409
 
@@ -228,6 +230,7 @@ export class PageRoom extends YServer<RoomEnv> {
     const gen = new URL(ctx.request.url).searchParams.get('gen')
     if (gen && gen !== this.document.getMap('meta').get('gen')) member.stale = true
     conn.setState((prev: object | null) => ({ ...prev, myo: member }))
+    this.dropQuietPresence()
     // Closing inside onConnect is lost: the handshake has not completed yet. Close right after it.
     if (member.stale) { setTimeout(() => conn.close(STALE_COPY, 'stale copy'), 0); return }
     super.onConnect(conn, ctx)
@@ -238,6 +241,19 @@ export class PageRoom extends YServer<RoomEnv> {
   handleMessage(conn: Connection, message: WSMessage) {
     if (memberOf(conn)?.stale) return
     super.handleMessage(conn, message)
+    this.dropQuietPresence()
+  }
+
+  /**
+   * Clients renew their awareness state every 15 seconds (client/room.ts); the base class never expires one,
+   * so a client that vanished without a close (reload, lost network) would be handed to every newcomer.
+   * Checked as messages arrive rather than on a timer, which would keep the room from hibernating.
+   */
+  private dropQuietPresence() {
+    const aw = this.document.awareness
+    const now = Date.now()
+    const gone = [...aw.meta].filter(([id, m]) => id !== aw.clientID && aw.states.has(id) && now - m.lastUpdated >= PRESENCE_TIMEOUT_MS).map(([id]) => id)
+    if (gone.length) awarenessProtocol.removeAwarenessStates(aw, gone, null)
   }
 
   onClose(conn: Connection, code: number, reason: string, wasClean: boolean) {
