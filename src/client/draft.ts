@@ -3,11 +3,14 @@ import { api, ApiError, type PageData, type SaveResult, type SlotShas } from './
 import type { SlotRole, SlotsPayload } from '@/shared/model'
 import { pendingCreate } from './store'
 import { onLive } from './live'
+import { cachedPage, fetchPage, storeSaved } from './pageCache'
 
 // Autosave of a page's fields (props, and a collection's schema and views) with a local safety net: unsent
 // edits sit in IndexedDB until the server accepts them, so a dropped connection or a closed tab loses nothing.
 // Every save names the content it was based on; the server answers 409 when that is stale, and the user picks
 // a side — never a silent overwrite. The body is not here: it is edited live in the page's room (room.ts).
+// A page read earlier this session opens from the cache (pageCache.ts) at once. Unless that copy is fresh it is
+// revalidated, and edits made meanwhile wait: they are then reconciled exactly like a recovered draft.
 
 /** `owner`: the tab that wrote it. Tabs share IndexedDB, and only the writer may send its draft. */
 interface Pending { pageId: string, base: SlotShas, slots: SlotsPayload, at: number, owner?: string }
@@ -69,8 +72,9 @@ export interface Conflict { server: PageData, mine: SlotsPayload }
 const DEBOUNCE_MS = 1200
 
 export function usePageDraft(pageId: string) {
-  const [data, setData] = useState<PageData | null>(null)
-  const [draft, setDraft] = useState<SlotsPayload>({})
+  // The first render already shows a cached copy, so a page opened again never flashes the skeleton.
+  const [data, setData] = useState<PageData | null>(() => cachedPage(pageId)?.data ?? null)
+  const [draft, setDraft] = useState<SlotsPayload>(() => ({ ...cachedPage(pageId)?.data.slots }))
   const [status, setStatus] = useState<SaveStatus>('loading')
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState<Conflict | null>(null)
@@ -82,6 +86,10 @@ export function usePageDraft(pageId: string) {
   const version = useRef(0)
   const inFlight = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Showing a cached copy whose freshness is not yet known: saves wait until the server's version is in. */
+  const validating = useRef(false)
+  const dataRef = useRef(data)
+  dataRef.current = data
 
   const persistPending = useCallback(() => {
     if (!dirty.current.size) return idbDeleteOwn(pageId)
@@ -96,7 +104,7 @@ export function usePageDraft(pageId: string) {
 
   const save = useCallback(async () => {
     if (timer.current) { clearTimeout(timer.current); timer.current = null }
-    if (inFlight.current || !dirty.current.size) return
+    if (inFlight.current || validating.current || !dirty.current.size) return
     if (!navigator.onLine) { setStatus('offline'); return }
     inFlight.current = true
     setStatus('saving')
@@ -109,6 +117,8 @@ export function usePageDraft(pageId: string) {
       const res = await api<SaveResult>(`/api/pages/${pageId}`, { method: 'PUT', body: { base: sentBase, slots } })
       base.current = { ...base.current, ...res.shas }
       knownRev.current = res.revId
+      const shown = dataRef.current
+      if (shown) storeSaved(pageId, { ...shown, revId: res.revId, shas: { ...shown.shas, ...res.shas }, slots: { ...shown.slots, ...draftRef.current } })
       const held = heldRemote.current
       heldRemote.current = null
       const heldIsOurs = held?.shas && fieldShas(held.shas).every(([role, sha]) => base.current[role as SlotRole] === sha)
@@ -124,7 +134,7 @@ export function usePageDraft(pageId: string) {
       if (dirty.current.size) timer.current = setTimeout(() => void save(), DEBOUNCE_MS)
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.body?.conflict) {
-        const server = await api<PageData>(`/api/pages/${pageId}`)
+        const server = await fetchPage(pageId)
         setConflict({ server, mine: slots })
         setStatus('conflict')
       } else if (err instanceof ApiError) {
@@ -142,19 +152,36 @@ export function usePageDraft(pageId: string) {
     setStatus('loading')
     setConflict(null)
     setNotFound(false)
-    let server: PageData
-    try {
-      await pendingCreate(pageId)
-      server = await api<PageData>(`/api/pages/${pageId}`)
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) setNotFound(true)
-      setStatus('error')
-      return
+    const cached = cachedPage(pageId)
+    if (cached && !dirty.current.size) {
+      base.current = { ...cached.data.shas }
+      draftRef.current = { ...cached.data.slots }
+      setDraft(draftRef.current)
+      setData(cached.data)
     }
+    let server: PageData
+    if (cached?.fresh) server = cached.data
+    else {
+      validating.current = !!cached
+      try {
+        await pendingCreate(pageId)
+        server = await fetchPage(pageId)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) { validating.current = false; setNotFound(true) }
+        // A cached copy stays on screen; its edits wait for the next load (coming online retries).
+        setStatus(cached && !(err instanceof ApiError) ? 'offline' : 'error')
+        return
+      }
+      validating.current = false
+    }
+    // Edits typed on the cached copy are a draft based on it, reconciled like one recovered from IndexedDB.
+    const typed: Pending | undefined = dirty.current.size ? { pageId, base: {}, slots: {}, at: Date.now() } : undefined
+    for (const role of dirty.current) { (typed!.slots as Record<string, unknown>)[role] = draftRef.current[role]; typed!.base[role] = base.current[role] }
     base.current = { ...server.shas }
     dirty.current = new Set()
     let next: SlotsPayload = { ...server.slots }
-    const pending = await adoptable(pageId)
+    const stored = await adoptable(pageId)
+    const pending = stored || typed ? { pageId, at: Date.now(), base: { ...stored?.base, ...typed?.base }, slots: { ...stored?.slots, ...typed?.slots } } : undefined
     if (pending) {
       const stale = (Object.keys(pending.slots) as SlotRole[]).some(r => (pending.base[r] ?? null) !== (server.shas[r] ?? null))
       if (stale) {
@@ -220,7 +247,7 @@ export function usePageDraft(pageId: string) {
   }, [pageId])
 
   useEffect(() => {
-    const online = () => { if (dirty.current.size) void save() }
+    const online = () => { if (validating.current) void load(); else if (dirty.current.size) void save() }
     const offline = () => { if (dirty.current.size) setStatus('offline') }
     const beforeUnload = (e: BeforeUnloadEvent) => { if (dirty.current.size) e.preventDefault() }
     window.addEventListener('online', online)
@@ -234,7 +261,7 @@ export function usePageDraft(pageId: string) {
       window.removeEventListener('pagehide', leave)
       leave()
     }
-  }, [save, leave])
+  }, [save, leave, load])
 
   const update = useCallback(<R extends SlotRole>(role: R, value: SlotsPayload[R]) => {
     draftRef.current = { ...draftRef.current, [role]: value }

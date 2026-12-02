@@ -92,7 +92,7 @@ function StatusDot({ draft, room }: { draft: Draft, room: PageRoom | null }) {
   const [icon, label] =
     s === 'conflict' ? [<AlertTriangle size={14} className="text-danger" />, '有冲突：这页的字段在别处被改过，见上方提示']
     : s === 'error' ? [<AlertTriangle size={14} className="text-danger" />, draft.error || '保存失败']
-    : s === 'loading' ? [<Spinner />, '加载中']
+    : s === 'loading' ? [<Spinner />, '正在获取最新版本：现在显示的是之前读取的内容，改动会在确认后保存']
     : s === 'offline' || room?.status === 'offline' ? [<CloudOff size={14} style={{ color: WARN }} />, '离线：改动先存在这台设备上，联网后自动同步']
     : s === 'saving' ? [<Spinner />, '正在保存']
     : room?.status === 'connecting' ? [dot(WARN, 'motion-safe:animate-pulse'), '正在连接']

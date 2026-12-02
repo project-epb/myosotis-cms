@@ -9,6 +9,7 @@ import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
 import { PeekPanel } from './PeekPanel'
 import { PEEK_QUERY, usePeekId } from './peek'
+import { installHoverPrefetch } from '../pageCache'
 import { PageIcon } from './doc/PageMedia'
 import { ulid } from 'ulid'
 import { keyBetween } from '@/shared/order'
@@ -61,6 +62,7 @@ export function Layout() {
   const show = () => mobile ? setDrawer(true) : sideBySide ? setShownBesidePeek(true) : setCollapsed(false)
 
   useEffect(() => { refreshTree().catch(() => {}); loadPrefs().catch(() => {}) }, [])
+  useEffect(() => installHoverPrefetch(), [])
   const wsFont = useCurrentWorkspace()?.font
   useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])
   useEffect(() => { localStorage.setItem('sidebar-width', String(width)) }, [width])
