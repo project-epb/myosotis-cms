@@ -8,6 +8,7 @@ import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDrag
 import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
 import { PeekPanel } from './PeekPanel'
+import { PEEK_QUERY, usePeekId } from './peek'
 import { PageIcon } from './doc/PageMedia'
 import { ulid } from 'ulid'
 import { keyBetween } from '@/shared/order'
@@ -46,15 +47,24 @@ export function Layout() {
   // /trash is the trash tab's old address and redirects there; it must not become the way back.
   const inSettings = location.pathname === '/settings' || location.pathname.startsWith('/settings/') || location.pathname === '/trash'
   useEffect(() => { if (!inSettings) rememberAppPath(location.pathname + location.search) }, [inSettings, location.pathname, location.search])
-  const hidden = mobile ? !drawer : collapsed
-  const hide = () => mobile ? setDrawer(false) : setCollapsed(true)
-  const show = () => mobile ? setDrawer(true) : setCollapsed(false)
+  // A side-by-side peek leaves too little room for the docked sidebar: it folds away while the peek is open.
+  // Showing or hiding it meanwhile lasts only until the peek closes and never touches the saved preference.
+  const peekId = usePeekId()
+  const { peekMode } = usePrefs()
+  const peekWide = useMediaQuery(PEEK_QUERY)
+  const sideBySide = !mobile && !!peekId && peekWide && peekMode === 'side'
+  const [shownBesidePeek, setShownBesidePeek] = useState(false)
+  useEffect(() => { if (!sideBySide) setShownBesidePeek(false) }, [sideBySide])
+  const folded = sideBySide ? !shownBesidePeek : collapsed
+  const hidden = mobile ? !drawer : folded
+  const hide = () => mobile ? setDrawer(false) : sideBySide ? setShownBesidePeek(false) : setCollapsed(true)
+  const show = () => mobile ? setDrawer(true) : sideBySide ? setShownBesidePeek(true) : setCollapsed(false)
 
   useEffect(() => { refreshTree().catch(() => {}); loadPrefs().catch(() => {}) }, [])
   const wsFont = useCurrentWorkspace()?.font
   useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])
   useEffect(() => { localStorage.setItem('sidebar-width', String(width)) }, [width])
-  useEffect(() => { if (!collapsed || mobile) setPeek(false) }, [collapsed, mobile])
+  useEffect(() => { if (!folded || mobile) setPeek(false) }, [folded, mobile])
   // Live updates (another tab, an agent, our own saves). A save carries its tree entry and is patched in place;
   // anything else (create, move, delete, an access cascade, a reconnect) refetches the tree, debounced.
   // The tree request reads the whole workspace's pages, and D1 bills by rows read, so saves must not trigger it.
@@ -71,11 +81,14 @@ export function Layout() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearch(true) }
-      if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); setCollapsed(c => !c) }
+      if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); toggle.current() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  const toggle = useRef(() => {})
+  toggle.current = () => folded ? show() : hide()
 
   const startResize = (e: React.PointerEvent) => {
     if (e.button !== 0) return
@@ -93,7 +106,7 @@ export function Layout() {
       window.removeEventListener('pointerup', up)
       document.body.style.cursor = ''
       setResizing(false)
-      if (collapse) { setWidth(w0); setCollapsed(true) }
+      if (collapse) { setWidth(w0); hide() }
     }
     document.body.style.cursor = 'col-resize'
     window.addEventListener('pointermove', move)
@@ -106,17 +119,17 @@ export function Layout() {
     clearTimeout(peekTimer.current)
     peekTimer.current = setTimeout(() => setPeek(false), 300)
   }
-  const peeking = !mobile && collapsed && peek
+  const peeking = !mobile && folded && peek
 
   return (
     <div className="flex h-full">
-      {!mobile && collapsed && !peek && <div className="fixed inset-y-0 left-0 w-2 z-40" onMouseEnter={peekIn} />}
+      {!mobile && folded && !peek && <div className="fixed inset-y-0 left-0 w-3 z-40" onMouseEnter={peekIn} />}
       {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25 motion-safe:animate-fade-in" onClick={() => setDrawer(false)} />}
       {/* Desktop: the aside is always fixed and only slides (transform), both ways. This spacer is what the page
           flows around; it alone animates width, so the page moves on dock/undock and never on an edge peek. */}
-      {!mobile && <div className={cx('shrink-0', !resizing && 'transition-[width] duration-200 ease-out')} style={{ width: collapsed ? 0 : width }} />}
+      {!mobile && <div className={cx('shrink-0', !resizing && 'transition-[width] duration-200 ease-out')} style={{ width: folded ? 0 : width }} />}
       <aside
-        inert={!mobile && collapsed && !peek}
+        inert={!mobile && folded && !peek}
         onMouseEnter={peeking ? peekIn : undefined}
         onMouseLeave={peeking ? peekOut : undefined}
         style={mobile ? undefined : { width }}
@@ -124,14 +137,14 @@ export function Layout() {
           mobile
             ? cx('inset-y-0 z-50 w-[82vw] max-w-80 bg-paper shadow-2xl transition-transform duration-200', !drawer && '-translate-x-full')
             : cx('transition-[translate,top,bottom,border-radius,box-shadow,background-color] duration-200 ease-out',
-              collapsed
+              folded
                 ? cx('top-2 bottom-2 z-50 rounded-r-lg border-y bg-paper', peek ? 'shadow-2xl' : '-translate-x-[calc(100%+1px)]')
                 : 'top-0 bottom-0 z-40 bg-sunken/60'))}>
         <div className="h-12 flex items-center gap-1 px-3 shrink-0">
           <WorkspaceSwitcher />
           <IconButton title="搜索 (⌘K)" onClick={() => setSearch(true)}><Search size={15} /></IconButton>
           {peeking
-            ? <IconButton title="固定侧边栏 (⌘\)" onClick={() => setCollapsed(false)}><PanelLeftOpen size={15} /></IconButton>
+            ? <IconButton title="固定侧边栏 (⌘\)" onClick={show}><PanelLeftOpen size={15} /></IconButton>
             : <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>}
         </div>
         <nav className="flex-1 overflow-y-auto scroll-thin px-2 pb-4">
@@ -158,14 +171,15 @@ export function Layout() {
           </NavLink>
         </div>
         )}
-        {!mobile && !collapsed && (
+        {!mobile && !folded && (
           <div onPointerDown={startResize} title="拖动调整宽度"
             className={cx('absolute inset-y-0 right-0 w-1.5 cursor-col-resize hover:bg-accent/30', resizing && 'bg-accent/40')} />
         )}
       </aside>
       <main className="flex-1 min-w-0 overflow-y-auto scroll-thin relative">
         {hidden && !peeking && (
-          <IconButton className="fixed top-2 left-2.5 z-30 size-8 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={show}>
+          // Hovering the button slides the sidebar out too, as the window's edge does; a click docks it.
+          <IconButton className="fixed top-2 left-2.5 z-30 size-8 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={show} onMouseEnter={mobile ? undefined : peekIn}>
             {mobile ? <Menu size={17} /> : <PanelLeftOpen size={15} />}
           </IconButton>
         )}
