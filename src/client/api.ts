@@ -1,5 +1,6 @@
 import type { CollectionSchema, Props, SlotRole, SlotsPayload, ViewDef } from '@/shared/model'
 import { wsApi } from './store'
+import { noticeResponse } from './build'
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly body: any) { super(message) }
@@ -12,6 +13,7 @@ export async function api<T = any>(path: string, init: { method?: string, body?:
     body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
     credentials: 'same-origin',
   })
+  noticeResponse(res)
   const data: any = await res.json().catch(() => null)
   if (res.status === 401 && !path.startsWith('/api/auth')) {
     if (location.pathname !== '/login') location.href = '/login'

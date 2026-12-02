@@ -1,4 +1,5 @@
 import type { TreeNode, ViewRow } from './api'
+import { noticeServerBuild } from './build'
 
 // One WebSocket to the live hub for the whole tab. Messages say "page X changed"; listeners refetch or patch.
 // Reconnects with backoff and emits a `reconnect` message so listeners can catch up on missed changes.
@@ -30,13 +31,19 @@ export function startLive() {
     socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`)
     socket.onopen = () => {
       delay = 1000
+      // The hub answers with its build; after a deploy this socket reconnects to the new one.
+      socket?.send('hello')
       if (!first) listeners.forEach(l => l({ type: 'reconnect' }))
       first = false
       ping = setInterval(() => socket?.readyState === WebSocket.OPEN && socket.send('ping'), 25_000)
     }
     socket.onmessage = e => {
       if (e.data === 'pong') return
-      try { const m = JSON.parse(e.data) as LiveMessage; listeners.forEach(l => l(m)) } catch { /* ignore */ }
+      try {
+        const m = JSON.parse(e.data) as LiveMessage | { type: 'hello', build: string }
+        if (m.type === 'hello') noticeServerBuild(m.build)
+        else listeners.forEach(l => l(m))
+      } catch { /* ignore */ }
     }
     socket.onclose = () => {
       if (ping) clearInterval(ping)
