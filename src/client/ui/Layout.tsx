@@ -369,26 +369,35 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
         onDragOver={onDragOver}
         onDrop={e => { e.preventDefault(); if (zone) void drop(node, zone) }}
         className={cx('group relative flex items-center h-7 pointer-coarse:h-9 pointer-coarse:select-none rounded-md pr-1 cursor-pointer text-[13.5px]',
-          active ? 'bg-accent-soft text-ink' : 'text-ink-soft hover:bg-sunken',
+          active ? 'z-[2] bg-accent-soft text-ink' : 'text-ink-soft hover:bg-sunken',
           zone === 'inside' && 'ring-1 ring-accent bg-accent-soft/60')}
         style={{ paddingLeft: 4 + depth * 14, ...touch?.style }}
       >
         {(zone === 'before' || zone === 'after') && (
           <div className={cx('pointer-events-none absolute right-1 h-0.5 rounded bg-accent', zone === 'before' ? '-top-px' : '-bottom-px')} style={{ left: 4 + depth * 14 }} />
         )}
-        <button
-          className={cx('size-5 inline-flex items-center justify-center rounded text-muted hover:bg-line/60', !hasKids && 'invisible')}
-          onClick={e => { e.preventDefault(); e.stopPropagation(); toggle(node.id) }}
-        >
-          <ChevronRight size={13} className={cx('transition-transform', open && 'rotate-90')} />
-        </button>
+        {hasKids
+          ? (
+            <button
+              className="size-5 inline-flex items-center justify-center rounded text-muted hover:bg-line/60"
+              onClick={e => { e.preventDefault(); e.stopPropagation(); toggle(node.id) }}
+            >
+              <ChevronRight size={13} className={cx('transition-transform', open && 'rotate-90')} />
+            </button>
+          )
+          // A leaf marks the chevron's column too, so its level lines up with its siblings' chevrons.
+          : <span className="size-5 inline-flex items-center justify-center shrink-0"><span className="size-1 rounded-full bg-line-strong" /></span>}
         {node.icon ? <PageIcon icon={node.icon} size={15} className="mr-1.5" /> : node.kind === 'collection' ? <Table2 size={14} className="shrink-0 text-muted mr-1.5" /> : node.bodyLen ? <FileText size={14} className="shrink-0 text-muted mr-1.5" /> : <File size={14} className="shrink-0 text-muted mr-1.5" />}
         <span className={cx('truncate flex-1', !node.title && 'text-muted')}>{node.title || '未命名'}</span>
         {node.kind === 'collection' && kids.length > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{kids.length}</span>}
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
       </Link>
       {hasKids && open && (
-        <ul>
+        // Indent guide: a line down from this row's chevron through its last child, so a leaf's level reads at a
+        // glance (a page without children has no chevron of its own to line up with). It lies above the rows, so
+        // hovering does not chop it up; only the active row sits above it.
+        <ul className="relative before:content-[''] before:pointer-events-none before:absolute before:z-[1] before:inset-y-0 before:left-(--guide) before:w-px before:bg-line"
+          style={{ '--guide': `${4 + depth * 14 + 10}px` } as React.CSSProperties}>
           {shown.map(k => <TreeItem key={k.id} node={k} depth={depth + 1} />)}
           {shown.length < kids.length && (
             <li>
