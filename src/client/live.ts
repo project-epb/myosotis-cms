@@ -1,4 +1,4 @@
-import type { TreeNode } from './api'
+import type { TreeNode, ViewRow } from './api'
 
 // One WebSocket to the live hub for the whole tab. Messages say "page X changed"; listeners refetch or patch.
 // Reconnects with backoff and emits a `reconnect` message so listeners can catch up on missed changes.
@@ -7,6 +7,8 @@ export interface LiveMessage {
   type: 'page' | 'tree' | 'reconnect', pageId?: string, parentId?: string | null, revId?: string | null, shas?: Record<string, string>, source?: string
   /** `page` only: the saved page's tree entry; absent when the whole tree must be refetched. */
   node?: TreeNode
+  /** `page` only, for a collection member: its row as the collection's rows endpoint lists it. */
+  row?: ViewRow
 }
 
 const listeners = new Set<(m: LiveMessage) => void>()

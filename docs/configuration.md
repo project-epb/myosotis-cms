@@ -22,6 +22,7 @@ the resources behind them are yours.
 | `DB` | D1 database | Pages, revisions, accounts, tokens, settings |
 | `FILES` | R2 bucket | Uploaded files |
 | `LIVE` | Durable Object `LiveHub` | WebSocket hub for live updates in open editors |
+| `ROOMS` | Durable Object `PageRoom` | One per page: the live, collaboratively edited body |
 | `ANON_CMS_LIMIT` | Rate limiting | Anonymous CMS reads: 60 a minute per IP |
 | `ASSETS` | Static assets | The admin web app |
 

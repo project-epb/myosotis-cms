@@ -23,8 +23,8 @@
   // every fork try to claim it, and wrangler leaves dashboard-attached domains alone when none is listed.
   // Anonymous CMS reads, per client IP. Tokens are not limited.
   "ratelimits": [{ "name": "ANON_CMS_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
-  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "LiveHub" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveHub"] }],
+  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "LiveHub" }, { "name": "ROOMS", "class_name": "PageRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveHub"] }, { "tag": "v2", "new_sqlite_classes": ["PageRoom"] }],
   "triggers": { "crons": ["0 4 * * *"] },
   // Its id goes into public cache keys, so a deploy never serves pages rendered by the previous code.
   "version_metadata": { "binding": "CF_VERSION_METADATA" }

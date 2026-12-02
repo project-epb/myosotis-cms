@@ -11,6 +11,10 @@ import { BLOCKS, EditorToolbar } from './EditorToolbar'
 import { createPageOptimistic, useTree, wsApi } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
 import { useInPeek } from '../peek'
+import { usePageRoom, type PageRoom } from '../../room'
+import { useMe } from '../settings/nav'
+import { level } from '@/shared/model'
+import type { Draft } from '../PageRoute'
 
 export type BodyMode = 'write' | 'read' | 'split'
 
@@ -53,11 +57,21 @@ function withMode(prev: URLSearchParams, m: BodyMode) {
   return next
 }
 
+/** The page's body, live from its room; saving (⌘S) still flushes the page's other unsaved fields. */
+export function PageBody({ draft, emptyHint }: { draft: Draft, emptyHint?: string }) {
+  const data = draft.data!
+  const me = useMe()
+  const room = usePageRoom(data.page.id, data.access >= level('edit'), me && { id: me.id, name: me.name })
+  return <BodyEditor room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
+}
+
 /**
- * Body with read / write / split modes. Writing uses the CodeMirror editor: `[[` completes page
- * mentions, pasted or dropped files upload and insert `![](file:<id>)`.
+ * Body with read / write / split modes, live from the page's room. Writing uses the CodeMirror editor: `[[`
+ * completes page mentions, pasted or dropped files upload and insert `![](file:<id>)`. Until the room is ready
+ * the saved body (`saved`) is shown.
  */
-export function BodyEditor({ value, onChange, onSave, emptyHint, pageId }: { value: string, onChange: (v: string) => void, onSave: () => void, emptyHint?: string, pageId?: string }) {
+export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: { room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
+  const value = room?.ready ? room.value : saved
   // Pages with content open for reading, empty ones for writing.
   const [mode, setMode] = useBodyMode(!value.trim())
   const [picker, setPicker] = useState(false)
@@ -138,10 +152,10 @@ export function BodyEditor({ value, onChange, onSave, emptyHint, pageId }: { val
     ]
   }, [pageId, pageKind])
 
-  const textarea = (
-    <MarkdownEditor ref={editor} value={value} onChange={onChange} onFiles={files => void uploadAndInsert(files)} slash={slash}
-      placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
-  )
+  const textarea = room?.ready
+    ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite}
+        onFiles={files => void uploadAndInsert(files)} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
+    : <div className="min-h-80 text-muted text-sm">正在连接…</div>
 
   return (
     <div>

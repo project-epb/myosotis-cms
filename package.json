@@ -26,7 +26,9 @@
     "diff": "^9.0.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
+    "lib0": "^0.2.120",
     "lucide-react": "^1.82.0",
+    "partyserver": "^0.5.10",
     "pele": "^1.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -41,6 +43,11 @@
     "shiki": "^4.6.0",
     "ulid": "^3.0.2",
     "unified": "^11.0.5",
+    "y-codemirror.next": "^0.3.6",
+    "y-indexeddb": "^9.0.12",
+    "y-partyserver": "^2.2.0",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33",
     "zod": "^4.6.7"
   },
   "devDependencies": {

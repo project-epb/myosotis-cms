@@ -1,12 +1,12 @@
 # Deployment
 
-Myosotis is one Cloudflare Worker with a D1 database, an R2 bucket and a Durable
-Object. Everything runs on your own Cloudflare account.
+Myosotis is one Cloudflare Worker with a D1 database, an R2 bucket and two Durable
+Object classes. Everything runs on your own Cloudflare account.
 
 ## Plan
 
-The **Workers Free** plan is enough. The Durable Object that pushes live updates
-uses SQLite storage, which the free plan supports. Free-plan Durable Objects allow
+The **Workers Free** plan is enough. The Durable Objects (live updates, and one room
+per page being edited) use SQLite storage, which the free plan supports. Free-plan Durable Objects allow
 100,000 requests and 13,000 GB-s a day, and D1 and R2 have their own free
 allowances. A personal knowledge base stays far below all of them. Move to
 **Workers Paid** if a busy public site starts hitting the daily limits.
@@ -16,7 +16,7 @@ allowances. A personal knowledge base stays far below all of them. Move to
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/project-epb/myosotis-cms)
 
 The button forks the repository into your GitHub account, creates the D1 database,
-R2 bucket and Durable Object, and asks for one secret, `BETTER_AUTH_SECRET`. Any
+R2 bucket and Durable Objects, and asks for one secret, `BETTER_AUTH_SECRET`. Any
 random string of 32 or more characters will do (`openssl rand -hex 32`). Later
 pushes to the fork redeploy automatically through Workers Builds.
 

@@ -4,11 +4,35 @@ import type { SlotRole, SlotsPayload } from '@/shared/model'
 import { pendingCreate } from './store'
 import { onLive } from './live'
 
-// Autosave with a local safety net: unsent edits sit in IndexedDB until the server accepts them,
-// so a dropped connection or a closed tab loses nothing. Every save names the content it was based
-// on; the server answers 409 when that is stale, and the user picks a side — never a silent overwrite.
+// Autosave of a page's fields (props, and a collection's schema and views) with a local safety net: unsent
+// edits sit in IndexedDB until the server accepts them, so a dropped connection or a closed tab loses nothing.
+// Every save names the content it was based on; the server answers 409 when that is stale, and the user picks
+// a side — never a silent overwrite. The body is not here: it is edited live in the page's room (room.ts).
 
-interface Pending { pageId: string, base: SlotShas, slots: SlotsPayload, at: number }
+/** `owner`: the tab that wrote it. Tabs share IndexedDB, and only the writer may send its draft. */
+interface Pending { pageId: string, base: SlotShas, slots: SlotsPayload, at: number, owner?: string }
+
+// Each tab holds a lock named after itself for its whole life: a draft whose owner's lock is gone was left
+// by a closed or crashed tab and may be recovered; one whose owner still runs is that tab's business.
+const TAB_ID = crypto.randomUUID()
+const ownerLock = (id: string) => `draft-owner:${id}`
+void navigator.locks?.request(ownerLock(TAB_ID), () => new Promise(() => {}))
+async function ownerAlive(owner: string | undefined) {
+  if (!owner || owner === TAB_ID || !navigator.locks) return false
+  const { held } = await navigator.locks.query()
+  return !!held?.some(l => l.name === ownerLock(owner))
+}
+/** This tab's draft of a page, or a dead tab's; never a draft another open tab is still writing. */
+async function adoptable(pageId: string) {
+  const p = await idbGet(pageId).catch(() => undefined)
+  return p && !(await ownerAlive(p.owner)) ? p : undefined
+}
+/** Drop the page's draft unless another open tab owns it. */
+async function idbDeleteOwn(pageId: string) {
+  if (await adoptable(pageId)) await idbDelete(pageId)
+}
+/** Roles other than the body, which the room owns. */
+const fieldShas = (shas: Record<string, string> | undefined) => Object.entries(shas ?? {}).filter(([role]) => role !== 'main')
 
 let dbPromise: Promise<IDBDatabase> | null = null
 function idb(): Promise<IDBDatabase> {
@@ -60,14 +84,14 @@ export function usePageDraft(pageId: string) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const persistPending = useCallback(() => {
-    if (!dirty.current.size) return idbDelete(pageId)
+    if (!dirty.current.size) return idbDeleteOwn(pageId)
     const slots: SlotsPayload = {}
     const pbase: SlotShas = {}
     for (const role of dirty.current) {
       (slots as Record<string, unknown>)[role] = draftRef.current[role]
       pbase[role] = base.current[role]
     }
-    return idbPut({ pageId, base: pbase, slots, at: Date.now() })
+    return idbPut({ pageId, base: pbase, slots, at: Date.now(), owner: TAB_ID })
   }, [pageId])
 
   const save = useCallback(async () => {
@@ -87,7 +111,7 @@ export function usePageDraft(pageId: string) {
       knownRev.current = res.revId
       const held = heldRemote.current
       heldRemote.current = null
-      const heldIsOurs = held?.shas && Object.entries(held.shas).every(([role, sha]) => base.current[role as SlotRole] === sha)
+      const heldIsOurs = held?.shas && fieldShas(held.shas).every(([role, sha]) => base.current[role as SlotRole] === sha)
       if (held && !heldIsOurs) remoteRef.current = held.source ?? 'web'
       // Someone else changed other parts meanwhile and our save went through: fetch theirs too.
       if (remoteRef.current && !dirty.current.size && version.current === sentVersion) { remoteRef.current = null; setRemote(null); setTimeout(() => void load(), 0) }
@@ -130,7 +154,7 @@ export function usePageDraft(pageId: string) {
     base.current = { ...server.shas }
     dirty.current = new Set()
     let next: SlotsPayload = { ...server.slots }
-    const pending = await idbGet(pageId).catch(() => undefined)
+    const pending = await adoptable(pageId)
     if (pending) {
       const stale = (Object.keys(pending.slots) as SlotRole[]).some(r => (pending.base[r] ?? null) !== (server.shas[r] ?? null))
       if (stale) {
@@ -159,8 +183,9 @@ export function usePageDraft(pageId: string) {
   // otherwise flag it; the next save then goes through the usual conflict flow.
   const [remote, setRemote] = useState<string | null>(null)
   useEffect(() => onLive(m => {
-    // Already what we have: every slot hash matches our base (our own save, or a no-op).
-    const ours = m.type === 'page' && m.pageId === pageId && !!m.shas && Object.entries(m.shas).every(([role, sha]) => base.current[role as SlotRole] === sha)
+    // Already what we have: every field's hash matches our base (our own save, a no-op, or a body-only save
+    // from the room, which the editor already shows live).
+    const ours = m.type === 'page' && m.pageId === pageId && !!m.shas && fieldShas(m.shas).every(([role, sha]) => base.current[role as SlotRole] === sha)
     const relevant = (m.type === 'page' && m.pageId === pageId) || m.type === 'reconnect'
     if (!relevant || ours) return
     // Our own save can announce itself before its response arrives: decide once the response is in.
@@ -188,7 +213,7 @@ export function usePageDraft(pageId: string) {
       for (const role of dirty.current) { (slots as Record<string, unknown>)[role] = draftRef.current[role]; sentBase[role] = base.current[role] }
       const body = JSON.stringify({ base: sentBase, slots, seal: true })
       void fetch(`/api/pages/${pageId}`, { method: 'PUT', headers, body, keepalive: body.length < 60_000 })
-        .then(r => { if (r.ok) { dirty.current.clear(); void idbDelete(pageId) } }).catch(() => {})
+        .then(r => { if (r.ok) { dirty.current.clear(); void idbDeleteOwn(pageId) } }).catch(() => {})
     } else {
       void fetch(`/api/pages/${pageId}/seal`, { method: 'POST', headers, body: '{}', keepalive: true }).catch(() => {})
     }
@@ -226,7 +251,7 @@ export function usePageDraft(pageId: string) {
   const resolveConflict = useCallback(async (keep: 'mine' | 'theirs') => {
     if (!conflict) return
     if (keep === 'theirs') {
-      await idbDelete(pageId)
+      await idbDeleteOwn(pageId)
       await load()
       return
     }
@@ -244,5 +269,5 @@ export function usePageDraft(pageId: string) {
 
   return { data, draft, status, error, conflict, notFound, update, save, reload: load, resolveConflict, remote,
     /** Drop unsaved local edits (memory and IndexedDB) and load the server's version. */
-    discardAndReload: async () => { dirty.current.clear(); await idbDelete(pageId); setRemote(null); await load() } }
+    discardAndReload: async () => { dirty.current.clear(); await idbDeleteOwn(pageId); setRemote(null); await load() } }
 }

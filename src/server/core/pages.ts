@@ -4,6 +4,9 @@ import { chunk, type DB } from '../db'
 import { keyBetween } from '@/shared/order'
 import { bumpEpoch } from '../cache'
 import { notifyChange } from '../live/notify'
+import { writeBody } from '../live/rooms'
+import type { BodyEdit } from './body'
+import type { Row } from '@/shared/view'
 import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
@@ -17,7 +20,7 @@ export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly body?: unknown) { super(message) }
 }
 
-async function sha1(text: string): Promise<string> {
+export async function sha1(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text))
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
@@ -121,15 +124,33 @@ export interface SaveInput {
   source?: string
   /** Close the resulting revision: the editor is leaving the page. */
   seal?: boolean
+  /**
+   * Write `main` straight to D1. Only for the page's room (which owns the body) and for a page being created
+   * (no room exists yet). Every other body write is handed to the room.
+   */
+  direct?: boolean
+  /** Find-and-replace on the current body, applied by the room. */
+  bodyEdits?: BodyEdit[]
+  /** Agent edits: the name shown on its cursor after the change. */
+  cursorName?: string
 }
 
 export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
 
 export async function savePage(db: DB, id: string, input: SaveInput): Promise<SaveResult> {
+  if (!input.direct && (input.slots.main !== undefined || input.bodyEdits)) {
+    const { main, ...slots } = input.slots
+    return writeBody(id, {
+      userId: input.userId, source: input.source ?? 'web', markdown: main, baseMain: input.base.main, edits: input.bodyEdits,
+      slots, base: input.base, forceNew: input.forceNew, comment: input.comment, seal: input.seal, cursorName: input.cursorName,
+    })
+  }
   const current = await loadPage(db, id)
   if (current.page.deletedAt) throw new HttpError(409, '页面已删除')
 
-  const conflicts = (Object.keys(input.slots) as SlotRole[]).filter(role => (input.base[role] ?? null) !== (current.shas[role] ?? null))
+  // The room's body is authoritative: it merged every concurrent edit already.
+  const conflicts = (Object.keys(input.slots) as SlotRole[])
+    .filter(role => !(input.direct && role === 'main') && (input.base[role] ?? null) !== (current.shas[role] ?? null))
   if (conflicts.length) {
     throw new HttpError(409, '页面已被其他地方修改', { conflict: true, roles: conflicts, revId: current.revId, shas: current.shas, slots: current.slots })
   }
@@ -169,10 +190,10 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
     ])
   }
   await db.update(t.page).set({ updatedAt: now }).where(eq(t.page.id, id))
-  const { node, cascaded } = await materialize(db, id)
+  const { node, cascaded, row } = await materialize(db, id)
   if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id)
   if (input.seal) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, revId))
-  notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source, ...(cascaded ? {} : { node }) })
+  notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source, ...(cascaded ? {} : { node }), ...(row ? { row } : {}) })
   return { revId, shas, merged: !!canMerge }
 }
 
@@ -290,7 +311,7 @@ export async function createPage(db: DB, input: CreateInput): Promise<string> {
     slots.schema = input.schema ?? { properties: [] }
     slots.views = input.views ?? [{ id: ulid(), name: '表格', type: 'table', filters: [], sorts: [], columns: (input.schema?.properties ?? []).map(p => p.id) }]
   }
-  await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: '创建页面', source: input.source })
+  await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: '创建页面', source: input.source, direct: true })
   return id
 }
 
@@ -316,7 +337,7 @@ function sortText(value: PropValue, def: { type: string, options?: { id: string,
  * Rebuild everything derived from the page's latest slots. Returns its tree entry, and whether descendants'
  * entries changed too (effective access settings are inherited).
  */
-export async function materialize(db: DB, pageId: string): Promise<{ node: TreeNode, cascaded: boolean }> {
+export async function materialize(db: DB, pageId: string): Promise<{ node: TreeNode, cascaded: boolean, row?: Row }> {
   const { page, slots } = await loadPage(db, pageId)
   const props = slots.props ?? {}
   const col = await parentCollection(db, page)
@@ -409,6 +430,11 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   return {
     node: { id: pageId, parentId: page.parentId, workspaceId: page.workspaceId, kind: page.kind, title, sortKey: page.sortKey, memberAccess, isPublic, icon, bodyLen, updatedAt: page.updatedAt },
     cascaded,
+    // A collection member as collectionRows lists it, so viewers patch the row instead of rereading the table.
+    row: col ? {
+      id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, coverFile,
+      props: Object.fromEntries(values.map(v => [v.propertyId, JSON.parse(v.valueJson)])),
+    } : undefined,
   }
 }
 
