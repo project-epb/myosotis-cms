@@ -149,7 +149,7 @@ export function Layout() {
             ? <IconButton title="固定侧边栏 (⌘\)" onClick={show}><PanelLeftOpen size={15} /></IconButton>
             : <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>}
         </div>
-        <nav className="flex-1 overflow-y-auto scroll-thin px-2 pb-4">
+        <nav className="group/tree flex-1 overflow-y-auto scroll-thin px-2 pb-4">
           {inSettings ? <SettingsNav /> : loaded ? <div className={treeLoad.reveal}><Tree /></div> : treeLoad.skeleton && <TreeSkeleton />}
         </nav>
         {inSettings && (
@@ -395,8 +395,9 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
       {hasKids && open && (
         // Indent guide: a line down from this row's chevron through its last child, so a leaf's level reads at a
         // glance (a page without children has no chevron of its own to line up with). It lies above the rows, so
-        // hovering does not chop it up; only the active row sits above it.
-        <ul className="relative before:content-[''] before:pointer-events-none before:absolute before:z-[1] before:inset-y-0 before:left-(--guide) before:w-px before:bg-line"
+        // hovering does not chop it up; only the active row sits above it. Shown only while the pointer is over the
+        // tree (or a row has keyboard focus): always-on lines make a busy sidebar.
+        <ul className="relative before:content-[''] before:pointer-events-none before:absolute before:z-[1] before:inset-y-0 before:left-(--guide) before:w-px before:bg-line before:opacity-0 before:transition-opacity before:duration-150 group-hover/tree:before:opacity-100 group-has-[:focus-visible]/tree:before:opacity-100"
           style={{ '--guide': `${4 + depth * 14 + 10}px` } as React.CSSProperties}>
           {shown.map(k => <TreeItem key={k.id} node={k} depth={depth + 1} />)}
           {shown.length < kids.length && (
