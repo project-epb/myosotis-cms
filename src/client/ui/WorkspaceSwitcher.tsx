@@ -36,7 +36,7 @@ export function WorkspaceSwitcher() {
         <span className="truncate">{current?.name ?? instance.name}</span>
         <ChevronsUpDown size={13} className="shrink-0 text-muted" />
       </button>
-      <Popover open={open} onClose={() => { setOpen(false); setCreating(false) }} className="w-64">
+      <Popover open={open} onClose={() => { setOpen(false); setCreating(false) }} className="w-64" portal>
         <div className="px-2.5 pt-1 pb-1.5 text-[11px] text-muted">{instance.name}</div>
         {list.map(w => (
           <button key={w.id} onClick={() => void pick(w.id)} className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-sm text-left hover:bg-sunken', w.id === current?.id && 'bg-accent-soft')}>
