@@ -4,6 +4,7 @@ import { api, ApiError } from '../../api'
 import { Button, cx } from '../primitives'
 import { PEEK_MODE_LABEL, savePrefs, setCustomFont, useCustomFont, usePrefs, type Prefs } from '../../prefs'
 import { reloadMe, type Me } from './nav'
+import { clearBodyCopies } from '../../room'
 
 /** The signed-in person's habits (synced) and this browser's custom font. */
 export function Preferences() {
@@ -49,7 +50,7 @@ export function Account({ me }: { me: Me }) {
       <AccountName me={me} />
       <PasswordForm />
       <div>
-        <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
+        <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); await clearBodyCopies(); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
       </div>
     </section>
   )

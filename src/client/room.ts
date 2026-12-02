@@ -31,6 +31,21 @@ export interface PageRoom {
 
 export interface RoomUser { id: string, name: string }
 
+// The body's local copy (offline edits, instant reopening) lives in IndexedDB, one database per user and page:
+// a copy left by someone else on a shared browser must never be read, nor sent to the room under the next
+// person's name. Signing out removes them all, including copies named before they carried the user.
+const BODY_COPY_PREFIX = 'myo-body:'
+const bodyCopyName = (userId: string, pageId: string) => `${BODY_COPY_PREFIX}${userId}:${pageId}`
+
+/** Delete every local body copy in this browser. A database another tab still holds open is left to the browser. */
+export async function clearBodyCopies() {
+  const dbs = await indexedDB.databases?.() ?? []
+  await Promise.all(dbs.filter(d => d.name?.startsWith(BODY_COPY_PREFIX)).map(d => new Promise<void>(resolve => {
+    const req = indexedDB.deleteDatabase(d.name!)
+    req.onsuccess = req.onerror = req.onblocked = () => resolve()
+  })))
+}
+
 const PALETTE = ['#e06c75', '#d19a66', '#c49a2c', '#56a05b', '#3d9db3', '#4f7fd9', '#a066d3', '#cc5f9a']
 export function userColor(id: string) {
   let h = 0
@@ -44,12 +59,13 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
   // A stale local copy is dropped and the room opened again from scratch.
   const [attempt, setAttempt] = useState(0)
 
+  const userId = user?.id
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !userId) return
     let disposed = false
     const doc = new Y.Doc()
     const text = doc.getText('main')
-    const local = new IndexeddbPersistence(`myo-body:${pageId}`, doc)
+    const local = new IndexeddbPersistence(bodyCopyName(userId, pageId), doc)
     let provider: YProvider | null = null
     let synced = false
     // Offline until the first connection fails is too gloomy: a page opens as connecting.
@@ -123,7 +139,7 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
       doc.destroy()
       setRoom(null)
     }
-  }, [pageId, canWrite, attempt, enabled])
+  }, [pageId, canWrite, attempt, enabled, userId])
 
   // Who this tab is, for others' cursors; the user's own other tabs and devices show as 「你*」 (see MarkdownEditor).
   useEffect(() => {
