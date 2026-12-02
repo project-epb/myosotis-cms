@@ -121,9 +121,11 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
 
     // Tells the room this tab is gone, so it closes the revision (see room.ts `left`), and withdraws its
     // presence at once (the provider only does so on `unload`, which browsers no longer fire reliably).
+    // The provider's sendMessage writes to the socket unchecked: one still connecting (leaving a page right
+    // after opening it) throws InvalidStateError inside React's cleanup and takes the app down.
     const leave = () => {
       if (!provider) return
-      provider.sendMessage('leave')
+      if (provider.ws?.readyState === WebSocket.OPEN) provider.sendMessage('leave')
       removeAwarenessStates(provider.awareness, [doc.clientID], 'leave')
     }
     window.addEventListener('pagehide', leave)
