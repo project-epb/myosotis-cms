@@ -98,10 +98,14 @@ export function usePresence(open: boolean, children?: ReactNode) {
  * viewport, flipped above when there is no room below. A fixed element left in place would be clipped by a
  * backdrop-blur ancestor (the sticky page header), and an absolute one by scrolling tables.
  */
-export function Popover({ open, onClose, children, className, align = 'left' }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right' }) {
+/**
+ * `portal`: always placed on the body against the viewport, as on phones. For a trigger inside a container that
+ * clips its overflow (the sidebar), where a popover wider than the container would be cut off.
+ */
+export function Popover({ open, onClose, children, className, align = 'left', portal }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right', portal?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const anchor = useRef<HTMLSpanElement>(null)
-  const phone = useMediaQuery('(max-width: 639.98px)')
+  const phone = useMediaQuery('(max-width: 639.98px)') || !!portal
   const [pos, setPos] = useState<{ left: number, top: number, maxHeight: number } | null>(null)
   // The popover renders inside its trigger's positioned wrapper (an anchor stands in for it when portaled).
   useClickOutside(ref, onClose, open, () => anchor.current?.parentElement)
