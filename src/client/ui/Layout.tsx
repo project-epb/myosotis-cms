@@ -150,7 +150,7 @@ export function Layout() {
             : <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>}
         </div>
         <nav className="group/tree flex-1 overflow-y-auto scroll-thin px-2 pb-4">
-          {inSettings ? <SettingsNav /> : loaded ? <div className={treeLoad.reveal}><Tree /></div> : treeLoad.skeleton && <TreeSkeleton />}
+          {inSettings ? <SettingsNav /> : loaded ? <div className={cx('min-h-full flex flex-col', treeLoad.reveal)}><Tree /></div> : treeLoad.skeleton && <TreeSkeleton />}
         </nav>
         {inSettings && (
           <Link to={ABOUT_PATH} className="px-4 pb-2 text-[11px] text-muted hover:text-ink shrink-0">Powered by Myosotis</Link>
@@ -219,6 +219,8 @@ interface TreeCtx {
 }
 const TreeContext = createContext<TreeCtx>(null!)
 const DRAG_KIND = 'tree'
+/** The empty space below the tree: a page dropped there becomes the last top-level page. */
+const END_ZONE = '__end'
 
 function Tree() {
   const tree = useTree()
@@ -298,13 +300,19 @@ function Tree() {
     const canNest = !(node.kind === 'collection' && byId.get(dragged)?.kind === 'collection')
     return y < 0.25 || (!canNest && y < 0.5) ? 'before' : y > 0.75 || !canNest ? 'after' : 'inside'
   }
+  const roots = childMap.get(null) ?? []
+  // Below an expanded last page every row is one of its descendants, so reaching the top level by aiming
+  // between rows is near impossible; the space under the tree is the target for that instead.
+  const dropAtEnd = () => { const last = roots.at(-1); if (last) void drop(last, 'after') }
   useEffect(() => registerTouchDrop(DRAG_KIND, {
-    zone: (el, _x, y, dragged) => { const n = byId.get(el.dataset.dropId ?? ''); return n ? zoneFor(n, el.getBoundingClientRect(), y, dragged) : null },
+    zone: (el, _x, y, dragged) => {
+      if (el.dataset.dropId === END_ZONE) return 'after'
+      const n = byId.get(el.dataset.dropId ?? ''); return n ? zoneFor(n, el.getBoundingClientRect(), y, dragged) : null
+    },
     over: (target, zone) => setOver(target && zone ? { id: target, zone: zone as Zone } : null),
-    drop: (_dragged, target, zone) => { const n = byId.get(target); if (n) void drop(n, zone as Zone) },
+    drop: (_dragged, target, zone) => { if (target === END_ZONE) { dropAtEnd(); return } const n = byId.get(target); if (n) void drop(n, zone as Zone) },
   }))
 
-  const roots = childMap.get(null) ?? []
   if (!roots.length) return <div className="px-2 py-1 text-sm text-muted">还没有页面</div>
   return (
     <TreeContext.Provider value={{ childMap, byId, open, toggle, over, setOver, drop, zoneFor }}>
@@ -312,6 +320,12 @@ function Tree() {
       <ul ref={nav} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}>
         {roots.map(n => <TreeItem key={n.id} node={n} depth={0} />)}
       </ul>
+      <div data-drop-kind={DRAG_KIND} data-drop-id={END_ZONE} className="relative flex-1 min-h-12"
+        onDragOver={e => { if (!draggedId(DRAG_KIND)) return; e.preventDefault(); if (over?.id !== END_ZONE) setOver({ id: END_ZONE, zone: 'after' }) }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}
+        onDrop={e => { e.preventDefault(); setOver(null); dropAtEnd() }}>
+        {over?.id === END_ZONE && <div className="pointer-events-none absolute top-0 left-1 right-1 h-0.5 rounded bg-accent" />}
+      </div>
     </TreeContext.Provider>
   )
 }
