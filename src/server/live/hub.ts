@@ -51,8 +51,14 @@ export class LiveHub extends DurableObject {
   async webSocketMessage(ws: WebSocket, msg: string | ArrayBuffer) {
     // Clients ping to keep proxies from dropping idle connections.
     if (msg === 'ping') ws.send('pong')
-    // Asked on connect: a page built before the last deploy offers a reload.
-    if (msg === 'hello') ws.send(JSON.stringify({ type: 'hello', build: BUILD }))
+    // Tells each socket the build once, so a page built before the last deploy offers a reload (client/build.ts).
+    // Asked on connect, and checked on every ping: a deploy does not close open sockets, but the next ping wakes
+    // this object running the new code. Once per socket per build, because clients from before `hello` existed
+    // take any unknown message as a reason to refetch the tree.
+    if (msg === 'hello' || (msg === 'ping' && (ws.deserializeAttachment() as { build?: string } | null)?.build !== BUILD)) {
+      ws.send(JSON.stringify({ type: 'hello', build: BUILD }))
+      ws.serializeAttachment({ build: BUILD })
+    }
   }
 
   async webSocketClose(ws: WebSocket, code: number) {
