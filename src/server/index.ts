@@ -28,6 +28,7 @@ import { renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
 import { withLive } from './live/notify'
 import { roomStub } from './live/rooms'
+import { BUILD, BUILD_HEADER } from '@/shared/build'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
 interface Env {
@@ -64,6 +65,9 @@ app.use('*', async (c, next) => {
   setDeployment(c.env.CF_VERSION_METADATA?.id)
   // Changes made while handling this request notify the live hub (see live/notify.ts).
   await withLive({ hub: c.env.LIVE, rooms: c.env.ROOMS, waitUntil: p => c.executionCtx.waitUntil(p) }, () => next())
+  // Lets a page built before the last deploy notice it (client/build.ts). Upgrades and proxied responses
+  // carry immutable headers; those simply go without.
+  if (new URL(c.req.url).pathname.startsWith('/api/')) try { c.res.headers.set(BUILD_HEADER, BUILD) } catch { /* immutable */ }
 })
 
 app.on(['GET', 'POST'], '/api/auth/*', async c => {

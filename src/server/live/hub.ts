@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { Row } from '@/shared/view'
+import { BUILD } from '@/shared/build'
 
 // One hub per instance: every open admin tab holds a WebSocket here and gets a short message whenever any
 // page changes, whoever changed it (editor, MCP, /api/v1). Hibernating sockets cost nothing while idle.
@@ -50,6 +51,8 @@ export class LiveHub extends DurableObject {
   async webSocketMessage(ws: WebSocket, msg: string | ArrayBuffer) {
     // Clients ping to keep proxies from dropping idle connections.
     if (msg === 'ping') ws.send('pong')
+    // Asked on connect: a page built before the last deploy offers a reload.
+    if (msg === 'hello') ws.send(JSON.stringify({ type: 'hello', build: BUILD }))
   }
 
   async webSocketClose(ws: WebSocket, code: number) {

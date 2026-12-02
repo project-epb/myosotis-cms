@@ -8,7 +8,7 @@ import { applyView } from '@/shared/view'
 import { COVER_FROM_BODY, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
-import { PageBody } from '../doc/BodyEditor'
+import { PageBody, useDraftRoom } from '../doc/BodyEditor'
 import { PageCover, PageIconAndActions } from '../doc/PageMedia'
 import { Button, Spinner, cx, useOnce } from '../primitives'
 import { TableView } from './TableView'
@@ -28,6 +28,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const [schemaOpen, setSchemaOpen] = useState(false)
   const [showDesc, setShowDesc] = useState(() => !!(draft.data!.slots.main ?? '').trim())
   const navigate = useNavigate()
+  // Opened only while the description shows: most collections have none, and a room is a Durable Object.
+  const room = useDraftRoom(draft, showDesc)
 
   const loadRows = useCallback(async () => {
     const data = await api<ViewData>(`/api/collections/${colId}/rows?raw=1`)
@@ -90,7 +92,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
 
   return (
     <div className="min-h-full">
-      <TopBar draft={draft} />
+      <TopBar draft={draft} room={room} />
       <ConflictBanner draft={draft} />
       <PageCover draft={draft} />
       <div className="max-w-[min(100%,90rem)] mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32">
@@ -101,7 +103,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
             <PublishRow draft={draft} />
             {!showDesc && <button onClick={() => setShowDesc(true)} className="text-[13px] text-muted hover:text-ink">+ 描述</button>}
           </div>
-          {showDesc && <div className="mb-8"><PageBody draft={draft} emptyHint="集合描述…" /></div>}
+          {showDesc && <div className="mb-8"><PageBody draft={draft} room={room} emptyHint="集合描述…" /></div>}
         </div>
 
         <div className="flex flex-wrap items-center gap-1 border-b border-line mb-1">

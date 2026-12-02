@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import * as Y from 'yjs'
 import YProvider from 'y-partyserver/provider'
 import { IndexeddbPersistence } from 'y-indexeddb'
-import type { Awareness } from 'y-protocols/awareness'
+import { encodeAwarenessUpdate, removeAwarenessStates, type Awareness } from 'y-protocols/awareness'
+import * as encoding from 'lib0/encoding'
 
 // A page body's live document: the page's room on the server (server/live/room.ts), a local copy in IndexedDB
 // so typing survives a dropped connection or a closed tab, and other tabs of this browser over BroadcastChannel.
@@ -10,11 +11,19 @@ import type { Awareness } from 'y-protocols/awareness'
 /** The room closes with this when the local copy belongs to an older incarnation of it (see room.ts). */
 const STALE_COPY = 4409
 
+/** Presence: each tab renews its awareness state this often; one not renewed for the timeout is gone. */
+export const PRESENCE_RENEW_MS = 15_000
+const PRESENCE_TIMEOUT_MS = 35_000
+/** The Yjs sync protocol's message type for awareness. */
+const MESSAGE_AWARENESS = 1
+
 export interface PageRoom {
   text: Y.Text
   awareness: Awareness
   /** Editable: synced with the room, or a local copy exists to edit offline. */
   ready: boolean
+  /** The connection to the room. While offline, edits wait in the local copy. */
+  status: 'connecting' | 'online' | 'offline'
   /** The body as it is now. */
   value: string
   canWrite: boolean
@@ -29,23 +38,27 @@ export function userColor(id: string) {
   return PALETTE[Math.abs(h) % PALETTE.length]
 }
 
-export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | null): PageRoom | null {
+/** `enabled: false` opens nothing (a collection whose description is hidden). */
+export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | null, enabled = true): PageRoom | null {
   const [room, setRoom] = useState<PageRoom | null>(null)
   // A stale local copy is dropped and the room opened again from scratch.
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    if (!enabled) return
     let disposed = false
     const doc = new Y.Doc()
     const text = doc.getText('main')
     const local = new IndexeddbPersistence(`myo-body:${pageId}`, doc)
     let provider: YProvider | null = null
     let synced = false
+    // Offline until the first connection fails is too gloomy: a page opens as connecting.
+    let status: PageRoom['status'] = 'connecting'
 
     const publish = () => {
       if (disposed || !provider) return
       const hasLocal = doc.getMap('meta').has('gen')
-      setRoom({ text, awareness: provider.awareness, ready: synced || hasLocal, value: text.toString(), canWrite })
+      setRoom({ text, awareness: provider.awareness, ready: synced || hasLocal, status: status === 'online' && !synced ? 'connecting' : status, value: text.toString(), canWrite })
     }
     text.observe(publish)
 
@@ -54,7 +67,14 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
       const gen = doc.getMap('meta').get('gen') as string | undefined
       provider = new YProvider(location.host, pageId, doc, { prefix: `/api/pages/${pageId}/room`, params: { gen: gen ?? '' } })
       provider.on('sync', (s: boolean) => { synced = s; publish() })
+      provider.on('status', ({ status: s }: { status: 'connected' | 'connecting' | 'disconnected' }) => {
+        status = s === 'connected' ? 'online' : s === 'disconnected' ? 'offline' : status === 'offline' ? 'offline' : 'connecting'
+        publish()
+      })
       provider.on('connection-close', (e: CloseEvent | null) => {
+        // A failed attempt closes too, without a 'disconnected' status: a page opened offline would stay connecting.
+        status = 'offline'
+        publish()
         if (e?.code !== STALE_COPY || disposed) return
         disposed = true
         provider?.destroy()
@@ -64,21 +84,46 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
       publish()
     })
 
-    // Tells the room this tab is gone, so it closes the revision (see room.ts `left`).
-    const leave = () => provider?.sendMessage('leave')
+    // y-partyserver's provider stops the awareness timer that renews this tab's presence and drops others' that
+    // went quiet. Without it a tab that vanished without saying goodbye (reload, crash, lost network) stays
+    // listed forever, and the room hands that ghost to everyone who joins. The renewal is sent by hand: the
+    // provider only broadcasts awareness changes, and an unchanged state is not one.
+    const presence = setInterval(() => {
+      const aw = provider?.awareness
+      if (!aw) return
+      const now = Date.now()
+      if (aw.getLocalState()) {
+        aw.setLocalState(aw.getLocalState())
+        const enc = encoding.createEncoder()
+        encoding.writeVarUint(enc, MESSAGE_AWARENESS)
+        encoding.writeVarUint8Array(enc, encodeAwarenessUpdate(aw, [aw.clientID]))
+        if (provider!.wsconnected && provider!.ws?.readyState === WebSocket.OPEN) provider!.ws.send(encoding.toUint8Array(enc))
+      }
+      const gone = [...aw.meta].filter(([id, m]) => id !== aw.clientID && now - m.lastUpdated >= PRESENCE_TIMEOUT_MS).map(([id]) => id)
+      if (gone.length) removeAwarenessStates(aw, gone, 'timeout')
+    }, PRESENCE_RENEW_MS)
+
+    // Tells the room this tab is gone, so it closes the revision (see room.ts `left`), and withdraws its
+    // presence at once (the provider only does so on `unload`, which browsers no longer fire reliably).
+    const leave = () => {
+      if (!provider) return
+      provider.sendMessage('leave')
+      removeAwarenessStates(provider.awareness, [doc.clientID], 'leave')
+    }
     window.addEventListener('pagehide', leave)
 
     return () => {
       disposed = true
       text.unobserve(publish)
       window.removeEventListener('pagehide', leave)
+      clearInterval(presence)
       leave()
       provider?.destroy()
       void local.destroy()
       doc.destroy()
       setRoom(null)
     }
-  }, [pageId, canWrite, attempt])
+  }, [pageId, canWrite, attempt, enabled])
 
   // Who this tab is, for others' cursors; the user's own other tabs and devices show as 「你*」 (see MarkdownEditor).
   useEffect(() => {

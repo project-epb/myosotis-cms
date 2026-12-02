@@ -57,11 +57,17 @@ function withMode(prev: URLSearchParams, m: BodyMode) {
   return next
 }
 
-/** The page's body, live from its room; saving (⌘S) still flushes the page's other unsaved fields. */
-export function PageBody({ draft, emptyHint }: { draft: Draft, emptyHint?: string }) {
+/** The page's room, opened by the page so its top bar can show the connection too. */
+export function useDraftRoom(draft: Draft, enabled = true) {
   const data = draft.data!
   const me = useMe()
-  const room = usePageRoom(data.page.id, data.access >= level('edit'), me && { id: me.id, name: me.name })
+  return usePageRoom(data.page.id, data.access >= level('edit'), me && { id: me.id, name: me.name }, enabled)
+}
+
+/** The page's body, live from its room; saving (⌘S) still flushes the page's other unsaved fields. */
+export function PageBody({ draft, room, emptyHint }: { draft: Draft, room: PageRoom | null, emptyHint?: string }) {
+  const data = draft.data!
+  const me = useMe()
   return <BodyEditor room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
 }
 

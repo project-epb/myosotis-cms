@@ -5,16 +5,17 @@ import { api } from '../../api'
 import { refreshTree, useTree, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
-import { PageBody } from './BodyEditor'
+import { PageBody, useDraftRoom } from './BodyEditor'
 import { PageCover, PageIcon, PageIconAndActions } from './PageMedia'
 import { useOnce } from '../primitives'
 import { PropertyPanel } from './PropertyPanel'
 
 export function DocPage({ draft }: { draft: Draft }) {
   const data = draft.data!
+  const room = useDraftRoom(draft)
   return (
     <div className="min-h-full">
-      <TopBar draft={draft} />
+      <TopBar draft={draft} room={room} />
       <ConflictBanner draft={draft} />
       <PageCover draft={draft} />
       <article className="max-w-3xl mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32">
@@ -22,7 +23,7 @@ export function DocPage({ draft }: { draft: Draft }) {
         <TitleInput draft={draft} />
         <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
         {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
-        <PageBody draft={draft} />
+        <PageBody draft={draft} room={room} />
         <ChildPages pageId={data.page.id} />
         <Backlinks pageId={data.page.id} />
       </article>

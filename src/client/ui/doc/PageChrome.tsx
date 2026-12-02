@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { ancestors, refreshTree, setLocalTitle, useTree } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props } from '@/shared/model'
 import type { Draft } from '../PageRoute'
+import type { PageRoom } from '../../room'
 import { Button, Modal, Popover, Spinner, cx, formatTime } from '../primitives'
 import { PagePicker } from '../PagePicker'
 import { useInPeek } from '../peek'
 import { PEEK_MODE_LABEL, savePrefs, type Prefs } from '../../prefs'
 
-export function TopBar({ draft }: { draft: Draft }) {
+export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null }) {
   const page = draft.data!.page
   const crumbs = ancestors(page.id)
   const [menu, setMenu] = useState(false)
@@ -53,7 +54,7 @@ export function TopBar({ draft }: { draft: Draft }) {
         <span className="truncate max-w-56 text-ink-soft">{(draft.draft.props?.[SYS.title] as string) || '未命名'}</span>
       </div>
       <div className="ml-auto flex items-center gap-1">
-        <SaveIndicator draft={draft} />
+        <StatusDot draft={draft} room={room} />
         <Button size="sm" variant="ghost" onClick={() => void draft.save()} disabled={draft.status === 'saving'} title="立即保存 (⌘S)" className="max-sm:hidden">保存</Button>
         <Link to={`/p/${page.id}/history`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[13px] text-ink-soft hover:bg-sunken" title="历史"><History size={14} /><span className="hidden sm:inline">历史</span></Link>
         <div className="relative">
@@ -78,19 +79,60 @@ export function TopBar({ draft }: { draft: Draft }) {
   )
 }
 
-function SaveIndicator({ draft }: { draft: Draft }) {
-  const map = {
-    loading: { icon: <Spinner />, text: '加载中', cls: 'text-muted' },
-    saved: { icon: <Check size={13} />, text: '已保存', cls: 'text-muted' },
-    dirty: { icon: <span className="size-1.5 rounded-full bg-muted" />, text: '未保存', cls: 'text-muted' },
-    saving: { icon: <Spinner />, text: '保存中', cls: 'text-muted' },
-    offline: { icon: <CloudOff size={13} />, text: '离线未保存', cls: 'text-[#c58a3a]' },
-    conflict: { icon: <AlertTriangle size={13} />, text: '有冲突', cls: 'text-danger' },
-    error: { icon: <AlertTriangle size={13} />, text: draft.error || '保存失败', cls: 'text-danger' },
-  }[draft.status]
-  // On phones the quiet states show only their icon; anything needing attention keeps its text.
-  const quiet = draft.status === 'saved' || draft.status === 'loading' || draft.status === 'saving' || draft.status === 'dirty'
-  return <span className={cx('inline-flex items-center gap-1.5 text-xs mr-1 shrink-0', map.cls)} title={draft.error || map.text}>{map.icon}<span className={cx(quiet && 'hidden sm:inline')}>{map.text}</span></span>
+const OK = '#5a9a62', WARN = '#c58a3a'
+const dot = (color: string, extra?: string) => <span className={cx('size-2 rounded-full', extra)} style={{ background: color }} />
+
+/**
+ * One dot for the page and the network: the fields' autosave (draft) and the body's room together. Quiet states
+ * are a plain dot; work in progress moves; anything needing attention is an icon. Hover lists who is here.
+ */
+function StatusDot({ draft, room }: { draft: Draft, room: PageRoom | null }) {
+  const peers = usePeers(room)
+  const s = draft.status
+  const [icon, label] =
+    s === 'conflict' ? [<AlertTriangle size={14} className="text-danger" />, '有冲突：这页的字段在别处被改过，见上方提示']
+    : s === 'error' ? [<AlertTriangle size={14} className="text-danger" />, draft.error || '保存失败']
+    : s === 'loading' ? [<Spinner />, '加载中']
+    : s === 'offline' || room?.status === 'offline' ? [<CloudOff size={14} style={{ color: WARN }} />, '离线：改动先存在这台设备上，联网后自动同步']
+    : s === 'saving' ? [<Spinner />, '正在保存']
+    : room?.status === 'connecting' ? [dot(WARN, 'motion-safe:animate-pulse'), '正在连接']
+    : s === 'dirty' ? [<span className="size-2 rounded-full border-[1.5px] border-muted" />, '有改动等待保存']
+    : [dot(OK), room ? '已同步' : '已保存']
+  // A card rather than a native title: that one shows late, never on touch, and cannot say what the colour means.
+  // Focusable so a tap opens it on phones.
+  return (
+    <span className="group relative shrink-0">
+      <span role="status" aria-label={label} tabIndex={0}
+        className="inline-flex items-center justify-center size-7 rounded cursor-default outline-none hover:bg-sunken focus-visible:bg-sunken">{icon}</span>
+      <span className="pointer-events-none absolute right-0 top-full mt-1 z-30 w-max max-w-64 rounded-lg border border-line bg-surface px-3 py-2 text-xs leading-5 text-ink-soft shadow-lg shadow-black/5 opacity-0 translate-y-[-2px] transition duration-100 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0">
+        <span className="block text-ink">{label}</span>
+        {peers && <span className="block mt-1 pt-1 border-t border-line">{peers.title}<span className="block text-muted">{peers.names}</span></span>}
+      </span>
+    </span>
+  )
+}
+
+/** Who has the body open, from the room's awareness: this tab, the user's other tabs and devices, others, agents. */
+function usePeers(room: PageRoom | null): { title: string, names: string } | null {
+  const [, rerender] = useReducer((n: number) => n + 1, 0)
+  const aw = room?.awareness
+  useEffect(() => {
+    if (!aw) return
+    aw.on('change', rerender)
+    return () => aw.off('change', rerender)
+  }, [aw])
+  if (!aw || room.status !== 'online') return null
+  const myId = (aw.getLocalState()?.user as { id?: string } | undefined)?.id
+  let own = 0
+  const others: string[] = []
+  for (const [client, st] of aw.getStates()) {
+    const user = st.user as { id?: string, name?: string } | undefined
+    if (client === aw.clientID || !user) continue
+    if (user.id && user.id === myId) own++
+    else others.push(user.name || '未命名')
+  }
+  const names = ['你（这个窗口）', ...(own ? [`你的其他窗口或设备 ×${own}`] : []), ...others]
+  return { title: `此页 ${1 + own + others.length} 个连接`, names: names.join('、') }
 }
 
 export function ConflictBanner({ draft }: { draft: Draft }) {

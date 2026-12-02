@@ -11,6 +11,7 @@ import { SettingsPage } from './ui/settings/SettingsPage'
 import { FilesPage } from './ui/FilesPage'
 import { loadInstance } from './instance'
 import { TRASH_PATH } from './ui/settings/nav'
+import { UpdateModal } from './ui/UpdateModal'
 
 void loadInstance()
 
@@ -34,5 +35,6 @@ const router = createBrowserRouter([
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <RouterProvider router={router} />
+    <UpdateModal />
   </StrictMode>,
 )
