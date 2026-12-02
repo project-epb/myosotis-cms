@@ -137,6 +137,13 @@ export interface SaveInput {
 
 export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
 
+/** Emptied, or cut below half while losing at least 200 characters. Ordinary editing stays well short of it. */
+function largeDeletion(before: string, after: string) {
+  if (!before.trim()) return false
+  if (!after.trim()) return true
+  return after.length < before.length / 2 && before.length - after.length >= 200
+}
+
 export async function savePage(db: DB, id: string, input: SaveInput): Promise<SaveResult> {
   if (!input.direct && (input.slots.main !== undefined || input.bodyEdits)) {
     const { main, ...slots } = input.slots
@@ -170,7 +177,10 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   const now = Date.now()
   const [latest] = current.revId ? await db.select().from(t.revision).where(eq(t.revision.id, current.revId)) : []
   const source = input.source ?? 'web'
-  const canMerge = !input.forceNew && latest && !latest.sealed && latest.userId === input.userId && latest.source === source && now - latest.updatedAt < COALESCE_MS
+  // A big deletion never merges: merging overwrites the open revision, and whatever was written in it and then
+  // deleted (a select-all slip) would be gone from the history. The text before the deletion stays a revision.
+  const deletes = changed.includes('main') && largeDeletion(current.slots.main ?? '', input.slots.main ?? '')
+  const canMerge = !input.forceNew && !deletes && latest && !latest.sealed && latest.userId === input.userId && latest.source === source && now - latest.updatedAt < COALESCE_MS
   const shas = { ...current.shas, ...newShas }
 
   let revId: string
