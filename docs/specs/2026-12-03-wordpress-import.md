@@ -5,7 +5,7 @@
 
 ## Scope
 - In：WXR 导出文件（WordPress「工具 → 导出 → 所有内容」）+ 可选的 `wp-content/uploads` 目录；设置「导入」栏的 WordPress 来源和命令行脚本两个入口；Gutenberg 与经典编辑器正文；`[ref]` 脚注短代码；只有数据库备份时的还原方案；GFM 脚注渲染修复。
-- Out：直接读取数据库备份（`.sql`）；评论（之后做评论系统再说）；历史修订；导航菜单、小工具、主题与插件数据；从原站下载 uploads；后台任务式导入。
+- Out：直接读取数据库备份（`.sql`）；评论（之后做评论系统再说）；历史修订；导航菜单、小工具、主题与插件数据；从原站下载 uploads；zip / tar 包形式的 uploads（选文件夹即可）；后台任务式导入。
 
 ## Decisions
 1. 输入只有 WXR。只剩数据库备份的站点，用 `scripts/wordpress/restore/` 里的 docker compose 起一个临时 WordPress（MySQL 初始化时导入备份，wp-cli 把旧域名换成本地地址），再从后台或 `wp export` 导出 WXR。
