@@ -15,10 +15,11 @@
    Why：bundle 格式与来源无关，导入接口和上传脚本无需改动。
 3. 结构：
    - 根页面：站点名（`blogname`），描述取 `blogdescription`。
-   - 根下一个集合「文章」，成员是所有文章（`post`）。属性：发布日期（date，`post_date`）、状态（select：已发布 / 草稿 / 待审 / 私密 / 定时）、分类（multi_select，层级拍平为 `父/子`）、标签（multi_select）、作者（select，取 `display_name`）、原链接（url，按站点 `permalink_structure` 生成）。默认表格视图按发布日期倒序。
+   - 根下一个集合「文章」，成员是所有文章（`post`）。属性：发布日期（date，`post_date` 的日期部分）、状态（select：已发布 / 草稿 / 待审 / 私密 / 定时）、分类（multi_select，层级拍平为 `父/子`）、标签（multi_select）、作者（select，取 `display_name`）、原链接（url，按站点 `permalink_structure` 生成）。默认表格视图按发布日期倒序。
    - WordPress 页面（`page`）是根下的普通子页面，按 `post_parent` 还原层级，按 `menu_order` 再按日期排序。
    - 摘要 `post_excerpt` → 页面描述；特色图片（postmeta `_thumbnail_id`）→ 封面。
    Why：文章的日期、分类是要查、要排序的数据，适合集合；页面是树状内容。导入接口不接受创建时间，日期只能存成属性。
+   Why（只存日期）：myocms 的日期属性按日期显示和编辑，带时间的值显示成 `2021-12-04T21:27`，一经编辑时间就被截掉。
 4. 导入哪些：`post` 与 `page` 中状态为 publish / draft / pending / private / future 的全部导入，包括空页面和占位页面；跳过 `auto-draft`、`trash`、`inherit`（修订、附件）。其他文章类型（导航菜单项、表单、全局样式等）跳过，按类型计入报告。
    Why：别人的 WordPress 长什么样无法预知，占位页面也可能有意义，忠实导入后由用户自己删。
 5. 页面 id 由「站点 URL + WordPress ID」派生（与 Notion 转换同样的确定性派生方式），重复转换得到相同 id，`--sync` 可在原位更新。

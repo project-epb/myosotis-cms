@@ -60,6 +60,7 @@ create my account right away.
 - [Deployment](docs/deployment.md) · [Configuration](docs/configuration.md) · [Development](docs/development.md)
 - [API, tokens and MCP](docs/api.md)
 - [Migrating from Notion](docs/notion-migration.md)
+- [Migrating from WordPress](docs/wordpress-migration.md)
 - [Markdown syntax](docs/markdown-syntax.md) (Chinese for now, like the interface)
 
 ## Background

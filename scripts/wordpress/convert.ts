@@ -433,7 +433,8 @@ const byDate = (a: Row, b: Row) => str(a.post_date) < str(b.post_date) ? -1 : st
 posts.sort(byDate).forEach((p, i) => {
   const id = str(p.ID)
   const terms = termsOf.get(id) ?? { categories: [], tags: [] }
-  const date: DateValue = { start: str(p.post_date).slice(0, 16).replace(' ', 'T') }
+  // Date only: date properties are shown and edited as dates; a time would show as `…T21:27` and be cut on edit.
+  const date: DateValue = { start: str(p.post_date).slice(0, 10) }
   out.push({
     id: pageId(id), parentId: collectionId, kind: 'page', title: str(p.post_title), main: convertBody(str(p.post_content)), sortKey: ulid(base + i),
     props: {
@@ -443,7 +444,7 @@ posts.sort(byDate).forEach((p, i) => {
       [P.categories]: terms.categories.map(c => opt(P.categories, c).id),
       [P.tags]: terms.tags.map(t => opt(P.tags, t).id),
       [P.author]: opt(P.author, users.get(str(p.post_author)) ?? str(p.post_author)).id,
-      [P.url]: home + permalinkPath(p),
+      [P.url]: home + decode(permalinkPath(p)),
     },
   })
 })

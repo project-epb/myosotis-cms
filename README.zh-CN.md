@@ -58,6 +58,7 @@
 - [部署](docs/deployment.md) · [配置](docs/configuration.md) · [本地开发](docs/development.md)
 - [API、Token 与 MCP](docs/api.md)
 - [从 Notion 迁移](docs/notion-migration.md)
+- [从 WordPress 迁移](docs/wordpress-migration.md)
 - [正文语法](docs/markdown-syntax.md)
 
 文档目前是英文，正文语法和界面是中文。
