@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { EyeOff, GripVertical } from 'lucide-react'
+import { EyeOff, GripVertical, Plus } from 'lucide-react'
 import { PROP_TYPE_LABEL, type CollectionSchema } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { PropEditor } from '../props/PropEditor'
 import { patchCollection } from '../../api'
 import { draggedId, endDrag, reorder, startDrag } from '../dnd'
 import { cx } from '../primitives'
+import { NewPropertyMenu, PropIcon, PropertyMenu, addProperty, type CollectionHost } from '../props/PropertyMenu'
 
 const DRAG_KIND = 'property'
 
@@ -16,10 +17,32 @@ export function PropertyPanel({ draft, collection }: { draft: Draft, collection:
   const [error, setError] = useState('')
   // Which props were empty when the page opened; fixed per mount so a field doesn't vanish while you clear it.
   const [initiallyEmpty] = useState(() => new Set((collection.schema?.properties ?? []).filter(d => isEmpty((draft.draft.props ?? {})[d.id])).map(d => d.id)))
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const props = draft.draft.props ?? {}
   const all = collection.schema?.properties ?? []
-  if (!all.length) return null
-  const defs = showEmpty ? all : all.filter(d => !initiallyEmpty.has(d.id))
+  // Schema changes are saved on the collection; this panel shows them at once and rolls back if the save fails.
+  const host: CollectionHost = {
+    id: collection.id,
+    schema: collection.schema ?? { properties: [] },
+    // The server checks full access on the collection itself; this page's level is the usual stand-in.
+    canEditSchema: (draft.data?.access ?? 0) >= 3,
+    update: fn => {
+      const before = collection.schema
+      collection.schema = fn({ schema: before ?? { properties: [] }, views: [] }).schema ?? before
+      force(n => n + 1)
+      patchCollection(collection.id, fn).then(() => setError(''), e => {
+        collection.schema = before
+        force(n => n + 1)
+        setError(e instanceof Error ? e.message : '属性保存失败')
+      })
+    },
+    flush: () => draft.save(),
+    reload: () => draft.reload(),
+  }
+  // A property just added shows even while empty.
+  const defs = showEmpty ? all : all.filter(d => !initiallyEmpty.has(d.id) || d.id === menuFor)
+  if (!all.length && !host.canEditSchema) return null
   const hidden = all.length - defs.length
 
   // Dragging a property name reorders the collection's schema: every member's panel follows.
@@ -65,16 +88,26 @@ export function PropertyPanel({ draft, collection }: { draft: Draft, collection:
               className="absolute -left-5 top-1.5 cursor-grab active:cursor-grabbing opacity-0 group-hover/prop:opacity-100 pointer-coarse:hidden">
               <GripVertical size={14} />
             </span>
-            <span className="truncate">{def.name}</span>
-            {def.internal && <EyeOff size={11} className="mt-1.5 shrink-0" />}
+            <button onClick={() => setMenuFor(def.id)} className="flex items-start gap-1.5 min-w-0 text-left hover:text-ink">
+              <PropIcon type={def.type} size={13} className="mt-[3px]" />
+              <span className="truncate">{def.name}</span>
+              {def.internal && <EyeOff size={11} className="mt-1.5 shrink-0" />}
+            </button>
+            <PropertyMenu open={menuFor === def.id} onClose={() => setMenuFor(m => m === def.id ? null : m)} host={host} propId={def.id} onOpenProperty={setMenuFor} />
           </div>
           <div className="py-0.5 min-h-8 flex items-center min-w-0">
-            <PropEditor def={def} value={props[def.id]} collectionId={collection.id} onSchemaChange={() => force(n => n + 1)}
+            <PropEditor def={def} value={props[def.id]} collectionId={collection.id} onSchemaChange={() => force(n => n + 1)} canEditSchema={host.canEditSchema}
               onChange={v => draft.update('props', { ...(draft.draft.props ?? {}), [def.id]: v })} />
           </div>
         </div>
       ))}
       {error && <div className="col-span-2 text-xs text-danger">{error}</div>}
+      {host.canEditSchema && (
+        <div className="col-span-2 relative">
+          <button onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 py-1 text-[13px] text-muted hover:text-ink"><Plus size={13} /> 添加属性</button>
+          <NewPropertyMenu open={adding} onClose={() => setAdding(false)} onPick={type => setMenuFor(addProperty(host, type))} />
+        </div>
+      )}
       {(hidden > 0 || showEmpty) && (
         <button onClick={() => setShowEmpty(v => !v)} className="col-span-2 text-left text-[13px] text-muted hover:text-ink py-1">
           {showEmpty ? '收起空属性' : `显示 ${hidden} 个空属性`}

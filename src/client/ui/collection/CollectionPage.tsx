@@ -14,7 +14,8 @@ import { Button, Spinner, cx, useOnce } from '../primitives'
 import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
 import { GallerySkeleton, RowsSkeleton, useLoading } from '../skeletons'
-import { ViewToolbar } from './ViewToolbar'
+import { ViewToolbar, type ToolbarPanel } from './ViewToolbar'
+import type { CollectionHost } from '../props/PropertyMenu'
 import { SchemaEditor } from './SchemaEditor'
 import { onLive } from '../../live'
 
@@ -26,6 +27,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const view = views.find(v => v.id === viewId) ?? views[0]
   const [rows, setRows] = useState<ViewRow[] | null>(null)
   const [schemaOpen, setSchemaOpen] = useState(false)
+  const [panel, setPanel] = useState<ToolbarPanel>(null)
   const [showDesc, setShowDesc] = useState(() => !!(draft.data!.slots.main ?? '').trim())
   const navigate = useNavigate()
   // Opened only while the description shows: most collections have none, and a room is a Durable Object.
@@ -68,6 +70,19 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const rowLoad = useLoading(!shown)
 
   const updateView = (next: ViewDef) => draft.update('views', views.map(v => v.id === next.id ? next : v))
+  // Property menus edit the schema and views through the page's draft (autosaved like any other field).
+  const host: CollectionHost = {
+    id: colId,
+    schema,
+    canEditSchema: (draft.data?.access ?? 0) >= 3,
+    update: fn => {
+      const next = fn({ schema, views })
+      if (next.schema) draft.update('schema', next.schema)
+      if (next.views) draft.update('views', next.views)
+    },
+    flush: () => draft.save(),
+    reload: () => draft.reload(),
+  }
   const addView = (type: ViewDef['type']) => {
     const v: ViewDef = { id: newId('v_'), name: type === 'table' ? '表格' : '画廊', type, filters: [], sorts: [], columns: schema.properties.slice(0, 6).map(p => p.id),
       ...(type === 'gallery' ? { cover: schema.properties.find(p => p.type === 'files')?.id ?? COVER_FROM_BODY } : {}) }
@@ -120,7 +135,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
           <Button size="sm" className="ml-1" onClick={() => addView('table')} title="新建表格视图"><Plus size={13} /><Table2 size={13} /></Button>
           <Button size="sm" onClick={() => addView('gallery')} title="新建画廊视图"><Plus size={13} /><LayoutGrid size={13} /></Button>
           <div className="ml-auto flex flex-wrap items-center gap-1 max-sm:w-full max-sm:justify-end max-sm:py-1">
-            {view && <ViewToolbar view={view} schema={schema} onChange={updateView} />}
+            {view && <ViewToolbar view={view} schema={schema} onChange={updateView} panel={panel} onPanel={setPanel} />}
             <Button size="sm" onClick={() => setSchemaOpen(true)}><Settings2 size={14} /> 属性</Button>
             <Button size="sm" variant="solid" disabled={adding} onClick={() => void addRow()}>{adding ? <Spinner /> : <Plus size={14} />} 新建</Button>
           </div>
@@ -128,28 +143,12 @@ export function CollectionPage({ draft }: { draft: Draft }) {
 
         {rowLoad.skeleton && (view?.type === 'gallery' ? <GallerySkeleton /> : <div className="pt-3"><RowsSkeleton /></div>)}
         <div className={rowLoad.reveal}>
-        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} />}
+        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} host={host} openFilters={() => setPanel('filter')} />}
         {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} onMove={view.sorts.length ? undefined : moveRow} />}
         {shown && <div className="mt-2 text-xs text-muted">{shown.length} 项{rows && shown.length !== rows.length ? ` · 共 ${rows.length} 项` : ''}</div>}
         </div>
       </div>
-      <SchemaEditor open={schemaOpen} onClose={() => setSchemaOpen(false)} schema={schema} collectionId={colId}
-        onChange={next => {
-          draft.update('schema', next)
-          // New properties appear in the current view right away.
-          if (view) {
-            const added = next.properties.filter(p => !schema.properties.some(o => o.id === p.id)).map(p => p.id)
-            const removed = new Set(schema.properties.filter(p => !next.properties.some(n => n.id === p.id)).map(p => p.id))
-            if (added.length || removed.size) {
-              draft.update('views', views.map(v => ({
-                ...v,
-                columns: [...v.columns.filter(c => !removed.has(c)), ...(v.id === view.id ? added : [])],
-                filters: v.filters.filter(f => !removed.has(f.property)),
-                sorts: v.sorts.filter(s => !removed.has(s.property)),
-              })))
-            }
-          }
-        }} />
+      <SchemaEditor open={schemaOpen} onClose={() => setSchemaOpen(false)} host={host} view={view} onViewChange={updateView} />
     </div>
   )
 }

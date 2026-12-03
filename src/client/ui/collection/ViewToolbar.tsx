@@ -18,8 +18,13 @@ function opsFor(def: PropertyDef | undefined): FilterOp[] {
 
 const sel = 'h-7 rounded bg-sunken px-1.5 text-[13px] outline-none'
 
-export function ViewToolbar({ view, schema, onChange }: { view: ViewDef, schema: CollectionSchema, onChange: (v: ViewDef) => void }) {
-  const [open, setOpen] = useState<null | 'filter' | 'sort' | 'cols'>(null)
+export type ToolbarPanel = null | 'filter' | 'sort' | 'cols'
+
+/** `panel`/`onPanel` let the page open a panel (a header menu's 筛选 opens the filters it just added to). */
+export function ViewToolbar({ view, schema, onChange, panel, onPanel }: { view: ViewDef, schema: CollectionSchema, onChange: (v: ViewDef) => void, panel?: ToolbarPanel, onPanel?: (p: ToolbarPanel) => void }) {
+  const [ownOpen, setOwnOpen] = useState<ToolbarPanel>(null)
+  const open = onPanel ? panel ?? null : ownOpen
+  const setOpen = onPanel ?? setOwnOpen
   const allProps = [{ id: SYS.title, name: '标题', type: 'text' } as PropertyDef, ...schema.properties]
   const defOf = (id: string) => allProps.find(p => p.id === id)
 

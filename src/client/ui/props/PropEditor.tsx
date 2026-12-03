@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ExternalLink, Plus, Upload, X } from 'lucide-react'
+import { Ellipsis, ExternalLink, Plus, Upload, X } from 'lucide-react'
 import type { DateValue, PropertyDef, PropValue, SelectOption } from '@/shared/model'
 import { OPTION_COLORS } from '@/shared/model'
 import { newId, patchCollection, uploadFile } from '../../api'
 import { useTree, titleOf } from '../../store'
 import { OptionChip, Popover, cx } from '../primitives'
+import { OptionFields } from './PropertyMenu'
 
 // One editor per property type. Values are the persisted shapes from shared/model.
 
@@ -19,7 +20,8 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
     case 'checkbox': return <input type="checkbox" checked={value === true} readOnly className="accent-[var(--accent)] pointer-events-none" />
     case 'select': {
       const o = def.options?.find(o => o.id === value)
-      return o ? <OptionChip name={o.name} color={o.color} /> : <span className="text-muted">已删除选项</span>
+      // An option deleted from the schema leaves the value empty (see the options editor).
+      return o ? <OptionChip name={o.name} color={o.color} /> : <span className="text-muted/60">{compact ? '' : '空'}</span>
     }
     case 'multi_select': return (
       // Compact (a table cell of fixed height): one line, clipped; wrapped chips would spill above and below.
@@ -79,6 +81,8 @@ interface EditorProps {
   /** collection that owns the schema, for creating select options inline */
   collectionId: string
   onSchemaChange?: () => void
+  /** Full access to the collection: options can be renamed, recoloured and deleted from the dropdown. */
+  canEditSchema?: boolean
 }
 
 export function PropEditor(props: EditorProps) {
@@ -140,8 +144,9 @@ function DateInput({ value, onChange }: { value: DateValue | null, onChange: (v:
   )
 }
 
-function SelectEditor({ def, value, onChange, collectionId, onSchemaChange }: EditorProps) {
+function SelectEditor({ def, value, onChange, collectionId, onSchemaChange, canEditSchema }: EditorProps) {
   const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
   const [q, setQ] = useState('')
   const multi = def.type === 'multi_select'
   const selected: string[] = multi ? ((value as string[]) ?? []) : (value ? [value as string] : [])
@@ -167,6 +172,20 @@ function SelectEditor({ def, value, onChange, collectionId, onSchemaChange }: Ed
     toggle(opt.id)
   }
 
+  // Edits the option in the collection's schema; a deleted one also leaves this value.
+  const saveOptions = async (next: SelectOption[]) => {
+    def.options = next
+    onSchemaChange?.()
+    await patchCollection(collectionId, ({ schema }) => ({
+      schema: { properties: schema.properties.map(p => p.id === def.id ? { ...p, options: next } : p) },
+    }))
+  }
+  const removeOption = (id: string) => {
+    setEditing(null)
+    if (selected.includes(id)) onChange(multi ? selected.filter(s => s !== id) : null)
+    void saveOptions(options.filter(o => o.id !== id))
+  }
+
   return (
     <div className="relative w-full">
       <button onClick={() => setOpen(true)} className={cx(fieldCls, 'text-left min-h-7 flex flex-wrap gap-1 items-center')}>
@@ -175,17 +194,28 @@ function SelectEditor({ def, value, onChange, collectionId, onSchemaChange }: Ed
           return o ? <OptionChip key={id} name={o.name} color={o.color} /> : null
         }) : <span className="text-muted/60">空</span>}
       </button>
-      <Popover open={open} portal onClose={() => { setOpen(false); setQ('') }}>
+      <Popover open={open} portal onClose={() => { setOpen(false); setQ(''); setEditing(null) }}>
         <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="搜索或新建选项"
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (filtered[0] && !q.trim()) toggle(filtered[0].id); else if (exact) toggle(options.find(o => o.name === q.trim())!.id); else void createOption() } }}
           className="w-full h-8 px-2 mb-1 rounded bg-sunken text-sm outline-none" />
         <div className="max-h-64 overflow-y-auto scroll-thin">
-          {filtered.map(o => (
-            <button key={o.id} onClick={() => toggle(o.id)} className="w-full flex items-center gap-2 px-2 py-1 rounded hover:bg-sunken text-left">
-              <OptionChip name={o.name} color={o.color} />
-              {selected.includes(o.id) && <span className="ml-auto text-accent text-xs">✓</span>}
-            </button>
-          ))}
+          {filtered.map(o => editing === o.id
+            ? (
+              <div key={o.id} className="px-1 py-1 rounded bg-sunken/60">
+                <OptionFields option={o} onChange={next => void saveOptions(options.map(x => x.id === o.id ? next : x))} onRemove={() => removeOption(o.id)} />
+              </div>
+            )
+            : (
+              <div key={o.id} className="group/opt flex items-center rounded hover:bg-sunken">
+                <button onClick={() => toggle(o.id)} className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1 text-left">
+                  <OptionChip name={o.name} color={o.color} />
+                  {selected.includes(o.id) && <span className="ml-auto text-accent text-xs">✓</span>}
+                </button>
+                {canEditSchema && (
+                  <button title="编辑选项" onClick={() => setEditing(o.id)} className="p-1 mr-1 rounded text-muted hover:text-ink opacity-0 group-hover/opt:opacity-100 pointer-coarse:opacity-100"><Ellipsis size={14} /></button>
+                )}
+              </div>
+            ))}
           {q.trim() && !exact && (
             <button onClick={() => void createOption()} className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-sunken text-left text-sm text-ink-soft">
               <Plus size={13} /> 新建「{q.trim()}」
