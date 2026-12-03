@@ -18,9 +18,9 @@
    - HTML 里本地的 `href`/`src` 相对当前 HTML、URL 编码一次，解码一次即得包内路径；文件名本身可能含字面 `%`，不能解码第二次。
    - 页面 HTML 以「文件名以 32 位十六进制 id 结尾 + 含 `<article class="page">`」识别；其余 `.html` 是附件。
    Why：实测附件里有 `Cursors_….zip` 和 `preview.html`，误展开或误当页面都会出错；附件文件名含字面 `%E5…`，HTML 中写作 `%25E5…`；macOS `unzip` 解不开这类条目名，脚本也走 fflate 读 zip。
-3. 页面 id 由 Notion id（取自 `<article id>`、`data-notion-page-id`、表格行 `<tr id>`、`collection-content` 块 id）换算，有两种模式，由转换的一个参数决定：
-   - 默认（全新导入）：每次导入生成一个随机盐，id = 由「Notion id + 盐」派生。页面、父子关系、正文链接、视图嵌入、关联值都经同一个换算，内部链接只在本次导入里互相连上。
-   - 沿用 Notion id（需用户主动开启）：与爬虫迁移相同的换算，按 ULID 字母表编码 Notion id，与此前导入的页面互相认得。
+3. 转换产出的页面 id 与爬虫迁移相同：Notion id（取自 `<article id>`、`data-notion-page-id`、表格行 `<tr id>`、`collection-content` 块 id）按 ULID 字母表编码。上传前按模式决定是否换成新 id：
+   - 默认（全新导入）：bundle 里的每个页面 id 和视图 id 都换成随机的新 id，出现在 bundle 任何位置（父页面、正文链接、视图嵌入、关联值、关联目标）的都一并替换，内部链接只在本次导入里互相连上。爬虫的 bundle 与 HTML 的 bundle 走同一个换算。
+   - 沿用 Notion id（需用户主动开启）：原样上传，与此前导入的页面互相认得。
    Why：按 id 静默更新已有页面太隐性，用户以为在导入新内容，实际给已有页面写了修订；默认只新建，重复导入出现两份是用户看得见、删得掉的结果。保留沿用 id 的模式，给「再同步一次」和以后的 Notion 自动同步用。
 4. 结构与链接：页面层级取自文件夹嵌套。凡带 `data-notion-page-id` 的链接（链接到页面块、提及、表格行标题），目标在本次导出里就写成 `:page{#id}`，否则写成 `[标题](https://www.notion.so/<id>)`；提及前的图标 `<img class="icon">` 丢弃。
 5. 数据库：
@@ -58,7 +58,7 @@
 7. 导入接口 `POST /api/workspaces/:ws/import`，分批接收 bundle 页面（父页面在前）、已上传文件的 key→id 映射和 `update` 开关；所有批次结束后再对本次导入的页面 id 分批 materialize。文件经现有 `/files` 接口逐个上传（按 sha256 去重，重复导入不会重复存储）。权限：导入到某页面下需要该页面的编辑权限，导入到顶层需要工作区 owner/member；更新已有页面需要它的编辑权限，改已有集合的属性结构需要完全访问。
    - `update` 关闭时只新建，遇到已存在的 id 报错，不碰已有页面。
    - 导入前的检查接口 `POST /api/workspaces/:ws/import/check` 返回已存在的页面和已有集合的结构，供沿用 id 模式在写入前报告「将更新 N 个页面」并对齐属性。
-   - 开发接口 `/dev/import`、`/rematerialize`、`DEV_IMPORT` 变量和 `upload.ts --reset` 删除。
+   - 开发接口 `/dev/import`、`DEV_IMPORT` 变量和 `upload.ts --reset` 删除；实例所有者的维护接口 `/rematerialize` 保留。
    Why：应用内导入面向普通用户，不能依赖开发接口；`--reset` 会清空所有工作区的页面，有了沿用 id 模式之后不再需要。代价：爬虫迁移不再自动把根页面设为公开，导入后手动设置。
 8. 沿用 Notion id 模式下，已导入过的页面按 id 更新：
    - 同工作区已存在的页面写一个新修订（标题、正文、属性），正文经页面房间写入，与正在编辑的人合并；不移动位置。
@@ -68,7 +68,7 @@
 9. 导出的根页面放到用户选定的父页面下，或工作区顶层；导入的页面不设公开、不设访问级别，继承所在位置。
    Why：HTML 导出多为私有内容，不能像爬虫迁移那样默认公开。
 10. 两个入口：
-    - 脚本：`scripts/notion/convert-html.ts <文件夹或 zip> <bundle.json> [--keep-ids]` 产出 bundle；`upload.ts <baseUrl> <ws> <bundle.json> [--parent=<页面 id>] [--sync]` 走导入接口。爬虫的 `convert.ts` 产出固定 id，`upload.ts` 不带 `--sync` 时对这类 bundle 同样换算成全新 id。`--sync` 先打印将更新的页面数再写入。
+    - 脚本：`scripts/notion/convert-html.ts <文件夹或 zip> <bundle.json>` 产出 bundle；`upload.ts <baseUrl> <ws> <bundle.json> [--parent=<页面 id>] [--sync]` 走导入接口，不带 `--sync` 时换成全新 id（爬虫 `convert.ts` 的 bundle 同样适用），带 `--sync` 时先打印将更新的页面数再写入。
     - 应用内：设置的工作区分组新增「导入」栏（工作区成员和所有者可见）。栏里先选来源，目前只有「Notion（HTML 导出）」；再选目标位置（工作区顶层，或用页面选择器选一个页面）；勾选项「沿用 Notion id，更新之前导入过的页面」默认不勾，勾选时说明后果（已导入过的页面写新修订，旧内容在历史里可回滚）。选 zip 后在浏览器里转换，显示报告；沿用 id 时报告里写明将更新的页面数；导入时显示进度，结束后可打开导入的根页面。
     - 页面「…」菜单的「导入…」跳到这一栏并预选该页面为目标；侧边栏的导入按钮删除。
     Why：导入是独立功能，来源以后会有别的平台或一批 Markdown 文件，放在设置里单独一栏，新增来源只是加一个选项。
