@@ -7,11 +7,11 @@ import { createAuth } from './auth'
 import { canRegister, instanceInfo, updateInstance } from './core/instance'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
-  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
+  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap } from '@/shared/model'
-import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor } from './core/access'
+import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings,
@@ -20,8 +20,9 @@ import { findViewCollection, queryView } from './core/collections'
 import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, workspaceFile, type FileQuery } from './core/files'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
+import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { importUrl, receiveUpload } from './core/ingest'
-import { cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
+import { CMS_MAX, CMS_PAGE, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
@@ -135,12 +136,15 @@ cms.get('/pages/:id', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
   return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1' }))
 }))
-/** Opt-in paging (`limit` 1–500, `offset`); without `limit` the whole list comes back. */
-const pagingOf = (c: { req: { query(n: string): string | undefined } }) => {
-  const limit = Number(c.req.query('limit'))
-  if (!limit) return undefined
-  return { limit: Math.min(Math.max(Math.floor(limit), 1), 500), offset: Math.max(Math.floor(Number(c.req.query('offset')) || 0), 0) }
-}
+/** Every CMS list comes a slice at a time: `limit` 1–CMS_MAX (default CMS_PAGE), `offset`. */
+const pagingOf = (c: { req: { query(n: string): string | undefined } }) => ({
+  limit: Math.min(Math.max(Math.floor(Number(c.req.query('limit')) || CMS_PAGE), 1), CMS_MAX),
+  offset: Math.max(Math.floor(Number(c.req.query('offset')) || 0), 0),
+})
+cms.get('/pages/:id/children', c => cmsCached(c, async () => {
+  const r = await pageReaderOf(c, c.req.param('id'))
+  return c.json(await cmsChildren(c.var.db, r, c.req.param('id'), pagingOf(c)))
+}))
 cms.get('/collections/:id', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
   return c.json(await cmsCollection(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, c.req.query('view') || undefined, pagingOf(c)))
@@ -179,9 +183,10 @@ app.all('/mcp', async c => {
 })
 // ---- public site ----
 // Revoking a share link bumps the epoch, so a cached share page dies with it.
-app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token')], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'))))
+app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'))))
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
-app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined)))
+// A collection page's own view pages with ?page=N; any other query string is ignored and shares the cache entry.
+app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined)))
 
 // Signed upload links from the create_upload tool; the ticket is the credential.
 app.put('/api/uploads/:ticket', async c => {
@@ -274,8 +279,34 @@ api.get('/workspaces/:ws/members', async c => {
   return c.json(await listMembers(c.var.db, c.req.param('ws')))
 })
 
-api.get('/workspaces/:ws/tree', async c => c.json(await listTree(c.var.db, await wsReader(c, c.req.param('ws')))))
-api.get('/workspaces/:ws/search', async c => c.json((await search(c.var.db, await wsReader(c, c.req.param('ws')), c.req.query('q') ?? '')).hits))
+// The sidebar tree, one parent's children per list; several lists in one request (the top level and every
+// expanded page when the admin opens).
+api.post('/workspaces/:ws/tree', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const { lists } = await c.req.json<{ lists: TreeListRequest[] }>()
+  if (!Array.isArray(lists) || lists.length > 100) throw new HttpError(400, '列表数量不对')
+  return c.json({ lists: await Promise.all(lists.map(l => treeList(c.var.db, r, l))) })
+})
+/** Tree entries by id, for titles, icons and places (mentions, relations, settings); pages the reader may not see are left out. */
+api.post('/workspaces/:ws/pages', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const { ids } = await c.req.json<{ ids: string[] }>()
+  if (!Array.isArray(ids) || ids.length > 500) throw new HttpError(400, 'id 数量不对')
+  return c.json(await treeEntries(c.var.db, r, ids))
+})
+api.get('/workspaces/:ws/recent', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const recent = await recentEntries(c.var.db, r)
+  const chains = await ancestorChains(c.var.db, r, recent.map(e => e.id))
+  return c.json(recent.map(e => ({ ...e, path: (chains.get(e.id) ?? []).map(a => a.title) })))
+})
+api.get('/workspaces/:ws/collections', async c => c.json(await collectionEntries(c.var.db, await wsReader(c, c.req.param('ws')))))
+api.get('/workspaces/:ws/search', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const { hits } = await search(c.var.db, r, c.req.query('q') ?? '', { limit: 50 })
+  const chains = await ancestorChains(c.var.db, r, hits.map(h => h.id))
+  return c.json(hits.map(h => ({ ...h, path: (chains.get(h.id) ?? []).map(a => a.title) })))
+})
 
 // ---- pages ----
 
@@ -293,19 +324,21 @@ api.post('/pages', async c => {
   return c.json({ id })
 })
 
-async function pagePayload(c: C, id: string, level: number) {
+async function pagePayload(c: C, id: string, level: number, reader: Reader) {
   const db = c.var.db
   const loaded = await loadPage(db, id)
+  // Breadcrumbs, and the sidebar unfolding to this page.
+  const ancestors = (await ancestorChains(db, reader, [id])).get(id) ?? []
   const col = await parentCollection(db, loaded.page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
   // Asked only of an empty page someone may restructure: most pages have a body and skip the history lookup.
   const convertible = level >= FULL && loaded.page.kind === 'page' && !loaded.slots.main && !(await blockedFromCollection(db, loaded.page))
-  return { ...loaded, access: level, collection: col ? { id: col.id, title: col.title, schema } : null, convertible }
+  return { ...loaded, access: level, ancestors, collection: col ? { id: col.id, title: col.title, schema } : null, convertible }
 }
 
 api.get('/pages/:id', async c => {
-  const { level } = await requirePage(c, c.req.param('id'), VIEW)
-  return c.json(await pagePayload(c, c.req.param('id'), level))
+  const { level, reader } = await requirePage(c, c.req.param('id'), VIEW)
+  return c.json(await pagePayload(c, c.req.param('id'), level, reader))
 })
 
 /** Level a save needs: full when it changes access settings or a collection's structure, else edit. */
@@ -414,17 +447,16 @@ api.post('/pages/:id/rollback', async c => {
   return c.json(await rollback(c.var.db, c.req.param('id'), revId, c.var.userId))
 })
 
-/** Titles for mentions and chips, in the caller's current workspace; pages they may not see are left out. */
-api.post('/workspaces/:ws/titles', async c => {
-  const r = await wsReader(c, c.req.param('ws'))
-  const { ids } = await c.req.json<{ ids: string[] }>()
-  const seen = await permitted(c.var.db, r, ids)
-  return c.json(Object.fromEntries(Object.entries(await pageTitles(c.var.db, ids)).filter(([id]) => seen.has(id))))
-})
 
-api.get('/collections/:id/rows', async c => {
+/** Rows one request returns at most. */
+const MAX_ROWS = 500
+const rowLimit = (n: unknown, fallback: number) => Math.min(MAX_ROWS, Math.max(1, Math.floor(Number(n)) || fallback))
+
+// One page of a collection as a view shows it; filters and sorts, when given, are those of a view being edited.
+api.post('/collections/:id/query', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), VIEW)
-  return c.json(await queryView(c.var.db, reader, c.req.param('id'), c.req.query('view'), c.req.query('raw') === '1'))
+  const q = await c.req.json<{ view?: string, filters?: ViewFilter[], sorts?: ViewSort[], offset?: number, limit?: number }>()
+  return c.json(await queryView(c.var.db, reader, c.req.param('id'), { viewId: q.view, filters: q.filters, sorts: q.sorts, offset: Math.max(0, Math.floor(Number(q.offset)) || 0), limit: rowLimit(q.limit, 100) }))
 })
 // Changing a property's type converts members' values: preview, then the definition, then the values in batches.
 api.post('/collections/:id/properties/:prop/convert', async c => {
@@ -441,7 +473,7 @@ api.get('/views/:id', async c => {
   const colId = await findViewCollection(c.var.db, c.req.param('id'))
   if (!colId) throw new HttpError(404, 'view 不存在')
   const { reader } = await requirePage(c, colId, VIEW)
-  return c.json(await queryView(c.var.db, reader, colId, c.req.param('id')))
+  return c.json(await queryView(c.var.db, reader, colId, { viewId: c.req.param('id'), offset: Math.max(0, Math.floor(Number(c.req.query('offset'))) || 0), limit: rowLimit(c.req.query('limit'), 50) }))
 })
 
 // ---- files: each workspace sees its own ----

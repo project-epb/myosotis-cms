@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router'
 import { mentionIconOf, renderHtml } from '@/shared/markdown'
 import { fileUrl } from '@/shared/model'
 import { api } from '../api'
-import { useCurrentWorkspace, useTree, wsApi } from '../store'
+import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion, wsApi } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
 import { Toc } from './doc/Toc'
@@ -35,9 +35,14 @@ function useImageSizes(md: string) {
   return version
 }
 
-/** Rendered body. Mentions resolve against the live tree, so renames show up immediately. */
+/** Page ids a body mentions: `:page{#id}`, `:page[text]{#id}` and `[text](page:id)`. */
+const MENTION_RE = /:page(?:\[[^\]\n]*\])?\{#([^}\s]+)\}|\]\(page:([^)\s]+)\)/g
+
+/** Rendered body. Mentions resolve against the page cache, so renames show up immediately. */
 export function Markdown({ md, className, toc }: { md: string, className?: string, toc?: boolean }) {
-  const tree = useTree()
+  const mentioned = useMemo(() => [...md.matchAll(MENTION_RE)].map(m => m[1] ?? m[2]), [md])
+  useNodes(mentioned)
+  const pages = useTreeVersion()
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
@@ -46,13 +51,17 @@ export function Markdown({ md, className, toc }: { md: string, className?: strin
   const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true
 
   const html = useMemo(() => {
-    const byId = new Map(tree.map(n => [n.id, n]))
     return renderHtml(md, {
-      page: id => { const n = byId.get(id); return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, id => fileUrl(id, 320)) : undefined } : null },
+      // Undefined while the title is on its way: a neutral link, not a broken one.
+      page: id => {
+        const n = nodeOf(id)
+        if (n === undefined) return { title: '…', href: `/p/${id}` }
+        return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, id => fileUrl(id, 320)) : undefined } : null
+      },
       file: (id, w) => fileUrl(id, w),
       image: id => imageSizes.get(id) ?? null,
     })
-  }, [md, tree, sizesVersion, mentionIcons])
+  }, [md, pages, sizesVersion, mentionIcons])
 
   useEffect(() => {
     const root = ref.current

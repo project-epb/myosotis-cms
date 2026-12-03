@@ -14,7 +14,7 @@ import {
   COALESCE_MS, SYS, coverProblem, level, ownAccess, ownPublic, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
 } from '@/shared/model'
-import { NONE, VIEW, levelOf, rebuildPersonalAccess, type Reader } from './access'
+import { rebuildPersonalAccess } from './access'
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly body?: unknown) { super(message) }
@@ -472,7 +472,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   return {
     node: { id: pageId, parentId: page.parentId, workspaceId: page.workspaceId, kind: page.kind, title, sortKey: page.sortKey, memberAccess, isPublic, icon, bodyLen, updatedAt: page.updatedAt },
     cascaded,
-    // A collection member as collectionRows lists it, so viewers patch the row instead of rereading the table.
+    // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
     row: col ? {
       id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, coverFile,
       props: Object.fromEntries(values.map(v => [v.propertyId, JSON.parse(v.valueJson)])),
@@ -563,27 +563,6 @@ export async function rollback(db: DB, pageId: string, revId: string, userId: st
 }
 
 // ---- tree & lifecycle ----
-
-export interface TreeEntry {
-  id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
-  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, updatedAt: number,
-  /** The reader's level on this page (see core/access). */
-  access: number
-}
-
-/** A workspace's live pages the reader may see, in sort order. A visible page under a hidden parent keeps its parentId. */
-export async function listTree(db: DB, r: Reader): Promise<TreeEntry[]> {
-  const rows = await db.select({ id: t.page.id, parentId: t.page.parentId, workspaceId: t.page.workspaceId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey, memberAccess: t.page.memberAccess, isPublic: t.page.isPublic, icon: t.page.icon, bodyLen: t.page.bodyLen, updatedAt: t.page.updatedAt })
-    .from(t.page).where(and(eq(t.page.workspaceId, r.workspaceId), isNull(t.page.deletedAt))).orderBy(t.page.sortKey)
-  const personal = new Map<string, number>()
-  if (r.userId && r.personal) {
-    const own = await db.select({ pageId: t.pageAccess.pageId, level: t.pageAccess.level }).from(t.pageAccess)
-      .innerJoin(t.page, eq(t.page.id, t.pageAccess.pageId))
-      .where(and(eq(t.pageAccess.userId, r.userId), eq(t.page.workspaceId, r.workspaceId)))
-    for (const o of own) personal.set(o.pageId, o.level)
-  }
-  return rows.map(p => ({ ...p, access: levelOf(r, p, personal.get(p.id) ?? NONE) })).filter(p => p.access >= VIEW)
-}
 
 /** Live ids of `id` and everything below it. */
 async function subtreeIds(db: DB, id: string, workspaceId: string) {

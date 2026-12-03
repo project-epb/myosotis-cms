@@ -2,7 +2,7 @@ import { useEffect, useReducer, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import } from 'lucide-react'
 import { api, movePage } from '../../api'
-import { ancestors, refreshTree, setLocalTitle, useTree, useWorkspaces } from '../../store'
+import { nodeOf, refreshTree, setLocalTitle, useNode, useTreeVersion, useWorkspaces } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import type { PageRoom } from '../../room'
@@ -13,7 +13,9 @@ import { PEEK_MODE_LABEL, savePrefs, type Prefs } from '../../prefs'
 
 export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null }) {
   const page = draft.data!.page
-  const crumbs = ancestors(page.id)
+  // From the page payload; the cache carries renames made since.
+  useTreeVersion()
+  const crumbs = draft.data!.ancestors.map(a => nodeOf(a.id) ?? a)
   const [menu, setMenu] = useState(false)
   const [moving, setMoving] = useState(false)
   const [sharing, setSharing] = useState(false)
@@ -193,9 +195,10 @@ export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?:
 /** Access (as in Notion: member default and published to the web, own or inherited) and sys.slugs (first canonical, the rest aliases). */
 export function PublishRow({ draft }: { draft: Draft }) {
   const props = draft.draft.props ?? {}
-  const tree = useTree()
+  useTreeVersion()
   const parentId = draft.data!.page.parentId
-  const parent = parentId ? tree.find(n => n.id === parentId) : undefined
+  const known = draft.data!.ancestors.find(a => a.id === parentId)
+  const parent = parentId && known ? nodeOf(parentId) ?? known : undefined
   const inheritedAccess = accessAt(parent?.memberAccess ?? 0)
   const inheritedPublic = parent?.isPublic ?? false
   const ownA = ownAccess(props), ownP = ownPublic(props)
@@ -204,7 +207,7 @@ export function PublishRow({ draft }: { draft: Draft }) {
   // Only full access may change who sees the page; others see where it stands.
   const canChange = draft.data!.access >= level('full')
   const [accessOpen, setAccessOpen] = useState(false)
-  // Descendants' inherited access reaches the tree when the save lands: its live message asks for a refetch.
+  // Descendants' inherited access reaches the page cache when the save lands: its live message asks for a reread.
   const change = (patch: { access?: Access | null, public?: boolean | null }) => draft.update('props', setOwnAccess(props, patch))
   const row = (active: boolean, onClick: () => void, label: string, hint?: string) => (
     <button onClick={onClick} className={cx('w-full text-left px-2.5 py-1.5 rounded text-sm hover:bg-sunken', active && 'bg-accent-soft')}>
@@ -291,8 +294,8 @@ function ShareDialog({ open, pageId, workspaceId, slug, onClose }: { open: boole
     setRevoking(token)
     try { await api(`/api/shares/${token}`, { method: 'DELETE' }); await load() } finally { setRevoking(null) }
   }
-  // Published to the web: the public site's address too, which the sidebar tree knows (inherited publication included).
-  const isPublic = useTree().find(n => n.id === pageId)?.isPublic
+  // Published to the web: the public site's address too; the page's tree entry knows (inherited publication included).
+  const isPublic = useNode(pageId)?.isPublic
   const ws = useWorkspaces().find(w => w.id === workspaceId)
   const site = isPublic && ws ? `${location.origin}/s/${encodeURIComponent(ws.alias ?? ws.id)}/${encodeURIComponent(slug ?? pageId)}` : null
   return (

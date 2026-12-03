@@ -5,8 +5,7 @@ import { HttpError, loadPage } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, type SiteSettings } from './core/workspaces'
 import { cmsCollection, cmsPage } from './core/cms'
-import { collectionRows, findViewCollection } from './core/collections'
-import { applyView } from '@/shared/view'
+import { findViewCollection, queryRows } from './core/collections'
 import type { BodyFont } from '@/shared/model'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
@@ -81,13 +80,22 @@ function cell(v: unknown, links: Map<string, string>): string {
   return esc(v)
 }
 
-/** A collection view rendered as static HTML, public members only. */
-async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: string, view: ViewDef | undefined) {
+/** Rows a site view shows at once. */
+const SITE_ROWS = 100
+
+/**
+ * A collection view rendered as static HTML, public members only, one page of SITE_ROWS rows. `page` is the
+ * collection page's own `?page=` (it gets page links); an embedded view shows its first page and links to the
+ * collection for the rest.
+ */
+async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: string, view: ViewDef | undefined, page: number | null) {
   const col = await loadPage(db, collectionId)
   const schema: CollectionSchema = col.slots.schema ?? { properties: [] }
   const v = view ?? col.slots.views?.[0]
-  const rows = applyView(await collectionRows(db, collectionId, { reader }), schema, v)
-  const readable = new Map((await cmsCollection(db, reader, collectionId, '').catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
+  const slice = { limit: SITE_ROWS, offset: ((page ?? 1) - 1) * SITE_ROWS }
+  const { rows, total } = await queryRows(db, collectionId, schema, { reader, filters: v?.filters, sorts: v?.sorts, ...slice })
+  const readable = new Map((await cmsCollection(db, reader, collectionId, '', v?.id, slice).catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
+  const more = await pager(hrefOf, collectionId, page, total)
   const links = new Map<string, string>()
   for (const r of rows) { const h = await hrefOf(r.id); if (h) links.set(r.id, h) }
   const defs = (v?.columns ?? []).map(id => schema.properties.find(p => p.id === id)).filter((d): d is NonNullable<typeof d> => !!d && !d.internal)
@@ -99,12 +107,24 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
         : v.cover ? ((r.props[v.cover] as string[] | undefined)?.[0] ? fileUrl((r.props[v.cover] as string[])[0], 800) : '') : ''
       const props = readable.get(r.id) ?? {}
       return `<a class="site-card"${links.get(r.id) ? ` href="${esc(links.get(r.id))}"` : ''}><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span><span class="site-card-title">${esc(r.title || '未命名')}</span>${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links)}</span>`).join('')}</a>`
-    }).join('')}</div>`
+    }).join('')}</div>${more}`
   }
   return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => {
     const props = readable.get(r.id) ?? {}
     return `<tr><td>${links.get(r.id) ? `<a href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : esc(r.title || '未命名')}</td>${defs.map(d => `<td>${cell(props[d.name], links)}</td>`).join('')}</tr>`
-  }).join('')}</tbody></table></div>`
+  }).join('')}</tbody></table></div>${more}`
+}
+
+/** Page links under a collection page's view, or a link to the collection under an embedded one. */
+async function pager(hrefOf: HrefOf, collectionId: string, page: number | null, total: number) {
+  const pages = Math.ceil(total / SITE_ROWS)
+  if (pages <= 1) return ''
+  if (page === null) {
+    const href = await hrefOf(collectionId)
+    return `<p class="site-pager">${href ? `<a href="${esc(href)}">查看全部 ${total} 项</a>` : `共 ${total} 项，这里显示前 ${SITE_ROWS} 项`}</p>`
+  }
+  const link = (n: number, label: string) => n >= 1 && n <= pages ? `<a href="${n === 1 ? '?' : `?page=${n}`}">${label}</a>` : `<span>${label}</span>`
+  return `<p class="site-pager">${link(page - 1, '上一页')}<span>第 ${page} / ${pages} 页</span>${link(page + 1, '下一页')}</p>`
 }
 
 const ENHANCE = `<script type="module">
@@ -142,6 +162,7 @@ const SITE_CSS = `body{background:var(--paper);color:var(--ink);margin:0}
 .site-props{display:grid;grid-template-columns:8rem 1fr;gap:.35rem .75rem;font:14px var(--font-sans);border-block:1px solid var(--line);padding:.75rem 0;margin-bottom:2rem}.site-props dt{color:var(--muted)}.site-props dd{margin:0}
 .site-section{margin-top:3rem;font:13px var(--font-sans);color:var(--muted)}.site-section ul{list-style:none;padding:0;margin:.5rem 0 0}.site-section li{margin:.25rem 0}.site-section a{color:var(--accent);text-decoration:none}
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);white-space:nowrap}.site-table th{color:var(--muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
+.site-pager{display:flex;gap:1rem;justify-content:center;font-family:var(--font-sans);font-size:14px;color:var(--muted)}.site-pager span{color:var(--muted)}
 .site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--ink);background:var(--surface)}.site-card-cover{aspect-ratio:4/5;background:var(--sunken)}.site-card-cover img{width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--ink-soft)}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--muted)}
 .site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--ink);text-decoration:underline}`
@@ -198,9 +219,9 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
     const colId = await findViewCollection(db, m[1])
     const col = colId ? await loadPage(db, colId) : null
-    body = body.replace(m[0], col && (col.page.isPublic || mode.force) ? await renderView(db, reader, mode.hrefOf, colId!, col.slots.views?.find(v => v.id === m[1])) : '')
+    body = body.replace(m[0], col && (col.page.isPublic || mode.force) ? await renderView(db, reader, mode.hrefOf, colId!, col.slots.views?.find(v => v.id === m[1]), null) : '')
   }
-  if (meta.kind === 'collection') body += await renderView(db, reader, mode.hrefOf, pageId, undefined)
+  if (meta.kind === 'collection') body += await renderView(db, reader, mode.hrefOf, pageId, undefined, Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1))
 
   const crumbs: string[] = []
   for (let cur = (await db.select({ p: t.page.parentId }).from(t.page).where(eq(t.page.id, pageId)))[0]?.p; cur;) {

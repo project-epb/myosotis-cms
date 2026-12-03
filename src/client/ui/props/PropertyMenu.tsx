@@ -5,7 +5,7 @@ import {
   TextAlignStart, Trash2, Type, type LucideIcon,
 } from 'lucide-react'
 import { api, newId } from '../../api'
-import { useTree } from '../../store'
+import { useCollections } from '../../store'
 import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, type CollectionSchema, type PropertyDef, type PropType, type SelectOption, type ViewDef } from '@/shared/model'
 import { draggedId, endDrag, reorder, startDrag } from '../dnd'
 import { Button, OptionChip, Popover, Spinner, cx } from '../primitives'
@@ -356,7 +356,7 @@ export function OptionFields({ option, onChange, onRemove }: { option: SelectOpt
 }
 
 function RelationSettings({ def, collectionId, onChange }: { def: PropertyDef, collectionId: string, onChange: (patch: Partial<PropertyDef>) => void }) {
-  const collections = useTree().filter(n => n.kind === 'collection')
+  const collections = useCollections(true)
   return (
     <div className="px-2 pb-1 space-y-2 text-[13px]">
       <select value={def.target ?? ''} onChange={e => onChange({ target: e.target.value || undefined })} className="w-full h-8 rounded bg-sunken px-2 outline-none">

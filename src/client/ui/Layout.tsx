@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
-import { refreshTree, setLocalPosition, useTree, useTreeLoaded, createPageOptimistic, patchTreeNode, useCurrentWorkspace } from '../store'
+import { CHILD_PAGE, MEMBER_PAGE, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, nodeOf, patchTreeNode, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
 import { loadPrefs, setWorkspaceFont, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
@@ -61,15 +61,15 @@ export function Layout() {
   const hide = () => mobile ? setDrawer(false) : sideBySide ? setShownBesidePeek(false) : setCollapsed(true)
   const show = () => mobile ? setDrawer(true) : sideBySide ? setShownBesidePeek(true) : setCollapsed(false)
 
-  useEffect(() => { refreshTree().catch(() => {}); loadPrefs().catch(() => {}) }, [])
+  useEffect(() => { loadTree(savedOpen()).catch(() => {}); loadPrefs().catch(() => {}) }, [])
   useEffect(() => installHoverPrefetch(), [])
   const wsFont = useCurrentWorkspace()?.font
   useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])
   useEffect(() => { localStorage.setItem('sidebar-width', String(width)) }, [width])
   useEffect(() => { if (!folded || mobile) setPeek(false) }, [folded, mobile])
   // Live updates (another tab, an agent, our own saves). A save carries its tree entry and is patched in place;
-  // anything else (create, move, delete, an access cascade, a reconnect) refetches the tree, debounced.
-  // The tree request reads the whole workspace's pages, and D1 bills by rows read, so saves must not trigger it.
+  // anything else (create, move, delete, an access cascade, a reconnect) rereads the loaded lists, debounced.
+  // D1 bills by rows read, so saves must not trigger that.
   useEffect(() => {
     startLive()
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -208,8 +208,6 @@ function NewTopLevel() {
 
 type Zone = 'before' | 'after' | 'inside'
 interface TreeCtx {
-  childMap: Map<string | null, TreeNode[]>
-  byId: Map<string, TreeNode>
   open: Set<string>
   toggle: (id: string, value?: boolean) => void
   over: { id: string, zone: Zone } | null
@@ -221,44 +219,46 @@ const TreeContext = createContext<TreeCtx>(null!)
 const DRAG_KIND = 'tree'
 /** The empty space below the tree: a page dropped there becomes the last top-level page. */
 const END_ZONE = '__end'
+const OPEN_KEY = 'tree-open'
+const savedOpen = (): string[] => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]') } catch { return [] } }
+const siblingIds = (parentId: string | null) => childrenOf(parentId)?.ids ?? []
 
 function Tree() {
-  const tree = useTree()
-  const { childMap, byId } = useMemo(() => {
-    const byId = new Map(tree.map(n => [n.id, n]))
-    const childMap = new Map<string | null, TreeNode[]>()
-    for (const n of tree) {
-      // A page shared with the reader under a parent they cannot see shows at the top.
-      const key = n.parentId && byId.has(n.parentId) ? n.parentId : null
-      const list = childMap.get(key) ?? []
-      list.push(n)
-      childMap.set(key, list)
-    }
-    return { childMap, byId }
-  }, [tree])
-  const [open, setOpen] = useState(() => new Set<string>(JSON.parse(localStorage.getItem('tree-open') ?? '[]')))
+  const version = useTreeVersion()
+  const rootList = childrenOf(null)
+  const roots = rootList?.nodes ?? []
+  const [open, setOpen] = useState(() => new Set<string>(savedOpen()))
   const [over, setOver] = useState<TreeCtx['over']>(null)
   const [error, setError] = useState('')
-  useEffect(() => { localStorage.setItem('tree-open', JSON.stringify([...open])) }, [open])
+  useEffect(() => { localStorage.setItem(OPEN_KEY, JSON.stringify([...open])) }, [open])
   const { id: activeId } = useParams()
   const { treeFollow } = usePrefs()
   const nav = useRef<HTMLUListElement>(null)
-  // Follow the open page: expand its ancestors, then bring the deepest visible row into view.
-  // Members past the listing limit have no row, so for them that row is their collection. Runs on navigation only,
-  // not on every tree refresh, so rows the reader collapsed stay collapsed.
-  const hasActive = !!activeId && byId.has(activeId)
+  // Follow the open page: expand its ancestors (from its payload), load their lists in one request, then bring
+  // the deepest listed row into view. A member past its collection's first page has no row; its collection is
+  // that row then. Runs on navigation only, so rows the reader collapsed stay collapsed.
+  const chain = activeId ? chainOf(activeId) : undefined
+  const chainKey = chain?.join(',')
+  const pendingScroll = useRef<string | null>(null)
   useEffect(() => {
-    if (!treeFollow || !activeId || !hasActive) return
-    const chain: string[] = []
-    for (let cur = byId.get(activeId)?.parentId ?? null; cur; cur = byId.get(cur)?.parentId ?? null) chain.push(cur)
+    if (!treeFollow || !activeId || !chain) return
     setOpen(prev => chain.every(id => prev.has(id)) ? prev : new Set([...prev, ...chain]))
-    requestAnimationFrame(() => {
-      for (const id of [activeId, ...chain]) {
-        const row = nav.current?.querySelector(`[data-drop-id="${id}"]`)
-        if (row) { row.scrollIntoView({ block: 'nearest' }); break }
-      }
+    void loadChain(chain).catch(() => {})
+    pendingScroll.current = activeId
+  }, [activeId, chainKey, treeFollow])
+  useEffect(() => {
+    const id = pendingScroll.current
+    if (!id || id !== activeId || !chain) return
+    const frame = requestAnimationFrame(() => {
+      const row = (x: string) => nav.current?.querySelector(`[data-drop-id="${x}"]`)
+      const own = row(id)
+      if (own) { own.scrollIntoView({ block: 'nearest' }); pendingScroll.current = null; return }
+      if (!chain.every(a => childrenOf(a))) return
+      for (const a of [...chain].reverse()) { const r = row(a); if (r) { r.scrollIntoView({ block: 'nearest' }); break } }
+      pendingScroll.current = null
     })
-  }, [activeId, hasActive, treeFollow])
+    return () => cancelAnimationFrame(frame)
+  }, [version, chainKey, activeId, open])
 
   const toggle = (id: string, value?: boolean) => setOpen(prev => {
     const next = new Set(prev)
@@ -273,11 +273,11 @@ function Tree() {
     if (!dragged || dragged === target.id) return
     const to = zone === 'inside'
       ? { parentId: target.id }
-      : { parentId: target.parentId, ...neighbours((childMap.get(target.parentId) ?? []).map(n => n.id), dragged, target.id, zone) }
+      : { parentId: target.parentId, ...neighbours(siblingIds(target.parentId), dragged, target.id, zone) }
     // Optimistic: place it now with the same key rule the server uses; its answer then corrects the key.
-    const sibs = (childMap.get(to.parentId) ?? []).filter(n => n.id !== dragged)
-    const keyOf = (id: string | null | undefined) => (id ? byId.get(id)?.sortKey : undefined) ?? null
-    const prev = 'prevId' in to ? keyOf(to.prevId) : (sibs.at(-1)?.sortKey ?? null)
+    const sibs = siblingIds(to.parentId).filter(id => id !== dragged)
+    const keyOf = (id: string | null | undefined) => (id ? nodeOf(id)?.sortKey : undefined) ?? null
+    const prev = 'prevId' in to ? keyOf(to.prevId) : keyOf(sibs.at(-1))
     const next = 'nextId' in to ? keyOf(to.nextId) : null
     try { setLocalPosition(dragged, to.parentId, keyBetween(prev, next, ulid())) } catch { /* keys out of order: wait for the server */ }
     if (zone === 'inside') toggle(target.id, true)
@@ -294,31 +294,35 @@ function Tree() {
   /** Shared by mouse drag-over and touch long-press drag. */
   const zoneFor = (node: TreeNode, rect: DOMRect, clientY: number, dragged: string): Zone | null => {
     // A page cannot land on itself or anywhere inside its own subtree.
-    for (let cur: string | null = node.id; cur; cur = byId.get(cur)?.parentId ?? null) if (cur === dragged) return null
+    for (let cur: string | null = node.id; cur; cur = nodeOf(cur)?.parentId ?? null) if (cur === dragged) return null
     const y = (clientY - rect.top) / rect.height
     // A collection holding another collection as a row has no meaning.
-    const canNest = !(node.kind === 'collection' && byId.get(dragged)?.kind === 'collection')
+    const canNest = !(node.kind === 'collection' && nodeOf(dragged)?.kind === 'collection')
     return y < 0.25 || (!canNest && y < 0.5) ? 'before' : y > 0.75 || !canNest ? 'after' : 'inside'
   }
-  const roots = childMap.get(null) ?? []
   // Below an expanded last page every row is one of its descendants, so reaching the top level by aiming
   // between rows is near impossible; the space under the tree is the target for that instead.
   const dropAtEnd = () => { const last = roots.at(-1); if (last) void drop(last, 'after') }
   useEffect(() => registerTouchDrop(DRAG_KIND, {
     zone: (el, _x, y, dragged) => {
       if (el.dataset.dropId === END_ZONE) return 'after'
-      const n = byId.get(el.dataset.dropId ?? ''); return n ? zoneFor(n, el.getBoundingClientRect(), y, dragged) : null
+      const n = nodeOf(el.dataset.dropId ?? ''); return n ? zoneFor(n, el.getBoundingClientRect(), y, dragged) : null
     },
     over: (target, zone) => setOver(target && zone ? { id: target, zone: zone as Zone } : null),
-    drop: (_dragged, target, zone) => { if (target === END_ZONE) { dropAtEnd(); return } const n = byId.get(target); if (n) void drop(n, zone as Zone) },
+    drop: (_dragged, target, zone) => { if (target === END_ZONE) { dropAtEnd(); return } const n = nodeOf(target); if (n) void drop(n, zone as Zone) },
   }))
 
   if (!roots.length) return <div className="px-2 py-1 text-sm text-muted">还没有页面</div>
   return (
-    <TreeContext.Provider value={{ childMap, byId, open, toggle, over, setOver, drop, zoneFor }}>
+    <TreeContext.Provider value={{ open, toggle, over, setOver, drop, zoneFor }}>
       {error && <div className="mx-1 mb-1 rounded bg-danger/10 px-2 py-1 text-xs text-danger">{error}</div>}
       <ul ref={nav} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}>
         {roots.map(n => <TreeItem key={n.id} node={n} depth={0} />)}
+        {rootList?.next && (
+          <li>
+            <button onClick={() => void loadMore(null)} className="w-full flex items-center h-7 rounded-md pr-1 text-[12.5px] text-muted hover:bg-sunken hover:text-ink" style={{ paddingLeft: 24 }}>显示更多</button>
+          </li>
+        )}
       </ul>
       <div data-drop-kind={DRAG_KIND} data-drop-id={END_ZONE} className="relative flex-1 min-h-12"
         onDragOver={e => { if (!draggedId(DRAG_KIND)) return; e.preventDefault(); if (over?.id !== END_ZONE) setOver({ id: END_ZONE, zone: 'after' }) }}
@@ -330,14 +334,13 @@ function Tree() {
   )
 }
 
-/** Members listed under an expanded collection in the sidebar; the rest are one click away in the collection. */
-const MEMBER_LIMIT = 50
-
 function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
-  const { childMap, open: openSet, toggle, over, setOver, drop, zoneFor } = useContext(TreeContext)
+  const { open: openSet, toggle, over, setOver, drop, zoneFor } = useContext(TreeContext)
   const { id: activeId } = useParams()
-  const kids = childMap.get(node.id) ?? []
   const open = openSet.has(node.id)
+  // Children load when the row is expanded; a collection lists its first members and links to the rest.
+  const list = useChildren(node.id, { enabled: open && node.children > 0, limit: node.kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE })
+  const kids = list?.nodes ?? []
   const navigate = useNavigate()
   const rowRef = useRef<HTMLAnchorElement>(null)
   // HTML5 drag needs a mouse; on touch a long press would start a drag instead of scrolling.
@@ -345,9 +348,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
   const active = activeId === node.id
   // New children come from the sidebar for pages only; a collection's members are added in its views.
   const showKids = node.kind !== 'collection'
-  const hasKids = kids.length > 0
-  // A big collection would swamp the tree: list the first members (manual order) and link to the rest.
-  const shown = node.kind === 'collection' ? kids.slice(0, MEMBER_LIMIT) : kids
+  const hasKids = node.children > 0 || kids.length > 0
   const zone = over?.id === node.id ? over.zone : null
 
   const [addChild, adding] = useOnce(async () => {
@@ -403,22 +404,26 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
           : <span className="size-5 inline-flex items-center justify-center shrink-0"><span className="size-1 rounded-full bg-line-strong" /></span>}
         {node.icon ? <PageIcon icon={node.icon} size={15} className="mr-1.5" /> : node.kind === 'collection' ? <Table2 size={14} className="shrink-0 text-muted mr-1.5" /> : node.bodyLen ? <FileText size={14} className="shrink-0 text-muted mr-1.5" /> : <File size={14} className="shrink-0 text-muted mr-1.5" />}
         <span className={cx('truncate flex-1', !node.title && 'text-muted')}>{node.title || '未命名'}</span>
-        {node.kind === 'collection' && kids.length > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{kids.length}</span>}
+        {node.kind === 'collection' && node.children > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{node.children}</span>}
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
       </Link>
-      {hasKids && open && (
+      {hasKids && open && list && (
         // Indent guide: a line down from this row's chevron through its last child, so a leaf's level reads at a
         // glance (a page without children has no chevron of its own to line up with). It lies above the rows, so
         // hovering does not chop it up; only the active row sits above it. Shown only while the pointer is over the
         // tree (or a row has keyboard focus): always-on lines make a busy sidebar.
         <ul className="relative before:content-[''] before:pointer-events-none before:absolute before:z-[1] before:inset-y-0 before:left-(--guide) before:w-px before:bg-line before:opacity-0 before:transition-opacity before:duration-150 group-hover/tree:before:opacity-100 group-has-[:focus-visible]/tree:before:opacity-100"
           style={{ '--guide': `${4 + depth * 14 + 10}px` } as React.CSSProperties}>
-          {shown.map(k => <TreeItem key={k.id} node={k} depth={depth + 1} />)}
-          {shown.length < kids.length && (
+          {kids.map(k => <TreeItem key={k.id} node={k} depth={depth + 1} />)}
+          {list?.next && (
             <li>
-              <Link to={`/p/${node.id}`} className="flex items-center h-7 rounded-md pr-1 text-[12.5px] text-muted hover:bg-sunken hover:text-ink" style={{ paddingLeft: 4 + (depth + 1) * 14 + 20 }}>
-                查看全部 {kids.length} 项
-              </Link>
+              {node.kind === 'collection'
+                ? <Link to={`/p/${node.id}`} className="flex items-center h-7 rounded-md pr-1 text-[12.5px] text-muted hover:bg-sunken hover:text-ink" style={{ paddingLeft: 4 + (depth + 1) * 14 + 20 }}>
+                  查看全部 {node.children} 项
+                </Link>
+                : <button onClick={() => void loadMore(node.id)} className="w-full flex items-center h-7 rounded-md pr-1 text-[12.5px] text-muted hover:bg-sunken hover:text-ink" style={{ paddingLeft: 4 + (depth + 1) * 14 + 20 }}>
+                  显示更多
+                </button>}
             </li>
           )}
         </ul>

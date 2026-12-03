@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { api } from '../../api'
 import { Button, Spinner, cx } from '../primitives'
 import { BODY_FONTS, BODY_FONT_LABEL, MEMBER_ROLE_LABEL, aliasProblem, type BodyFont, type MemberRole } from '@/shared/model'
-import { loadWorkspaces, useTree, wsApi } from '../../store'
+import { loadWorkspaces, useChildren, useNode, wsApi } from '../../store'
 import { PagePicker } from '../PagePicker'
 import { MediaPopover, PageIcon } from '../doc/PageMedia'
 
@@ -75,7 +75,6 @@ export function Members() {
 
 /** The workspace's public site: alias, home page, indexing and canonical URLs. */
 export function PublicSite({ ws, onSaved }: { ws: WorkspaceDetail, onSaved: () => void }) {
-  const tree = useTree()
   const [site, setSite] = useState<SiteSettings>(ws.site)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -91,17 +90,14 @@ export function PublicSite({ ws, onSaved }: { ws: WorkspaceDetail, onSaved: () =
     try { await api(`/api/workspaces/${ws.id}/alias`, { method: 'PUT', body: { alias: v } }); setAliasError(''); onSaved() } catch (e) { setAliasError(e instanceof Error ? e.message : '申请失败') }
   }
   const release = async () => { await api(`/api/workspaces/${ws.id}/alias`, { method: 'DELETE' }); setAliasInput(''); onSaved() }
-  const publicPages = useMemo(() => tree.filter(n => n.isPublic), [tree])
-  const publicIds = useMemo(() => new Set(publicPages.map(p => p.id)), [publicPages])
   const save = async (next: SiteSettings) => {
     setSite(next); setSaving(true); setError('')
     try { setSite(await api<SiteSettings>(`/api/workspaces/${ws.id}/site`, { method: 'PUT', body: next })) } catch (e) { setError(e instanceof Error ? e.message : '保存失败') } finally { setSaving(false) }
   }
   // Without a chosen home the site opens the first public top-level page.
-  const ids = new Set(tree.map(n => n.id))
-  const fallbackHome = tree.find(n => (!n.parentId || !ids.has(n.parentId)) && n.isPublic)
-  const homeId = site.home ?? fallbackHome?.id
-  const homeOk = !!homeId && publicIds.has(homeId)
+  const fallbackHome = useChildren(null)?.nodes.find(n => !n.parentId && n.isPublic)
+  const chosen = useNode(site.home)
+  const homeOk = site.home ? !!chosen?.isPublic : !!fallbackHome
   return (
     <section>
       <p className="text-[13px] text-muted mb-4">
@@ -126,11 +122,11 @@ export function PublicSite({ ws, onSaved }: { ws: WorkspaceDetail, onSaved: () =
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted shrink-0">首页</span>
           <Button size="sm" variant="outline" onClick={() => setPicking(true)} title="从这个工作区的公开页面中搜索">
-            <Search size={13} /> {site.home ? (tree.find(n => n.id === site.home)?.title || '未命名') : `${fallbackHome?.title || '未命名'}（第一个公开的顶层页面）`}
+            <Search size={13} /> {site.home ? (chosen?.title || '未命名') : `${fallbackHome?.title || '未命名'}（第一个公开的顶层页面）`}
           </Button>
           {site.home && <Button size="sm" onClick={() => void save({ ...site, home: undefined })}>恢复默认</Button>}
           <PagePicker open={picking} onClose={() => setPicking(false)} title="选择首页" placeholder="搜索这个工作区的公开页面…"
-            filter={n => publicIds.has(n.id)} onPick={id => { setPicking(false); void save({ ...site, home: id }) }} />
+            filter={n => n.isPublic} onPick={id => { setPicking(false); void save({ ...site, home: id }) }} />
         </div>
         <input defaultValue={site.canonical ?? ''} onBlur={e => { if (e.target.value !== (site.canonical ?? '')) void save({ ...site, canonical: e.target.value.trim() || undefined }) }}
           placeholder="canonical 地址模板，可选，如 https://example.com/wiki/{slug}" className="w-full h-8 rounded-md border border-line bg-surface px-2.5 text-xs font-mono outline-none focus:border-accent" />
@@ -139,7 +135,6 @@ export function PublicSite({ ws, onSaved }: { ws: WorkspaceDetail, onSaved: () =
           {homeOk
             ? <a href={`/s/${encodeURIComponent(seg)}`} target="_blank" className="text-accent hover:underline">{location.origin}/s/{seg}</a>
             : <span className="text-[#c58a3a]">首页不是公开页面，打开站点首页会是 404；其他公开页面仍可通过各自地址访问</span>}
-          <span className="text-muted">{publicPages.length} 个公开页面</span>
         </div>
       </div>
     </section>

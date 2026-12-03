@@ -1,61 +1,162 @@
-import { and, count, eq, inArray, isNull, type SQL } from 'drizzle-orm'
+import { and, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, getCollectionSchema, loadPage, pageTitles } from './pages'
-import type { Props } from '@/shared/model'
+import { SYS, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
 import { VIEW, accessWhere, permitted, type Reader } from './access'
-import { applyView } from '@/shared/view'
 
 export type { Row } from '@/shared/view'
 import type { Row } from '@/shared/view'
 
 const readable = (r: Reader | undefined): SQL[] => r ? [accessWhere(r, VIEW)] : []
 
-/**
- * A collection's members (manual order) with their property values, limited to what `reader` may see when
- * given. With `page`, only that slice is read, members and values alike; use it whenever no filter or sort
- * has to see every row first.
- */
-export async function collectionRows(db: DB, collectionId: string, opts: { reader?: Reader, page?: { limit: number, offset: number } } = {}): Promise<Row[]> {
-  const memberWhere = and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...readable(opts.reader))
-  const q = db.select().from(t.page).where(memberWhere).orderBy(t.page.sortKey)
-  const members = opts.page ? await q.limit(opts.page.limit).offset(opts.page.offset) : await q
-  const valueCols = { pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson }
-  const values = opts.page
-    ? (await Promise.all(chunk(members.map(m => m.id), 1).map(ids => db.select(valueCols).from(t.propValue).where(inArray(t.propValue.pageId, ids))))).flat()
-    : await db.select(valueCols).from(t.propValue).innerJoin(t.page, eq(t.page.id, t.propValue.pageId))
-      .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt)))
-  const byPage = new Map<string, Props>()
-  for (const v of values) {
-    if (!byPage.has(v.pageId)) byPage.set(v.pageId, {})
-    byPage.get(v.pageId)![v.propertyId] = JSON.parse(v.valueJson)
-  }
-  return members.map(m => ({
-    id: m.id, title: m.title, slug: m.slug, isPublic: m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
-    props: byPage.get(m.id) ?? {},
-  }))
+export interface RowQuery {
+  reader?: Reader
+  filters?: ViewFilter[]
+  sorts?: ViewSort[]
+  /** Omitted: every matching row. */
+  limit?: number
+  offset?: number
 }
 
-/** How many members `collectionRows` would return without paging. Counts the parent index, reads no values. */
+const PAGE_COLUMNS: Record<string, SQL> = {
+  [SYS.title]: sql`"page"."title"`,
+  'sys.created': sql`"page"."created_at"`,
+  'sys.updated': sql`"page"."updated_at"`,
+}
+const EMPTY_JSON = sql`('null', '""', '[]', 'false')`
+const LIST_TYPES = new Set(['multi_select', 'relation', 'files'])
+
+/**
+ * A collection's members as a view shows them, filtered, sorted and sliced in SQL, limited to what `reader`
+ * may see. Sorting reads prop_value's sortable columns (value_num, then value_text: option names, a date's
+ * start, a list's length); text compares by code point. Ties keep the manual order. Property values are read
+ * for the returned rows only.
+ */
+export async function queryRows(db: DB, collectionId: string, schema: CollectionSchema, q: RowQuery = {}): Promise<{ rows: Row[], total: number }> {
+  const defs = new Map(schema.properties.map(p => [p.id, p]))
+  const filters = q.filters ?? [], sorts = q.sorts ?? []
+  // One join per property a filter or sort reads.
+  const alias = new Map<string, SQL>()
+  const joins: SQL[] = []
+  const col = (prop: string) => {
+    if (!alias.has(prop)) {
+      const a = sql.raw(`"v${alias.size}"`)
+      alias.set(prop, a)
+      joins.push(sql` left join prop_value ${a} on ${a}.page_id = "page"."id" and ${a}.property_id = ${prop}`)
+    }
+    return alias.get(prop)!
+  }
+  const conds = filters.map(f => filterSql(f, defs.get(f.property), col))
+  const filterJoins = [...joins]
+  const order = sorts.flatMap(s => {
+    const dir = sql.raw(s.direction === 'desc' ? 'desc' : 'asc')
+    const own = PAGE_COLUMNS[s.property]
+    if (own) return [sql`${own} ${dir}`]
+    const v = col(s.property)
+    return [sql`${v}.value_num ${dir} nulls last`, sql`${v}.value_text ${dir} nulls last`]
+  })
+  const where = sql.join([sql`"page"."parent_id" = ${collectionId}`, sql`"page"."deleted_at" is null`, ...readable(q.reader), ...conds], sql` and `)
+  const slice = q.limit === undefined ? sql`` : sql` limit ${q.limit} offset ${q.offset ?? 0}`
+  const members = await db.all<{ id: string, title: string, slug: string | null, isPublic: number, createdAt: number, updatedAt: number, coverFile: string | null }>(sql`
+    select "page"."id" as id, "page"."title" as title, "page"."slug" as slug, "page"."is_public" as isPublic,
+      "page"."created_at" as createdAt, "page"."updated_at" as updatedAt, "page"."cover_file" as coverFile
+    from page${sql.join(joins, sql``)} where ${where}
+    order by ${sql.join([...order, sql`"page"."sort_key"`], sql`, `)}${slice}`)
+  // A short page ends the list, unless it is empty past the end; only then is the count unknown.
+  const offset = q.offset ?? 0
+  const total = q.limit === undefined || (members.length < q.limit && (offset === 0 || members.length > 0))
+    ? offset + members.length
+    : (await db.all<{ n: number }>(sql`select count(*) as n from page${sql.join(filterJoins, sql``)} where ${where}`))[0].n
+  const byPage = await valuesOf(db, collectionId, members.map(m => m.id), q.limit === undefined)
+  return {
+    total,
+    rows: members.map(m => ({
+      id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
+      props: byPage.get(m.id) ?? {},
+    })),
+  }
+}
+
+/** Property values of `ids`; `all` reads the whole collection's in one query instead of by id. */
+async function valuesOf(db: DB, collectionId: string, ids: string[], all: boolean) {
+  const cols = { pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson }
+  const values = all
+    ? await db.select(cols).from(t.propValue).innerJoin(t.page, eq(t.page.id, t.propValue.pageId))
+      .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt)))
+    : (await Promise.all(chunk(ids, 1).map(c => db.select(cols).from(t.propValue).where(inArray(t.propValue.pageId, c))))).flat()
+  const out = new Map<string, Props>()
+  for (const v of values) {
+    if (!out.has(v.pageId)) out.set(v.pageId, {})
+    out.get(v.pageId)![v.propertyId] = JSON.parse(v.valueJson)
+  }
+  return out
+}
+
+/** One view filter as a condition on the member row ("page") and its value row for the property. */
+function filterSql(f: ViewFilter, def: PropertyDef | undefined, col: (prop: string) => SQL): SQL {
+  const want = String(f.value ?? '')
+  if (f.property === SYS.title) {
+    const title = sql`"page"."title"`
+    switch (f.op) {
+      case 'empty': return sql`${title} = ''`
+      case 'not_empty': return sql`${title} <> ''`
+      case 'is': return sql`${title} = ${want}`
+      case 'is_not': return sql`${title} <> ${want}`
+      case 'contains': return sql`instr(lower(${title}), lower(${want})) > 0`
+      default: return sql`0`
+    }
+  }
+  const v = col(f.property)
+  const empty = sql`(${v}.value_json is null or ${v}.value_json in ${EMPTY_JSON})`
+  // A member without a value counts as the empty string.
+  const is = (): SQL => {
+    if (def && LIST_TYPES.has(def.type)) return sql`(case when ${v}.value_json is null then ${want} = '' else exists (select 1 from json_each(${v}.value_json) j where j.value = ${want}) end)`
+    if (def?.type === 'checkbox') return sql`((coalesce(${v}.value_json, '') = 'true') = ${f.value === true ? 1 : 0})`
+    if (def?.type === 'number') return want === '' ? empty : Number.isFinite(Number(want)) ? sql`(json_type(${v}.value_json) in ('integer', 'real') and ${v}.value_num = ${Number(want)})` : sql`0`
+    if (def?.type === 'date') return sql`(coalesce(json_extract(${v}.value_json, '$.start'), '') = ${want})`
+    return sql`(coalesce(json_extract(${v}.value_json, '$'), '') = ${want})`
+  }
+  const num = (op: SQL) => Number.isFinite(Number(f.value)) && f.value !== '' && f.value !== null
+    ? sql`(json_type(${v}.value_json) in ('integer', 'real') and ${v}.value_num ${op} ${Number(f.value)})` : sql`0`
+  switch (f.op) {
+    case 'empty': return empty
+    case 'not_empty': return sql`not ${empty}`
+    case 'is': return is()
+    case 'is_not': return sql`not ${is()}`
+    case 'contains': return sql`instr(lower(coalesce(${v}.value_text, '')), lower(${want})) > 0`
+    case 'gt': return num(sql`>`)
+    case 'lt': return num(sql`<`)
+  }
+}
+
+/** How many members `queryRows` would return without filters. Counts the parent index, reads no values. */
 export async function countMembers(db: DB, collectionId: string, reader?: Reader) {
   const [{ n }] = await db.select({ n: count() }).from(t.page)
     .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...readable(reader)))
   return n
 }
 
-/** Everything a view embed or collection page needs in one round trip, limited to what the reader may see. */
-export async function queryView(db: DB, reader: Reader, collectionId: string, viewId?: string, raw = false) {
+export interface ViewQuery { viewId?: string, filters?: ViewFilter[], sorts?: ViewSort[], offset?: number, limit: number }
+
+/**
+ * One page of a collection as a view shows it, limited to what the reader may see: the named view's filters and
+ * sorts, or the given ones (a view being edited). `all` counts the members without filters.
+ */
+export async function queryView(db: DB, reader: Reader, collectionId: string, q: ViewQuery) {
   const col = await loadPage(db, collectionId)
   if (col.page.kind !== 'collection' || col.page.deletedAt) throw new HttpError(404, '集合不存在')
   const schema = col.slots.schema ?? { properties: [] }
   const views = col.slots.views ?? []
-  const view = viewId ? views.find(v => v.id === viewId) : views[0]
-  const all = await collectionRows(db, collectionId, { reader })
-  const rows = raw ? all : applyView(all, schema, view)
+  const view = q.viewId ? views.find(v => v.id === q.viewId) : views[0]
+  if (q.viewId && !view) throw new HttpError(404, 'view 不存在')
+  const filters = q.filters ?? view?.filters ?? [], sorts = q.sorts ?? view?.sorts ?? []
+  const { rows, total } = await queryRows(db, collectionId, schema, { reader, filters, sorts, limit: q.limit, offset: q.offset })
+  const all = filters.length ? await countMembers(db, collectionId, reader) : total
   const relIds = schema.properties.filter(p => p.type === 'relation').flatMap(p => rows.flatMap(r => (r.props[p.id] as string[] | undefined) ?? []))
   const seen = await permitted(db, reader, relIds)
   const titles = Object.fromEntries(Object.entries(await pageTitles(db, relIds)).filter(([id]) => seen.has(id)))
-  return { collection: { id: col.page.id, title: col.page.title }, schema, views, view, rows, titles }
+  return { collection: { id: col.page.id, title: col.page.title }, schema, views, view, rows, total, all, titles }
 }
 
 /** view ids are unique across collections; find which (live) collection owns one. */

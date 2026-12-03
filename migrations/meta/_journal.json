@@ -155,6 +155,13 @@
       "when": 1796155728651,
       "tag": "0021_typography_prefs",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1796306747150,
+      "tag": "0022_lazy_tree_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { FileArchive, FileCode, FolderOpen, Search } from 'lucide-react'
 import { api, ApiError } from '../../api'
-import { refreshTree, useTree, wsApi } from '../../store'
+import { refreshTree, useNode, wsApi } from '../../store'
 import type { BundleFile, BundlePage } from '@/shared/notion/html'
 import type { CollectionSchema } from '@/shared/model'
 import { Button, Spinner, cx } from '../primitives'
@@ -100,7 +100,6 @@ function uploadsIndex(list: FileList): Map<string, File> {
  * through the same API as scripts/notion/upload.ts. `?parent=<page id>` (the page menu's 导入…) preselects the target.
  */
 export function ImportTab() {
-  const tree = useTree()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [source, setSource] = useState<SourceId>('notion')
@@ -111,10 +110,10 @@ export function ImportTab() {
   const [stage, setStage] = useState<Stage>({ kind: 'pick' })
   const [check, setCheck] = useState<Check | null>(null)
   const [checkError, setCheckError] = useState('')
-  const parent = parentId ? tree.find(n => n.id === parentId) : undefined
+  const parent = useNode(parentId)
   const sourceLabel = SOURCES.find(s => s.id === source)!.label
   // A preselected page of another workspace (or one since deleted) is not a target here.
-  useEffect(() => { if (parentId && tree.length && !parent) setParentId(null) }, [parentId, parent, tree.length])
+  useEffect(() => { if (parentId && parent === null) setParentId(null) }, [parentId, parent])
   const busy = stage.kind === 'running' || stage.kind === 'reading'
   const fail = (e: unknown) => setStage({ kind: 'error', message: e instanceof ApiError || e instanceof Error ? e.message : String(e) })
 

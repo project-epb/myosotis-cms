@@ -1,13 +1,12 @@
 import { Link } from 'react-router'
 import { FileText, Table2 } from 'lucide-react'
-import { useCurrentWorkspace, useTree } from '../store'
+import { loadMore, useChildren, useCurrentWorkspace } from '../store'
 import { PageIcon } from './doc/PageMedia'
 
 export function HomePage() {
-  const tree = useTree()
   const ws = useCurrentWorkspace()
-  const ids = new Set(tree.map(n => n.id))
-  const roots = tree.filter(n => !n.parentId || !ids.has(n.parentId))
+  const list = useChildren(null)
+  const roots = list?.nodes ?? []
   return (
     <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 pb-20">
       <h1 className="font-serif text-3xl font-semibold tracking-wide mb-2">{ws?.name ?? ''}</h1>
@@ -17,10 +16,11 @@ export function HomePage() {
           <Link key={n.id} to={`/p/${n.id}`} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 hover:border-line-strong transition-colors">
             {n.icon ? <PageIcon icon={n.icon} size={17} /> : n.kind === 'collection' ? <Table2 size={16} className="text-muted" /> : <FileText size={16} className="text-muted" />}
             <span className="truncate">{n.title || '未命名'}</span>
-            <span className="ml-auto text-xs text-muted">{tree.filter(c => c.parentId === n.id).length} 项</span>
+            <span className="ml-auto text-xs text-muted">{n.children} 项</span>
           </Link>
         ))}
       </div>
+      {list?.next && <button onClick={() => void loadMore(null)} className="mt-3 text-sm text-muted hover:text-ink">显示更多</button>}
     </div>
   )
 }

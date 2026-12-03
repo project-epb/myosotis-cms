@@ -4,8 +4,7 @@ import * as t from '../db/schema'
 import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection } from './pages'
 import { VIEW, accessWhere, permitted, type Reader } from './access'
 import { search } from './search'
-import { collectionRows, countMembers, findViewCollection, type Row } from './collections'
-import { applyView } from '@/shared/view'
+import { findViewCollection, queryRows } from './collections'
 import { extractRefs, mentionIconOf, parseMd, renderHtml } from '@/shared/markdown'
 import { SYS, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
@@ -176,8 +175,8 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     const colSchema = col.slots.schema ?? { properties: [] }
     viewRefs[m[1]] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
   }
-  const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
-    .from(t.page).where(and(eq(t.page.parentId, id), isNull(t.page.deletedAt), accessWhere(r, VIEW))).orderBy(t.page.sortKey)
+  // The first slice of children; `pages/:id/children` pages through the rest.
+  const kids = await cmsChildren(db, r, id, { limit: CMS_PAGE, offset: 0 })
   const back = await backlinks(db, id)
   const bl = await lookup(db, r, [...back.links.map(x => x.id), ...back.relations.flatMap(x => x.pages.map(p => p.id))])
   return {
@@ -189,7 +188,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
     ...(html !== undefined ? { html } : {}),
     ...(opts.ast ? { ast: stripPositions(parseMd(body)) } : {}),
-    children,
+    children: kids.children, childrenTotal: kids.total,
     backlinks: back.links.map(x => publicRef(x.id, bl)).filter(Boolean),
     referencedBy: back.relations.map(x => ({
       collection: x.collectionId, property: x.propertyName,
@@ -222,28 +221,21 @@ function viewCover(cover: string | undefined, schema: CollectionSchema) {
 }
 
 export interface Paging { limit: number, offset: number }
+/** Default and largest slice of every CMS list. */
+export const CMS_PAGE = 100
+export const CMS_MAX = 500
 
 /**
- * A collection's rows. With `viewId`, that view's filters and sorts apply and `view` describes it. With
- * `paging`, one slice plus `total`; without filters or sorts only that slice is read from the database.
+ * A collection's rows, one slice plus `total`. With `viewId`, that view's filters and sorts apply and `view`
+ * describes it; filters, sorts and the slice are applied in SQL.
  */
-export async function cmsCollection(db: DB, r: Reader, id: string, origin: string, viewId?: string, paging?: Paging) {
+export async function cmsCollection(db: DB, r: Reader, id: string, origin: string, viewId: string | undefined, paging: Paging) {
   const loaded = await loadPage(db, id)
   if (loaded.page.kind !== 'collection' || loaded.page.deletedAt || !(await permitted(db, r, [id])).has(id)) throw new HttpError(404, 'Not found')
   const schema = loaded.slots.schema ?? { properties: [] }
   const view = viewId ? loaded.slots.views?.find(v => v.id === viewId) : undefined
   if (viewId && !view) throw new HttpError(404, 'View not found')
-  const needsAll = !!view && (view.filters.length > 0 || view.sorts.length > 0)
-  let rows: Row[], total: number
-  if (paging && !needsAll) {
-    rows = await collectionRows(db, id, { reader: r, page: paging })
-    total = await countMembers(db, id, r)
-  } else {
-    const all = await collectionRows(db, id, { reader: r })
-    const shown = view ? applyView(all, schema, view) : all
-    total = shown.length
-    rows = paging ? shown.slice(paging.offset, paging.offset + paging.limit) : shown
-  }
+  const { rows, total } = await queryRows(db, id, schema, { reader: r, filters: view?.filters, sorts: view?.sorts, ...paging })
   const l = await lookup(db, r, rows.flatMap(x => [...relationIds(x.props, schema), ...mentionIds(x.props, schema)]))
   const files = await fileRows(db, rows.flatMap(x => fileIds(x.props, schema)))
   return {
@@ -270,28 +262,28 @@ export async function cmsSearch(db: DB, r: Reader, q: string, limit = 20, offset
 }
 
 /**
- * Every page of a workspace the reader may see, in tree order: for sitemaps, indexes, random picks. With
- * `paging`, one slice of that list plus `total`. A token connected to a page lists that page's subtree.
+ * The pages of a workspace the reader may see (a token connected to a page: that page's subtree), oldest first,
+ * one slice at a time: for sitemaps, indexes, syncing. Ordered by id, not tree order, so the slice comes from the
+ * index instead of a walk of the whole workspace; `parentId` rebuilds the tree.
  */
-export async function cmsPages(db: DB, r: Reader, paging?: Paging) {
-  type R = { id: string, parentId: string | null, title: string, slug: string | null, kind: string, updatedAt: number, sortKey: string, description: string | null, ok: number }
-  // Hidden pages are walked too: a hidden parent may hold visible children.
-  const rows = await db.all<R>(sql`
-    select p.id, p.parent_id as parentId, p.title, p.slug, p.kind, p.updated_at as updatedAt, p.sort_key as sortKey,
-      d.value_text as description, ${accessWhere(r, VIEW, 'p')} as ok
+export async function cmsPages(db: DB, r: Reader, paging: Paging) {
+  const where = sql`p.deleted_at is null and ${accessWhere(r, VIEW, 'p')}`
+  const rows = await db.all<{ id: string, parentId: string | null, title: string, slug: string | null, kind: string, updatedAt: number, description: string | null }>(sql`
+    select p.id, p.parent_id as parentId, p.title, p.slug, p.kind, p.updated_at as updatedAt, d.value_text as description
     from page p left join prop_value d on d.page_id = p.id and d.property_id = ${SYS.description}
-    where p.workspace_id = ${r.workspaceId} and p.deleted_at is null
-    order by p.sort_key`)
-  const kids = new Map<string | null, R[]>()
-  const ids = new Set(rows.map(x => x.id))
-  // Top of the walk: the connected page, or the workspace's top-level pages.
-  const top = (x: R) => r.scopePageId ? x.id === r.scopePageId : !x.parentId || !ids.has(x.parentId)
-  for (const x of rows) kids.set(x.parentId, [...(kids.get(x.parentId) ?? []), x])
-  const out: { id: string, parentId: string | null, title: string, slug: string | null, kind: string, description: string | null, updatedAt: number }[] = []
-  const walk = (x: R) => {
-    if (x.ok) out.push({ id: x.id, parentId: x.parentId, title: x.title, slug: x.slug, kind: x.kind, description: x.description || null, updatedAt: x.updatedAt })
-    for (const k of kids.get(x.id) ?? []) walk(k)
-  }
-  for (const x of rows) if (top(x)) walk(x)
-  return paging ? { total: out.length, pages: out.slice(paging.offset, paging.offset + paging.limit) } : { pages: out }
+    where ${where} order by p.id limit ${paging.limit} offset ${paging.offset}`)
+  const total = rows.length < paging.limit && (rows.length || !paging.offset) ? paging.offset + rows.length
+    : (await db.all<{ n: number }>(sql`select count(*) as n from page p where ${where}`))[0].n
+  return { total, pages: rows.map(x => ({ ...x, description: x.description || null })) }
+}
+
+/** A page's children the reader may see, in sort order, one slice at a time. */
+export async function cmsChildren(db: DB, r: Reader, id: string, paging: Paging) {
+  if (!(await permitted(db, r, [id])).has(id)) throw new HttpError(404, 'Not found')
+  const where = and(eq(t.page.parentId, id), isNull(t.page.deletedAt), accessWhere(r, VIEW))
+  const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
+    .from(t.page).where(where).orderBy(t.page.sortKey).limit(paging.limit).offset(paging.offset)
+  const total = children.length < paging.limit && (children.length || !paging.offset) ? paging.offset + children.length
+    : (await db.select({ n: sql<number>`count(*)` }).from(t.page).where(where))[0].n
+  return { total, children }
 }

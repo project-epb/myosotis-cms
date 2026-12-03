@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Table2 } from 'lucide-react'
-import { useTree, ancestors, recentVisits, wsApi } from '../store'
+import { chainOf, nodeOf, recentVisits, titleOf, useNodes, useTreeVersion, wsApi } from '../store'
 import { Modal, cx } from './primitives'
 import { api } from '../api'
 import { PageIcon } from './doc/PageMedia'
 
-interface Hit { id: string, title: string, kind: string, snippet?: string, group?: string }
+interface Hit {
+  id: string, title: string, kind: string, parentId: string | null, icon: string | null, isPublic: boolean
+  /** Ancestor titles, root first. */
+  path?: string[]
+  snippet?: string, inTitle?: boolean, group?: string
+}
 
 /**
- * Title search over the local tree, used for ⌘K, mentions and moving. With `fullText`, body matches
- * from the server follow the title matches.
+ * Page search for ⌘K, mentions, moving and settings, answered by the server: titles first (exact, then
+ * starting with the query, then containing it), then, with `fullText`, body matches. With nothing typed it
+ * lists pages visited lately in this browser and the workspace's latest changes.
  */
 export function PagePicker({ open, onClose, onPick, title, placeholder, filter, fullText }: {
   open: boolean
@@ -18,52 +24,47 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
   onClose: () => void
   onPick: (id: string) => void
   placeholder?: string
-  filter?: (node: { id: string, parentId: string | null, kind: string }) => boolean
+  filter?: (node: { id: string, parentId: string | null, kind: string, isPublic: boolean }) => boolean
   fullText?: boolean
 }) {
-  const [bodyHits, setBodyHits] = useState<Hit[]>([])
-  const tree = useTree()
-  const iconOf = useMemo(() => new Map(tree.map(n => [n.id, n.icon])), [tree])
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
+  const [hits, setHits] = useState<Hit[]>([])
+  const [updated, setUpdated] = useState<Hit[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
+  const visited = useMemo(() => open ? recentVisits().slice(0, 8) : [], [open])
+  useNodes(visited)
+  const version = useTreeVersion()
 
   useEffect(() => { if (open) { setQ(''); setSel(0); setTimeout(() => inputRef.current?.focus(), 0) } }, [open])
-
-  const results = useMemo(() => {
-    const needle = q.trim().toLowerCase()
-    const pool = filter ? tree.filter(filter) : tree
-    if (!needle) {
-      // Nothing typed: what you were just looking at, then what changed lately.
-      const byId = new Map(pool.map(n => [n.id, n]))
-      const recent = recentVisits().map(id => byId.get(id)).filter((n): n is NonNullable<typeof n> => !!n).slice(0, 8)
-      const seenIds = new Set(recent.map(n => n.id))
-      const updated = [...pool].filter(n => !seenIds.has(n.id)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
-      return [...recent.map((n, i) => ({ ...n, group: i === 0 ? '最近访问' : undefined })), ...updated.map((n, i) => ({ ...n, group: i === 0 ? '最近更新' : undefined }))] as Hit[]
-    }
-    const scored = pool.map(n => {
-      const t = (n.title || '未命名').toLowerCase()
-      const score = !needle ? 1 : t === needle ? 100 : t.startsWith(needle) ? 50 : t.includes(needle) ? 10 : 0
-      return { n, score }
-    }).filter(x => x.score > 0)
-    scored.sort((a, b) => b.score - a.score)
-    const titleHits: Hit[] = scored.slice(0, 50).map(x => x.n)
-    const seen = new Set(titleHits.map(h => h.id))
-    return [...titleHits, ...bodyHits.filter(h => !seen.has(h.id))]
-  }, [q, tree, filter, bodyHits])
-
   useEffect(() => {
-    setBodyHits([])
+    if (!open) return
+    let stale = false
+    api<Hit[]>(wsApi('/recent')).then(r => { if (!stale) setUpdated(r) }).catch(() => {})
+    return () => { stale = true }
+  }, [open])
+  useEffect(() => {
     const needle = q.trim()
-    if (!fullText || !open || !needle) return
+    if (!open || !needle) { setHits([]); return }
     let stale = false
     const timer = setTimeout(() => {
-      api<{ id: string, title: string, kind: string, snippet: string }[]>(wsApi(`/search?q=${encodeURIComponent(needle)}`))
-        .then(r => { if (!stale) setBodyHits(r.filter(h => h.snippet)) })
+      api<Hit[]>(wsApi(`/search?q=${encodeURIComponent(needle)}`))
+        .then(r => { if (!stale) { setHits(fullText ? r : r.filter(h => h.inTitle).map(h => ({ ...h, snippet: undefined }))); setSel(0) } })
         .catch(() => {})
-    }, 200)
+    }, 150)
     return () => { stale = true; clearTimeout(timer) }
   }, [q, fullText, open])
+
+  const results = useMemo(() => {
+    const keep = (h: Hit) => !filter || filter(h)
+    if (q.trim()) return hits.filter(keep)
+    // Nothing typed: what you were just looking at, then what changed lately.
+    const recent = visited.map(id => nodeOf(id)).filter((n): n is NonNullable<typeof n> => !!n)
+      .map(n => ({ ...n, path: chainOf(n.id)?.map(a => titleOf(a) || '未命名') })).filter(keep)
+    const seen = new Set(recent.map(n => n.id))
+    const later = updated.filter(n => !seen.has(n.id)).filter(keep)
+    return [...recent.map((n, i) => ({ ...n, group: i === 0 ? '最近访问' : undefined })), ...later.map((n, i) => ({ ...n, group: i === 0 ? '最近更新' : undefined }))] as Hit[]
+  }, [q, hits, updated, visited, filter, version])
 
   return (
     <Modal open={open} onClose={onClose} title={title} top closeButton={false}>
@@ -84,7 +85,7 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
         </div>
         <ul className="mt-2 max-h-[50vh] overflow-y-auto scroll-thin">
           {results.map((n, i) => {
-            const path = ancestors(n.id).map(a => a.title || '未命名').join(' / ')
+            const path = n.path?.map(t => t || '未命名').join(' / ')
             return (
               <li key={n.id}>
                 {n.group && <div className="px-3 pt-2 pb-1 text-[11px] text-muted">{n.group}</div>}
@@ -94,7 +95,7 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
                   className={cx('w-full text-left px-3 py-1.5 rounded-md', i === sel ? 'bg-accent-soft' : 'hover:bg-sunken')}
                 >
                   <span className="flex items-center gap-2">
-                    {iconOf.get(n.id) ? <PageIcon icon={iconOf.get(n.id)} size={15} /> : n.kind === 'collection' ? <Table2 size={14} className="text-muted shrink-0" /> : <FileText size={14} className="text-muted shrink-0" />}
+                    {n.icon ? <PageIcon icon={n.icon} size={15} /> : n.kind === 'collection' ? <Table2 size={14} className="text-muted shrink-0" /> : <FileText size={14} className="text-muted shrink-0" />}
                     <span className="truncate text-sm">{n.title || '未命名'}</span>
                     {path && <span className="ml-auto truncate text-xs text-muted max-w-[45%]">{path}</span>}
                   </span>
@@ -103,7 +104,7 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
               </li>
             )
           })}
-          {!results.length && <li className="px-3 py-2 text-sm text-muted">没有匹配的页面</li>}
+          {!results.length && <li className="px-3 py-2 text-sm text-muted">{q.trim() ? '没有匹配的页面' : '还没有页面'}</li>}
         </ul>
       </div>
     </Modal>

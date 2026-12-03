@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import { VIEW, accessWhere, type Reader } from './access'
 
-export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, snippet: string, inTitle: boolean }
+export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, snippet: string, inTitle: boolean }
 export interface SearchOptions {
   limit?: number
   offset?: number
@@ -11,7 +11,8 @@ export interface SearchOptions {
 const SNIPPET_RADIUS = 40
 
 /**
- * Substring search over page_fts (trigram) inside the reader's workspace. Title hits rank before body hits.
+ * Substring search over page_fts (trigram) inside the reader's workspace. Title hits rank before body hits: the
+ * exact title first, then titles starting with the query, then the rest; newer first within each.
  * Access is filtered in SQL so `total` counts exactly what the reader may see.
  */
 export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions = {}): Promise<{ total: number, hits: SearchHit[] }> {
@@ -21,12 +22,12 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
   const where = sql`p.deleted_at is null and (f.title like ${pattern} escape '\\' or f.body like ${pattern} escape '\\')
     and ${accessWhere(r, VIEW, 'p')}`
   const [{ n }] = await db.all<{ n: number }>(sql`select count(*) as n from page_fts f join page p on p.id = f.page_id where ${where}`)
-  const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, body: string, inTitle: number }>(sql`
-    select p.id as id, p.title as title, p.slug as slug, p.kind as kind, p.parent_id as parentId, f.body as body,
-      (f.title like ${pattern} escape '\\') as inTitle
+  const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: number, body: string, inTitle: number }>(sql`
+    select p.id as id, p.title as title, p.slug as slug, p.kind as kind, p.parent_id as parentId, p.icon as icon, p.is_public as isPublic,
+      f.body as body, (f.title like ${pattern} escape '\\') as inTitle
     from page_fts f join page p on p.id = f.page_id
     where ${where}
-    order by inTitle desc, p.updated_at desc
+    order by lower(p.title) = lower(${q}) desc, p.title like ${pattern.slice(1)} escape '\\' desc, inTitle desc, p.updated_at desc
     limit ${opts.limit ?? 30} offset ${opts.offset ?? 0}`)
   const needle = q.toLowerCase()
   return {
@@ -34,7 +35,7 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
     hits: rows.map(r => {
       const at = r.body.toLowerCase().indexOf(needle)
       const snippet = at < 0 ? '' : (at > SNIPPET_RADIUS ? '…' : '') + r.body.slice(Math.max(0, at - SNIPPET_RADIUS), at + q.length + SNIPPET_RADIUS).replace(/\s+/g, ' ') + (at + q.length + SNIPPET_RADIUS < r.body.length ? '…' : '')
-      return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, snippet, inTitle: !!r.inTitle }
+      return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, snippet, inTitle: !!r.inTitle }
     }),
   }
 }

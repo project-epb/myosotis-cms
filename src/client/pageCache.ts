@@ -1,5 +1,6 @@
 import { api, type PageData } from './api'
 import { onLive } from './live'
+import { rememberPage } from './store'
 
 // Pages read this session, so opening one again (or one just hovered) renders at once. In memory only: a reload
 // starts empty, which spares per-user isolation and cleanup. A cached page is "fresh" for a short while after it
@@ -36,7 +37,7 @@ export function fetchPage(id: string): Promise<PageData> {
   if (!req) {
     const mark = changes.get(id) ?? 0
     req = api<PageData>(`/api/pages/${id}`)
-      .then(data => { put(id, data, (changes.get(id) ?? 0) === mark); return data })
+      .then(data => { put(id, data, (changes.get(id) ?? 0) === mark); rememberPage(id, data.ancestors); return data })
       .finally(() => { if (inflight.get(id) === req) inflight.delete(id) })
     inflight.set(id, req)
   }
