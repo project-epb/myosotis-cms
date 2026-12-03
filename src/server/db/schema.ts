@@ -175,6 +175,10 @@ export const page = sqliteTable('page', {
   index('page_workspace_idx').on(t.workspaceId, t.sortKey),
   // The sidebar tree lists live children a page at a time and counts them from this index alone.
   index('page_live_parent_idx').on(t.parentId, t.sortKey).where(sql`deleted_at is null`),
+  // The sidebar's top level, a page at a time; page_workspace_idx would walk every page of the workspace.
+  index('page_live_root_idx').on(t.workspaceId, t.sortKey).where(sql`parent_id is null and deleted_at is null`),
+  // The CMS page list, in id order, a slice at a time without sorting the whole workspace.
+  index('page_live_id_idx').on(t.workspaceId, t.id).where(sql`deleted_at is null`),
   // 最近更新 in the page picker.
   index('page_recent_idx').on(t.workspaceId, t.updatedAt).where(sql`deleted_at is null`),
   // Collections to embed or relate to.

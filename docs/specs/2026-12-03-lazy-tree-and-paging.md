@@ -27,10 +27,12 @@
 7. `[[` 提及补全改用服务端标题搜索（异步补全）。
 8. 设置页「公开站点」不再显示公开页面总数（需要读整个工作区才能数出来）；默认首页取顶层列表里第一个公开页面。
 9. 列出工作区的集合：`GET /api/workspaces/:ws/collections`，供嵌入视图选择和关联目标选择使用。
-10. 新增迁移，三个部分索引，条件都含 `deleted_at is null`：
+10. 新增迁移，五个部分索引，条件都含 `deleted_at is null`：
    - `(parent_id, sort_key)`：按父页面分页和计数子页面；
    - `(workspace_id, updated_at)`：「最近更新」；
    - `(workspace_id)`，另加 `kind = 'collection'`：列出集合。
+   - `(workspace_id, sort_key)`，另加 `parent_id is null`：分页列出顶层（工作区索引会按排序键扫过工作区里的所有页面）。
+   - `(workspace_id, id)`：CMS 页面列表按 id 分页，不必每次给整个工作区排序。
    原来供整棵树排序用的 `page_live_sort_idx` 删除。
 11. 集合查询下推到 SQL：`queryRows(collection, { reader, filters, sorts, limit, offset })` 返回 `{ rows, total }`。
     - 排序：`sys.title`、`sys.created`、`sys.updated` 用页面列；其他属性用 `prop_value` 的 `value_num`，再用 `value_text`（单选、多选为选项名，日期为开始日期，关联与文件为个数）。空值在最后，最后按手动顺序（sortKey）。文本按码位排序，不再按拼音。

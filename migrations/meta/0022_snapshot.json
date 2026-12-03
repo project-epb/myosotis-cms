@@ -600,6 +600,24 @@
           "isUnique": false,
           "where": "deleted_at is null"
         },
+        "page_live_root_idx": {
+          "name": "page_live_root_idx",
+          "columns": [
+            "workspace_id",
+            "sort_key"
+          ],
+          "isUnique": false,
+          "where": "parent_id is null and deleted_at is null"
+        },
+        "page_live_id_idx": {
+          "name": "page_live_id_idx",
+          "columns": [
+            "workspace_id",
+            "id"
+          ],
+          "isUnique": false,
+          "where": "deleted_at is null"
+        },
         "page_recent_idx": {
           "name": "page_recent_idx",
           "columns": [
