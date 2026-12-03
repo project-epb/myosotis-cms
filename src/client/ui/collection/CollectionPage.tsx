@@ -4,7 +4,6 @@ import { Plus, Settings2, Table2, LayoutGrid, X } from 'lucide-react'
 import { api, movePage, newId, type ViewData, type ViewRow } from '../../api'
 import { neighbours, reorder } from '../dnd'
 import { refreshTree, createPageOptimistic } from '../../store'
-import { applyView } from '@/shared/view'
 import { COVER_FROM_BODY, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
@@ -19,6 +18,11 @@ import type { CollectionHost } from '../props/PropertyMenu'
 import { SchemaEditor } from './SchemaEditor'
 import { onLive } from '../../live'
 
+/** Rows per request; the end of the list coming into view loads the next page. */
+const PAGE = 100
+/** A reread (a change a pushed row cannot carry) refetches what is shown, up to this many rows. */
+const MAX_REREAD = 500
+
 export function CollectionPage({ draft }: { draft: Draft }) {
   const colId = draft.data!.page.id
   const schema = draft.draft.schema ?? { properties: [] }
@@ -26,6 +30,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const [viewId, setViewId] = useState<string | null>(() => localStorage.getItem(`view:${colId}`))
   const view = views.find(v => v.id === viewId) ?? views[0]
   const [rows, setRows] = useState<ViewRow[] | null>(null)
+  const [counts, setCounts] = useState({ total: 0, all: 0 })
+  const [loadingMore, setLoadingMore] = useState(false)
   const [schemaOpen, setSchemaOpen] = useState(false)
   const [panel, setPanel] = useState<ToolbarPanel>(null)
   const [showDesc, setShowDesc] = useState(() => !!(draft.data!.slots.main ?? '').trim())
@@ -33,11 +39,52 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   // Opened only while the description shows: most collections have none, and a room is a Durable Object.
   const room = useDraftRoom(draft, showDesc)
 
-  const loadRows = useCallback(async () => {
-    const data = await api<ViewData>(`/api/collections/${colId}/rows?raw=1`)
+  // The server filters, sorts and pages; the view's filters and sorts go along, unsaved edits included.
+  const query = useMemo(() => JSON.stringify({ filters: view?.filters ?? [], sorts: view?.sorts ?? [] }), [view?.filters, view?.sorts])
+  const loaded = useRef(0)
+  loaded.current = rows?.length ?? 0
+  // Responses of an older query (or an older reread) are dropped.
+  const generation = useRef(0)
+  const fetchRows = useCallback((offset: number, limit: number) =>
+    api<ViewData>(`/api/collections/${colId}/query`, { body: { ...JSON.parse(query), offset, limit } }), [colId, query])
+  /** The first rows again, as many as are shown now (at least a page), e.g. after a change a row cannot carry. */
+  const loadRows = useCallback(async (limit = Math.min(MAX_REREAD, Math.max(PAGE, loaded.current))) => {
+    const gen = ++generation.current
+    const data = await fetchRows(0, limit)
+    if (gen !== generation.current) return
     setRows(data.rows)
-  }, [colId])
-  useEffect(() => { void loadRows() }, [loadRows])
+    setCounts({ total: data.total, all: data.all })
+  }, [fetchRows])
+  const firstQuery = useRef(true)
+  useEffect(() => {
+    // A changed filter or sort refetches after a pause, so typing a filter value does not query per keystroke.
+    if (firstQuery.current) { firstQuery.current = false; void loadRows(PAGE); return }
+    const timer = setTimeout(() => void loadRows(PAGE), 250)
+    return () => clearTimeout(timer)
+  }, [loadRows])
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !rows || rows.length >= counts.total) return
+    setLoadingMore(true)
+    const gen = generation.current
+    try {
+      const data = await fetchRows(rows.length, PAGE)
+      if (gen !== generation.current) return
+      setRows(rs => { const have = new Set(rs?.map(r => r.id)); return [...(rs ?? []), ...data.rows.filter(r => !have.has(r.id))] })
+      setCounts({ total: data.total, all: data.all })
+    } finally { setLoadingMore(false) }
+  }, [loadingMore, rows, counts.total, fetchRows])
+  // The end of the list coming into view loads the next page.
+  const sentinel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el) return
+    // The page scrolls inside a container, which clips the target before the viewport's margin applies: observe in it.
+    let root: HTMLElement | null = el.parentElement
+    while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) void loadMore() }, { root, rootMargin: '400px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [loadMore])
   // Rows change when a member is edited, added, moved or removed anywhere (this tab, other tabs, agents). A saved
   // member arrives as its row and is patched in place; D1 bills the full reread by rows read, so only what a row
   // cannot carry (create, move, trash, a schema change, a reconnect) rereads the table.
@@ -65,8 +112,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   }, [colId, loadRows])
   useEffect(() => { if (view) localStorage.setItem(`view:${colId}`, view.id) }, [colId, view])
 
-  // Filters and sorts are evaluated locally so unsaved view edits preview instantly.
-  const shown = useMemo(() => rows ? applyView(rows, schema, view) : null, [rows, schema, view])
+  const shown = rows
   const rowLoad = useLoading(!shown)
 
   const updateView = (next: ViewDef) => draft.update('views', views.map(v => v.id === next.id ? next : v))
@@ -96,8 +142,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   }
   // Manual order only exists while the view has no sorts; filtered-out rows keep their keys.
   const moveRow = async (id: string, target: string, side: 'before' | 'after') => {
-    if (!rows || !shown) return
-    const to = { parentId: colId, ...neighbours(shown.map(r => r.id), id, target, side) }
+    if (!rows) return
+    const to = { parentId: colId, ...neighbours(rows.map(r => r.id), id, target, side) }
     setRows(reorder(rows, id, target, side))
     try { await movePage(id, to) } catch { void loadRows() }
   }
@@ -145,7 +191,10 @@ export function CollectionPage({ draft }: { draft: Draft }) {
         <div className={rowLoad.reveal}>
         {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} host={host} openFilters={() => setPanel('filter')} />}
         {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} onMove={view.sorts.length ? undefined : moveRow} />}
-        {shown && <div className="mt-2 text-xs text-muted">{shown.length} 项{rows && shown.length !== rows.length ? ` · 共 ${rows.length} 项` : ''}</div>}
+        {shown && <div ref={sentinel} className="mt-2 flex items-center gap-2 text-xs text-muted">
+          {counts.total} 项{counts.all !== counts.total ? ` · 共 ${counts.all} 项` : ''}
+          {shown.length < counts.total && (loadingMore ? <Spinner /> : <button onClick={() => void loadMore()} className="hover:text-ink">已显示 {shown.length} 项，加载更多</button>)}
+        </div>}
         </div>
       </div>
       <SchemaEditor open={schemaOpen} onClose={() => setSchemaOpen(false)} host={host} view={view} onViewChange={updateView} />

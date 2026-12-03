@@ -472,7 +472,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   return {
     node: { id: pageId, parentId: page.parentId, workspaceId: page.workspaceId, kind: page.kind, title, sortKey: page.sortKey, memberAccess, isPublic, icon, bodyLen, updatedAt: page.updatedAt },
     cascaded,
-    // A collection member as collectionRows lists it, so viewers patch the row instead of rereading the table.
+    // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
     row: col ? {
       id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, coverFile,
       props: Object.fromEntries(values.map(v => [v.propertyId, JSON.parse(v.valueJson)])),

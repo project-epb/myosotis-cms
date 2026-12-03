@@ -4,8 +4,7 @@ import * as t from '../db/schema'
 import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection } from './pages'
 import { VIEW, accessWhere, permitted, type Reader } from './access'
 import { search } from './search'
-import { collectionRows, countMembers, findViewCollection, type Row } from './collections'
-import { applyView } from '@/shared/view'
+import { findViewCollection, queryRows } from './collections'
 import { extractRefs, mentionIconOf, parseMd, renderHtml } from '@/shared/markdown'
 import { SYS, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
@@ -225,7 +224,7 @@ export interface Paging { limit: number, offset: number }
 
 /**
  * A collection's rows. With `viewId`, that view's filters and sorts apply and `view` describes it. With
- * `paging`, one slice plus `total`; without filters or sorts only that slice is read from the database.
+ * `paging`, one slice plus `total`; filters, sorts and the slice are applied in SQL.
  */
 export async function cmsCollection(db: DB, r: Reader, id: string, origin: string, viewId?: string, paging?: Paging) {
   const loaded = await loadPage(db, id)
@@ -233,17 +232,7 @@ export async function cmsCollection(db: DB, r: Reader, id: string, origin: strin
   const schema = loaded.slots.schema ?? { properties: [] }
   const view = viewId ? loaded.slots.views?.find(v => v.id === viewId) : undefined
   if (viewId && !view) throw new HttpError(404, 'View not found')
-  const needsAll = !!view && (view.filters.length > 0 || view.sorts.length > 0)
-  let rows: Row[], total: number
-  if (paging && !needsAll) {
-    rows = await collectionRows(db, id, { reader: r, page: paging })
-    total = await countMembers(db, id, r)
-  } else {
-    const all = await collectionRows(db, id, { reader: r })
-    const shown = view ? applyView(all, schema, view) : all
-    total = shown.length
-    rows = paging ? shown.slice(paging.offset, paging.offset + paging.limit) : shown
-  }
+  const { rows, total } = await queryRows(db, id, schema, { reader: r, filters: view?.filters, sorts: view?.sorts, ...paging })
   const l = await lookup(db, r, rows.flatMap(x => [...relationIds(x.props, schema), ...mentionIds(x.props, schema)]))
   const files = await fileRows(db, rows.flatMap(x => fileIds(x.props, schema)))
   return {

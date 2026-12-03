@@ -68,6 +68,8 @@ export interface ViewData {
   views: ViewDef[]
   view: ViewDef | undefined
   rows: ViewRow[]
+  /** Rows matching the view's filters, and members without them. */
+  total: number, all: number
   titles: Record<string, { id: string, title: string }>
 }
 

@@ -10,7 +10,7 @@ import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap } from '@/shared/model'
+import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -181,7 +181,8 @@ app.all('/mcp', async c => {
 // Revoking a share link bumps the epoch, so a cached share page dies with it.
 app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token')], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'))))
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
-app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined)))
+// A collection page's own view pages with ?page=N; any other query string is ignored and shares the cache entry.
+app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined)))
 
 // Signed upload links from the create_upload tool; the ticket is the credential.
 app.put('/api/uploads/:ticket', async c => {
@@ -422,9 +423,15 @@ api.post('/workspaces/:ws/titles', async c => {
   return c.json(Object.fromEntries(Object.entries(await pageTitles(c.var.db, ids)).filter(([id]) => seen.has(id))))
 })
 
-api.get('/collections/:id/rows', async c => {
+/** Rows one request returns at most. */
+const MAX_ROWS = 500
+const rowLimit = (n: unknown, fallback: number) => Math.min(MAX_ROWS, Math.max(1, Math.floor(Number(n)) || fallback))
+
+// One page of a collection as a view shows it; filters and sorts, when given, are those of a view being edited.
+api.post('/collections/:id/query', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), VIEW)
-  return c.json(await queryView(c.var.db, reader, c.req.param('id'), c.req.query('view'), c.req.query('raw') === '1'))
+  const q = await c.req.json<{ view?: string, filters?: ViewFilter[], sorts?: ViewSort[], offset?: number, limit?: number }>()
+  return c.json(await queryView(c.var.db, reader, c.req.param('id'), { viewId: q.view, filters: q.filters, sorts: q.sorts, offset: Math.max(0, Math.floor(Number(q.offset)) || 0), limit: rowLimit(q.limit, 100) }))
 })
 // Changing a property's type converts members' values: preview, then the definition, then the values in batches.
 api.post('/collections/:id/properties/:prop/convert', async c => {
@@ -441,7 +448,7 @@ api.get('/views/:id', async c => {
   const colId = await findViewCollection(c.var.db, c.req.param('id'))
   if (!colId) throw new HttpError(404, 'view 不存在')
   const { reader } = await requirePage(c, colId, VIEW)
-  return c.json(await queryView(c.var.db, reader, colId, c.req.param('id')))
+  return c.json(await queryView(c.var.db, reader, colId, { viewId: c.req.param('id'), offset: Math.max(0, Math.floor(Number(c.req.query('offset'))) || 0), limit: rowLimit(c.req.query('limit'), 50) }))
 })
 
 // ---- files: each workspace sees its own ----

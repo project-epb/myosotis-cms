@@ -9,7 +9,7 @@ import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, load
 import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, type Reader } from './core/access'
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
 import { ulid } from 'ulid'
-import { collectionRows, countMembers } from './core/collections'
+import { queryRows } from './core/collections'
 import { search } from './core/search'
 import { ACCESS, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
@@ -438,12 +438,12 @@ function buildOps(ctx: Ctx): Op[] {
     const slice = { limit: limit ?? 100, offset: offset ?? 0 }
     const filtering = Object.keys(where ?? {}).length > 0
     // Without "where", read only the requested slice; a filter has to see every row's readable values.
-    const rows = await collectionRows(db, collection_id, { reader: ctx.reader, ...(filtering ? {} : { page: slice }) })
+    const { rows, total: members } = await queryRows(db, collection_id, schema, { reader: ctx.reader, ...(filtering ? {} : slice) })
     const titles = await relationTitles(db, schema, rows.map(r => r.props))
     const out = rows.map(r => ({ id: r.id, title: r.title, properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown> }))
     const matches = (v: unknown, want: unknown): boolean => Array.isArray(v) ? v.some(x => matches(x, want)) : (v && typeof v === 'object' && 'title' in v) ? (v as { title: unknown }).title === want : v === want
     const filtered = filtering ? out.filter(r => Object.entries(where!).every(([k, want]) => k === 'title' ? r.title === want : matches(r.properties[k], want))) : out
-    const total = filtering ? filtered.length : await countMembers(db, collection_id, ctx.reader)
+    const total = filtering ? filtered.length : members
     const page = filtering ? filtered.slice(slice.offset, slice.offset + slice.limit) : filtered
     const byId = new Map(rows.map(r => [r.id, r]))
     return {
