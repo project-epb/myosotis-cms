@@ -94,7 +94,12 @@ function findAll(root: Element | Root, test: (el: Element) => boolean, out: Elem
 // ---------- markdown helpers (same escaping as scripts/notion/convert.ts) ----------
 const PUNCT = /[\p{P}\p{S}\s]/u
 export function escapeText(s: string) {
-  return s.replace(/[\\`*_[\]<>~|$]/g, m => '\\' + m).replace(/^([#>+-]|\d+[.)])(?=\s)/gm, m => '\\' + m).replace(/:(?=[A-Za-z])/g, '\\:')
+  return escapeLineStart(s.replace(/[\\`*_[\]<>~|$]/g, m => '\\' + m), /^/gm).replace(/:(?=[A-Za-z])/g, '\\:')
+}
+/** Escape a block marker (`#`, `>`, `+`, `-`, `1.`, `1)`) where `at` matches a line start. Digits cannot be escaped: the `.` or `)` is. */
+export function escapeLineStart(md: string, at: RegExp) {
+  const marker = new RegExp(`(?:${at.source})([#>+-]|\\d+[.)])(?=\\s|$)`, at.flags)
+  return md.replace(marker, (m, k: string) => m.slice(0, m.length - k.length) + (/^\d/.test(k) ? k.slice(0, -1) + '\\' + k.slice(-1) : '\\' + k))
 }
 export function wrap(text: string, md: string, html: string) {
   // CommonMark flanking rules break `**…**` next to CJK punctuation or inner edge spaces; use HTML then.

@@ -7,7 +7,7 @@
 import { fromHtml } from 'hast-util-from-html'
 import type { Element, ElementContent, Root, RootContent } from 'hast'
 import { ulid } from 'ulid'
-import { container, derivedSid, escapeText, indent, mdUrl, mimeOf, short, wrap, type BundleFile, type BundlePage } from '../notion/html'
+import { container, derivedSid, escapeLineStart, escapeText, indent, mdUrl, mimeOf, short, wrap, type BundleFile, type BundlePage } from '../notion/html'
 import { SYS, type DateValue, type PropertyDef, type Props, type SelectOption, type ViewDef } from '../model'
 import { readWxr, type WxrPost } from './wxr'
 
@@ -255,7 +255,10 @@ export function convertWxr(xml: string, uploads: ReadonlySet<string> | null): Wo
     const out: string[] = []
     let run: ElementContent[] = []
     const flush = () => {
-      const md = inline(run).replace(/^(\\\n|\s)+|(\\\n|\s)+$/g, '')
+      // A line after a hard break must not start a new block: ` 1) …` there would open a list, cut the paragraph
+      // and leave the break's `\` as text. Text nodes are escaped on their own, so the indent hid the marker.
+      const raw = inline(run).replace(/^(\\\n|\s)+|(\\\n|\s)+$/g, '')
+      const md = escapeLineStart(raw.replace(/\\\n[ \t]+/g, '\\\n'), /(?<=\\\n)/g)
       if (md) out.push(md)
       run = []
     }
