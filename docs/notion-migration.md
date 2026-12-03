@@ -34,6 +34,9 @@ When keeping Notion's ids:
   added.
 - Formulas become a text property named `<name> (formula)` holding the value at
   export time. Buttons are dropped.
+- A whole-workspace export lists each database as a link to its CSV instead of a
+  table: properties are read from the CSV's header and the rows' pages, and a
+  column empty in every row becomes a text property.
 - Access, publishing and slugs are not imported: pages inherit from where they go.
 
 ## HTML export, by script
