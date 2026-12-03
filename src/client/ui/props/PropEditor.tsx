@@ -175,7 +175,7 @@ function SelectEditor({ def, value, onChange, collectionId, onSchemaChange }: Ed
           return o ? <OptionChip key={id} name={o.name} color={o.color} /> : null
         }) : <span className="text-muted/60">空</span>}
       </button>
-      <Popover open={open} onClose={() => { setOpen(false); setQ('') }}>
+      <Popover open={open} portal onClose={() => { setOpen(false); setQ('') }}>
         <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="搜索或新建选项"
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (filtered[0] && !q.trim()) toggle(filtered[0].id); else if (exact) toggle(options.find(o => o.name === q.trim())!.id); else void createOption() } }}
           className="w-full h-8 px-2 mb-1 rounded bg-sunken text-sm outline-none" />
@@ -214,7 +214,7 @@ function RelationEditor({ def, value, onChange }: EditorProps) {
       <div onClick={() => setOpen(true)} className={cx(fieldCls, 'cursor-pointer min-h-7 flex items-center')}>
         <PropValueView def={def} value={selected} />
       </div>
-      <Popover open={open} onClose={() => { setOpen(false); setQ('') }} className="w-72">
+      <Popover open={open} portal onClose={() => { setOpen(false); setQ('') }} className="w-72">
         {!def.target && <div className="px-2 py-1.5 text-sm text-muted">这个关联属性还没有选择目标集合</div>}
         {def.target && <>
           <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder={`在「${titleOf(def.target) ?? ''}」中搜索`}
