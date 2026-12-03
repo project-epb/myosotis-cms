@@ -1,10 +1,12 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { ulid } from 'ulid'
 import { api, type TreeNode } from './api'
 import type { BodyFont } from '@/shared/model'
 
-// Tiny global store for the current workspace and its page tree. The tree doubles as the title cache for
-// mentions and pickers.
+// Tiny global store for the current workspace and what this tab knows of its pages. Pages are read on demand
+// (D1 bills rows read): the sidebar loads one parent's children at a time, and titles for mentions, relations
+// and settings come by id, batched. `nodes` is a sparse cache of tree entries; `lists` holds the children lists
+// loaded so far, by parent (ROOT for the top level).
 
 export interface WorkspaceInfo {
   id: string, name: string, icon: string | null, alias: string | null, role: 'owner' | 'member' | 'guest'
@@ -12,12 +14,35 @@ export interface WorkspaceInfo {
   font: BodyFont, mentionIcons: boolean
 }
 
+export interface ChildList {
+  ids: string[]
+  /** sortKey to continue after; null when everything is loaded. */
+  next: string | null
+  /** Rows asked for per request (collections list fewer members in the sidebar). */
+  limit: number
+}
+
+const ROOT = ''
+const keyOf = (parentId: string | null) => parentId ?? ROOT
+/** Children per request, and members of a collection per request in the sidebar. */
+export const CHILD_PAGE = 100, MEMBER_PAGE = 50
+/** A refresh rereads each loaded list from its start, at most this many entries. */
+const REREAD_MAX = 500
+
 let workspaces: WorkspaceInfo[] = []
 let current: string | null = null
-let tree: TreeNode[] = []
-let loaded = false
+let nodes = new Map<string, TreeNode>()
+let lists = new Map<string, ChildList>()
+/** Ids asked for by id that the server did not return: deleted, or not visible to this reader. */
+let missing = new Set<string>()
+/** Ancestor ids of pages opened in this tab, root first (from the page payload). */
+let chains = new Map<string, string[]>()
+/** The workspace's collections (embed and relation pickers); null until asked for, and after a reread. */
+let collections: TreeNode[] | null = null
+const loading = new Set<string>()
+let version = 0
 const listeners = new Set<() => void>()
-const emit = () => listeners.forEach(l => l())
+const emit = () => { version++; listeners.forEach(l => l()) }
 const WS_KEY = 'workspace'
 
 export async function loadWorkspaces() {
@@ -38,67 +63,183 @@ export async function switchWorkspace(id: string) {
   if (id === current) return
   current = id
   localStorage.setItem(WS_KEY, id)
-  tree = []
-  loaded = false
+  nodes = new Map(); lists = new Map(); missing = new Set(); chains = new Map(); collections = null; loading.clear()
   emit()
   await refreshTree()
 }
 
+const bySortKey = (a: string, b: string) => {
+  const ka = nodes.get(a)?.sortKey ?? '', kb = nodes.get(b)?.sortKey ?? ''
+  return ka < kb ? -1 : ka > kb ? 1 : 0
+}
+function remember(found: TreeNode[]) {
+  for (const n of found) { nodes.set(n.id, { ...n, access: n.access ?? nodes.get(n.id)?.access }); missing.delete(n.id) }
+}
+
+interface ListAnswer { parent: string | null, nodes: TreeNode[], next: string | null }
+
+/**
+ * Load lists (each from its start unless `after` is given); `append` adds to what a list already holds. A list
+ * already on its way is skipped unless `force` (a reread after a change must not reuse an answer from before it).
+ */
+async function loadLists(all: { parent: string | null, after?: string | null, limit: number }[], append = false, force = false) {
+  const reqs = force ? all : all.filter(r => !loading.has('list:' + keyOf(r.parent)))
+  if (!current || !reqs.length) return
+  const ws = current
+  const marks = reqs.map(r => 'list:' + keyOf(r.parent))
+  marks.forEach(m => loading.add(m))
+  const { lists: got } = await api<{ lists: ListAnswer[] }>(wsApi('/tree'), { body: { lists: reqs.map(r => ({ parent: r.parent, after: r.after ?? null, limit: r.limit })) } })
+    .finally(() => marks.forEach(m => loading.delete(m)))
+  // A switch while this was in flight wins.
+  if (ws !== current) return
+  got.forEach((l, i) => {
+    remember(l.nodes)
+    const key = keyOf(l.parent)
+    const before = lists.get(key)
+    const ids = append && before ? [...before.ids, ...l.nodes.map(n => n.id).filter(id => !before.ids.includes(id))] : l.nodes.map(n => n.id)
+    lists.set(key, { ids, next: l.next, limit: before?.limit ?? reqs[i].limit })
+  })
+  emit()
+}
+
+/** The top level and every expanded page, as the sidebar shows them. */
+export async function loadTree(open: Iterable<string>) {
+  if (!current) await loadWorkspaces()
+  if (!current) return
+  const reqs = [...(lists.has(ROOT) ? [] : [{ parent: null as string | null, limit: CHILD_PAGE }]), ...openLists(open)]
+  await loadLists(reqs)
+}
+/** Lists not loaded yet for these expanded pages; one request carries at most 100 lists. */
+function openLists(open: Iterable<string>) {
+  return [...open].filter(id => !lists.has(id)).slice(0, 99).map(id => ({ parent: id, limit: nodes.get(id)?.kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE }))
+}
+/** Load the lists down to a page being opened (its ancestors, expanded by the sidebar following it) in one request. */
+export async function loadChain(ids: string[]) {
+  const reqs = openLists(ids)
+  if (reqs.length) await loadLists(reqs)
+}
+
+/**
+ * Reread what this tab holds after a change a pushed entry cannot carry (create, move, delete, an access
+ * cascade, a reconnect): every loaded list from its start, and the pages known only by id.
+ */
 export async function refreshTree() {
   if (!current) await loadWorkspaces()
   if (!current) return
+  const reqs = [...lists.entries()].map(([key, l]) => ({ parent: key === ROOT ? null : key, limit: Math.min(REREAD_MAX, Math.max(l.limit, l.ids.length)) }))
+  if (!lists.has(ROOT)) reqs.unshift({ parent: null, limit: CHILD_PAGE })
+  collections = null
+  const listed = new Set([...lists.values()].flatMap(l => l.ids))
+  const loose = [...nodes.keys()].filter(id => !listed.has(id))
+  await Promise.all([loadLists(reqs, false, true), loose.length ? fetchNodes(loose) : null])
+}
+
+/** The next page of a parent's children. */
+export async function loadMore(parentId: string | null) {
+  const l = lists.get(keyOf(parentId))
+  const key = 'more:' + keyOf(parentId)
+  if (!l?.next || loading.has(key)) return
+  loading.add(key)
+  try { await loadLists([{ parent: parentId, after: l.next, limit: l.limit }], true, true) } finally { loading.delete(key) }
+}
+
+// ---- pages by id, batched ----
+
+let queued = new Set<string>()
+let flushTimer: ReturnType<typeof setTimeout> | null = null
+async function fetchNodes(ids: string[]) {
+  if (!current) return
   const ws = current
-  const next = await api<TreeNode[]>(wsApi('/tree'))
-  // A switch while this was in flight wins.
-  if (ws !== current) return
-  tree = next
-  loaded = true
+  for (let i = 0; i < ids.length; i += 500) {
+    const part = ids.slice(i, i + 500)
+    const found = await api<TreeNode[]>(wsApi('/pages'), { body: { ids: part } })
+    if (ws !== current) return
+    remember(found)
+    const got = new Set(found.map(n => n.id))
+    for (const id of part) if (!got.has(id)) { missing.add(id); nodes.delete(id) }
+  }
   emit()
 }
-
-const bySortKey = (a: TreeNode, b: TreeNode) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0
-
-/**
- * Apply one entry pushed by the live hub after a save, instead of refetching the whole tree. Returns false
- * when it cannot (a page this tree does not hold yet: the viewer's level on it is unknown); refetch then.
- */
-export function patchTreeNode(node: TreeNode): boolean {
-  if (node.workspaceId !== current) return true
-  const old = tree.find(n => n.id === node.id)
-  if (!old) return false
-  tree = tree.map(n => n.id === node.id ? { ...node, access: old.access } : n).sort(bySortKey)
-  emit()
-  return true
+/** Ask for entries of `ids` not known yet; requests made in the same tick go out together. */
+export function requestNodes(ids: Iterable<string>) {
+  for (const id of ids) if (id && !nodes.has(id) && !missing.has(id) && !loading.has(id)) { queued.add(id); loading.add(id) }
+  if (!queued.size || flushTimer) return
+  flushTimer = setTimeout(() => {
+    const batch = [...queued]
+    queued = new Set(); flushTimer = null
+    void fetchNodes(batch).finally(() => batch.forEach(id => loading.delete(id)))
+  }, 0)
 }
 
-/** Optimistic local title change so the sidebar follows typing without a round trip. */
-export function setLocalTitle(id: string, title: string) {
-  tree = tree.map(n => n.id === id ? { ...n, title } : n)
+/** A page's entry: undefined while unknown (it is being fetched), null when gone or not visible. */
+export function nodeOf(id: string): TreeNode | null | undefined {
+  return nodes.get(id) ?? (missing.has(id) ? null : undefined)
+}
+/** A page's title for chips and mentions: null when gone or not visible, undefined while loading. */
+export function titleOf(id: string): string | null | undefined {
+  const n = nodeOf(id)
+  return n === undefined || n === null ? n : n.title
+}
+/** Entries the payload of an opened page brought along (its ancestors), and where it sits. */
+export function rememberPage(id: string, ancestors: TreeNode[]) {
+  remember(ancestors)
+  chains.set(id, ancestors.map(a => a.id))
   emit()
 }
-
-/** Optimistic icon change so the sidebar follows the page header. */
-export function setLocalIcon(id: string, icon: string | null) {
-  tree = tree.map(n => n.id === id ? { ...n, icon } : n)
-  emit()
-}
-
-/** Apply a server-confirmed move locally; the tree is kept in sortKey order. */
-export function setLocalPosition(id: string, parentId: string | null, sortKey: string) {
-  tree = tree.map(n => n.id === id ? { ...n, parentId, sortKey } : n).sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0)
-  emit()
-}
+/** Ancestor ids of a page opened in this tab, root first; undefined until its payload has loaded. */
+export function chainOf(id: string) { return chains.get(id) }
 
 function subscribe(fn: () => void) {
   listeners.add(fn)
   return () => listeners.delete(fn)
 }
+/** Re-render on any change to the page cache; read it with nodeOf, titleOf, childrenOf. */
+export function useTreeVersion() {
+  return useSyncExternalStore(subscribe, () => version)
+}
+export function useNode(id: string | null | undefined): TreeNode | null | undefined {
+  useTreeVersion()
+  useEffect(() => { if (id) requestNodes([id]) }, [id])
+  return id ? nodeOf(id) : undefined
+}
+/** Entries of `ids`, fetched when unknown; read each with nodeOf / titleOf after this. */
+export function useNodes(ids: string[]) {
+  useTreeVersion()
+  const key = ids.join(',')
+  useEffect(() => { requestNodes(ids) }, [key])
+}
 
-export function useTree() {
-  return useSyncExternalStore(subscribe, () => tree)
+/** A parent's children loaded so far; `limit` sets the page size the first time the list loads. */
+export function childrenOf(parentId: string | null): (ChildList & { nodes: TreeNode[] }) | null {
+  const l = lists.get(keyOf(parentId))
+  return l ? { ...l, nodes: l.ids.map(id => nodes.get(id)).filter((n): n is TreeNode => !!n) } : null
+}
+export function useChildren(parentId: string | null, opts: { limit?: number, enabled?: boolean } = {}) {
+  useTreeVersion()
+  const enabled = opts.enabled ?? true
+  const key = keyOf(parentId)
+  useEffect(() => {
+    if (!enabled || lists.has(key) || !current) return
+    void loadLists([{ parent: parentId, limit: opts.limit ?? CHILD_PAGE }])
+  }, [key, enabled])
+  return childrenOf(parentId)
+}
+/** The workspace's collections the reader may see, by title; fetched when first `enabled`. */
+export function useCollections(enabled: boolean): TreeNode[] {
+  useTreeVersion()
+  useEffect(() => {
+    if (!enabled || collections || loading.has('collections') || !current) return
+    const ws = current
+    loading.add('collections')
+    void api<TreeNode[]>(wsApi('/collections'))
+      .then(found => { if (ws !== current) return; remember(found); collections = found; emit() })
+      .finally(() => loading.delete('collections'))
+  }, [enabled, collections === null])
+  return collections ?? []
 }
 export function useTreeLoaded() {
-  return useSyncExternalStore(subscribe, () => loaded)
+  useTreeVersion()
+  return lists.has(ROOT)
 }
 export function useWorkspaces() {
   return useSyncExternalStore(subscribe, () => workspaces)
@@ -107,9 +248,66 @@ export function useCurrentWorkspace(): WorkspaceInfo | null {
   return useSyncExternalStore(subscribe, () => workspaces.find(w => w.id === current) ?? null)
 }
 
-export function getTree() { return tree }
-export function titleOf(id: string): string | null {
-  return tree.find(n => n.id === id)?.title ?? null
+// ---- local changes, applied before the server confirms ----
+
+function setNode(id: string, patch: Partial<TreeNode>) {
+  const n = nodes.get(id)
+  if (!n) return
+  nodes.set(id, { ...n, ...patch })
+}
+function bumpChildren(parentId: string | null, by: number) {
+  if (parentId) { const p = nodes.get(parentId); if (p) setNode(parentId, { children: Math.max(0, p.children + by) }) }
+}
+/** Put `id` into its parent's loaded list at its sortKey (a list not loaded yet will bring it when it loads). */
+function place(id: string, parentId: string | null) {
+  const l = lists.get(keyOf(parentId))
+  if (!l || l.ids.includes(id)) return
+  const ids = [...l.ids, id].sort(bySortKey)
+  // A page sorting past the last loaded one belongs to a later page of the list.
+  if (l.next && ids.at(-1) === id) return
+  lists.set(keyOf(parentId), { ...l, ids })
+}
+function unplace(id: string, parentId: string | null) {
+  const l = lists.get(keyOf(parentId))
+  if (l) lists.set(keyOf(parentId), { ...l, ids: l.ids.filter(x => x !== id) })
+}
+
+/**
+ * Apply one entry pushed by the live hub after a save. Returns false when this tab needs a reread instead: a
+ * page it does not hold under a list it shows (a new page; the viewer's level on it is unknown).
+ */
+export function patchTreeNode(node: Omit<TreeNode, "children">): boolean {
+  if (node.workspaceId !== current) return true
+  const old = nodes.get(node.id)
+  if (!old) return !lists.has(keyOf(node.parentId))
+  nodes.set(node.id, { ...node, children: old.children, access: old.access })
+  if (old.parentId !== node.parentId) { unplace(node.id, old.parentId); place(node.id, node.parentId) }
+  else if (old.sortKey !== node.sortKey) { const l = lists.get(keyOf(node.parentId)); if (l) lists.set(keyOf(node.parentId), { ...l, ids: [...l.ids].sort(bySortKey) }) }
+  emit()
+  return true
+}
+
+/** Optimistic local title change so the sidebar follows typing without a round trip. */
+export function setLocalTitle(id: string, title: string) {
+  setNode(id, { title })
+  emit()
+}
+
+/** Optimistic icon change so the sidebar follows the page header. */
+export function setLocalIcon(id: string, icon: string | null) {
+  setNode(id, { icon })
+  emit()
+}
+
+/** Apply a server-confirmed (or optimistic) move locally; lists stay in sortKey order. */
+export function setLocalPosition(id: string, parentId: string | null, sortKey: string) {
+  const n = nodes.get(id)
+  if (!n) return
+  if (n.parentId !== parentId) { bumpChildren(n.parentId, -1); bumpChildren(parentId, 1) }
+  unplace(id, n.parentId)
+  setNode(id, { parentId, sortKey })
+  place(id, parentId)
+  emit()
 }
 
 // Optimistic creation: the page shows up and opens at once; its draft waits for the server via
@@ -118,12 +316,16 @@ const pending = new Map<string, Promise<unknown>>()
 export function pendingCreate(id: string) { return pending.get(id) }
 export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = ''): string {
   const id = ulid()
-  const parent = parentId ? tree.find(n => n.id === parentId) : undefined
+  const parent = parentId ? nodes.get(parentId) : undefined
   const workspaceId = current!
-  tree = [...tree, { id, parentId, workspaceId, kind, title, sortKey: ulid(), memberAccess: parent?.memberAccess ?? 0, isPublic: parent?.isPublic ?? false, access: 3, icon: null, bodyLen: 0, updatedAt: Date.now() }]
+  nodes.set(id, { id, parentId, workspaceId, kind, title, sortKey: ulid(), memberAccess: parent?.memberAccess ?? 0, isPublic: parent?.isPublic ?? false, access: 3, icon: null, bodyLen: 0, updatedAt: Date.now(), children: 0 })
+  bumpChildren(parentId, 1)
+  // New pages go last among their siblings.
+  const l = lists.get(keyOf(parentId))
+  if (l && !l.next) lists.set(keyOf(parentId), { ...l, ids: [...l.ids, id] })
   emit()
   const req = api('/api/pages', { body: { id, parentId, workspaceId, kind, title } })
-    .catch(e => { tree = tree.filter(n => n.id !== id); emit(); throw e })
+    .catch(e => { nodes.delete(id); unplace(id, parentId); bumpChildren(parentId, -1); emit(); throw e })
     .finally(() => { pending.delete(id); void refreshTree() })
   pending.set(id, req)
   return id
@@ -137,18 +339,4 @@ export function recordVisit(id: string) {
 }
 export function recentVisits(): string[] {
   try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') } catch { return [] }
-}
-
-/** Breadcrumb ancestors, root first (those the viewer can see). */
-export function ancestors(id: string): TreeNode[] {
-  const byId = new Map(tree.map(n => [n.id, n]))
-  const out: TreeNode[] = []
-  let cur = byId.get(id)?.parentId
-  while (cur) {
-    const n = byId.get(cur)
-    if (!n) break
-    out.unshift(n)
-    cur = n.parentId
-  }
-  return out
 }

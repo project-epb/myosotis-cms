@@ -47,6 +47,8 @@ export interface PageData {
   slots: SlotsPayload
   /** The signed-in person's level on the page: 0 none … 3 full. */
   access: number
+  /** Ancestors the reader may see, root first, up to the first hidden one. */
+  ancestors: TreeNode[]
   collection: { id: string, title: string, schema: CollectionSchema | null } | null
   /** An untouched page (never a body, no children) the reader may turn into a collection. */
   convertible?: boolean
@@ -59,6 +61,8 @@ export interface TreeNode {
   icon: string | null, bodyLen: number, updatedAt: number,
   /** The signed-in person's level (0–3); live messages leave it out, the tree keeps the last known one. */
   access?: number
+  /** Live children, whoever may see them; live messages leave it out, the tree keeps the last known one. */
+  children: number
 }
 
 export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null }

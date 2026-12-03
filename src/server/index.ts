@@ -7,11 +7,11 @@ import { createAuth } from './auth'
 import { canRegister, instanceInfo, updateInstance } from './core/instance'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
-  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
+  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
 import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
-import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor } from './core/access'
+import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings,
@@ -20,6 +20,7 @@ import { findViewCollection, queryView } from './core/collections'
 import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, workspaceFile, type FileQuery } from './core/files'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
+import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { importUrl, receiveUpload } from './core/ingest'
 import { cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
@@ -275,8 +276,34 @@ api.get('/workspaces/:ws/members', async c => {
   return c.json(await listMembers(c.var.db, c.req.param('ws')))
 })
 
-api.get('/workspaces/:ws/tree', async c => c.json(await listTree(c.var.db, await wsReader(c, c.req.param('ws')))))
-api.get('/workspaces/:ws/search', async c => c.json((await search(c.var.db, await wsReader(c, c.req.param('ws')), c.req.query('q') ?? '')).hits))
+// The sidebar tree, one parent's children per list; several lists in one request (the top level and every
+// expanded page when the admin opens).
+api.post('/workspaces/:ws/tree', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const { lists } = await c.req.json<{ lists: TreeListRequest[] }>()
+  if (!Array.isArray(lists) || lists.length > 100) throw new HttpError(400, '列表数量不对')
+  return c.json({ lists: await Promise.all(lists.map(l => treeList(c.var.db, r, l))) })
+})
+/** Tree entries by id, for titles, icons and places (mentions, relations, settings); pages the reader may not see are left out. */
+api.post('/workspaces/:ws/pages', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const { ids } = await c.req.json<{ ids: string[] }>()
+  if (!Array.isArray(ids) || ids.length > 500) throw new HttpError(400, 'id 数量不对')
+  return c.json(await treeEntries(c.var.db, r, ids))
+})
+api.get('/workspaces/:ws/recent', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const recent = await recentEntries(c.var.db, r)
+  const chains = await ancestorChains(c.var.db, r, recent.map(e => e.id))
+  return c.json(recent.map(e => ({ ...e, path: (chains.get(e.id) ?? []).map(a => a.title) })))
+})
+api.get('/workspaces/:ws/collections', async c => c.json(await collectionEntries(c.var.db, await wsReader(c, c.req.param('ws')))))
+api.get('/workspaces/:ws/search', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const { hits } = await search(c.var.db, r, c.req.query('q') ?? '', { limit: 50 })
+  const chains = await ancestorChains(c.var.db, r, hits.map(h => h.id))
+  return c.json(hits.map(h => ({ ...h, path: (chains.get(h.id) ?? []).map(a => a.title) })))
+})
 
 // ---- pages ----
 
@@ -294,19 +321,21 @@ api.post('/pages', async c => {
   return c.json({ id })
 })
 
-async function pagePayload(c: C, id: string, level: number) {
+async function pagePayload(c: C, id: string, level: number, reader: Reader) {
   const db = c.var.db
   const loaded = await loadPage(db, id)
+  // Breadcrumbs, and the sidebar unfolding to this page.
+  const ancestors = (await ancestorChains(db, reader, [id])).get(id) ?? []
   const col = await parentCollection(db, loaded.page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
   // Asked only of an empty page someone may restructure: most pages have a body and skip the history lookup.
   const convertible = level >= FULL && loaded.page.kind === 'page' && !loaded.slots.main && !(await blockedFromCollection(db, loaded.page))
-  return { ...loaded, access: level, collection: col ? { id: col.id, title: col.title, schema } : null, convertible }
+  return { ...loaded, access: level, ancestors, collection: col ? { id: col.id, title: col.title, schema } : null, convertible }
 }
 
 api.get('/pages/:id', async c => {
-  const { level } = await requirePage(c, c.req.param('id'), VIEW)
-  return c.json(await pagePayload(c, c.req.param('id'), level))
+  const { level, reader } = await requirePage(c, c.req.param('id'), VIEW)
+  return c.json(await pagePayload(c, c.req.param('id'), level, reader))
 })
 
 /** Level a save needs: full when it changes access settings or a collection's structure, else edit. */
@@ -415,13 +444,6 @@ api.post('/pages/:id/rollback', async c => {
   return c.json(await rollback(c.var.db, c.req.param('id'), revId, c.var.userId))
 })
 
-/** Titles for mentions and chips, in the caller's current workspace; pages they may not see are left out. */
-api.post('/workspaces/:ws/titles', async c => {
-  const r = await wsReader(c, c.req.param('ws'))
-  const { ids } = await c.req.json<{ ids: string[] }>()
-  const seen = await permitted(c.var.db, r, ids)
-  return c.json(Object.fromEntries(Object.entries(await pageTitles(c.var.db, ids)).filter(([id]) => seen.has(id))))
-})
 
 /** Rows one request returns at most. */
 const MAX_ROWS = 500

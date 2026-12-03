@@ -1,10 +1,10 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Ellipsis, ExternalLink, Plus, Upload, X } from 'lucide-react'
 import type { DateValue, PropertyDef, PropValue, SelectOption } from '@/shared/model'
-import { OPTION_COLORS } from '@/shared/model'
-import { newId, patchCollection, uploadFile } from '../../api'
-import { useTree, titleOf } from '../../store'
+import { OPTION_COLORS, SYS } from '@/shared/model'
+import { api, newId, patchCollection, uploadFile, type ViewData } from '../../api'
+import { titleOf, useNode, useNodes } from '../../store'
 import { OptionChip, Popover, cx } from '../primitives'
 import { OptionFields } from './PropertyMenu'
 
@@ -12,7 +12,8 @@ import { OptionFields } from './PropertyMenu'
 
 export function PropValueView({ def, value, compact }: { def: PropertyDef, value: PropValue | undefined, compact?: boolean }) {
   const navigate = useNavigate()
-  useTree()
+  // Relation targets and text mentions: titles come by id, batched with every other cell's.
+  useNodes(def.type === 'relation' && Array.isArray(value) ? value as string[] : typeof value === 'string' && value.includes(':page{#') ? [...value.matchAll(/:page\{#([^}\s]+)\}/g)].map(m => m[1]) : [])
   if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) {
     return <span className="text-muted/60">{compact ? '' : '空'}</span>
   }
@@ -36,7 +37,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
           return (
             <a key={id} href={`/p/${id}`} onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(`/p/${id}`) }}
               className={cx('underline decoration-line-strong underline-offset-2 hover:decoration-accent', title === null && 'text-danger')}>
-              {title === null ? '已删除页面' : title || '未命名'}
+              {title === null ? '已删除页面' : title === undefined ? '…' : title || '未命名'}
             </a>
           )
         })}
@@ -65,7 +66,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
             const title = titleOf(part)
             return (
               <a key={i} href={`/p/${part}`} onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(`/p/${part}`) }}
-                className={cx('text-accent hover:underline', title === null && 'text-danger')}>{title === null ? '已删除页面' : title || '未命名'}</a>
+                className={cx('text-accent hover:underline', title === null && 'text-danger')}>{title === null ? '已删除页面' : title === undefined ? '…' : title || '未命名'}</a>
             )
           })}
         </span>
@@ -230,9 +231,20 @@ function SelectEditor({ def, value, onChange, collectionId, onSchemaChange, canE
 function RelationEditor({ def, value, onChange }: EditorProps) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
-  const tree = useTree()
   const selected = (value as string[]) ?? []
-  const candidates = useMemo(() => tree.filter(n => n.parentId === def.target && n.title.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 60), [tree, def.target, q])
+  const target = useNode(def.target)
+  // Members of the target collection matching the typed title, from the server (a collection may be large).
+  const [candidates, setCandidates] = useState<{ id: string, title: string }[]>([])
+  useEffect(() => {
+    if (!open || !def.target) return
+    let stale = false
+    const needle = q.trim()
+    const timer = setTimeout(() => {
+      api<ViewData>(`/api/collections/${def.target}/query`, { body: { filters: needle ? [{ property: SYS.title, op: 'contains', value: needle }] : [], sorts: [], limit: 60 } })
+        .then(d => { if (!stale) setCandidates(d.rows) }).catch(() => {})
+    }, needle ? 150 : 0)
+    return () => { stale = true; clearTimeout(timer) }
+  }, [open, def.target, q])
 
   const toggle = (id: string) => {
     if (def.multiple) onChange(selected.includes(id) ? selected.filter(s => s !== id) : [...selected, id])
@@ -247,7 +259,7 @@ function RelationEditor({ def, value, onChange }: EditorProps) {
       <Popover open={open} portal onClose={() => { setOpen(false); setQ('') }} className="w-72">
         {!def.target && <div className="px-2 py-1.5 text-sm text-muted">这个关联属性还没有选择目标集合</div>}
         {def.target && <>
-          <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder={`在「${titleOf(def.target) ?? ''}」中搜索`}
+          <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder={`在「${target?.title ?? ''}」中搜索`}
             className="w-full h-8 px-2 mb-1 rounded bg-sunken text-sm outline-none" />
           <div className="max-h-72 overflow-y-auto scroll-thin">
             {candidates.map(n => (

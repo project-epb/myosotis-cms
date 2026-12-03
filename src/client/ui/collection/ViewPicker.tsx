@@ -1,17 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Table2, LayoutGrid } from 'lucide-react'
 import { api, type PageData } from '../../api'
-import { useTree } from '../../store'
+import { useCollections } from '../../store'
 import { Modal } from '../primitives'
 
 /** Pick a collection, then one of its views, to embed as `::view{#id}`. */
 export function ViewPicker({ open, onClose, onPick }: { open: boolean, onClose: () => void, onPick: (viewId: string) => void }) {
-  const tree = useTree()
   const [col, setCol] = useState<string | null>(null)
   const [data, setData] = useState<PageData | null>(null)
   useEffect(() => { if (!open) { setCol(null); setData(null) } }, [open])
   useEffect(() => { if (col) api<PageData>(`/api/pages/${col}`).then(setData) }, [col])
-  const collections = tree.filter(n => n.kind === 'collection')
+  const collections = useCollections(open)
 
   return (
     <Modal open={open} onClose={onClose} title={col ? '选择视图' : '选择集合'}>

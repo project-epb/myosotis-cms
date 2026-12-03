@@ -9,7 +9,8 @@ import { tags } from '@lezer/highlight'
 import type * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
-import { getTree, titleOf, useTree } from '../../store'
+import { requestNodes, titleOf, useTreeVersion, wsApi } from '../../store'
+import { api } from '../../api'
 
 export interface MarkdownEditorHandle {
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
@@ -53,9 +54,11 @@ class MentionWidget extends WidgetType {
   toDOM() {
     const el = document.createElement('span')
     const title = titleOf(this.id)
+    // Unknown yet: ask for it; the cache answering re-renders the chips (refreshTitles).
+    if (title === undefined) requestNodes([this.id])
     el.className = title === null ? 'cm-mention cm-mention-red' : 'cm-mention'
-    el.textContent = this.label || title || '未命名'
-    el.title = title === null ? `页面不存在（${this.id}）` : title
+    el.textContent = this.label || (title === undefined ? '…' : title || '未命名')
+    el.title = title === null ? `页面不存在（${this.id}）` : title ?? ""
     return el
   }
   ignoreEvent() { return false }
@@ -114,27 +117,26 @@ const decorationField = StateField.define<{ inline: DecorationSet, blocks: Decor
   ],
 })
 
-/** `[[query` completes to a page mention. */
-function mentionCompletions(ctx: CompletionContext): CompletionResult | null {
+/** `[[query` completes to a page mention, from the server's title search. */
+async function mentionCompletions(ctx: CompletionContext): Promise<CompletionResult | null> {
   const m = ctx.matchBefore(/\[\[[^\]\n]*/)
   if (!m) return null
-  const q = m.text.slice(2).trim().toLowerCase()
-  const nodes = getTree()
-  const byId = new Map(nodes.map(n => [n.id, n]))
-  const options = nodes
-    .filter(n => !q || n.title.toLowerCase().includes(q))
-    .slice(0, 50)
-    .map(n => ({
-      label: n.title || '未命名',
-      detail: n.parentId ? byId.get(n.parentId)?.title : undefined,
-      type: n.kind === 'collection' ? 'class' : 'text',
-      apply: (view: EditorView, _c: unknown, from: number, to: number) => {
-        // Swallow a `]]` the writer already typed.
-        const end = view.state.sliceDoc(to, to + 2) === ']]' ? to + 2 : to
-        const text = `:page{#${n.id}}`
-        view.dispatch({ changes: { from, to: end, insert: text }, selection: { anchor: from + text.length }, userEvent: 'input.complete' })
-      },
-    }))
+  const q = m.text.slice(2).trim()
+  type Hit = { id: string, title: string, kind: string, path: string[], inTitle: boolean }
+  const hits = q ? (await api<Hit[]>(wsApi(`/search?q=${encodeURIComponent(q)}`)).catch(() => [] as Hit[])).filter(h => h.inTitle)
+    : (await api<Hit[]>(wsApi('/recent')).catch(() => [] as Hit[]))
+  if (ctx.aborted) return null
+  const options = hits.slice(0, 50).map(n => ({
+    label: n.title || '未命名',
+    detail: n.path.at(-1),
+    type: n.kind === 'collection' ? 'class' : 'text',
+    apply: (view: EditorView, _c: unknown, from: number, to: number) => {
+      // Swallow a `]]` the writer already typed.
+      const end = view.state.sliceDoc(to, to + 2) === ']]' ? to + 2 : to
+      const text = `:page{#${n.id}}`
+      view.dispatch({ changes: { from, to: end, insert: text }, selection: { anchor: from + text.length }, userEvent: 'input.complete' })
+    },
+  }))
   return { from: m.from, options, filter: false }
 }
 
@@ -234,7 +236,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   // Callbacks change every render; the editor is built once and reads them through refs.
   const cb = useRef({ onFiles, slash })
   cb.current = { onFiles, slash }
-  const tree = useTree()
+  const pages = useTreeVersion()
 
   useEffect(() => {
     const extensions: Extension[] = [
@@ -275,8 +277,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, awareness, userId, readOnly])
 
-  // Titles live in the tree store; re-render mention chips when it changes.
-  useEffect(() => { view.current?.dispatch({ effects: refreshTitles.of(null) }) }, [tree])
+  // Titles live in the page cache; re-render mention chips when it changes.
+  useEffect(() => { view.current?.dispatch({ effects: refreshTitles.of(null) }) }, [pages])
 
   useImperativeHandle(ref, () => ({
     replaceEach(map) {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { FileText, Plus, Table2 } from 'lucide-react'
 import { api } from '../../api'
-import { refreshTree, useTree, createPageOptimistic } from '../../store'
+import { refreshTree, useChildren, loadMore, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
 import { PageBody, useDraftRoom } from './BodyEditor'
@@ -38,7 +38,7 @@ export function DocPage({ draft }: { draft: Draft }) {
  */
 function StartAs({ draft, body }: { draft: Draft, body: string }) {
   const data = draft.data!
-  const hasKids = useTree().some(n => n.parentId === data.page.id)
+  const hasKids = (useChildren(data.page.id)?.ids.length ?? 0) > 0
   const [error, setError] = useState('')
   const [convert, busy] = useOnce(async () => {
     try {
@@ -60,9 +60,9 @@ function StartAs({ draft, body }: { draft: Draft, body: string }) {
 }
 
 function ChildPages({ pageId }: { pageId: string }) {
-  const tree = useTree()
   const navigate = useNavigate()
-  const kids = tree.filter(n => n.parentId === pageId)
+  const list = useChildren(pageId)
+  const kids = list?.nodes ?? []
   const [add, busy] = useOnce(async (kind: 'page' | 'collection') => {
     navigate(`/p/${createPageOptimistic(pageId, kind)}`)
   })
@@ -85,6 +85,7 @@ function ChildPages({ pageId }: { pageId: string }) {
           ))}
         </ul>
       )}
+      {list?.next && <button onClick={() => void loadMore(pageId)} className="mt-1 text-[13px] text-muted hover:text-ink">显示更多子页面</button>}
     </section>
   )
 }

@@ -8,7 +8,7 @@ import { ViewPicker } from '../collection/ViewPicker'
 import { Button, Modal, cx, useMediaQuery } from '../primitives'
 import { MarkdownEditor, type MarkdownEditorHandle, type SlashCommand } from './MarkdownEditor'
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
-import { createPageOptimistic, useTree, wsApi } from '../../store'
+import { createPageOptimistic, useNode, wsApi } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
 import { useInPeek } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
@@ -91,7 +91,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
   const [creating, setCreating] = useState<null | 'page' | 'collection'>(null)
-  const pageKind = useTree().find(n => n.id === pageId)?.kind
+  const pageKind = useNode(pageId)?.kind
   const [imported, setImported] = useState<{ done: number, failed: { url: string, error: string }[] } | null>(null)
 
   // Each external image is stored as a file, then each image using it is rewritten to file:<id> in one undoable

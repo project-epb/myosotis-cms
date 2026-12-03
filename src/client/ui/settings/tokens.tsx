@@ -3,7 +3,7 @@ import { Copy, Trash2, Pencil, RefreshCw, Link2 } from 'lucide-react'
 import { api } from '../../api'
 import { Button, Modal, cx, formatTime } from '../primitives'
 import { TOKEN_CAPS, TOKEN_CAP_LABEL, tokenCapSummary, type TokenCap } from '@/shared/model'
-import { useTree, wsApi } from '../../store'
+import { titleOf, useNode, useNodes, wsApi } from '../../store'
 import { PagePicker } from '../PagePicker'
 
 interface Token { id: string, name: string, cap: TokenCap, pageId: string | null, createdAt: number, lastUsedAt: number | null }
@@ -15,14 +15,13 @@ function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
   onSubmit: (v: { name: string, cap: TokenCap, pageId: string | null }) => Promise<void>
   onCancel?: () => void
 }) {
-  const tree = useTree()
   const [name, setName] = useState(init.name)
   const [cap, setCap] = useState<TokenCap>(init.cap)
   const [scoped, setScoped] = useState(!!init.pageId)
   const [pageId, setPageId] = useState<string | null>(init.pageId)
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState('')
-  const page = pageId ? tree.find(n => n.id === pageId) : undefined
+  const page = useNode(pageId)
   const pageTitle = scoped && pageId ? (page?.title || '未命名') : null
   const unreadable = cap === 'public' && scoped && page && !page.isPublic
   const submit = async () => {
@@ -88,14 +87,14 @@ function TokenUsage({ token, cap, pageId, seg }: { token: string, cap: TokenCap,
 }
 
 export function Tokens({ seg }: { seg: string }) {
-  const tree = useTree()
   const [tokens, setTokens] = useState<Token[]>([])
   const [fresh, setFresh] = useState<{ token: string, name: string, cap: TokenCap, pageId: string | null } | null>(null)
   const [formKey, setFormKey] = useState(0)
   const [editing, setEditing] = useState<string | null>(null)
   const [rotating, setRotating] = useState<Token | null>(null)
   const [deleting, setDeleting] = useState<Token | null>(null)
-  const pageTitle = (id: string | null) => id ? `「${tree.find(n => n.id === id)?.title || '未命名'}」` : '整个工作区'
+  useNodes(tokens.flatMap(t => t.pageId ? [t.pageId] : []))
+  const pageTitle = (id: string | null) => id ? `「${titleOf(id) || '未命名'}」` : '整个工作区'
   const load = () => api<Token[]>(wsApi('/tokens')).then(setTokens)
   useEffect(() => { void load() }, [])
 
@@ -129,7 +128,7 @@ export function Tokens({ seg }: { seg: string }) {
           : (
             <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
               <span className="flex-1 min-w-24 truncate">{t.name}</span>
-              <span className={cx('text-[11px] px-1.5 rounded', t.cap === 'public' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={tokenCapSummary(t.cap, t.pageId ? tree.find(n => n.id === t.pageId)?.title || '未命名' : null)}>{TOKEN_CAP_LABEL[t.cap]}</span>
+              <span className={cx('text-[11px] px-1.5 rounded', t.cap === 'public' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={tokenCapSummary(t.cap, t.pageId ? titleOf(t.pageId) || '未命名' : null)}>{TOKEN_CAP_LABEL[t.cap]}</span>
               <span className="text-[11px] text-muted truncate max-w-32">{pageTitle(t.pageId)}</span>
               <span className="text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>
               <span className="text-xs text-muted tabular-nums w-36 text-right">{t.lastUsedAt ? `最近使用 ${formatTime(t.lastUsedAt)}` : '从未使用'}</span>

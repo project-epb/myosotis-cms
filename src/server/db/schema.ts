@@ -173,8 +173,12 @@ export const page = sqliteTable('page', {
 }, t => [
   index('page_parent_idx').on(t.parentId, t.sortKey),
   index('page_workspace_idx').on(t.workspaceId, t.sortKey),
-  // The sidebar tree (live pages in sort order) walks this instead of scanning the table, trash included, and sorting.
-  index('page_live_sort_idx').on(t.sortKey).where(sql`deleted_at is null`),
+  // The sidebar tree lists live children a page at a time and counts them from this index alone.
+  index('page_live_parent_idx').on(t.parentId, t.sortKey).where(sql`deleted_at is null`),
+  // 最近更新 in the page picker.
+  index('page_recent_idx').on(t.workspaceId, t.updatedAt).where(sql`deleted_at is null`),
+  // Collections to embed or relate to.
+  index('page_collection_idx').on(t.workspaceId).where(sql`kind = 'collection' and deleted_at is null`),
 ])
 
 export const revision = sqliteTable('revision', {
