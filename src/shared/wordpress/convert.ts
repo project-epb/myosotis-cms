@@ -383,5 +383,8 @@ export function convertWxr(xml: string, uploads: ReadonlySet<string> | null): Wo
   report.posts = posts.length
   report.pages = wpPages.length
   report.files = files.size
+  // The same image or link is often used more than once; list each once.
+  report.missingFiles = [...new Set(report.missingFiles)]
+  report.unresolvedLinks = [...new Set(report.unresolvedLinks)]
   return { pages: out, files: [...files.values()], report }
 }
