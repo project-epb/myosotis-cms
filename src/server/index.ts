@@ -199,11 +199,26 @@ app.post('/api/v1/:op', async c => {
 // ---- admin (session) ----
 
 const api = new Hono<{ Bindings: Env, Variables: Vars }>()
+// Imports by script (scripts/notion/upload.ts) may sign in with an API token instead of a session: only these
+// routes, only a full token not connected to a page (it acts as the person who created it), only in the token's
+// own workspace. Do not widen this to the whole admin API: tokens are meant for the CMS and /api/v1.
+const TOKEN_IMPORT_ROUTE = /^\/api\/workspaces\/([^/]+)\/(?:files|import|import\/check|import\/finish)$/
 api.use('*', async (c, next) => {
   const session = await createAuth(c.var.db, c.env.BETTER_AUTH_SECRET).api.getSession({ headers: c.req.raw.headers })
-  if (!session) return c.json({ error: '未登录' }, 401)
-  c.set('userId', session.user.id)
-  await next()
+  if (session) {
+    c.set('userId', session.user.id)
+    return next()
+  }
+  const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
+  const ws = c.req.method === 'POST' ? TOKEN_IMPORT_ROUTE.exec(c.req.path)?.[1] : undefined
+  if (token && ws) {
+    const row = await findToken(c.var.db, token, c.executionCtx)
+    if (!row) return c.json({ error: 'Invalid token' }, 401)
+    if (row.cap !== 'full' || row.pageId || row.workspaceId !== ws) return c.json({ error: '导入需要本工作区未绑定页面的 full 级别令牌' }, 403)
+    c.set('userId', row.userId)
+    return next()
+  }
+  return c.json({ error: '未登录' }, 401)
 })
 
 const me = (c: C): Actor => ({ kind: 'user', userId: c.var.userId })

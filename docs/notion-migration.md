@@ -49,6 +49,8 @@ MYO_CMS_EMAIL=you@example.com MYO_CMS_PASSWORD='…' \
 
 The same conversion and import API as the admin. Without `--parent` the export
 goes to the workspace's top level.
+Instead of email and password, `MYO_CMS_TOKEN` may hold a `full` API token of
+that workspace that is not connected to a page.
 
 ## Crawler
 

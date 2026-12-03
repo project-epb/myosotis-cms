@@ -1,4 +1,5 @@
 // Usage: MYO_CMS_EMAIL=… MYO_CMS_PASSWORD=… bunx tsx scripts/notion/upload.ts <baseUrl> <workspace id> <bundle.json> [--parent=<page id>] [--sync]
+//    or: MYO_CMS_TOKEN=… (a full API token of that workspace, not connected to a page) instead of email and password
 //
 // Last stage of a Notion migration: push a bundle (from convert.ts or convert-html.ts) into one workspace of a
 // Myosotis instance (its id is in the admin URL bar's API calls, or GET /api/workspaces), through the import API
@@ -15,9 +16,9 @@ const args = process.argv.slice(2)
 const [base, workspace, bundlePath] = args.filter(a => !a.startsWith('--'))
 const sync = args.includes('--sync')
 const parentId = args.find(a => a.startsWith('--parent='))?.slice('--parent='.length) ?? null
-const email = process.env.MYO_CMS_EMAIL, password = process.env.MYO_CMS_PASSWORD
-if (!base || !workspace || !bundlePath || !email || !password) {
-  console.error('usage: MYO_CMS_EMAIL=… MYO_CMS_PASSWORD=… upload.ts <baseUrl> <workspace id> <bundle.json> [--parent=<page id>] [--sync]')
+const email = process.env.MYO_CMS_EMAIL, password = process.env.MYO_CMS_PASSWORD, token = process.env.MYO_CMS_TOKEN
+if (!base || !workspace || !bundlePath || !(token || (email && password))) {
+  console.error('usage: MYO_CMS_TOKEN=… | MYO_CMS_EMAIL=… MYO_CMS_PASSWORD=… upload.ts <baseUrl> <workspace id> <bundle.json> [--parent=<page id>] [--sync]')
   process.exit(1)
 }
 const bundle = JSON.parse(readFileSync(bundlePath, 'utf8')) as { pages: Parameters<typeof alignBundle>[0], files: { key: string, path: string, name: string, mime: string }[] }
@@ -25,7 +26,7 @@ const bundle = JSON.parse(readFileSync(bundlePath, 'utf8')) as { pages: Paramete
 let cookie = ''
 async function call(path: string, init: RequestInit = {}): Promise<any> {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(base + path, { ...init, headers: { origin: base, cookie, ...(init.headers ?? {}) } })
+    const res = await fetch(base + path, { ...init, headers: { origin: base, ...(token ? { authorization: `Bearer ${token}` } : { cookie }), ...(init.headers ?? {}) } })
     const set = res.headers.getSetCookie?.() ?? []
     if (set.length) cookie = set.map(c => c.split(';')[0]).join('; ')
     if (res.ok) return res.json()
@@ -37,8 +38,10 @@ async function call(path: string, init: RequestInit = {}): Promise<any> {
 const json = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 const ws = `/api/workspaces/${workspace}`
 
-await call('/api/auth/sign-in/email', json({ email, password }))
-console.log('signed in')
+if (!token) {
+  await call('/api/auth/sign-in/email', json({ email, password }))
+  console.log('signed in')
+}
 
 if (sync) {
   const { existing, collections } = await call(`${ws}/import/check`, json({ ids: bundle.pages.map(p => p.id) }))
