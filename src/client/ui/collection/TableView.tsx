@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
 import { patchProps, type ViewRow } from '../../api'
@@ -126,7 +127,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
               {defs.map(d => (
                 <td key={d.id} className="border-b border-line p-0 max-w-72">
                   {readOnly
-                    ? <div className="px-2.5 h-9 flex items-center overflow-hidden whitespace-nowrap"><PropValueView def={d} value={r.props[d.id]} compact /></div>
+                    ? <ReadCell def={d} value={r.props[d.id]} />
                     : <Cell def={d} row={r} collectionId={collectionId} onSaved={onRowsChange} />}
                 </td>
               ))}
@@ -139,13 +140,91 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
   )
 }
 
+const CELL = 'px-2.5 h-9 max-w-72 flex items-center overflow-hidden whitespace-nowrap'
+
+/**
+ * Whether a cell's content is cut off: wider than the cell (chips, relations; the cell fades out at its right
+ * edge), or text cut with an ellipsis inside it. Either way a click shows it all.
+ */
+function useClipped(ref: React.RefObject<HTMLElement | null>, value: unknown) {
+  const [clip, setClip] = useState({ wide: false, any: false })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const check = () => {
+      const wide = el.scrollWidth > el.clientWidth + 1
+      const any = wide || [...el.querySelectorAll<HTMLElement>('.truncate')].some(c => c.scrollWidth > c.clientWidth + 1)
+      setClip(c => c.wide === wide && c.any === any ? c : { wide, any })
+    }
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref, value])
+  return clip
+}
+
+/**
+ * A layer over a cell, portaled to body: the table scrolls sideways and clips anything inside it. Starts at the
+ * cell's top-left, at least as wide as the cell, kept inside the window; follows the cell while anything scrolls.
+ */
+function CellLayer({ anchor, layer, children, className, onKeyDown }: {
+  anchor: React.RefObject<HTMLElement | null>, layer: React.RefObject<HTMLDivElement | null>, children: ReactNode, className?: string, onKeyDown?: (e: React.KeyboardEvent) => void,
+}) {
+  const [pos, setPos] = useState<{ left: number, top: number, minWidth: number } | null>(null)
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor.current, el = layer.current
+      if (!a || !el) return
+      const r = a.getBoundingClientRect(), m = 8
+      setPos({
+        left: Math.max(m, Math.min(r.left, innerWidth - el.offsetWidth - m)),
+        top: Math.max(m, Math.min(r.top, innerHeight - el.offsetHeight - m)),
+        minWidth: r.width,
+      })
+    }
+    place()
+    addEventListener('scroll', place, true)
+    addEventListener('resize', place)
+    return () => { removeEventListener('scroll', place, true); removeEventListener('resize', place) }
+  }, [anchor, layer])
+  return createPortal(
+    <div ref={layer} data-layer onKeyDown={onKeyDown}
+      className={cx('fixed z-[60] w-max max-w-[min(24rem,calc(100vw-1rem))] rounded-lg border border-line bg-surface shadow-lg p-2', className)}
+      style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
+      {children}
+    </div>,
+    document.body,
+  )
+}
+
+/** Read-only cell (embedded views): a cut-off value opens in full on click. */
+function ReadCell({ def, value }: { def: PropertyDef, value: PropValue | undefined }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const layer = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const clip = useClipped(ref, value)
+  useClickOutside(layer, () => setOpen(false), open, () => ref.current)
+  return (
+    <>
+      <div ref={ref} onClick={() => { if (clip.any) setOpen(true) }} className={cx(CELL, clip.wide && 'cell-clipped', clip.any && 'cursor-pointer')}>
+        <PropValueView def={def} value={value} compact />
+      </div>
+      {open && <CellLayer anchor={ref} layer={layer} className="text-sm whitespace-normal break-words"><PropValueView def={def} value={value} /></CellLayer>}
+    </>
+  )
+}
+
 /** Click to edit; the value is written when the editor closes (checkbox writes immediately). */
 function Cell({ def, row, collectionId, onSaved }: { def: PropertyDef, row: ViewRow, collectionId: string, onSaved?: () => void }) {
   const [editing, setEditing] = useState(false)
   const [local, setLocal] = useState<PropValue | undefined>(row.props[def.id])
   const [err, setErr] = useState('')
   const ref = useRef<HTMLDivElement>(null)
+  const cell = useRef<HTMLDivElement>(null)
+  const layer = useRef<HTMLDivElement>(null)
   const value = editing ? local : row.props[def.id]
+  const clip = useClipped(cell, value)
 
   const commit = async (v: PropValue | undefined) => {
     if (JSON.stringify(v) === JSON.stringify(row.props[def.id])) return
@@ -162,7 +241,7 @@ function Cell({ def, row, collectionId, onSaved }: { def: PropertyDef, row: View
   useClickOutside(ref, close, editing)
   useEffect(() => {
     if (!editing) return
-    const el = ref.current?.querySelector<HTMLElement>('.absolute input, .absolute textarea, .absolute button')
+    const el = layer.current?.querySelector<HTMLElement>('input, textarea, button')
     el?.focus()
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select()
   }, [editing])
@@ -175,16 +254,17 @@ function Cell({ def, row, collectionId, onSaved }: { def: PropertyDef, row: View
     )
   }
 
+  // The editor is a layer over the cell (portaled, data-layer): clicks in it are not outside clicks for `ref`.
   return (
-    <div ref={ref} className="relative" title={err}>
-      <div onClick={() => { setLocal(row.props[def.id]); setEditing(true) }} className={cx('px-2.5 h-9 flex items-center overflow-hidden whitespace-nowrap cursor-text', err && 'ring-1 ring-danger')}>
+    <div ref={ref} title={err}>
+      <div ref={cell} onClick={() => { setLocal(row.props[def.id]); setEditing(true) }} className={cx(CELL, 'cursor-text', clip.wide && 'cell-clipped', err && 'ring-1 ring-danger')}>
         <PropValueView def={def} value={value} compact />
       </div>
       {editing && (
-        <div className="absolute left-0 top-0 z-30 min-w-64 w-max max-w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface shadow-lg p-2"
+        <CellLayer anchor={cell} layer={layer} className="min-w-64"
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && def.type !== 'text') close() }}>
           <PropEditor def={def} value={local} collectionId={collectionId} onChange={setLocal} />
-        </div>
+        </CellLayer>
       )}
     </div>
   )

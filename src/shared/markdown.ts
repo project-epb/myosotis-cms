@@ -114,6 +114,8 @@ const schema = {
     div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId'],
     // Same footnote pinning as on a: section's className is limited to 'footnotes' by default.
     section: ['className'],
+    // Pinned to 'sr-only' (footnote label) by default, which would drop the heading's md-h<n> class.
+    h2: ['className'],
     video: ['src', 'controls', 'preload', 'playsInline'],
     audio: ['src', 'controls', 'preload'],
     code: [...(defaultSchema.attributes?.code ?? []), 'dataTitle'],
@@ -123,7 +125,17 @@ const schema = {
 
 function directivesToHast(resolver: RenderResolver) {
   return (tree: Node) => {
+    // The page title is the document's only h1 (one h1 per page, for search engines). A body that uses "#"
+    // renders every heading one level down ("#####" and "######" both end at h6); a body whose top level is
+    // "##" or below renders as written. The look follows the written level (class md-h<n>), never the tag, so
+    // "##" looks the same in either body: style headings by md-h<n>, not by h2/h3.
+    let shift = 0
+    walk(tree, node => { if (node.type === 'heading' && node.depth === 1) shift = 1 })
     walk(tree, node => {
+      if (node.type === 'heading' && typeof node.depth === 'number') {
+        node.data = { ...(node.data as object), hProperties: { className: [`md-h${node.depth}`] } }
+        node.depth = Math.min(node.depth + shift, 6)
+      }
       if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) {
         const id = node.url.slice(5)
         const size = resolver.image?.(id)
