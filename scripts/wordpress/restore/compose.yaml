@@ -1,0 +1,26 @@
+# A throwaway WordPress around a database backup, only to export WXR from it. Run through restore.sh.
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: ${WP_DB}
+    volumes:
+      - ${WP_DUMP}:/docker-entrypoint-initdb.d/dump.sql:ro
+  # Provides the WordPress files wp-cli runs against; it serves nothing.
+  wp:
+    image: wordpress:latest
+    depends_on: [db]
+    environment: &wp-env
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: root
+      WORDPRESS_DB_PASSWORD: root
+      WORDPRESS_DB_NAME: ${WP_DB}
+      WORDPRESS_TABLE_PREFIX: ${WP_PREFIX}
+  cli:
+    image: wordpress:cli
+    profiles: [cli]
+    user: "33:33"
+    depends_on: [db]
+    environment: *wp-env
+    volumes_from: [wp]
