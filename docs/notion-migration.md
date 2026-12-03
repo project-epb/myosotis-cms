@@ -1,13 +1,57 @@
 # Migrating from Notion
 
-The migration reads pages you have **published to the web** in Notion, the same
-data Notion's public pages load, and writes them into Myosotis. Nothing is lost
-silently. Blocks Myosotis cannot render yet are kept as placeholders, and links
-to pages outside the migration stay as links to notion.so.
+There are two sources, imported the same way. Nothing is lost silently: blocks
+Myosotis cannot render yet are kept as placeholders, and links to pages outside
+the import stay as links to notion.so.
+
+Each import creates new pages by default, with new ids: it never touches pages
+that exist, and links inside the import connect to each other. Importing the
+same export twice gives two copies. To sync instead, keep Notion's ids (the
+checkbox in the admin, `--sync` for the script): pages imported before with
+kept ids get a new revision in place, the old content stays in their history,
+and the number of pages to update is shown before anything is written.
+
+- **Notion's HTML export** (page menu → Export → HTML, with subpages). Nothing
+  needs to be published, and it keeps layout and databases well. Import it in
+  the admin, or with a script.
+- **The crawler**, which reads pages you have **published to the web**. It also
+  carries what the HTML export lacks: views with their filters and sorts, and
+  formulas' property types.
+
+## HTML export, in the admin
+
+Open **Settings → Import** (or **Import…** in a page's menu, which preselects
+that page), choose where the export goes (a page or the workspace's top level),
+and pick the zip. The zip is converted in the browser and a report lists what
+could not be mapped before anything is written.
+
+When keeping Notion's ids:
+
+- Pages that exist already stay where they are. Pages of another workspace or
+  in the trash stop the import before anything is written.
+- An existing collection keeps its properties and views. The export's properties
+  are matched to them by name and type, options by name; what does not match is
+  added.
+- Formulas become a text property named `<name> (formula)` holding the value at
+  export time. Buttons are dropped.
+- Access, publishing and slugs are not imported: pages inherit from where they go.
+
+## HTML export, by script
+
+```sh
+bunx tsx scripts/notion/convert-html.ts <export.zip or unzipped folder> bundle.json
+MYO_CMS_EMAIL=you@example.com MYO_CMS_PASSWORD='…' \
+  bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json [--parent=<page id>] [--sync]
+```
+
+The same conversion and import API as the admin. Without `--parent` the export
+goes to the workspace's top level.
+
+## Crawler
 
 It runs in three stages, each a script you run on your own machine.
 
-## 1. Crawl
+### 1. Crawl
 
 ```sh
 NODE_USE_ENV_PROXY=1 bunx tsx scripts/notion/crawl.ts ./notion-cache <root page id>...
@@ -18,7 +62,7 @@ attachments in `./notion-cache`. Attachment links from Notion expire within hour
 so files are downloaded as the crawl goes. `NODE_USE_ENV_PROXY=1` makes Node honour
 `https_proxy` if you need a proxy to reach Notion.
 
-## 2. Convert
+### 2. Convert
 
 ```sh
 bunx tsx scripts/notion/convert.ts ./notion-cache bundle.json
@@ -34,23 +78,20 @@ the result looks right. It prints a report of anything it could not map.
   turns its rows into each page's slugs: the first row per page is the main slug,
   the rest are aliases. A 描述 (description) column becomes the page description.
 
-## 3. Upload
-
-Set `DEV_IMPORT` to `"1"` on the instance, then:
+### 3. Upload
 
 ```sh
 MYO_CMS_EMAIL=you@example.com MYO_CMS_PASSWORD='…' \
-  bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json
+  bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json [--parent=<page id>] [--sync]
 ```
 
-Files go up first, then pages, parents before children. `--reset` empties the
-instance before importing, to start over. **It deletes every page.** Set
-`DEV_IMPORT` back to `"0"` afterwards.
+This imports like the HTML export above. Use `--sync` if old Notion URLs should
+map to the new pages: that needs the ids derived from Notion's.
 
 ## After the import
 
-The first root page is set to public and everything under it inherits that, since
-it was all published in Notion. Make pages private where that is not what you
-want. Check a few pages with embedded databases and
+Imported pages are not public and have no access settings of their own: they
+inherit from where they went. Publish the root once if the site should show
+them. Check a few pages with embedded databases and
 mentions, then open **Settings** to create the tokens your site needs
 ([API](api.md)).

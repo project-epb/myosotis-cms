@@ -13,6 +13,7 @@ import { Trash } from './trash'
 import { Instance } from './admin'
 import { Account, Preferences } from './me'
 import { PoweredBy } from './PoweredBy'
+import { ImportTab } from './import'
 
 /** `/settings/<group>/<tab>`. The sidebar shows the tab list meanwhile; on phones `/settings` itself is that list. */
 export function SettingsPage() {
@@ -66,6 +67,7 @@ function WorkspaceTab({ id }: { id: string }) {
   useEffect(() => { setDetail(null); void reload() }, [ws?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   if (id === 'members') return <Members key={ws?.id} />
   if (id === 'trash') return <Trash key={ws?.id} />
+  if (id === 'import') return <ImportTab key={ws?.id} />
   if (!detail) return null
   if (id === 'tokens') return <Tokens key={detail.id} seg={detail.alias ?? detail.id} />
   if (id === 'site') return <PublicSite ws={detail} onSaved={reload} />

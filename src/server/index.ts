@@ -22,7 +22,7 @@ import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { importUrl, receiveUpload } from './core/ingest'
 import { cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
-import { importBundle, rematerializeAll } from './core/import'
+import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
@@ -42,7 +42,6 @@ interface Env {
   /** Cloudflare Images, for thumbnails. Optional: without it every file is served as uploaded. */
   IMAGES?: ImagesBinding
   BETTER_AUTH_SECRET: string
-  DEV_IMPORT: string
   /** "true" lets the first visitor create the owner account while the instance has none. */
   ALLOW_REGISTER?: string
   /** This deployment's version; part of every public cache key. */
@@ -535,12 +534,24 @@ api.delete('/workspaces/:ws/tokens/:id', async c => {
   return c.json({ ok: true })
 })
 
-api.post('/workspaces/:ws/dev/import', async c => {
-  if (c.env.DEV_IMPORT !== '1') throw new HttpError(404, 'Not found')
-  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
-  return c.json(await importBundle(c.var.db, c.env.FILES, c.var.userId, c.req.param('ws'), await c.req.json()))
+// Importing a Notion HTML export: the browser (or scripts/notion/upload.ts) converts it, uploads the files through
+// /files, then calls check once, import per batch of pages (parents first), and finish per batch of ids.
+api.post('/workspaces/:ws/import/check', async c => {
+  await wsReader(c, c.req.param('ws'))
+  const { ids } = await c.req.json<{ ids: string[] }>()
+  return c.json(await importCheck(c.var.db, c.req.param('ws'), ids))
 })
-// Rebuilds derived rows (search text, links, slugs) in batches; idempotent, run after index format changes.
+api.post('/workspaces/:ws/import', async c => {
+  const ws = c.req.param('ws')
+  const r = await wsReader(c, ws)
+  const body = await c.req.json<{ parentId: string | null, pages: ImportPage[], fileIds: Record<string, string>, update?: boolean }>()
+  return c.json(await importPages(c.var.db, r, c.var.userId, ws, body))
+})
+api.post('/workspaces/:ws/import/finish', async c => {
+  await wsReader(c, c.req.param('ws'))
+  const { ids } = await c.req.json<{ ids: string[] }>()
+  return c.json(await importFinish(c.var.db, c.req.param('ws'), ids))
+})
 api.post('/rematerialize', async c => {
   await requireInstanceOwner(c)
   const { offset, limit } = await c.req.json<{ offset: number, limit: number }>()
