@@ -5,7 +5,7 @@
 
 ## Scope
 - In：侧边栏页面树、所有依赖整棵树的地方（面包屑、页面选择器、提及、关联、集合列表、首页、设置页）、集合页与嵌入视图、公开站点的集合视图、CMS 的所有列表接口、MCP 的集合查询。
-- Out：MCP `query_collection` 的 `where` 仍按可读值在内存中筛选；虚拟滚动（分页加载已足够）。
+- Out：虚拟滚动（分页加载已足够）。
 
 ## Decisions
 1. 树接口改为按父页面分页：`POST /api/workspaces/:ws/tree`，请求 `{ lists: [{ parent, after?, limit? }] }`，返回每个列表的 `{ parent, nodes, next }`（`next` 为下一页游标 sortKey，没有更多时为 null）。一次请求可取多个列表：打开后台时取顶层和所有已展开的页面。
@@ -53,6 +53,11 @@
    - `spaces/:ws/pages` 改为按 id（创建先后）排序，在 SQL 里分页；不再按树的顺序返回（那要读整个工作区再遍历），调用方用 `parentId` 自己还原树。
    - `pages/:id` 只带前 100 个子页面和 `childrenTotal`；新增 `pages/:id/children?limit=&offset=` 取其余的。
    Why: 不分页的列表随数据量线性增长，D1 按读取行数计费；目前唯一的消费者是 universe，破坏性变更可以接受。
+
+17. MCP `query_collection` 用 `filters`（属性名、`op`、值）和 `sorts`（属性名、方向）代替按可读值匹配的 `where`，交给 `queryRows` 在 SQL 里完成。
+   - 属性用名字，另有 `title`，排序还可用 `created`、`updated`；单选、多选的值写选项名，服务端换成选项 id；关联写页面 id。
+   - `gt`、`lt` 只用于数字；未知属性、未知选项、对非数字用比较都直接报错并列出可选项。
+   Why: `where` 按可读值（选项名、关联标题）匹配，只能读出全部成员在内存里筛；宣发前接口可以直接改。
 
 ## Acceptance
 - 3000 篇文章的 WordPress 导入：打开后台时，树请求只读取顶层与已展开列表；展开「文章」只读取 50 个成员；侧边栏显示「查看全部 3001 项」。

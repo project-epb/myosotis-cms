@@ -11,7 +11,7 @@ import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage }
 import { ulid } from 'ulid'
 import { queryRows } from './core/collections'
 import { search } from './core/search'
-import { ACCESS, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { ACCESS, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles, shareFile } from './core/files'
 import { extractRefs } from '@/shared/markdown'
@@ -428,27 +428,51 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('query_collection', {
-    description: 'List the members of a collection with readable property values. Optional "where" keeps rows whose property equals (or, for lists, contains) the given value. Returns "total"; page through with limit and offset.',
-    inputSchema: { collection_id: z.string(), where: z.record(z.string(), z.any()).optional(), limit: z.number().int().positive().max(500).optional().describe('Default 100'), offset: z.number().int().min(0).optional() },
+    description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. Returns "total" (members matching); page through with limit and offset.',
+    inputSchema: {
+      collection_id: z.string(),
+      filters: z.array(z.object({
+        property: z.string(),
+        op: z.enum(['is', 'is_not', 'contains', 'empty', 'not_empty', 'gt', 'lt']),
+        value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+      })).optional(),
+      sorts: z.array(z.object({ property: z.string(), direction: z.enum(['asc', 'desc']).optional().describe('Default asc') })).optional().describe('Default: the collection\'s manual order'),
+      limit: z.number().int().positive().max(500).optional().describe('Default 100'),
+      offset: z.number().int().min(0).optional(),
+    },
     annotations: { readOnlyHint: true },
-  }, ({ collection_id, where, limit, offset }) => run(async () => {
+  }, ({ collection_id, filters, sorts, limit, offset }) => run(async () => {
     await assertRead(ctx, collection_id)
     const schema = await getCollectionSchema(db, collection_id)
     if (!schema) throw new ToolError('Not a collection.')
-    const slice = { limit: limit ?? 100, offset: offset ?? 0 }
-    const filtering = Object.keys(where ?? {}).length > 0
-    // Without "where", read only the requested slice; a filter has to see every row's readable values.
-    const { rows, total: members } = await queryRows(db, collection_id, schema, { reader: ctx.reader, ...(filtering ? {} : slice) })
+    const visible = schema.properties
+    const SYSTEM: Record<string, string> = { title: SYS.title, created: 'sys.created', updated: 'sys.updated' }
+    const propOf = (name: string, sortable: boolean) => {
+      const sys = SYSTEM[name]
+      if (sys && (sortable || sys === SYS.title)) return { id: sys, def: undefined }
+      const def = visible.find(d => d.name === name)
+      if (!def) throw new ToolError(`Unknown property "${name}". Properties: ${['title', ...visible.map(d => d.name)].join(', ')}.`)
+      return { id: def.id, def }
+    }
+    const viewFilters = (filters ?? []).map((f: { property: string, op: FilterOp, value?: string | number | boolean }) => {
+      const { id, def } = propOf(f.property, false)
+      if ((f.op === 'gt' || f.op === 'lt') && def?.type !== 'number') throw new ToolError(`"${f.op}" compares numbers; "${f.property}" is ${def?.type ?? 'the title'}.`)
+      let value: unknown = f.value
+      // Stored lists hold option ids; the API speaks option names.
+      if (def?.options && (f.op === 'is' || f.op === 'is_not') && value !== undefined && value !== '') {
+        const opt = def.options.find(o => o.name === String(value))
+        if (!opt) throw new ToolError(`"${f.property}" has no option "${value}". Options: ${def.options.map(o => o.name).join(', ')}.`)
+        value = opt.id
+      }
+      return { property: id, op: f.op, value }
+    })
+    const viewSorts = (sorts ?? []).map((x: { property: string, direction?: 'asc' | 'desc' }) => ({ property: propOf(x.property, true).id, direction: x.direction ?? 'asc' as const }))
+    const { rows, total } = await queryRows(db, collection_id, schema, { reader: ctx.reader, filters: viewFilters, sorts: viewSorts, limit: limit ?? 100, offset: offset ?? 0 })
     const titles = await relationTitles(db, schema, rows.map(r => r.props))
-    const out = rows.map(r => ({ id: r.id, title: r.title, properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown> }))
-    const matches = (v: unknown, want: unknown): boolean => Array.isArray(v) ? v.some(x => matches(x, want)) : (v && typeof v === 'object' && 'title' in v) ? (v as { title: unknown }).title === want : v === want
-    const filtered = filtering ? out.filter(r => Object.entries(where!).every(([k, want]) => k === 'title' ? r.title === want : matches(r.properties[k], want))) : out
-    const total = filtering ? filtered.length : members
-    const page = filtering ? filtered.slice(slice.offset, slice.offset + slice.limit) : filtered
-    const byId = new Map(rows.map(r => [r.id, r]))
     return {
-      properties: schema.properties.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total, rows: page,
-      mentions: await mentionTitles(ctx, page.flatMap(r => textMentions(schema, byId.get(r.id)?.props ?? {}))),
+      properties: visible.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total,
+      rows: rows.map(r => ({ id: r.id, title: r.title, properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown> })),
+      mentions: await mentionTitles(ctx, rows.flatMap(r => textMentions(schema, r.props))),
     }
   }))
 
