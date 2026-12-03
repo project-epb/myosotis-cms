@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { ancestors, refreshTree, setLocalTitle, useTree, useWorkspaces } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props } from '@/shared/model'
@@ -8,6 +8,7 @@ import type { Draft } from '../PageRoute'
 import type { PageRoom } from '../../room'
 import { Button, Modal, Popover, Spinner, cx, formatTime, useOnce } from '../primitives'
 import { PagePicker } from '../PagePicker'
+import { NotionImportDialog } from '../NotionImport'
 import { useInPeek } from '../peek'
 import { PEEK_MODE_LABEL, savePrefs, type Prefs } from '../../prefs'
 
@@ -17,6 +18,7 @@ export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null })
   const [menu, setMenu] = useState(false)
   const [moving, setMoving] = useState(false)
   const [sharing, setSharing] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const navigate = useNavigate()
   const peek = useInPeek()
@@ -71,11 +73,13 @@ export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null })
             </button>
             <button onClick={() => { setMenu(false); setSharing(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Link2 size={14} /> 分享链接…</button>
             <button onClick={() => { setMenu(false); setMoving(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><FolderInput size={14} /> 移动到…</button>
+            <button onClick={() => { setMenu(false); setImporting(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Import size={14} /> 从 Notion 导入…</button>
             <button onClick={() => { setMenu(false); setConfirmDelete(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left text-danger"><Trash2 size={14} /> 删除</button>
           </Popover>
         </div>
       </div>
       <ShareDialog open={sharing} pageId={page.id} workspaceId={page.workspaceId} slug={page.slug} onClose={() => setSharing(false)} />
+      <NotionImportDialog open={importing} onClose={() => setImporting(false)} parentId={page.id} workspaceId={page.workspaceId} parentTitle={(draft.draft.props?.[SYS.title] as string) ?? ''} />
       <PagePicker open={moving} onClose={() => setMoving(false)} onPick={id => void move(id)} title="移动到…" placeholder="搜索目标页面…" filter={n => n.id !== page.id} />
       <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title="删除这个页面？">
         <div className="px-5 pb-4 text-sm text-ink-soft">子页面会一起删除。引用它的地方会显示为红链。</div>
