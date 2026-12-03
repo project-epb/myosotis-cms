@@ -43,21 +43,24 @@ const TREE_MAX = 500
 
 /**
  * One parent's live children the reader may see, in sort order, from `after` (a sortKey) on; `next` continues.
- * The top level (parent null) is every top-level page plus pages shared with the reader whose parent they cannot
- * see; it is not paged.
+ * The top level (parent null) is the workspace's top-level pages, paged the same way; its first page also holds
+ * the pages shared with the reader whose parent they cannot see (few, and outside the cursor's order).
  */
 export async function treeList(db: DB, r: Reader, req: TreeListRequest): Promise<TreeList> {
   const live = and(isNull(t.page.deletedAt), eq(t.page.workspaceId, r.workspaceId), accessWhere(r, VIEW))
+  const limit = Math.min(TREE_MAX, Math.max(1, req.limit ?? TREE_PAGE))
   if (req.parent === null) {
-    const top = await db.select(entry).from(t.page).where(and(isNull(t.page.parentId), live)).orderBy(t.page.sortKey)
-    const shared = r.userId && r.personal ? await db.select(entry).from(t.page)
+    const rows = await db.select(entry).from(t.page)
+      .where(and(isNull(t.page.parentId), live, req.after ? gt(t.page.sortKey, req.after) : undefined))
+      .orderBy(t.page.sortKey).limit(limit + 1)
+    const top = rows.slice(0, limit)
+    const shared = !req.after && r.userId && r.personal ? await db.select(entry).from(t.page)
       .innerJoin(t.pageGrant, eq(t.pageGrant.pageId, t.page.id))
       .where(and(eq(t.pageGrant.userId, r.userId), sql`${t.page.parentId} is not null`, live,
         sql`not exists (select 1 from page pp where pp.id = "page"."parent_id" and pp.deleted_at is null and ${accessWhere(r, VIEW, 'pp')})`)) : []
     const nodes = [...top, ...shared].sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0)
-    return { parent: null, nodes: await withAccess(db, r, nodes), next: null }
+    return { parent: null, nodes: await withAccess(db, r, nodes), next: rows.length > limit ? top.at(-1)!.sortKey : null }
   }
-  const limit = Math.min(TREE_MAX, Math.max(1, req.limit ?? TREE_PAGE))
   const rows = await db.select(entry).from(t.page)
     .where(and(eq(t.page.parentId, req.parent), live, req.after ? gt(t.page.sortKey, req.after) : undefined))
     .orderBy(t.page.sortKey).limit(limit + 1)

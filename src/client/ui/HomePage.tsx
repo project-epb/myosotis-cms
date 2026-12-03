@@ -1,11 +1,12 @@
 import { Link } from 'react-router'
 import { FileText, Table2 } from 'lucide-react'
-import { useChildren, useCurrentWorkspace } from '../store'
+import { loadMore, useChildren, useCurrentWorkspace } from '../store'
 import { PageIcon } from './doc/PageMedia'
 
 export function HomePage() {
   const ws = useCurrentWorkspace()
-  const roots = useChildren(null)?.nodes ?? []
+  const list = useChildren(null)
+  const roots = list?.nodes ?? []
   return (
     <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 pb-20">
       <h1 className="font-serif text-3xl font-semibold tracking-wide mb-2">{ws?.name ?? ''}</h1>
@@ -19,6 +20,7 @@ export function HomePage() {
           </Link>
         ))}
       </div>
+      {list?.next && <button onClick={() => void loadMore(null)} className="mt-3 text-sm text-muted hover:text-ink">显示更多</button>}
     </div>
   )
 }

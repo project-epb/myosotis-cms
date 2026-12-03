@@ -225,7 +225,8 @@ const siblingIds = (parentId: string | null) => childrenOf(parentId)?.ids ?? []
 
 function Tree() {
   const version = useTreeVersion()
-  const roots = childrenOf(null)?.nodes ?? []
+  const rootList = childrenOf(null)
+  const roots = rootList?.nodes ?? []
   const [open, setOpen] = useState(() => new Set<string>(savedOpen()))
   const [over, setOver] = useState<TreeCtx['over']>(null)
   const [error, setError] = useState('')
@@ -317,6 +318,11 @@ function Tree() {
       {error && <div className="mx-1 mb-1 rounded bg-danger/10 px-2 py-1 text-xs text-danger">{error}</div>}
       <ul ref={nav} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}>
         {roots.map(n => <TreeItem key={n.id} node={n} depth={0} />)}
+        {rootList?.next && (
+          <li>
+            <button onClick={() => void loadMore(null)} className="w-full flex items-center h-7 rounded-md pr-1 text-[12.5px] text-muted hover:bg-sunken hover:text-ink" style={{ paddingLeft: 24 }}>显示更多</button>
+          </li>
+        )}
       </ul>
       <div data-drop-kind={DRAG_KIND} data-drop-id={END_ZONE} className="relative flex-1 min-h-12"
         onDragOver={e => { if (!draggedId(DRAG_KIND)) return; e.preventDefault(); if (over?.id !== END_ZONE) setOver({ id: END_ZONE, zone: 'after' }) }}

@@ -22,7 +22,7 @@ import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { importUrl, receiveUpload } from './core/ingest'
-import { cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
+import { CMS_MAX, CMS_PAGE, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
@@ -136,12 +136,15 @@ cms.get('/pages/:id', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
   return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1' }))
 }))
-/** Opt-in paging (`limit` 1–500, `offset`); without `limit` the whole list comes back. */
-const pagingOf = (c: { req: { query(n: string): string | undefined } }) => {
-  const limit = Number(c.req.query('limit'))
-  if (!limit) return undefined
-  return { limit: Math.min(Math.max(Math.floor(limit), 1), 500), offset: Math.max(Math.floor(Number(c.req.query('offset')) || 0), 0) }
-}
+/** Every CMS list comes a slice at a time: `limit` 1–CMS_MAX (default CMS_PAGE), `offset`. */
+const pagingOf = (c: { req: { query(n: string): string | undefined } }) => ({
+  limit: Math.min(Math.max(Math.floor(Number(c.req.query('limit')) || CMS_PAGE), 1), CMS_MAX),
+  offset: Math.max(Math.floor(Number(c.req.query('offset')) || 0), 0),
+})
+cms.get('/pages/:id/children', c => cmsCached(c, async () => {
+  const r = await pageReaderOf(c, c.req.param('id'))
+  return c.json(await cmsChildren(c.var.db, r, c.req.param('id'), pagingOf(c)))
+}))
 cms.get('/collections/:id', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
   return c.json(await cmsCollection(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, c.req.query('view') || undefined, pagingOf(c)))
