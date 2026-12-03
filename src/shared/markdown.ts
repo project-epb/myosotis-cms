@@ -282,15 +282,31 @@ function directivesToHast(resolver: RenderResolver) {
   }
 }
 
+// The sanitizer prefixes every id with `user-content-`, so footnotes are generated unprefixed (remark-rehype's own
+// prefix would be doubled) and their in-page links get the prefix afterwards. Without this the links miss their targets.
+const SANITIZE_PREFIX = 'user-content-'
+function footnoteLinks() {
+  return (tree: Node) => walk(tree, node => {
+    const p = node.properties as Record<string, unknown> | undefined
+    if (node.type !== 'element' || node.tagName !== 'a' || !p) return
+    if ((p.dataFootnoteRef !== undefined || p.dataFootnoteBackref !== undefined) && typeof p.href === 'string' && p.href.startsWith('#'))
+      p.href = '#' + SANITIZE_PREFIX + p.href.slice(1)
+  })
+}
+
 export function renderHtml(md: string, resolver: RenderResolver): string {
   const processor = unified()
     .use(remarkParse)
     .use(remarkGfm)
     .use(remarkDirective)
     .use(() => directivesToHast(resolver))
-    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(remarkRehype, {
+      allowDangerousHtml: true, clobberPrefix: '',
+      footnoteLabel: '注释', footnoteBackLabel: (i: number, re: number) => `返回正文第 ${i + 1} 处${re > 1 ? `（第 ${re} 次引用）` : ''}`,
+    })
     .use(rehypeRaw)
-    .use(rehypeSanitize, schema)
+    .use(rehypeSanitize, { ...schema, clobberPrefix: SANITIZE_PREFIX })
+    .use(footnoteLinks)
     .use(rehypeStringify)
   return String(processor.processSync(md))
 }
