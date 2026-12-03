@@ -22,7 +22,8 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
       return o ? <OptionChip name={o.name} color={o.color} /> : <span className="text-muted">已删除选项</span>
     }
     case 'multi_select': return (
-      <span className="inline-flex flex-wrap gap-1">
+      // Compact (a table cell of fixed height): one line, clipped; wrapped chips would spill above and below.
+      <span className={cx('inline-flex gap-1', compact ? 'flex-nowrap' : 'flex-wrap')}>
         {(value as string[]).map(id => { const o = def.options?.find(o => o.id === id); return o ? <OptionChip key={id} name={o.name} color={o.color} /> : null })}
       </span>
     )

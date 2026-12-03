@@ -15,7 +15,8 @@ const ACTIVE_OFFSET = 72
 
 /**
  * Table of contents for a rendered body: a rail of ticks at the right edge on wide screens (hover for the
- * heading, click to jump), a button with the list on narrow ones. Shown for two or more h1–h3.
+ * heading, click to jump), a button with the list on narrow ones. Shown for two or more of the body's first three
+ * heading levels, which render as h2–h4 (shared/markdown shifts them below the page title's h1).
  */
 export function Toc({ root, html }: { root: React.RefObject<HTMLElement | null>, html: string }) {
   const [headings, setHeadings] = useState<Heading[]>([])
@@ -26,9 +27,9 @@ export function Toc({ root, html }: { root: React.RefObject<HTMLElement | null>,
   useEffect(() => {
     const el = root.current
     if (!el) return
-    setHeadings([...el.querySelectorAll<HTMLElement>('h1, h2, h3')]
+    setHeadings([...el.querySelectorAll<HTMLElement>('h2, h3, h4')]
       .filter(h => !h.closest('.view-embed, details:not([open])'))
-      .map(h => ({ el: h, level: Number(h.tagName[1]), text: h.textContent?.trim() || '（无标题）' })))
+      .map(h => ({ el: h, level: Number(h.tagName[1]) - 1, text: h.textContent?.trim() || '（无标题）' })))
   }, [root, html])
 
   useEffect(() => {

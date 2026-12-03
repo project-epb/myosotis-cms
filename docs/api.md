@@ -61,6 +61,10 @@ them), files (with URL, type, size and image dimensions) and embedded views.
 Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
 syntax tree.
 
+Body headings sit one level below the page title: `#` renders as `<h2>`, `##` as
+`<h3>`, and so on (`#####` and `######` both as `<h6>`), so the title you render
+is the page's only `<h1>`. Do the same if you render the markdown yourself.
+
 Image files in `refs` carry their `mime`, `width` and `height`. Thumbnails come
 only in those three widths, and a thumbnail no smaller than the original is the
 original itself: use the original's URL for it, so one image keeps one URL, and

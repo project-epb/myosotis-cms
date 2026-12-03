@@ -124,6 +124,9 @@ const schema = {
 function directivesToHast(resolver: RenderResolver) {
   return (tree: Node) => {
     walk(tree, node => {
+      // The page title is the document's only h1 (one h1 per page, for search engines): a body's "#" heading
+      // renders as h2, and so on down; "#####" and "######" both end at h6. Do not render "#" as h1.
+      if (node.type === 'heading' && typeof node.depth === 'number') node.depth = Math.min(node.depth + 1, 6)
       if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) {
         const id = node.url.slice(5)
         const size = resolver.image?.(id)
