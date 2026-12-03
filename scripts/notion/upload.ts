@@ -1,23 +1,23 @@
-// Usage: MYO_CMS_EMAIL=… MYO_CMS_PASSWORD=… bunx tsx scripts/notion/upload.ts <baseUrl> <workspace id> <bundle.json> [--parent=<page id>] [--reset]
+// Usage: MYO_CMS_EMAIL=… MYO_CMS_PASSWORD=… bunx tsx scripts/notion/upload.ts <baseUrl> <workspace id> <bundle.json> [--parent=<page id>] [--sync]
 //
 // Last stage of a Notion migration: push a bundle (from convert.ts or convert-html.ts) into one workspace of a
-// Myosotis instance (its id is in the admin URL bar's API calls, or GET /api/workspaces). Files go up first, then
-// pages in parent-first batches, then every imported page is materialized once all of them exist.
+// Myosotis instance (its id is in the admin URL bar's API calls, or GET /api/workspaces), through the import API
+// the admin's import tab uses. Files go up first, then pages in parent-first batches, then every imported page is
+// materialized once all of them exist. The bundle's roots go under --parent, or the workspace's top level.
 //
-// By default this uses the import API the admin's "Import from Notion" uses: the export's roots go under
-// --parent (or the workspace's top level), and pages that exist already are updated in place.
-// --reset instead wipes all pages, in every workspace, and recreates the bundle through the dev endpoint, keeping
-// access and publishing props from the bundle; the instance needs DEV_IMPORT=1 for it.
+// By default every page gets a new id, so the import never touches existing pages. --sync keeps the Notion-derived
+// ids: pages imported before get a new revision in place (the count is printed before anything is written).
 import { readFileSync } from 'node:fs'
 import { alignBundle } from '../../src/shared/notion/align'
+import { freshIds } from '../../src/shared/notion/fresh'
 
 const args = process.argv.slice(2)
 const [base, workspace, bundlePath] = args.filter(a => !a.startsWith('--'))
-const reset = args.includes('--reset')
+const sync = args.includes('--sync')
 const parentId = args.find(a => a.startsWith('--parent='))?.slice('--parent='.length) ?? null
 const email = process.env.MYO_CMS_EMAIL, password = process.env.MYO_CMS_PASSWORD
 if (!base || !workspace || !bundlePath || !email || !password) {
-  console.error('usage: MYO_CMS_EMAIL=… MYO_CMS_PASSWORD=… upload.ts <baseUrl> <workspace id> <bundle.json> [--parent=<page id>] [--reset]')
+  console.error('usage: MYO_CMS_EMAIL=… MYO_CMS_PASSWORD=… upload.ts <baseUrl> <workspace id> <bundle.json> [--parent=<page id>] [--sync]')
   process.exit(1)
 }
 const bundle = JSON.parse(readFileSync(bundlePath, 'utf8')) as { pages: Parameters<typeof alignBundle>[0], files: { key: string, path: string, name: string, mime: string }[] }
@@ -40,12 +40,14 @@ const ws = `/api/workspaces/${workspace}`
 await call('/api/auth/sign-in/email', json({ email, password }))
 console.log('signed in')
 
-const ids = bundle.pages.map(p => p.id)
-if (!reset) {
-  const { existing, collections } = await call(`${ws}/import/check`, json({ ids }))
-  console.log(`${existing.length} of ${ids.length} pages exist and will be updated`)
+if (sync) {
+  const { existing, collections } = await call(`${ws}/import/check`, json({ ids: bundle.pages.map(p => p.id) }))
+  console.log(`${existing.length} of ${bundle.pages.length} pages exist and will be updated`)
   bundle.pages = alignBundle(bundle.pages, collections)
+} else {
+  bundle.pages = freshIds(bundle.pages)
 }
+const ids = bundle.pages.map(p => p.id)
 
 const fileIds: Record<string, string> = {}
 let next = 0
@@ -65,16 +67,8 @@ await Promise.all([uploader(), uploader(), uploader(), uploader()])
 const BATCH = 25
 for (let i = 0; i < bundle.pages.length; i += BATCH) {
   const pages = bundle.pages.slice(i, i + BATCH)
-  if (reset) await call(`${ws}/dev/import`, json({ reset: i === 0, pages, files: [], fileIds }))
-  else await call(`${ws}/import`, json({ parentId, pages, fileIds }))
+  await call(`${ws}/import`, json({ parentId, pages, fileIds, update: sync }))
   console.log(`pages ${Math.min(i + BATCH, bundle.pages.length)}/${bundle.pages.length}`)
 }
-if (reset) {
-  for (let offset = 0; ; offset += BATCH) {
-    const { done } = await call('/api/rematerialize', json({ offset, limit: BATCH }))
-    if (done < BATCH) break
-  }
-} else {
-  for (let i = 0; i < ids.length; i += BATCH) await call(`${ws}/import/finish`, json({ ids: ids.slice(i, i + BATCH) }))
-}
+for (let i = 0; i < ids.length; i += BATCH) await call(`${ws}/import/finish`, json({ ids: ids.slice(i, i + BATCH) }))
 console.log('materialized; done')

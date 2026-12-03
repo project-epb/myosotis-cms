@@ -1,13 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images, Import } from 'lucide-react'
+import { ArrowLeft, ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { refreshTree, setLocalPosition, useTree, useTreeLoaded, createPageOptimistic, patchTreeNode, useCurrentWorkspace } from '../store'
 import { loadPrefs, setWorkspaceFont, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
-import { NotionImportDialog } from './NotionImport'
 import { PeekPanel } from './PeekPanel'
 import { PEEK_QUERY, usePeekId } from './peek'
 import { installHoverPrefetch } from '../pageCache'
@@ -196,7 +195,6 @@ export function Layout() {
 
 function NewTopLevel() {
   const navigate = useNavigate()
-  const [importing, setImporting] = useState(false)
   const [create, busy] = useOnce(async (kind: 'page' | 'collection') => {
     navigate(`/p/${createPageOptimistic(null, kind)}`)
   })
@@ -204,8 +202,6 @@ function NewTopLevel() {
     <>
       <button disabled={busy} onClick={() => void create('page')} className="inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink disabled:opacity-60">{busy ? <Spinner /> : <Plus size={14} />} 新页面</button>
       <IconButton title="新集合" disabled={busy} onClick={() => void create('collection')}><FolderPlus size={14} /></IconButton>
-      <IconButton title="从 Notion 导入" onClick={() => setImporting(true)}><Import size={14} /></IconButton>
-      <NotionImportDialog open={importing} onClose={() => setImporting(false)} parentId={null} />
     </>
   )
 }

@@ -1,14 +1,14 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, createPage, getCollectionSchema, loadPage, materialize, savePage } from './pages'
-import { uploadFile } from './files'
 import { EDIT, FULL, memberRole, pageLevel, type Reader } from './access'
 import { SYS, type CollectionSchema, type Props, type ViewDef } from '@/shared/model'
 
 // Bulk imports. Bundles come from scripts/notion/convert.ts (crawler) or src/shared/notion/html.ts (HTML export):
-// ids are pre-assigned so relations and mentions can point forward; files use placeholder keys
-// (`file:<key>` in bodies, `<key>` in files props) that are swapped for real file ids here.
+// ids are pre-assigned so relations and mentions can point forward (Notion-derived, or fresh from
+// shared/notion/fresh); files use placeholder keys (`file:<key>` in bodies, `<key>` in files props) that are
+// swapped for real file ids here.
 
 export interface ImportPage {
   id: string
@@ -23,12 +23,6 @@ export interface ImportPage {
   sortKey?: string
 }
 
-export interface ImportBundle {
-  reset?: boolean
-  pages: ImportPage[]
-  files: { key: string, name: string, mime: string, base64: string }[]
-}
-
 function fileSwapper(keyToId: Map<string, string>) {
   const body = (md: string) => md.replace(/file:(fk_[A-Za-z0-9]+)/g, (m, key) => keyToId.has(key) ? `file:${keyToId.get(key)}` : m)
   const props = (p: Props = {}): Props => Object.fromEntries(Object.entries(p).map(([k, v]) =>
@@ -36,40 +30,14 @@ function fileSwapper(keyToId: Map<string, string>) {
   return { body, props }
 }
 
-/**
- * Dev/migration import (gated by DEV_IMPORT), for the crawler's bundles. Large bundles are sent in batches (each
- * request stays well inside Worker limits): pages must arrive parent-first; `reset` only on the first batch. Files
- * are uploaded separately through /api/files and their ids passed in `fileIds` (placeholder key → file id).
- */
-export async function importBundle(db: DB, bucket: R2Bucket, userId: string, workspaceId: string, bundle: ImportBundle & { fileIds?: Record<string, string> }) {
-  if (bundle.reset) {
-    for (const table of [t.page, t.revision, t.slot, t.content, t.propValue, t.relation, t.pageLink, t.pageSlug, t.pageAccess, t.pageGrant, t.fileRef, t.viewOwner]) await db.delete(table)
-    await db.run(sql`delete from page_fts`)
-  }
-  const keyToId = new Map<string, string>(Object.entries(bundle.fileIds ?? {}))
-  for (const f of bundle.files ?? []) {
-    const bin = Uint8Array.from(atob(f.base64), ch => ch.charCodeAt(0))
-    const row = await uploadFile(db, bucket, workspaceId, bin.buffer, f.name, f.mime)
-    keyToId.set(f.key, row.id)
-  }
-  const swap = fileSwapper(keyToId)
-  for (const p of bundle.pages) {
-    await createPage(db, {
-      id: p.id, userId, parentId: p.parentId, workspaceId, kind: p.kind, title: p.title, createdAt: p.createdAt, sortKey: p.sortKey,
-      main: swap.body(p.main), props: swap.props(p.props), schema: p.schema, views: p.views,
-    })
-  }
-  return { pages: bundle.pages.length, files: bundle.files?.length ?? 0 }
-}
-
-/** Second migration pass: relations, titles and links are only complete once every page exists. */
+/** Rebuilds derived rows (search text, links, slugs) in batches; idempotent, run after index format changes. */
 export async function rematerializeAll(db: DB, offset: number, limit: number) {
   const ids = await db.select({ id: t.page.id }).from(t.page).where(isNull(t.page.deletedAt)).orderBy(t.page.id).limit(limit).offset(offset)
   for (const { id } of ids) await materialize(db, id)
   return { done: ids.length }
 }
 
-// ---------- user-facing import (Notion HTML export) ----------
+// ---------- import API (admin import tab, scripts/notion/upload.ts) ----------
 
 export const IMPORT_BATCH = 50
 const PAGE_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/
@@ -113,11 +81,12 @@ function mergeSchema(cur: CollectionSchema | undefined, incoming: CollectionSche
 }
 
 /**
- * One batch of pages, parents first. A page that exists (same workspace, see importCheck) gets a new revision of
- * its title, body and properties and stays where it is; a collection keeps its properties and views and gains the
- * import's new ones. A new page goes under its bundle parent, or under `parentId` for the export's roots.
+ * One batch of pages, parents first. A new page goes under its bundle parent, or under `parentId` for the export's
+ * roots. A page that exists is an error unless `update` (the person chose to keep Notion ids): then it gets a new
+ * revision of its title, body and properties and stays where it is; a collection keeps its properties and views
+ * and gains the import's new ones. Never update without `update`: a plain import must not touch existing pages.
  */
-export async function importPages(db: DB, r: Reader, userId: string, workspaceId: string, input: { parentId: string | null, pages: ImportPage[], fileIds: Record<string, string> }) {
+export async function importPages(db: DB, r: Reader, userId: string, workspaceId: string, input: { parentId: string | null, pages: ImportPage[], fileIds: Record<string, string>, update?: boolean }) {
   if (input.pages.length > IMPORT_BATCH) throw new HttpError(400, `每批最多 ${IMPORT_BATCH} 个页面`)
   const swap = fileSwapper(new Map(Object.entries(input.fileIds ?? {})))
   const levels = new Map<string, number>()
@@ -133,6 +102,7 @@ export async function importPages(db: DB, r: Reader, userId: string, workspaceId
     const props = importProps(swap.props(p.props))
     const [row] = await db.select({ workspaceId: t.page.workspaceId, deletedAt: t.page.deletedAt, kind: t.page.kind }).from(t.page).where(eq(t.page.id, p.id))
     if (row) {
+      if (!input.update) throw new HttpError(409, `页面 ${p.id} 已存在`)
       if (row.workspaceId !== workspaceId || row.deletedAt) throw new HttpError(409, `页面 ${p.id} 不能更新：不在这个工作区或已删除`)
       if (await levelOf(p.id) < EDIT) throw new HttpError(403, `没有「${p.title || '无标题'}」的编辑权限`)
       const cur = await loadPage(db, p.id)

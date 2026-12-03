@@ -18,7 +18,7 @@
   // Thumbnails (/files/:id?w=). The free plan allows 5,000 a month; past that, originals are served.
   "images": { "binding": "IMAGES" },
   // ALLOW_REGISTER: the first visitor may create the owner account while the instance has none.
-  "vars": { "DEV_IMPORT": "0", "ALLOW_REGISTER": "true" },
+  "vars": { "ALLOW_REGISTER": "true" },
   // No routes here: attach your own domain in the Cloudflare dashboard. A route in this file would make
   // every fork try to claim it, and wrangler leaves dashboard-attached domains alone when none is listed.
   // Anonymous CMS reads, per client IP. Tokens are not limited.
