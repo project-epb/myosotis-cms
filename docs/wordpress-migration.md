@@ -1,22 +1,28 @@
 # Migrating from WordPress
 
-The source is a database dump made with `mysqldump` (the `.sql` file most
-hosts and backup plugins give you) and, for images and attachments, a copy of
-the site's `wp-content/uploads` folder. No MySQL server and no running site
-are needed.
+Two sources work, and give the same result:
+
+- **A WXR export**, if the site still runs: **Tools → Export → All content** in
+  the WordPress admin (or `wp export`).
+- **A database dump** made with `mysqldump` (the `.sql` file most hosts and
+  backup plugins give you), if only a backup is left. No MySQL server is needed.
+
+Either way, images and attachments come from a copy of the site's
+`wp-content/uploads` folder; a WXR export only lists their addresses. Without
+the folder, bodies keep pointing at the old addresses.
 
 ```sh
-bunx tsx scripts/wordpress/convert.ts site.sql bundle.json --uploads=path/to/wp-content/uploads
+bunx tsx scripts/wordpress/convert.ts site.sql-or-export.xml bundle.json --uploads=path/to/wp-content/uploads
 MYO_CMS_TOKEN=… bunx tsx scripts/notion/upload.ts https://your-instance bundle.json [--parent=<page id>] [--sync]
 ```
 
 The upload is the same as for Notion ([Migrating from Notion](notion-migration.md)):
 a `full` token, or email and password with the workspace id. `--sync` keeps
-ids derived from the site and post ids, so converting and uploading again
-updates the pages in place.
+ids derived from the site's address and post ids, so converting and uploading
+again updates the pages in place, from either source.
 
-The table prefix (`wp_` by default) is found from the dump; pass `--prefix=`
-if the dump holds more than one site.
+For a dump, the table prefix (`wp_` by default) is found from the dump; pass
+`--prefix=` if it holds more than one site.
 
 ## What you get
 

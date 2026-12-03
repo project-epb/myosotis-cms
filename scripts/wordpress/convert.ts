@@ -1,6 +1,6 @@
-// Usage: bunx tsx scripts/wordpress/convert.ts <dump.sql> <bundle.json> [--uploads=<wp-content/uploads dir>] [--prefix=wp_]
+// Usage: bunx tsx scripts/wordpress/convert.ts <dump.sql | export.xml> <bundle.json> [--uploads=<wp-content/uploads dir>] [--prefix=wp_]
 //
-// WordPress database dump (mysqldump) → import bundle, uploaded with scripts/notion/upload.ts like a Notion one.
+// WordPress database dump (mysqldump) or WXR export (Tools → Export) → import bundle, uploaded with scripts/notion/upload.ts like a Notion one.
 // The site becomes a root page; its posts a collection「文章」under it, its pages ordinary pages under it. Bodies
 // (Gutenberg or classic) become Myosotis markdown. Nothing is dropped silently: what is unwrapped, dropped or left
 // unmapped is counted in the report. See docs/specs/2026-12-03-wordpress-import.md.
@@ -12,13 +12,14 @@ import { ulid } from 'ulid'
 import { container, derivedSid, escapeText, indent, mdUrl, mimeOf, short, wrap, type BundleFile, type BundlePage } from '../../src/shared/notion/html'
 import { SYS, type DateValue, type PropertyDef, type Props, type SelectOption, type ViewDef } from '../../src/shared/model'
 import { readDump, type Row } from './sql'
+import { isWxr, readWxr } from './wxr'
 
 const args = process.argv.slice(2)
 const positional = args.filter(a => !a.startsWith('--'))
 const flag = (name: string) => args.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3)
 const [dumpPath, outPath] = positional
 if (!dumpPath || !outPath) {
-  console.error('usage: convert.ts <dump.sql> <bundle.json> [--uploads=<dir>] [--prefix=wp_]')
+  console.error('usage: convert.ts <dump.sql | export.xml> <bundle.json> [--uploads=<dir>] [--prefix=wp_]')
   process.exit(1)
 }
 const uploadsDir = flag('uploads') ? resolve(flag('uploads')!) : null
@@ -42,7 +43,8 @@ const report = {
 const count = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1 }
 
 // ---------- tables ----------
-const tables = readDump(readFileSync(dumpPath, 'utf8'))
+const source = readFileSync(dumpPath, 'utf8')
+const tables = isWxr(source) ? readWxr(source) : readDump(source)
 const prefix = flag('prefix') ?? [...tables.keys()].find(t => t.endsWith('options') && tables.get(t)!.some(r => r.option_name === 'siteurl'))?.slice(0, -'options'.length)
 if (prefix === undefined) throw new Error('no WordPress options table with siteurl found; pass --prefix=')
 const table = (name: string): Row[] => tables.get(prefix + name) ?? []
@@ -105,6 +107,8 @@ const importedIds = new Set(imported.map(p => str(p.ID)))
 const pad = (n: number) => String(n).padStart(2, '0')
 function permalinkPath(p: Row): string {
   const id = str(p.ID)
+  // WXR states each permalink; a dump only has the structure to rebuild it from.
+  if (p.link) { const u = new URL(str(p.link)); return u.pathname.slice(new URL(home).pathname.replace(/\/$/, '').length) + u.search }
   if (str(p.post_type) === 'page') {
     if (str(p.post_status) !== 'publish' || !permalinkStructure) return `/?page_id=${id}`
     const slugs: string[] = []
@@ -441,8 +445,9 @@ posts.sort(byDate).forEach((p, i) => {
       ...commonProps(p),
       [P.date]: date,
       [P.status]: opt(P.status, STATUS[str(p.post_status)]).id,
-      [P.categories]: terms.categories.map(c => opt(P.categories, c).id),
-      [P.tags]: terms.tags.map(t => opt(P.tags, t).id),
+      // Sorted: the source's row order differs between a dump and a WXR export of the same site.
+      [P.categories]: uniq(terms.categories).map(c => opt(P.categories, c).id),
+      [P.tags]: uniq(terms.tags).map(t => opt(P.tags, t).id),
       [P.author]: opt(P.author, users.get(str(p.post_author)) ?? str(p.post_author)).id,
       [P.url]: home + decode(permalinkPath(p)),
     },
