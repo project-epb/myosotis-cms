@@ -60,8 +60,8 @@ function fnv(s: string): string {
   for (const b of new TextEncoder().encode(s)) { h ^= BigInt(b); h = (h * 0x100000001b3n) & 0xffffffffffffffffn }
   return h.toString(16).padStart(16, '0')
 }
-const short = (s: string) => fnv(s).slice(0, 12)
-const derivedSid = (s: string) => sid(fnv(s) + fnv('\u0001' + s))
+export const short = (s: string) => fnv(s).slice(0, 12)
+export const derivedSid = (s: string) => sid(fnv(s) + fnv('\u0001' + s))
 const viewId = (block: string) => derivedSid(block + '/view')
 const notionUrl = (id: string) => `https://www.notion.so/${hex(id)}`
 /** What Notion writes in place of an empty title, in table cells of rows that have no page file. */
@@ -93,10 +93,15 @@ function findAll(root: Element | Root, test: (el: Element) => boolean, out: Elem
 
 // ---------- markdown helpers (same escaping as scripts/notion/convert.ts) ----------
 const PUNCT = /[\p{P}\p{S}\s]/u
-function escapeText(s: string) {
-  return s.replace(/[\\`*_[\]<>~|$]/g, m => '\\' + m).replace(/^([#>+-]|\d+[.)])(?=\s)/gm, m => '\\' + m).replace(/:(?=[A-Za-z])/g, '\\:')
+export function escapeText(s: string) {
+  return escapeLineStart(s.replace(/[\\`*_[\]<>~|$]/g, m => '\\' + m), /^/gm).replace(/:(?=[A-Za-z])/g, '\\:')
 }
-function wrap(text: string, md: string, html: string) {
+/** Escape a block marker (`#`, `>`, `+`, `-`, `1.`, `1)`) where `at` matches a line start. Digits cannot be escaped: the `.` or `)` is. */
+export function escapeLineStart(md: string, at: RegExp) {
+  const marker = new RegExp(`(?:${at.source})([#>+-]|\\d+[.)])(?=\\s|$)`, at.flags)
+  return md.replace(marker, (m, k: string) => m.slice(0, m.length - k.length) + (/^\d/.test(k) ? k.slice(0, -1) + '\\' + k.slice(-1) : '\\' + k))
+}
+export function wrap(text: string, md: string, html: string) {
   // CommonMark flanking rules break `**…**` next to CJK punctuation or inner edge spaces; use HTML then.
   const lead = /^\s*/.exec(text)![0], trail = /\s*$/.exec(text)![0]
   const core = text.slice(lead.length, text.length - trail.length)
@@ -105,14 +110,14 @@ function wrap(text: string, md: string, html: string) {
   return lead + (unsafe ? `<${html}>${core}</${html}>` : `${md}${core}${md}`) + trail
 }
 const attr = (v: string) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ')}"`
-function container(name: string, inner: string, opts: { label?: string, attrs?: Record<string, string | number | undefined> } = {}) {
+export function container(name: string, inner: string, opts: { label?: string, attrs?: Record<string, string | number | undefined> } = {}) {
   const depth = Math.max(0, ...[...inner.matchAll(/^\s*(:{3,})/gm)].map(m => m[1].length))
   const fence = ':'.repeat(Math.max(3, depth + 1))
   const attrs = Object.entries(opts.attrs ?? {}).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `${k}=${attr(String(v))}`).join(' ')
   return `${fence}${name}${opts.label !== undefined ? `[${opts.label}]` : ''}${attrs ? `{${attrs}}` : ''}\n${inner}\n${fence}`
 }
-const indent = (s: string, pad: string) => s.split('\n').map(l => l ? pad + l : l).join('\n')
-const mdUrl = (u: string) => u.replace(/[()\s]/g, encodeURIComponent)
+export const indent = (s: string, pad: string) => s.split('\n').map(l => l ? pad + l : l).join('\n')
+export const mdUrl = (u: string) => u.replace(/[()\s]/g, encodeURIComponent)
 const COLORS = ['gray', 'brown', 'orange', 'yellow', 'teal', 'green', 'blue', 'purple', 'pink', 'red']
 const LANG: Record<string, string> = { 'plain text': '', 'c++': 'cpp', 'c#': 'csharp', shell: 'bash' }
 const VIDEO = /\.(mp4|mov|m4v|webm|ogv)$/i
@@ -123,7 +128,7 @@ const MIME: Record<string, string> = {
   mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', flac: 'audio/flac',
   pdf: 'application/pdf', zip: 'application/zip', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', html: 'text/html',
 }
-const mimeOf = (name: string) => MIME[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream'
+export const mimeOf = (name: string) => MIME[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream'
 
 // ---------- Notion database property types ----------
 /** Header icon (app.notion.com/icons/<name>_gray.svg) → Notion property type, for rows without a page of their own. */

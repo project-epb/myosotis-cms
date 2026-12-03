@@ -112,6 +112,16 @@ body {
 .prose-myo :where(blockquote) { font-style: normal; }
 .prose-myo :where(blockquote p::before, blockquote p::after) { content: none; }
 .prose-myo :where(code)::before, .prose-myo :where(code)::after { content: none; }
+/* GFM footnotes (shared/markdown renders them); the label heading is for screen readers only. */
+.prose-myo :where(section.footnotes) { margin-top: 2.5em; padding-top: 0.75em; border-top: 1px solid var(--line); font-size: 0.875em; color: var(--ink-soft); }
+.prose-myo :where(section.footnotes > h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.prose-myo :where(section.footnotes li) { margin: 0.2em 0; }
+.prose-myo :where(section.footnotes li p) { margin: 0; }
+.prose-myo :where([data-footnote-ref]) { text-decoration: none; }
+.prose-myo :where([data-footnote-ref])::before { content: '['; }
+.prose-myo :where([data-footnote-ref])::after { content: ']'; }
+.prose-myo :where([data-footnote-backref]) { text-decoration: none; margin-left: 0.25em; }
+:where(.prose-myo [id^='user-content-fn']) { scroll-margin-top: 5rem; }
 .prose-myo :where(code) { background: var(--sunken); padding: 0.1em 0.35em; border-radius: 4px; font-weight: 400; font-size: 0.88em; }
 .prose-myo :where(pre) { background: var(--sunken); color: var(--ink); border: 1px solid var(--line); }
 .prose-myo :where(pre code) { background: transparent; padding: 0; }
