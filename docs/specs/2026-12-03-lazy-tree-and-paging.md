@@ -25,12 +25,14 @@
    - 输入后用服务端搜索：标题完全相同、标题开头匹配、标题包含、正文包含，依次排序。命中项带图标、是否公开、祖先路径。
    - 调用方的 `filter` 作用在这些结果上。
 7. `[[` 提及补全改用服务端标题搜索（异步补全）。
-8. 列出工作区的集合：`GET /api/workspaces/:ws/collections`，供嵌入视图选择和关联目标选择使用。
-9. 新增迁移，三个部分索引，条件都含 `deleted_at is null`：
+8. 设置页「公开站点」不再显示公开页面总数（需要读整个工作区才能数出来）；默认首页取顶层列表里第一个公开页面。
+9. 列出工作区的集合：`GET /api/workspaces/:ws/collections`，供嵌入视图选择和关联目标选择使用。
+10. 新增迁移，三个部分索引，条件都含 `deleted_at is null`：
    - `(parent_id, sort_key)`：按父页面分页和计数子页面；
    - `(workspace_id, updated_at)`：「最近更新」；
    - `(workspace_id)`，另加 `kind = 'collection'`：列出集合。
-10. 集合查询下推到 SQL：`queryRows(collection, { reader, filters, sorts, limit, offset })` 返回 `{ rows, total }`。
+   原来供整棵树排序用的 `page_live_sort_idx` 删除。
+11. 集合查询下推到 SQL：`queryRows(collection, { reader, filters, sorts, limit, offset })` 返回 `{ rows, total }`。
     - 排序：`sys.title`、`sys.created`、`sys.updated` 用页面列；其他属性用 `prop_value` 的 `value_num`，再用 `value_text`（单选、多选为选项名，日期为开始日期，关联与文件为个数）。空值在最后，最后按手动顺序（sortKey）。文本按码位排序，不再按拼音。
     - 筛选按属性类型翻译：
       - 为空 / 不为空：没有值，或值为 `null`、`""`、`[]`、`false`。
@@ -39,12 +41,12 @@
       - 大于 / 小于：对 `value_num`。
     - 只为本页读取属性值。
     Why：读取量从「成员数 × 属性数」降到排序或筛选用到的那几列；手动顺序且不筛选时只读一页。
-11. `POST /api/collections/:id/query`，请求 `{ view?, filters?, sorts?, offset, limit }`，返回 `{ rows, total, all, titles }`（`all` 是不筛选时的成员数）。集合页把当前视图（含未保存的修改）的筛选和排序发给它，修改后防抖 250ms 重新查询。客户端不再在本地计算视图（删除 `applyView`）。`/api/collections/:id/rows` 删除；`/api/views/:id` 返回第一页和 `total`，可带 `offset`。
-12. 集合页每页 100 行，滚动到底部自动加载下一页；嵌入视图每页 50 行，末尾是「加载更多」按钮。保存消息带来的行，在已加载时原地替换；其他变化重新读取已加载的行数（最多 500 行）。
-13. 公开站点：
-    - 集合页面每页显示 100 行，有更多时给出上一页、下一页链接（`?page=N`）。缓存键包含这个参数。
+12. `POST /api/collections/:id/query`，请求 `{ view?, filters?, sorts?, offset, limit }`，返回 `{ rows, total, all, titles }`（`all` 是不筛选时的成员数）。集合页把当前视图（含未保存的修改）的筛选和排序发给它，修改后防抖 250ms 重新查询。客户端不再在本地计算视图（删除 `applyView`）。`/api/collections/:id/rows` 删除；`/api/views/:id` 返回第一页和 `total`，可带 `offset`。
+13. 集合页每页 100 行，滚动到底部自动加载下一页；嵌入视图每页 50 行，末尾是「加载更多」按钮。保存消息带来的行，在已加载时原地替换；其他变化重新读取已加载的行数（最多 500 行）。
+14. 公开站点：
+    - 集合页面每页显示 100 行，有更多时给出上一页、下一页链接（`?page=N`）。站点页面和分享链接的缓存键都包含这个参数。
     - 嵌入的视图显示前 100 行，有更多时链接到集合页面（集合公开时）。
-14. CMS `cmsCollection` 与站点使用 `queryRows`；带视图时，视图的筛选和排序也在 SQL 里完成。
+15. CMS `cmsCollection` 与站点使用 `queryRows`；带视图时，视图的筛选和排序也在 SQL 里完成。
 
 ## Acceptance
 - 3000 篇文章的 WordPress 导入：打开后台时，树请求只读取顶层与已展开列表；展开「文章」只读取 50 个成员；侧边栏显示「查看全部 3001 项」。
