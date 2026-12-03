@@ -1,21 +1,23 @@
 # WordPress 导入
 
 ## Goal
-让用户把旧 WordPress 站点（只剩数据库 dump 和 `wp-content/uploads`）导入 myocms：文章、页面、分类、图片都还原。WordPress 的数据不能假设长什么样，转换要忠实、可报告，不静默丢内容。
+让用户把 WordPress 站点导入 myocms：站点已下线、只剩数据库 dump 和 `wp-content/uploads` 的，或者站点还在、能从后台导出 WXR 的：文章、页面、分类、图片都还原。WordPress 的数据不能假设长什么样，转换要忠实、可报告，不静默丢内容。
 
 ## Scope
-- In：mysqldump 的 `.sql` 文件 + 可选的 uploads 目录 → 与 Notion 迁移同格式的 bundle，经现有 `scripts/notion/upload.ts` 上传；Gutenberg 与经典编辑器正文；`[ref]` 脚注短代码；GFM 脚注渲染修复。
-- Out：评论（之后做评论系统再说）；历史修订；导航菜单、小工具、主题与插件数据；设置里的导入入口（只做脚本）；从运行中的 MySQL 或 WXR（WordPress 导出 XML）读取。
+- In：mysqldump 的 `.sql` 文件或 WXR 导出文件（WordPress「工具 → 导出」）+ 可选的 uploads 目录 → 与 Notion 迁移同格式的 bundle，经现有 `scripts/notion/upload.ts` 上传；Gutenberg 与经典编辑器正文；`[ref]` 脚注短代码；GFM 脚注渲染修复。
+- Out：评论（之后做评论系统再说）；历史修订；导航菜单、小工具、主题与插件数据；设置里的导入入口（只做脚本）；从运行中的 MySQL 读取；从原站下载 uploads。
 
 ## Decisions
-1. 输入是 mysqldump 的 `.sql` 文本，由脚本自己解析 `INSERT INTO` 语句，不依赖 MySQL。表前缀由 `<prefix>options` 中的 `siteurl` 所在表自动识别，`--prefix=` 可覆盖。
-   Why：手上的存档只有 dump；要求用户先起一个 MySQL 门槛太高。
-   Rejected：WXR 导出 —— 站点已下线，只剩数据库时导不出 WXR。
-2. 转换代码放在 `scripts/wordpress/`，入口 `convert.ts <dump.sql> <bundle.json> [--uploads=<dir>] [--prefix=]`，输出 bundle 并打印报告。上传沿用 `scripts/notion/upload.ts`（全新导入或 `--sync`）。
+1. 两种输入，各由一个读取器转成同一组「WordPress 表行」（`posts` `postmeta` `terms` `term_taxonomy` `term_relationships` `users` `options`，列名与数据库一致），之后的转换只认这组表行，与来源无关。
+   - mysqldump：脚本自己解析 `INSERT INTO` 语句，不依赖 MySQL。表前缀由 `<prefix>options` 中的 `siteurl` 所在表自动识别，`--prefix=` 可覆盖。
+   - WXR：先把 CDATA 段整体取出再按标签取字段（WXR 是固定格式的机器生成文件，不引入 XML 解析库）。站点信息取自 `wp:base_blog_url` / `wp:base_site_url` / `title` / `description`；作者以登录名关联；分类与标签取自 `wp:term`（旧版导出为 `wp:category` / `wp:tag`），父级以 slug 关联；评论块整体跳过。
+   - 输入类型按文件内容识别（`<rss` 开头的 XML 为 WXR）。
+   Why：站点已下线时只有 dump；站点还在时 WXR 是 WordPress 的正统导出，用户不需要碰数据库。两者内容等价，只差读取方式。
+2. 转换代码放在 `scripts/wordpress/`，入口 `convert.ts <dump.sql 或 export.xml> <bundle.json> [--uploads=<dir>] [--prefix=]`，输出 bundle 并打印报告。上传沿用 `scripts/notion/upload.ts`（全新导入或 `--sync`）。
    Why：bundle 格式与来源无关，导入接口和上传脚本无需改动。
 3. 结构：
    - 根页面：站点名（`blogname`），描述取 `blogdescription`。
-   - 根下一个集合「文章」，成员是所有文章（`post`）。属性：发布日期（date，`post_date` 的日期部分）、状态（select：已发布 / 草稿 / 待审 / 私密 / 定时）、分类（multi_select，层级拍平为 `父/子`）、标签（multi_select）、作者（select，取 `display_name`）、原链接（url，按站点 `permalink_structure` 生成）。默认表格视图按发布日期倒序。
+   - 根下一个集合「文章」，成员是所有文章（`post`）。属性：发布日期（date，`post_date` 的日期部分）、状态（select：已发布 / 草稿 / 待审 / 私密 / 定时）、分类（multi_select，层级拍平为 `父/子`）、标签（multi_select）、作者（select，取 `display_name`）、原链接（url：WXR 用每篇的 `link`；dump 没有现成链接，按站点 `permalink_structure` 生成）。默认表格视图按发布日期倒序。
    - WordPress 页面（`page`）是根下的普通子页面，按 `post_parent` 还原层级，按 `menu_order` 再按日期排序。
    - 摘要 `post_excerpt` → 页面描述；特色图片（postmeta `_thumbnail_id`）→ 封面。
    Why：文章的日期、分类是要查、要排序的数据，适合集合；页面是树状内容。导入接口不接受创建时间，日期只能存成属性。
@@ -48,3 +50,4 @@
 - `convert.ts` 对 ngnlwiki 的 dump + uploads 输出 bundle，报告列出跳过的文章类型、展开/丢弃的元素、未映射的链接与图片、未知短代码。
 - 本地新建工作区，用 `upload.ts` 导入后：「文章」集合有 24 篇文章，日期、分类、作者正确，按日期倒序；6 个页面在根下；12 张正文图片显示原图；`[ref]` 显示为脚注，点击可跳转并返回。
 - 同一 bundle 用 `--sync` 再导一次，页面数不变。
+- 同一站点的 dump 与 WXR 转出的 bundle：页面、属性、正文一致（站点地址不同导致的链接差异除外）。
