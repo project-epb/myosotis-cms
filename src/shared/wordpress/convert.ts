@@ -327,7 +327,7 @@ export function convertWxr(xml: string, uploads: ReadonlySet<string> | null): Wo
     { id: P.status, name: '状态', type: 'select', options: uniq(posts.map(p => STATUS[p.status])).map(n => opt(P.status, n)) },
     { id: P.categories, name: '分类', type: 'multi_select', options: uniq(posts.flatMap(categoriesOf)).map(n => opt(P.categories, n)) },
     { id: P.tags, name: '标签', type: 'multi_select', options: uniq(posts.flatMap(tagsOf)).map(n => opt(P.tags, n)) },
-    { id: P.author, name: '作者', type: 'select', options: uniq(posts.map(authorOf)).map(n => opt(P.author, n)) },
+    { id: P.author, name: '作者', type: 'select', options: uniq(posts.map(authorOf).filter(Boolean)).map(n => opt(P.author, n)) },
     { id: P.url, name: '原链接', type: 'url' },
   ]
   const view: ViewDef = {
@@ -365,7 +365,8 @@ export function convertWxr(xml: string, uploads: ReadonlySet<string> | null): Wo
         [P.status]: opt(P.status, STATUS[p.status]).id,
         [P.categories]: categoriesOf(p).map(c => opt(P.categories, c).id),
         [P.tags]: tagsOf(p).map(t => opt(P.tags, t).id),
-        [P.author]: opt(P.author, authorOf(p)).id,
+        // Posts made by importers or generators may have no author: no value then, not an empty option.
+        [P.author]: authorOf(p) ? opt(P.author, authorOf(p)).id : null,
         [P.url]: decode(p.link),
       },
     })
