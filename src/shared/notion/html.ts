@@ -152,7 +152,8 @@ const optColor = (c: string | undefined) => c === 'teal' ? 'green' : c && COLORS
 
 // ---------- the export ----------
 interface PageDoc { path: string, dir: string, id: string, article: Element, title: string }
-interface DbTable { block: string, host: PageDoc, title: string, table: Element, rows: { id: string, cells: Element[] }[], headers: { name: string, icon: string, key: string }[] }
+/** `csvOf`: the table is only a link to this database's CSV (a workspace export), with no rows of its own. */
+interface DbTable { block: string, host: PageDoc, title: string, table: Element, rows: { id: string, cells: Element[] }[], headers: { name: string, icon: string, key: string }[], csvOf?: string }
 interface PropInfo { key: string, name: string, notionType: string, def: PropertyDef | null, options: Map<string, SelectOption> }
 interface Db { id: string, host: PageDoc | null, title: string, page: PageDoc | null, tables: DbTable[], props: PropInfo[], byKey: Map<string, PropInfo>, byName: Map<string, PropInfo>, csv: string | null, view: string }
 
@@ -262,14 +263,36 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
           tables.push(readTable(doc, c, block ?? doc.id))
           continue
         }
+        // A workspace export renders a database as a link to its CSV instead of a table (in a page's body for a
+        // full-page database, in a collection-content block for an inline one).
+        const csvBlock = c.tagName === 'a' ? csvLink(prop(c, 'href')) : null
+        if (csvBlock) {
+          tables.push(csvTable(doc, c, block ?? doc.id, csvBlock))
+          continue
+        }
         walk(c, c.tagName === 'div' && hasClass(c, 'collection-content') && prop(c, 'id') ? hex(prop(c, 'id')!) : block)
       }
     }
     walk(doc.article, null)
   }
-  function readTable(host: PageDoc, table: Element, block: string): DbTable {
+  function csvLink(href: string | undefined): string | null {
+    if (!href) return null
+    let path = href
+    try { path = decodeURIComponent(href) } catch { /* keep as written */ }
+    return /([0-9a-f]{32})_all\.csv$/.exec(path)?.[1] ?? null
+  }
+  function blockTitle(host: PageDoc, block: string): string {
     const container = block === host.id ? null : find(host.article, el => hex(prop(el, 'id') ?? '') === block)
     const titleEl = container ? find(container, el => hasClass(el, 'collection-title')) : null
+    return titleEl ? textOf(titleEl).trim() : host.title
+  }
+  /** A database exported as a CSV link: columns from the CSV header, rows from the pages in its folder. */
+  function csvTable(host: PageDoc, link: Element, block: string, csvOf: string): DbTable {
+    const header = csvById.has(csvOf) ? parseCsv(decoder.decode(files.get(csvById.get(csvOf)!)!))[0] ?? [] : []
+    const headers = header.map((name, i) => ({ name: name.replace(/^\uFEFF/, '').trim(), icon: '', key: i === 0 ? 'title' : `name:${name.trim()}` }))
+    return { block, host, title: blockTitle(host, block), table: link, rows: [], headers, csvOf }
+  }
+  function readTable(host: PageDoc, table: Element, block: string): DbTable {
     const headRow = find(table, el => el.tagName === 'tr')!
     const ths = kids(headRow).filter(c => c.tagName === 'th')
     const body = find(table, el => el.tagName === 'tbody')
@@ -282,12 +305,14 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
       const key = keys[i] === 'title' || icon === 'font' ? 'title' : keys[i] ? `id:${keys[i]}` : `name:${name}`
       return { name, icon, key }
     })
-    return { block, host, title: titleEl ? textOf(titleEl).trim() : host.title, table, rows, headers }
+    return { block, host, title: blockTitle(host, block), table, rows, headers }
   }
 
   const dbs = new Map<string, Db>()
   const rowOwner = new Map<string, string>()
   for (const t of tables) {
+    // A CSV link inside another block is a linked view of the database the CSV belongs to (below).
+    if (t.csvOf && t.csvOf !== t.block) continue
     const full = t.block === t.host.id
     if (!full && !csvById.has(t.block)) continue
     if (dbs.has(t.block)) continue
@@ -302,6 +327,7 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
   const linked = new Map<string, Db>()
   for (const t of tables) {
     if (dbs.has(t.block)) continue
+    if (t.csvOf) { const db = dbs.get(t.csvOf); if (db) { db.tables.push(t); linked.set(t.block, db) } continue }
     const owner = t.rows.length && t.rows.every(r => rowOwner.get(r.id) === rowOwner.get(t.rows[0].id)) ? rowOwner.get(t.rows[0].id) : undefined
     if (owner) { const db = dbs.get(owner)!; db.tables.push(t); linked.set(t.block, db) }
   }
@@ -329,6 +355,8 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
     return `[${text || 'Notion 页面'}](${notionUrl(targetHex)})`
   }
 
+  const rowDocsOf = (db: Db) => [...rowOwner].filter(([, o]) => o === db.id).map(([r]) => docById.get(r)).filter(Boolean) as PageDoc[]
+
   // ---- schema ----
   function cellIcon(icon: string) { return ICON_TYPE[icon] ?? '' }
   for (const db of dbs.values()) {
@@ -340,8 +368,7 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
     }
     // Exact types from row pages' property tables, by property name.
     const typeByName = new Map<string, string>()
-    const rowDocs = [...rowOwner].filter(([, o]) => o === db.id).map(([r]) => docById.get(r)).filter(Boolean) as PageDoc[]
-    for (const rd of rowDocs) {
+    for (const rd of rowDocsOf(db)) {
       for (const tr of findAll(rd.article, el => el.tagName === 'tr' && hasClass(el, 'property-row'))) {
         const type = classes(tr).find(c => c.startsWith('property-row-'))?.slice('property-row-'.length)
         const th = kids(tr).find(c => c.tagName === 'th')
@@ -356,7 +383,8 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
           // Relation columns: page links in the cells (no sample of their header icon yet).
           if (t.rows.some(r => r.cells[i] && find(r.cells[i], el => el.tagName === 'a' && !!prop(el, 'dataNotionPageId')))) type = 'relation'
         }
-        add(h.key, h.name, type || 'unknown')
+        // A CSV column no row page shows (empty in every row) has no type to read: keep it as text.
+        add(h.key, h.name, type || (t.csvOf ? 'text' : 'unknown'))
       })
     }
     for (const [name, type] of typeByName) add(`name:${name}`, name, type)
@@ -377,6 +405,16 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
           const i = t.headers.findIndex(h => h.key === p.key)
           for (const r of t.rows) {
             const a = r.cells[i] && find(r.cells[i], el => el.tagName === 'a' && !!prop(el, 'dataNotionPageId'))
+            const owner = a ? rowOwner.get(hex(prop(a, 'dataNotionPageId')!)) : undefined
+            if (owner) { target = owner; break }
+          }
+          if (target) break
+        }
+        for (const rd of target ? [] : rowDocsOf(db)) {
+          for (const tr of findAll(rd.article, el => el.tagName === 'tr' && hasClass(el, 'property-row'))) {
+            const th = kids(tr).find(c => c.tagName === 'th')
+            if (!th || textOf(th).trim() !== p.name) continue
+            const a = find(tr, el => el.tagName === 'a' && !!prop(el, 'dataNotionPageId'))
             const owner = a ? rowOwner.get(hex(prop(a, 'dataNotionPageId')!)) : undefined
             if (owner) { target = owner; break }
           }
@@ -470,7 +508,7 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
     const [header, ...rows] = parseCsv(decoder.decode(files.get(db.csv)!))
     const counts = new Map<string, number>()
     for (const r of rows) counts.set(r[0] ?? '', (counts.get(r[0] ?? '') ?? 0) + 1)
-    const titles = new Set(db.tables[0].rows.map(r => rowTitle(r.id, db)))
+    const titles = new Set(db.tables[0].rows.length ? db.tables[0].rows.map(r => rowTitle(r.id, db)) : rowDocsOf(db).map(d => d.title))
     for (const r of rows) {
       if (!r.length || (r.length === 1 && !r[0])) continue
       if (!titles.has(r[0] ?? '')) { report.csvOnlyRows++; continue }
@@ -478,6 +516,18 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
       out.set(r[0] ?? '', Object.fromEntries(header.map((h, i) => [h, r[i] ?? ''])))
     }
     return out
+  }
+  /** Row ids in the CSV's order (a database exported as a CSV link), matched to row pages by title. */
+  function csvOrder(db: Db): string[] {
+    if (!db.csv) return []
+    const byTitle = new Map<string, string[]>()
+    for (const d of rowDocsOf(db)) byTitle.set(d.title, [...(byTitle.get(d.title) ?? []), d.id])
+    const order: string[] = []
+    for (const r of parseCsv(decoder.decode(files.get(db.csv)!)).slice(1)) {
+      const id = byTitle.get(r[0] ?? '')?.shift()
+      if (id) order.push(id)
+    }
+    return order
   }
   function rowTitle(rowId: string, db: Db): string {
     const doc = docById.get(rowId)
@@ -808,7 +858,7 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
       id: viewId(t.block), name: i === 0 ? '表格' : `表格（${t.host.title || '链接视图'}）`, type: 'table', filters: [], sorts: [],
       columns: t.headers.map(h => db.byKey.get(h.key)?.def?.id).filter((x): x is string => !!x),
     }))
-    page.hint = db.tables[0].rows.map(r => r.id)
+    page.hint = db.tables[0].rows.length ? db.tables[0].rows.map(r => r.id) : csvOrder(db)
     for (const r of db.tables[0].rows) {
       if (out.has(r.id)) { out.get(r.id)!.props = { ...rowProps(r.id, db, csv), ...out.get(r.id)!.props }; continue }
       out.set(r.id, { id: sid(r.id), parentId: null, kind: 'page', title: rowTitle(r.id, db), main: '', props: rowProps(r.id, db, csv), hint: [] })

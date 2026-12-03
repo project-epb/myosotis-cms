@@ -34,6 +34,9 @@ When keeping Notion's ids:
   added.
 - Formulas become a text property named `<name> (formula)` holding the value at
   export time. Buttons are dropped.
+- A whole-workspace export lists each database as a link to its CSV instead of a
+  table: properties are read from the CSV's header and the rows' pages, and a
+  column empty in every row becomes a text property.
 - Access, publishing and slugs are not imported: pages inherit from where they go.
 
 ## HTML export, by script
@@ -44,8 +47,14 @@ MYO_CMS_EMAIL=you@example.com MYO_CMS_PASSWORD='…' \
   bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json [--parent=<page id>] [--sync]
 ```
 
-The same conversion and import API as the admin. Without `--parent` the export
-goes to the workspace's top level.
+The same conversion and import as the admin. Without `--parent` the export goes
+to the workspace's top level. Instead of email and password, a `full` API token
+of a workspace owner or member, not connected to a page, can do it through
+`/api/v1` (no workspace id needed: the token's own):
+
+```sh
+MYO_CMS_TOKEN=… bunx tsx scripts/notion/upload.ts https://your-instance bundle.json [--parent=<page id>] [--sync]
+```
 
 ## Crawler
 

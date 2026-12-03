@@ -7,6 +7,7 @@ import type { DB } from './db'
 import * as t from './db/schema'
 import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
 import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, type Reader } from './core/access'
+import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
 import { ulid } from 'ulid'
 import { collectionRows, countMembers } from './core/collections'
 import { search } from './core/search'
@@ -100,6 +101,13 @@ function assertFiles(ctx: Ctx, write: boolean) {
   const r = ctx.reader
   if (r.publicOnly || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Files are for owners and members of the workspace.')
   if (write && r.cap < EDIT) throw new Forbidden('Adding files needs an edit or full token.')
+}
+
+/** Imports write anywhere in the workspace: a full token of an owner or member, not tied to one page. */
+function assertImport(ctx: Ctx) {
+  const r = ctx.reader
+  if (r.scopePageId) throw new Forbidden('This token is connected to one page; importing needs a token for the whole workspace.')
+  if (r.publicOnly || r.cap < FULL || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Importing needs a full token of a workspace owner or member.')
 }
 
 // ---- references: what :page{#id} tokens point at, and what points here ----
@@ -238,13 +246,14 @@ async function path(db: DB, id: string) {
 // ---- server ----
 
 type OpResult = { content: { type: 'text', text: string }[], isError?: boolean }
-export interface Op { name: string, config: { description: string, inputSchema: Record<string, z.ZodType>, annotations?: Record<string, boolean> }, cb: (args: any) => Promise<OpResult> }
+/** `httpOnly`: offered at /api/v1 but not as an MCP tool (bulk operations for scripts, no use to an agent). */
+export interface Op { name: string, config: { description: string, inputSchema: Record<string, z.ZodType>, annotations?: Record<string, boolean> }, cb: (args: any) => Promise<OpResult>, httpOnly?: boolean }
 
 /** Every operation, shared by the MCP server and the /api/v1 HTTP transport. */
 function buildOps(ctx: Ctx): Op[] {
   const { db } = ctx
   const ops: Op[] = []
-  const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb']) => { ops.push({ name, config, cb }) } }
+  const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => { ops.push({ name, config, cb, httpOnly }) } }
 
   server.registerTool('search', {
     description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths and a snippet. Page with limit/offset.',
@@ -505,6 +514,28 @@ function buildOps(ctx: Ctx): Op[] {
     return { trashed: await deletePage(db, page_id) }
   }))
 
+  // ---- import (scripts/notion/upload.ts): the admin's import, for a full token ----
+  // Files go up first through create_upload; then import_check once (with update), import_pages per batch of
+  // pages (parents first), import_finish per batch of ids. A bundle comes from src/shared/notion (convert-html.ts).
+  const ws = () => ctx.reader.workspaceId
+  const ids = z.array(z.string()).max(IMPORT_BATCH)
+  server.registerTool('import_check', {
+    description: 'Before an import that keeps ids (update): which of these page ids exist in this workspace, the schemas of existing collections, and pages that block the import (in another workspace or the trash). Needs a full token not connected to a page.',
+    inputSchema: { ids: z.array(z.string()) },
+    annotations: { readOnlyHint: true },
+  }, ({ ids }) => run(async () => { assertImport(ctx); return importCheck(db, ws(), ids) }), true)
+  server.registerTool('import_pages', {
+    description: `Create (or with update, revise) up to ${IMPORT_BATCH} pages of an import bundle under parent_id (null: the top level). Parents come before their children. file_ids maps the bundle's file keys to uploaded file ids. Needs a full token not connected to a page.`,
+    inputSchema: { parent_id: z.string().nullable(), pages: z.array(z.record(z.string(), z.unknown())).max(IMPORT_BATCH), file_ids: z.record(z.string(), z.string()), update: z.boolean().optional() },
+  }, ({ parent_id, pages, file_ids, update }) => run(async () => {
+    assertImport(ctx)
+    return importPages(db, ctx.reader, ctx.userId, ws(), { parentId: parent_id, pages: pages as unknown as ImportPage[], fileIds: file_ids, update })
+  }), true)
+  server.registerTool('import_finish', {
+    description: `After every page of an import exists: derive links, property values and search text for up to ${IMPORT_BATCH} imported page ids. Needs a full token not connected to a page.`,
+    inputSchema: { ids },
+  }, ({ ids }) => run(async () => { assertImport(ctx); return importFinish(db, ws(), ids) }), true)
+
   return ops
 }
 
@@ -512,7 +543,7 @@ function buildServer(ctx: Ctx) {
   const server = new McpServer({ name: 'myo-cms', version: '1.0.0' }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
   server.registerResource('syntax', 'myo://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
     async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: syntaxDoc }] }))
-  for (const o of buildOps(ctx)) server.registerTool(o.name, o.config, o.cb)
+  for (const o of buildOps(ctx)) if (!o.httpOnly) server.registerTool(o.name, o.config, o.cb)
   return server
 }
 
