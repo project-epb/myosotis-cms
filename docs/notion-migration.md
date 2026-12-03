@@ -47,10 +47,14 @@ MYO_CMS_EMAIL=you@example.com MYO_CMS_PASSWORD='…' \
   bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json [--parent=<page id>] [--sync]
 ```
 
-The same conversion and import API as the admin. Without `--parent` the export
-goes to the workspace's top level.
-Instead of email and password, `MYO_CMS_TOKEN` may hold a `full` API token of
-that workspace that is not connected to a page.
+The same conversion and import as the admin. Without `--parent` the export goes
+to the workspace's top level. Instead of email and password, a `full` API token
+of a workspace owner or member, not connected to a page, can do it through
+`/api/v1` (no workspace id needed: the token's own):
+
+```sh
+MYO_CMS_TOKEN=… bunx tsx scripts/notion/upload.ts https://your-instance bundle.json [--parent=<page id>] [--sync]
+```
 
 ## Crawler
 

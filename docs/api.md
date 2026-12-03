@@ -87,6 +87,11 @@ tools: `search`, `list_children`, `read_page`, `create_page`, `update_page`,
 `query_collection`, `add_property`, `move_page`, `trash_page`, `read_syntax`,
 `search_files` and `create_upload`.
 
+`/api/v1` also has `import_check`, `import_pages` and `import_finish`, which run the
+admin's import (they are not MCP tools): they need a `full` token of a workspace
+owner or member, not connected to a page. `scripts/notion/upload.ts` uses them
+([Migrating from Notion](notion-migration.md)).
+
 Files belong to workspaces: `search_files` finds the token's workspace's files,
 and adding one needs an `edit` or `full` token of an owner or member. The same
 bytes uploaded in two workspaces are stored once.
