@@ -1,9 +1,15 @@
 # Migrating from Notion
 
-There are two sources. Both keep page ids derived from Notion's, so importing
-again updates the same pages instead of duplicating them. Nothing is lost
-silently: blocks Myosotis cannot render yet are kept as placeholders, and links
-to pages outside the import stay as links to notion.so.
+There are two sources, imported the same way. Nothing is lost silently: blocks
+Myosotis cannot render yet are kept as placeholders, and links to pages outside
+the import stay as links to notion.so.
+
+Each import creates new pages by default, with new ids: it never touches pages
+that exist, and links inside the import connect to each other. Importing the
+same export twice gives two copies. To sync instead, keep Notion's ids (the
+checkbox in the admin, `--sync` for the script): pages imported before with
+kept ids get a new revision in place, the old content stays in their history,
+and the number of pages to update is shown before anything is written.
 
 - **Notion's HTML export** (page menu → Export → HTML, with subpages). Nothing
   needs to be published, and it keeps layout and databases well. Import it in
@@ -14,14 +20,15 @@ to pages outside the import stay as links to notion.so.
 
 ## HTML export, in the admin
 
-Choose **Import from Notion** in a page's menu (the export goes under that page)
-or the import button at the bottom of the sidebar (top level of the workspace),
+Open **Settings → Import** (or **Import…** in a page's menu, which preselects
+that page), choose where the export goes (a page or the workspace's top level),
 and pick the zip. The zip is converted in the browser and a report lists what
 could not be mapped before anything is written.
 
-- Pages that exist already, in the same workspace, get a new revision and stay
-  where they are. Pages of another workspace or in the trash stop the import
-  before anything is written.
+When keeping Notion's ids:
+
+- Pages that exist already stay where they are. Pages of another workspace or
+  in the trash stop the import before anything is written.
 - An existing collection keeps its properties and views. The export's properties
   are matched to them by name and type, options by name; what does not match is
   added.
@@ -34,7 +41,7 @@ could not be mapped before anything is written.
 ```sh
 bunx tsx scripts/notion/convert-html.ts <export.zip or unzipped folder> bundle.json
 MYO_CMS_EMAIL=you@example.com MYO_CMS_PASSWORD='…' \
-  bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json [--parent=<page id>]
+  bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json [--parent=<page id>] [--sync]
 ```
 
 The same conversion and import API as the admin. Without `--parent` the export
@@ -75,18 +82,16 @@ the result looks right. It prints a report of anything it could not map.
 
 ```sh
 MYO_CMS_EMAIL=you@example.com MYO_CMS_PASSWORD='…' \
-  bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json [--parent=<page id>]
+  bunx tsx scripts/notion/upload.ts https://your-instance <workspace id> bundle.json [--parent=<page id>] [--sync]
 ```
 
-This imports like the HTML export above. To start over instead, set `DEV_IMPORT`
-to `"1"` on the instance and add `--reset`: it empties the instance first
-(**it deletes every page, in every workspace**) and keeps the bundle's access
-settings, so the first root page is public and everything under it inherits
-that, since it was all published in Notion. Set `DEV_IMPORT` back to `"0"`
-afterwards.
+This imports like the HTML export above. Use `--sync` if old Notion URLs should
+map to the new pages: that needs the ids derived from Notion's.
 
 ## After the import
 
-Check a few pages with embedded databases and
+Imported pages are not public and have no access settings of their own: they
+inherit from where they went. Publish the root once if the site should show
+them. Check a few pages with embedded databases and
 mentions, then open **Settings** to create the tokens your site needs
 ([API](api.md)).
