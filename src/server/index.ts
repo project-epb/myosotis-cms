@@ -10,7 +10,7 @@ import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, listTree, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type SlotsPayload, type TokenCap } from '@/shared/model'
+import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap } from '@/shared/model'
 import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -22,6 +22,7 @@ import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { importUrl, receiveUpload } from './core/ingest'
 import { cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
+import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { renderSharedPage, renderSitePage, renderSitemap } from './site'
@@ -424,6 +425,17 @@ api.post('/workspaces/:ws/titles', async c => {
 api.get('/collections/:id/rows', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), VIEW)
   return c.json(await queryView(c.var.db, reader, c.req.param('id'), c.req.query('view'), c.req.query('raw') === '1'))
+})
+// Changing a property's type converts members' values: preview, then the definition, then the values in batches.
+api.post('/collections/:id/properties/:prop/convert', async c => {
+  await requirePage(c, c.req.param('id'), FULL)
+  const { type, preview } = await c.req.json<{ type: PropType, preview?: boolean }>()
+  return c.json(await convertProperty(c.var.db, c.var.userId, c.req.param('id'), c.req.param('prop'), type, !!preview))
+})
+api.post('/collections/:id/properties/:prop/convert-values', async c => {
+  const { reader } = await requirePage(c, c.req.param('id'), FULL)
+  const { from, ids } = await c.req.json<{ from: PropertyDef, ids: string[] }>()
+  return c.json(await convertValues(c.var.db, reader, c.var.userId, c.req.param('id'), c.req.param('prop'), from, ids))
 })
 api.get('/views/:id', async c => {
   const colId = await findViewCollection(c.var.db, c.req.param('id'))

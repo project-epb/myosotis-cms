@@ -1,18 +1,19 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
-import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
+import { ArrowDown, ArrowUp, GripVertical, Plus } from 'lucide-react'
 import { patchProps, type ViewRow } from '../../api'
 import { SYS, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
 import { PropEditor, PropValueView } from '../props/PropEditor'
 import { useClickOutside, useMediaQuery, cx } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, reorder, startDrag, touchDragProps } from '../dnd'
 import { useMemberLink } from '../peek'
+import { NewPropertyMenu, PropIcon, PropertyMenu, addProperty, type CollectionHost } from '../props/PropertyMenu'
 
 const DRAG_KIND = 'row'
 const COLUMN_KIND = 'column'
 
-export function TableView({ rows, schema, view, collectionId, onRowsChange, onViewChange, onMove, readOnly }: {
+export function TableView({ rows, schema, view, collectionId, onRowsChange, onViewChange, onMove, readOnly, host, openFilters }: {
   rows: ViewRow[]
   schema: CollectionSchema
   view: ViewDef
@@ -22,6 +23,9 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
   /** Present only when manual order applies (no sorts); enables the drag handle. */
   onMove?: (id: string, target: string, side: 'before' | 'after') => void
   readOnly?: boolean
+  /** The collection's schema, for the header's property menus (none in read-only embeds). */
+  host?: CollectionHost
+  openFilters?: () => void
 }) {
   const memberLink = useMemberLink()
   const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
@@ -37,13 +41,9 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
   }, [onMove, coarse])
   const defs = view.columns.map(id => schema.properties.find(p => p.id === id)).filter((d): d is PropertyDef => !!d)
   const sortOf = (prop: string) => view.sorts.find(s => s.property === prop)?.direction
-
-  const toggleSort = (prop: string) => {
-    if (!onViewChange) return
-    const cur = sortOf(prop)
-    const sorts = cur === 'asc' ? [{ property: prop, direction: 'desc' as const }] : cur === 'desc' ? [] : [{ property: prop, direction: 'asc' as const }]
-    onViewChange({ ...view, sorts })
-  }
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const viewHost = onViewChange && { view, onChange: onViewChange, openFilters }
 
   // Dragging a header reorders this view's columns only; the title column stays first.
   const dropColumn = () => {
@@ -53,7 +53,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
     if (!onViewChange || !dragged || !target || dragged === target.id) return
     onViewChange({ ...view, columns: reorder(view.columns.map(id => ({ id })), dragged, target.id, target.side).map(c => c.id) })
   }
-  const head = (label: string, prop: string, cls?: string) => {
+  const head = (label: string, prop: string, type: PropertyDef['type'] | 'title', cls?: string) => {
     const movable = !!onViewChange && prop !== SYS.title && !coarse
     return (
     <th className={cx('text-left font-normal text-muted text-[13px] px-2.5 h-9 border-b border-line whitespace-nowrap', movable && 'cursor-grab active:cursor-grabbing', cls,
@@ -71,11 +71,13 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
       } : undefined}
       onDragLeave={movable ? e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOverCol(o => o?.id === prop ? null : o) } : undefined}
       onDrop={movable ? e => { e.preventDefault(); dropColumn() } : undefined}>
-      <button onClick={() => toggleSort(prop)} className={cx('inline-flex items-center gap-1', onViewChange && 'hover:text-ink')}>
-        {label}
+      <button onClick={() => { if (host || viewHost) setMenuFor(prop) }} className={cx('inline-flex items-center gap-1.5 max-w-60', (host || viewHost) && 'hover:text-ink')}>
+        <PropIcon type={type} size={13} />
+        <span className="truncate">{label}</span>
         {sortOf(prop) === 'asc' && <ArrowUp size={12} />}
         {sortOf(prop) === 'desc' && <ArrowDown size={12} />}
       </button>
+      {host && <PropertyMenu open={menuFor === prop} onClose={() => setMenuFor(m => m === prop ? null : m)} host={host} propId={prop} view={viewHost} onOpenProperty={setMenuFor} />}
     </th>
     )
   }
@@ -85,8 +87,14 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
       <table className="w-full border-collapse text-[14px]">
         <thead>
           <tr>
-            {head('标题', SYS.title, 'min-w-48')}
-            {defs.map(d => <Fragment key={d.id}>{head(d.name, d.id)}</Fragment>)}
+            {head('标题', SYS.title, 'title', 'min-w-48')}
+            {defs.map(d => <Fragment key={d.id}>{head(d.name, d.id, d.type)}</Fragment>)}
+            {host?.canEditSchema && (
+              <th className="w-9 px-1 h-9 border-b border-line">
+                <button title="新增属性" onClick={() => setAdding(true)} className="size-7 inline-flex items-center justify-center rounded text-muted hover:bg-sunken hover:text-ink"><Plus size={14} /></button>
+                <NewPropertyMenu open={adding} onClose={() => setAdding(false)} onPick={type => setMenuFor(addProperty(host, type, { view }))} />
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -128,12 +136,13 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
                 <td key={d.id} className="border-b border-line p-0 max-w-72">
                   {readOnly
                     ? <ReadCell def={d} value={r.props[d.id]} />
-                    : <Cell def={d} row={r} collectionId={collectionId} onSaved={onRowsChange} />}
+                    : <Cell def={d} row={r} collectionId={collectionId} onSaved={onRowsChange} canEditSchema={host?.canEditSchema} />}
                 </td>
               ))}
+              {host?.canEditSchema && <td className="border-b border-line" />}
             </tr>
           ))}
-          {!rows.length && <tr><td colSpan={defs.length + 1} className="px-2.5 py-6 text-sm text-muted">没有内容</td></tr>}
+          {!rows.length && <tr><td colSpan={defs.length + (host?.canEditSchema ? 2 : 1)} className="px-2.5 py-6 text-sm text-muted">没有内容</td></tr>}
         </tbody>
       </table>
     </div>
@@ -216,7 +225,7 @@ function ReadCell({ def, value }: { def: PropertyDef, value: PropValue | undefin
 }
 
 /** Click to edit; the value is written when the editor closes (checkbox writes immediately). */
-function Cell({ def, row, collectionId, onSaved }: { def: PropertyDef, row: ViewRow, collectionId: string, onSaved?: () => void }) {
+function Cell({ def, row, collectionId, onSaved, canEditSchema }: { def: PropertyDef, row: ViewRow, collectionId: string, onSaved?: () => void, canEditSchema?: boolean }) {
   const [editing, setEditing] = useState(false)
   const [local, setLocal] = useState<PropValue | undefined>(row.props[def.id])
   const [err, setErr] = useState('')
@@ -263,7 +272,7 @@ function Cell({ def, row, collectionId, onSaved }: { def: PropertyDef, row: View
       {editing && (
         <CellLayer anchor={cell} layer={layer} className="min-w-64"
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && def.type !== 'text') close() }}>
-          <PropEditor def={def} value={local} collectionId={collectionId} onChange={setLocal} />
+          <PropEditor def={def} value={local} collectionId={collectionId} onChange={setLocal} canEditSchema={canEditSchema} />
         </CellLayer>
       )}
     </div>
