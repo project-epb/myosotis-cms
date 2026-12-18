@@ -13,7 +13,7 @@ import { ulid } from 'ulid'
 import { queryRows } from './core/collections'
 import { CONVERT_BATCH, convertProperty, convertValues, pendingConversion } from './core/convert'
 import { search } from './core/search'
-import { ACCESS, COVER_FROM_BODY, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
+import { ACCESS, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles, shareFile } from './core/files'
 import { extractRefs } from '@/shared/markdown'
@@ -210,7 +210,7 @@ function readable(def: PropertyDef, v: PropValue | undefined, titles: Map<string
 }
 
 /** Collects schema additions made while parsing (new select options), saved before the page itself. */
-interface SchemaEdit { schema: CollectionSchema, changed: boolean, createOptions: boolean }
+interface SchemaEdit { schema: CollectionSchema, base: string | undefined, changed: boolean, createOptions: boolean }
 
 function parseValue(def: PropertyDef, input: unknown, edit?: SchemaEdit): PropValue | undefined {
   if (input === null) return undefined
@@ -264,14 +264,17 @@ function applyProps(edit: SchemaEdit | null, current: Props, patch: Record<strin
 /** Exact find-and-replace over the body; any miss or ambiguous match aborts the whole edit. */
 async function schemaEdit(db: DB, collectionId: string | null | undefined, createOptions: boolean): Promise<SchemaEdit | null> {
   if (!collectionId) return null
-  const schema = await getCollectionSchema(db, collectionId)
-  return schema ? { schema: structuredClone(schema), changed: false, createOptions } : null
+  const col = await loadPage(db, collectionId)
+  if (col.page.kind !== 'collection') return null
+  return { schema: structuredClone(col.slots.schema ?? { properties: [] }), base: col.shas.schema, changed: false, createOptions }
 }
 
-/** Persist schema additions on the collection as its own revision, before the member page is saved. */
-async function saveSchema(ctx: Ctx, collectionId: string, schema: CollectionSchema, comment: string) {
-  const col = await loadPage(ctx.db, collectionId)
-  await savePage(ctx.db, collectionId, { userId: ctx.userId, base: col.shas, slots: { schema }, source: ctx.source, comment })
+/**
+ * Persist schema additions on the collection as its own revision, before the member page is saved; against the
+ * schema as it was read, so a concurrent change of structure is a conflict rather than overwritten.
+ */
+async function saveSchema(ctx: Ctx, collectionId: string, edit: SchemaEdit, comment: string) {
+  await savePage(ctx.db, collectionId, { userId: ctx.userId, base: { schema: edit.base ?? '' }, slots: { schema: edit.schema }, source: ctx.source, comment })
 }
 
 const relationIdsOf = (schema: CollectionSchema, props: Props) =>
@@ -321,8 +324,10 @@ async function publicUrl(ctx: Ctx, pageId: string) {
 const PROP_TYPES = Object.keys(PROP_TYPE_LABEL) as [PropType, ...PropType[]]
 const SYSTEM_TERMS: Record<string, string> = { title: SYS.title, created: 'sys.created', updated: 'sys.updated' }
 const SYSTEM_NAMES: Record<string, string> = Object.fromEntries(Object.entries(SYSTEM_TERMS).map(([k, v]) => [v, k]))
-/** A gallery cover taken from the first image in each member's body. */
-const BODY_COVER = '@body'
+/** Gallery covers not taken from a property: each member's first body image, or its page cover. */
+const BODY_COVER = '@body', PAGE_COVER = '@page'
+const COVER_IN: Record<string, string> = { [BODY_COVER]: COVER_FROM_BODY, [PAGE_COVER]: COVER_FROM_PAGE }
+const COVER_OUT: Record<string, string> = { [COVER_FROM_BODY]: BODY_COVER, [COVER_FROM_PAGE]: PAGE_COVER }
 
 const newPropId = () => 'p_' + ulid().toLowerCase()
 const newOptionId = () => 'o_' + ulid().toLowerCase()
@@ -409,9 +414,10 @@ function mergeOptions(current: SelectOption[], list: OptionIn[]): SelectOption[]
 
 /** `list` with the item `id` moved to `position` (clamped); unchanged without one. */
 function moveTo<T extends { id: string }>(list: T[], id: string, position: number | undefined) {
-  if (position === undefined) return list
+  const item = list.find(x => x.id === id)
+  if (position === undefined || !item) return list
   const rest = list.filter(x => x.id !== id)
-  rest.splice(Math.min(position, rest.length), 0, list.find(x => x.id === id)!)
+  rest.splice(Math.min(position, rest.length), 0, item)
   return rest
 }
 
@@ -454,7 +460,7 @@ function viewOut(schema: CollectionSchema, v: ViewDef) {
     }),
     sorts: v.sorts.map(s => ({ property: term(s.property), direction: s.direction })),
     columns: v.columns.flatMap(id => defs.has(id) ? [defs.get(id)!.name] : []),
-    ...(v.type === 'gallery' ? { cover: v.cover === COVER_FROM_BODY ? BODY_COVER : v.cover ? defs.get(v.cover)?.name ?? null : null } : {}),
+    ...(v.type === 'gallery' ? { cover: v.cover ? COVER_OUT[v.cover] ?? defs.get(v.cover)?.name ?? null : null } : {}),
   }
 }
 
@@ -604,7 +610,7 @@ function buildOps(ctx: Ctx): Op[] {
       if (parent.page.kind === 'collection') edit = await schemaEdit(db, parent_id, !!create_missing_options)
     }
     const props = applyProps(edit, {}, properties)
-    if (edit?.changed) await saveSchema(ctx, parent_id!, edit.schema, '新增选项')
+    if (edit?.changed) await saveSchema(ctx, parent_id!, edit, '新增选项')
     const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
     return { id, title, url: adminUrl(ctx, id) }
   }))
@@ -652,7 +658,11 @@ function buildOps(ctx: Ctx): Op[] {
       if (changesAccess) props = setOwnAccess(props, { access: access === undefined ? undefined : access === 'inherit' ? null : access, public: pub === undefined ? undefined : pub === 'inherit' ? null : pub })
       slots.props = props
     }
-    if (edit?.changed) await saveSchema(ctx, col!.id, edit.schema, '新增选项')
+    if (edit?.changed) {
+      // The collection is a page of its own: a token scoped to this member, or a guest granted only it, may not reach it.
+      await assertLevel(ctx, col!.id, EDIT, 'Creating select options')
+      await saveSchema(ctx, col!.id, edit, '新增选项')
+    }
     if (!Object.keys(slots).length && !edits?.length) throw new ToolError('Nothing to change.')
     // The body is edited live in its room: edits apply to whatever it holds now, while others keep typing.
     const res = await savePage(db, page_id, {
@@ -729,7 +739,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_property', {
-    description: 'Change a collection property, named by its current name; only given fields change. "type" converts members\' values as the editor does (text to numbers, dates or options, options to text, …; a value that cannot convert is cleared, and stays in the member\'s history), one batch per call: while "remaining" is above 0, call again with the same type to continue. "options" is the full list in order: an option left out is deleted (members that had it show no value), rename_from renames an existing one. Needs full access.',
+    description: 'Change a collection property, named by its current name; only given fields change. "type" converts members\' values as the editor does (text to numbers, dates or options, options to text, …; a value that cannot convert is cleared, and stays in the member\'s history). The call that changes the type writes the definition; members\' values follow a batch per call: while "remaining" is above 0, call again with the property\'s current name and the same type, nothing else. Another change of type waits until remaining is 0. "options" is the full list in order: an option left out is deleted (members that had it show no value), rename_from renames an existing one. Needs full access.',
     inputSchema: {
       collection_id: z.string(),
       property: z.string().describe('Its current name'),
@@ -777,21 +787,26 @@ function buildOps(ctx: Ctx): Op[] {
     const patch = async (fn: (d: PropertyDef) => PropertyDef, pos?: number) => {
       const cur = await loadCollection(db, collection_id)
       const props = cur.slots.schema?.properties ?? []
+      if (!props.some(p => p.id === def.id)) throw new NotFound(`Property "${def.name}" was removed meanwhile.`)
       const next = moveTo(props.map(p => p.id === def.id ? fn(p) : p), def.id, pos)
       if (JSON.stringify(next) === JSON.stringify(props)) return false
       await savePage(db, collection_id, { userId: ctx.userId, base: { schema: cur.shas.schema }, slots: { schema: { properties: next } }, source: ctx.source, comment })
       return true
     }
 
-    let changed: boolean
+    const reader = await pageReader(ctx, collection_id)
     if (retype) {
+      // Values still waiting for the previous change hold the type before it; converting them from this one would clear them.
+      const pending = await pendingConversion(db, reader, collection_id, def.id)
+      if (pending?.ids.length) throw new ToolError(`The change of "${def.name}" to ${def.type} has ${pending.ids.length} members left to convert. Finish it first: call update_property with type "${def.type}" until remaining is 0.`)
+      // This call only writes the definition (rewriting every member's derived values); the values follow in later calls.
       await patch(general, position)
-      await convertProperty(db, ctx.userId, collection_id, def.id, finalType, false)
+      const { ids } = await convertProperty(db, reader, ctx.userId, collection_id, def.id, finalType, false) as { ids: string[] }
       await patch(typed)
-      changed = true
-    } else {
-      changed = await patch(d => typed(general(d)), position)
+      const now = (await getCollectionSchema(db, collection_id))!.properties.find(p => p.id === def.id)!
+      return { property: defOut(now), converted: 0, remaining: ids.length }
     }
+    const changed = await patch(d => typed(general(d)), position)
     const conversion = type !== undefined ? await continueConversion(collection_id, def.id) : null
     if (!changed && !conversion) {
       if (type !== undefined) return { property: defOut(def), converted: 0, remaining: 0 }
@@ -832,7 +847,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_view', {
-    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, or null. Needs edit access.`,
+    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover, or null. Needs edit access.`,
     inputSchema: {
       collection_id: z.string(),
       view: z.string().optional().describe('Id or name of the view to change; omit to create one'),
@@ -850,7 +865,8 @@ function buildOps(ctx: Ctx): Op[] {
     const views = col.slots.views ?? []
     const before = view ? viewByRef(views, view) : null
     const finalType = type ?? before?.type ?? 'table'
-    const v: ViewDef = before ? structuredClone(before) : { id: newViewId(), name: name ?? (finalType === 'gallery' ? '画廊' : '表格'), type: finalType, filters: [], sorts: [], columns: schema.properties.map(p => p.id) }
+    const fresh = (base: string) => { let n = base; for (let i = 2; views.some(x => x.name === n); i++) n = `${base} ${i}`; return n }
+    const v: ViewDef = before ? structuredClone(before) : { id: newViewId(), name: name ?? fresh(finalType === 'gallery' ? '画廊' : '表格'), type: finalType, filters: [], sorts: [], columns: schema.properties.map(p => p.id) }
     if (name !== undefined && views.some(x => x.name === name && x.id !== v.id)) throw new ToolError(`A view named "${name}" already exists.`)
     if (name !== undefined) v.name = name
     v.type = finalType
@@ -863,14 +879,14 @@ function buildOps(ctx: Ctx): Op[] {
     if (cover !== undefined) {
       if (finalType !== 'gallery') throw new ToolError('"cover" is for gallery views.')
       if (cover === null) delete v.cover
-      else if (cover === BODY_COVER) v.cover = COVER_FROM_BODY
+      else if (COVER_IN[cover]) v.cover = COVER_IN[cover]
       else {
         const d = propByName(schema, cover)
-        if (d.type !== 'files') throw new ToolError(`"cover" takes a files property or "${BODY_COVER}"; "${cover}" is ${d.type}.`)
+        if (d.type !== 'files') throw new ToolError(`"cover" takes a files property, "${BODY_COVER}" or "${PAGE_COVER}"; "${cover}" is ${d.type}.`)
         v.cover = d.id
       }
-    } else if (finalType === 'gallery' && !v.cover) {
-      // As a gallery made in the editor.
+    } else if (finalType === 'gallery' && before?.type !== 'gallery' && !v.cover) {
+      // A view becoming a gallery gets a cover, as one made in the editor; an existing gallery keeps having none.
       v.cover = schema.properties.find(p => p.type === 'files')?.id ?? COVER_FROM_BODY
     }
     if (before && JSON.stringify(v) === JSON.stringify(before)) throw new ToolError('Nothing to change.')

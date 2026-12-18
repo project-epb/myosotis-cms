@@ -340,14 +340,15 @@ api.get('/pages/:id', async c => {
   return c.json(await pagePayload(c, c.req.param('id'), level, reader))
 })
 
-/** `after` is `before` with options appended to existing properties, and nothing else changed. */
+/** `after` is `before` with options appended to select and multi-select properties, and nothing else changed. */
 function onlyAddsOptions(before: CollectionSchema | undefined, after: CollectionSchema) {
   if (!before || before.properties.length !== after.properties.length) return false
+  const bare = (s: CollectionSchema) => JSON.stringify({ ...s, properties: s.properties.map(({ options: _, ...p }) => p) })
+  if (bare(before) !== bare(after)) return false
   return before.properties.every((b, i) => {
-    const a = after.properties[i]
-    const { options: bo = [], ...bRest } = b, { options: ao = [], ...aRest } = a
-    return JSON.stringify(bRest) === JSON.stringify(aRest) && ao.length >= bo.length
-      && bo.every((o, j) => JSON.stringify(o) === JSON.stringify(ao[j]))
+    const bo = b.options ?? [], ao = after.properties[i].options ?? []
+    if (JSON.stringify(bo) === JSON.stringify(ao)) return true
+    return (b.type === 'select' || b.type === 'multi_select') && ao.length > bo.length && bo.every((o, j) => JSON.stringify(o) === JSON.stringify(ao[j]))
   })
 }
 
@@ -473,9 +474,9 @@ api.post('/collections/:id/query', async c => {
 })
 // Changing a property's type converts members' values: preview, then the definition, then the values in batches.
 api.post('/collections/:id/properties/:prop/convert', async c => {
-  await requirePage(c, c.req.param('id'), FULL)
+  const { reader } = await requirePage(c, c.req.param('id'), FULL)
   const { type, preview } = await c.req.json<{ type: PropType, preview?: boolean }>()
-  return c.json(await convertProperty(c.var.db, c.var.userId, c.req.param('id'), c.req.param('prop'), type, !!preview))
+  return c.json(await convertProperty(c.var.db, reader, c.var.userId, c.req.param('id'), c.req.param('prop'), type, !!preview))
 })
 api.post('/collections/:id/properties/:prop/convert-values', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), FULL)

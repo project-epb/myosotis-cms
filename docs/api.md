@@ -144,8 +144,9 @@ returns its property definitions and views. `create_collection` needs a `full`
 token and edit access to the parent. `add_property`, `update_property` and
 `remove_property` need full access to the collection. `update_view` and
 `remove_view` need edit access. Changing a property's type converts members'
-values as the admin's property menu does, one batch per call: while the answer's
-`remaining` is above 0, call `update_property` again with the same `type`.
+values as the admin's property menu does: the call that changes the type writes
+the definition, then each call with the same `type` converts a batch; repeat while
+the answer's `remaining` is above 0. Another change of type waits until it is 0.
 
 `update_page` edits by exact find-and-replace, so an agent does not have to
 rewrite a whole page to change a line. Changes made through a token appear in the
