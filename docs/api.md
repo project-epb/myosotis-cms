@@ -20,8 +20,8 @@ may also be granted access to a page and its subtree, and whoever creates a page
 has full access to it and everything below it. Someone's access to a page is the
 highest of these that applies to them; owners and members get the member default,
 guests only what is granted to them. `view` reads, `edit` changes bodies and
-properties and adds child pages, `full` also changes access, moves, trashes and
-edits collection structure.
+property values, adds child pages, adds select options and edits views; `full`
+also changes access, moves, trashes and edits collection properties.
 
 Everyone creates their own tokens under **Settings → Account**. A token acts for
 the person who made it, with a level and a scope: every workspace they belong to
@@ -90,8 +90,10 @@ answer costs a `304`.
 `GET /api/v1` lists every operation with its JSON Schema, and
 `/api/v1/openapi.json` is the OpenAPI document. MCP exposes the same operations as
 tools: `search`, `list_children`, `read_page`, `create_page`, `update_page`,
-`query_collection`, `add_property`, `move_page`, `trash_page`, `read_syntax`,
-`search_files`, `create_upload`, `list_workspaces` and `update_workspace`.
+`query_collection`, `create_collection`, `add_property`, `update_property`,
+`remove_property`, `update_view`, `remove_view`, `move_page`, `trash_page`,
+`read_syntax`, `search_files`, `create_upload`, `list_workspaces` and
+`update_workspace`.
 
 Operations on a page find the workspace from the page, since page ids are unique
 across workspaces. Those without one (`search`, `search_files`, `create_upload`,
@@ -132,6 +134,19 @@ claude mcp add --transport http --scope user myo-cms https://your-instance/mcp \
 MCP is streamable HTTP with a bearer header, so any client that accepts a URL
 and headers works. After creating a token, Settings shows the snippet for
 Claude Code, Codex, Cursor or OpenCode.
+
+`read_page` returns a page's admin address (`url`, `/p/<id>`) and, when it is
+public, its address on the workspace's site (`public_url`); `create_page` and
+`create_collection` return `url`.
+
+Collections are edited by property and view names. `read_page` on a collection
+returns its property definitions and views. `create_collection` needs a `full`
+token and edit access to the parent. `add_property`, `update_property` and
+`remove_property` need full access to the collection. `update_view` and
+`remove_view` need edit access. Changing a property's type converts members'
+values as the admin's property menu does: the call that changes the type writes
+the definition, then each call with the same `type` converts a batch; repeat while
+the answer's `remaining` is above 0. Another change of type waits until it is 0.
 
 `update_page` edits by exact find-and-replace, so an agent does not have to
 rewrite a whole page to change a line. Changes made through a token appear in the

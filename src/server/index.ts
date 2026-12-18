@@ -10,7 +10,7 @@ import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -340,10 +340,25 @@ api.get('/pages/:id', async c => {
   return c.json(await pagePayload(c, c.req.param('id'), level, reader))
 })
 
-/** Level a save needs: full when it changes access settings or a collection's structure, else edit. */
+/** `after` is `before` with options appended to select and multi-select properties, and nothing else changed. */
+function onlyAddsOptions(before: CollectionSchema | undefined, after: CollectionSchema) {
+  if (!before || before.properties.length !== after.properties.length) return false
+  const bare = (s: CollectionSchema) => JSON.stringify({ ...s, properties: s.properties.map(({ options: _, ...p }) => p) })
+  if (bare(before) !== bare(after)) return false
+  return before.properties.every((b, i) => {
+    const bo = b.options ?? [], ao = after.properties[i].options ?? []
+    if (JSON.stringify(bo) === JSON.stringify(ao)) return true
+    return (b.type === 'select' || b.type === 'multi_select') && ao.length > bo.length && bo.every((o, j) => JSON.stringify(o) === JSON.stringify(ao[j]))
+  })
+}
+
+/**
+ * Level a save needs: full when it changes access settings or a collection's structure, else edit. Appending
+ * select options is filling in a value, not restructuring, so it needs edit (as in Notion).
+ */
 async function levelForSave(db: DB, id: string, slots: SlotsPayload) {
   const cur = await loadPage(db, id)
-  if (slots.schema && JSON.stringify(slots.schema) !== JSON.stringify(cur.slots.schema ?? null)) return FULL
+  if (slots.schema && JSON.stringify(slots.schema) !== JSON.stringify(cur.slots.schema ?? null) && !onlyAddsOptions(cur.slots.schema, slots.schema)) return FULL
   if (slots.props) {
     const before = cur.slots.props ?? {}, after = slots.props
     if (ownAccess(before) !== ownAccess(after) || ownPublic(before) !== ownPublic(after)) return FULL
@@ -459,9 +474,9 @@ api.post('/collections/:id/query', async c => {
 })
 // Changing a property's type converts members' values: preview, then the definition, then the values in batches.
 api.post('/collections/:id/properties/:prop/convert', async c => {
-  await requirePage(c, c.req.param('id'), FULL)
+  const { reader } = await requirePage(c, c.req.param('id'), FULL)
   const { type, preview } = await c.req.json<{ type: PropType, preview?: boolean }>()
-  return c.json(await convertProperty(c.var.db, c.var.userId, c.req.param('id'), c.req.param('prop'), type, !!preview))
+  return c.json(await convertProperty(c.var.db, reader, c.var.userId, c.req.param('id'), c.req.param('prop'), type, !!preview))
 })
 api.post('/collections/:id/properties/:prop/convert-values', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), FULL)
