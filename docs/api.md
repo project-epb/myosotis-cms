@@ -23,27 +23,25 @@ guests only what is granted to them. `view` reads, `edit` changes bodies and
 properties and adds child pages, `full` also changes access, moves, trashes and
 edits collection structure.
 
-Workspace owners create tokens in **Settings**. A token belongs to one workspace
-and has a level, and may be connected to one page so that it reaches only that
-page's subtree. Name, level and connected page can be edited later without
+Everyone creates their own tokens under **Settings → Account**. A token acts for
+the person who made it, with a level and a scope: every workspace they belong to
+(one token, one MCP configuration for all of them), some of those workspaces, or
+one page and its subtree. Name, level and scope can be edited later without
 changing the secret; rotating replaces the secret and the old one stops working
 immediately:
 
 | Level | Acts as |
 | --- | --- |
 | `public` | an anonymous reader: public pages, read only |
-| `view` | a member of the workspace who may read |
+| `view` | a member of each workspace who may read |
 | `edit` | a member who may also change pages members may edit |
 | `full` | the person who created it, with all of their access |
 
-A **user token** is the other kind: anyone creates their own under **Settings →
-Account**, and one token reaches every workspace they belong to, so a person with
-several workspaces configures MCP once. It has the levels `view`, `edit` and
-`full` (no `public`) with the same meaning in each workspace, and cannot be
-connected to a page. Tokens meant for one website or one page are workspace tokens.
-
-A token never exceeds the person who created it: if they leave the workspace or
-lose access, so does the token. Send it as `Authorization: Bearer <token>`.
+A token connected to a page gets its creator's access inside that subtree, as
+sharing the page with it would. A token never exceeds the person who created it:
+if they leave a workspace or lose access, so does the token. Outside its scope it
+reads like an anonymous visitor in the CMS and reaches nothing over MCP and
+`/api/v1`. Send it as `Authorization: Bearer <token>`.
 
 ## CMS
 
@@ -98,10 +96,9 @@ tools: `search`, `list_children`, `read_page`, `create_page`, `update_page`,
 Operations on a page find the workspace from the page, since page ids are unique
 across workspaces. Those without one (`search`, `search_files`, `create_upload`,
 `list_children` and `create_page` at the top level, `move_page` to the top level,
-the import operations) take an optional `workspace`, an id or alias. A workspace
-token defaults to its own workspace and refuses others; a user token defaults to
-the only workspace its owner belongs to, and must name one when there are
-several (the error lists them). `list_workspaces` shows the workspaces a token
+the import operations) take an optional `workspace`, an id or alias. Without it a token uses
+the only workspace it reaches, and must name one when it reaches several (the
+error lists them); a workspace outside its scope is refused. `list_workspaces` shows the workspaces a token
 reaches with the owner's role in each; `update_workspace` changes a workspace's
 name, icon and alias, with a `full` token of its owner not connected to a page.
 

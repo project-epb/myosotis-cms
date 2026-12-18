@@ -272,11 +272,13 @@ export const apiToken = sqliteTable('api_token', {
   tokenHash: text('token_hash').notNull(),
   /** The person it acts for; it never exceeds their access. */
   userId: text('user_id').notNull(),
-  /** Null for a user token: it acts in every workspace its creator belongs to. */
-  workspaceId: text('workspace_id'),
-  /** Upper bound of what it may do, see TOKEN_CAPS in shared/model. User tokens are never `public`. */
+  /**
+   * Scope, one of: every workspace the creator belongs to (both null); the listed workspaces; one page and its
+   * subtree (`pageId`, in whatever workspace that page is). Only workspaces the creator still belongs to count.
+   */
+  workspaceIds: text('workspace_ids', { mode: 'json' }).$type<string[]>(),
+  /** Upper bound of what it may do, see TOKEN_CAPS in shared/model. */
   cap: text({ enum: ['public', 'view', 'edit', 'full'] }).notNull(),
-  /** Connected page: the token sees only this page's subtree. Null for the whole workspace. */
   pageId: text('page_id'),
   createdAt: integer('created_at').notNull(),
   lastUsedAt: integer('last_used_at'),

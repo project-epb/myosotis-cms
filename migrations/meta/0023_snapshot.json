@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "68837beb-37bd-4583-ba2a-770e291071ab",
+  "id": "a8562b0e-a15b-426c-99e5-729e97561d9a",
   "prevId": "c8a07a8e-7a15-4143-bafc-cdde68ec8749",
   "tables": {
     "account": {
@@ -160,8 +160,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "workspace_id": {
-          "name": "workspace_id",
+        "workspace_ids": {
+          "name": "workspace_ids",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

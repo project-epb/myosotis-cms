@@ -8,7 +8,6 @@ import { useMediaQuery } from '../primitives'
 import { MOBILE_QUERY } from '../Layout'
 import { GROUP_LABEL, SettingsNav, useMe, useSettingsTabs, type SettingsTab } from './nav'
 import { Members, PublicSite, WorkspaceGeneral, type WorkspaceDetail } from './workspace'
-import { Tokens } from './tokens'
 import { Trash } from './trash'
 import { Instance } from './admin'
 import { Account, Preferences } from './me'
@@ -69,7 +68,6 @@ function WorkspaceTab({ id }: { id: string }) {
   if (id === 'trash') return <Trash key={ws?.id} />
   if (id === 'import') return <ImportTab key={ws?.id} />
   if (!detail) return null
-  if (id === 'tokens') return <Tokens key={detail.id} seg={detail.alias ?? detail.id} />
   if (id === 'site') return <PublicSite ws={detail} onSaved={reload} />
   return <WorkspaceGeneral ws={detail} editable={detail.role === 'owner'} onSaved={reload} />
 }

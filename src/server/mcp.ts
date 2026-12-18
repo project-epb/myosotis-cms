@@ -6,13 +6,13 @@ import { z } from 'zod'
 import type { DB } from './db'
 import * as t from './db/schema'
 import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
-import { EDIT, FULL, VIEW, accessWhere, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
+import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, readerFor, tokenCovers, workspaceOf, type Actor, type Reader } from './core/access'
 import { assertAliasFree, releaseAlias, resolveWorkspace, setAlias, updateWorkspace } from './core/workspaces'
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
 import { ulid } from 'ulid'
 import { queryRows } from './core/collections'
 import { search } from './core/search'
-import { ACCESS, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { ACCESS, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles, shareFile } from './core/files'
 import { extractRefs } from '@/shared/markdown'
@@ -25,7 +25,7 @@ import { fileBySha, importUrl, signUpload } from './core/ingest'
 const INSTRUCTIONS = `Myosotis (myo) is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
 
 Concepts
-- Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. A workspace token belongs to one workspace and may be connected to one page (then it sees only that page's subtree); a user token reaches every workspace its owner belongs to. list_workspaces shows yours. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
+- Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. list_workspaces shows the ones it reaches. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
 - Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is a revision; nothing is lost and the owner can roll back.
 - Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
@@ -45,7 +45,7 @@ Working rules
 - Your permissions follow your token's level and your own access; a "not found" may mean the page is not visible to you.`
 
 export type TokenActor = Extract<Actor, { kind: 'token' }>
-/** `actor` is the token; it is resolved per workspace (readerIn), since a user token spans several. */
+/** `actor` is the token; it is resolved per workspace (readerIn), since its scope may span several. */
 export type Ctx = { db: DB, userId: string, source: string, origin: string, actor: TokenActor, files: { bucket: R2Bucket, secret: string } }
 
 class ToolError extends Error { status = 400 }
@@ -91,42 +91,46 @@ async function pageReader(ctx: Ctx, pageId: string) {
   return readerIn(ctx, ws)
 }
 /**
- * The workspace an operation without a page acts in: the given one (id or alias), else the token's own, else
- * the only one its owner belongs to. A user token reaching several must name one.
+ * The workspace an operation without a page acts in: the given one (id or alias), else the only one the token
+ * reaches. A token reaching several must name one.
  */
 async function spaceReader(ctx: Ctx, workspace?: string) {
-  const a = ctx.actor
+  const list = await reachable(ctx)
   if (workspace) {
     const ws = await resolveWorkspace(ctx.db, workspace)
-    if (ws && a.workspaceId && ws.id !== a.workspaceId) throw new Forbidden('This token belongs to another workspace; it cannot act in this one.')
-    if (!ws || (!a.workspaceId && !await memberRole(ctx.db, ws.id, a.userId))) throw new NotFound(`Workspace "${workspace}" not found. list_workspaces shows yours.`)
+    if (!ws || !list.some(w => w.id === ws.id)) throw new NotFound(`Workspace "${workspace}" is not one this token reaches. list_workspaces shows them.`)
     return readerIn(ctx, ws.id)
   }
-  if (a.workspaceId) return readerIn(ctx, a.workspaceId)
-  const mine = await memberWorkspaces(ctx)
-  if (mine.length === 1) return readerIn(ctx, mine[0].id)
-  if (!mine.length) throw new NotFound('You belong to no workspace.')
-  throw new ToolError(`This token reaches several workspaces; pass "workspace" (id or alias): ${mine.map(w => `${w.name} (${w.alias ?? w.id})`).join(', ')}.`)
-}
-/** Workspaces the token's owner belongs to, without creating one for a fresh account as the admin does. */
-async function memberWorkspaces(ctx: Ctx) {
-  return ctx.db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, role: t.workspaceMember.role })
-    .from(t.workspaceMember).innerJoin(t.workspace, eq(t.workspace.id, t.workspaceMember.workspaceId))
-    .where(eq(t.workspaceMember.userId, ctx.actor.userId)).orderBy(asc(t.workspace.createdAt))
+  if (list.length === 1) return readerIn(ctx, list[0].id)
+  if (!list.length) throw new NotFound('This token reaches no workspace.')
+  throw new ToolError(`This token reaches several workspaces; pass "workspace" (id or alias): ${list.map(w => `${w.name} (${w.alias ?? w.id})`).join(', ')}.`)
 }
 /** Operations that take a page refuse "workspace": the page already decides it. */
 function noWorkspaceWithPage(workspace: string | undefined, pageArg: string) {
   if (workspace) throw new ToolError(`"workspace" is only for the top level; ${pageArg} already decides the workspace.`)
 }
 
+const reachCache = new WeakMap<Ctx, Promise<Reachable[]>>()
+type Reachable = { id: string, name: string, icon: string | null, alias: string | null, role: MemberRole }
 /**
- * Whether a page's workspace is within the token's reach: its own workspace, or for a user token one its owner
- * belongs to. Outside it nothing is readable, not even public pages (those are for the CMS and the public site);
- * otherwise a token connected to one page would escape its subtree through another workspace.
+ * The workspaces the token reaches: those in its scope that its creator still belongs to, once per request.
+ * Outside them nothing is readable, not even public pages (those are for the CMS and the public site); otherwise
+ * a token connected to one page would escape its subtree through another workspace.
  */
+function reachable(ctx: Ctx) {
+  let p = reachCache.get(ctx)
+  if (!p) reachCache.set(ctx, p = (async () => {
+    // Not as the admin lists them: no workspace is created for a fresh account here.
+    const mine = await ctx.db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, role: t.workspaceMember.role })
+      .from(t.workspaceMember).innerJoin(t.workspace, eq(t.workspace.id, t.workspaceMember.workspaceId))
+      .where(eq(t.workspaceMember.userId, ctx.actor.userId)).orderBy(asc(t.workspace.createdAt))
+    const keep = await Promise.all(mine.map(w => tokenCovers(ctx.db, ctx.actor, w.id)))
+    return mine.filter((_, i) => keep[i])
+  })())
+  return p
+}
 async function reaches(ctx: Ctx, workspaceId: string) {
-  const a = ctx.actor
-  return a.workspaceId ? a.workspaceId === workspaceId : !!await memberRole(ctx.db, workspaceId, a.userId)
+  return (await reachable(ctx)).some(w => w.id === workspaceId)
 }
 async function levelOn(ctx: Ctx, pageId: string) {
   const [p] = await ctx.db.select({ deletedAt: t.page.deletedAt, workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, pageId))
@@ -637,9 +641,7 @@ function buildOps(ctx: Ctx): Op[] {
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, () => run(async () => {
-    const mine = await memberWorkspaces(ctx)
-    const reach = ctx.actor.workspaceId ? mine.filter(w => w.id === ctx.actor.workspaceId) : mine
-    return { workspaces: reach.map(w => ({ id: w.id, name: w.name, icon: w.icon, alias: w.alias, role: w.role })) }
+    return { workspaces: (await reachable(ctx)).map(w => ({ id: w.id, name: w.name, icon: w.icon, alias: w.alias, role: w.role })) }
   }))
 
   server.registerTool('update_workspace', {
