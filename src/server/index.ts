@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import { and, desc, eq, asc } from 'drizzle-orm'
+import { and, desc, eq, asc, isNull } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { getDb, type DB } from './db'
 import * as t from './db/schema'
@@ -10,7 +10,7 @@ import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { TOKEN_CAPS, USER_TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -92,8 +92,8 @@ async function findToken(db: DB, token: string, ctx: { waitUntil(p: Promise<unkn
   return row ?? null
 }
 
-const tokenActor = (row: typeof t.apiToken.$inferSelect): Actor =>
-  ({ kind: 'token', userId: row.userId, workspaceId: row.workspaceId, cap: row.cap, pageId: row.pageId, name: row.name })
+const tokenActor = (row: typeof t.apiToken.$inferSelect) =>
+  ({ kind: 'token', userId: row.userId, workspaceId: row.workspaceId, cap: row.cap, pageId: row.pageId, name: row.name }) satisfies Actor
 
 // ---- CMS (public, token) ----
 
@@ -173,8 +173,7 @@ async function opsContext(c: { req: { header(n: string): string | undefined, url
   const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
   if (!row) return null
   // `source` keeps a token's revisions apart from its creator's own edits.
-  const reader = await readerFor(c.var.db, tokenActor(row), row.workspaceId)
-  return { db: c.var.db, userId: row.userId, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, reader, files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } }
+  return { db: c.var.db, userId: row.userId, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, actor: tokenActor(row), files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } }
 }
 app.all('/mcp', async c => {
   const ctx = await opsContext(c)
@@ -574,6 +573,44 @@ api.post('/workspaces/:ws/tokens/:id/rotate', async c => {
 })
 api.delete('/workspaces/:ws/tokens/:id', async c => {
   const id = await ownToken(c)
+  await c.var.db.delete(t.apiToken).where(eq(t.apiToken.id, id))
+  return c.json({ ok: true })
+})
+
+// ---- user tokens: one person's tokens for every workspace they belong to, managed by that person ----
+
+function userTokenFields(body: { name?: string, cap?: TokenCap }) {
+  // A public-only reader needs no identity, and a connected page belongs to one workspace: neither fits here.
+  const cap: TokenCap = body.cap && (USER_TOKEN_CAPS as readonly string[]).includes(body.cap) ? body.cap : 'view'
+  return { name: body.name?.trim() || '未命名', cap }
+}
+const mineWhere = (c: C, id?: string) => and(eq(t.apiToken.userId, c.var.userId), isNull(t.apiToken.workspaceId), id ? eq(t.apiToken.id, id) : undefined)
+/** One of the signed-in person's user tokens, or 404. */
+async function myToken(c: C) {
+  const [row] = await c.var.db.select({ id: t.apiToken.id }).from(t.apiToken).where(mineWhere(c, c.req.param('id')))
+  if (!row) throw new HttpError(404, 'Not found')
+  return row.id
+}
+api.get('/me/tokens', async c => c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, cap: t.apiToken.cap, pageId: t.apiToken.pageId, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt })
+  .from(t.apiToken).where(mineWhere(c)).orderBy(desc(t.apiToken.createdAt))))
+api.post('/me/tokens', async c => {
+  const token = newToken()
+  await c.var.db.insert(t.apiToken).values({ id: ulid(), ...userTokenFields(await c.req.json()), userId: c.var.userId, workspaceId: null, pageId: null, tokenHash: await tokenHash(token), createdAt: Date.now() })
+  return c.json({ token })
+})
+api.patch('/me/tokens/:id', async c => {
+  const id = await myToken(c)
+  await c.var.db.update(t.apiToken).set(userTokenFields(await c.req.json())).where(eq(t.apiToken.id, id))
+  return c.json({ ok: true })
+})
+api.post('/me/tokens/:id/rotate', async c => {
+  const id = await myToken(c)
+  const token = newToken()
+  await c.var.db.update(t.apiToken).set({ tokenHash: await tokenHash(token) }).where(eq(t.apiToken.id, id))
+  return c.json({ token })
+})
+api.delete('/me/tokens/:id', async c => {
+  const id = await myToken(c)
   await c.var.db.delete(t.apiToken).where(eq(t.apiToken.id, id))
   return c.json({ ok: true })
 })

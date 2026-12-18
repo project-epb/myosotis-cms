@@ -113,6 +113,16 @@ export function tokenCapSummary(cap: TokenCap, page: string | null): string {
   }
 }
 
+/** User tokens: the same levels without `public`, in every workspace the person belongs to. */
+export const USER_TOKEN_CAPS = ['view', 'edit', 'full'] as const satisfies readonly TokenCap[]
+export function userTokenCapSummary(cap: TokenCap): string {
+  switch (cap) {
+    case 'public': case 'view': return '在你加入的每个工作区里，可以读取成员能看到的页面和已发布的页面；看不到私人页面，不能修改'
+    case 'edit': return '在你加入的每个工作区里，可以读取成员能看到的页面，修改成员可编辑的页面；看不到私人页面'
+    case 'full': return '在你加入的每个工作区里等同你本人：读写你能访问的全部页面，包括私人页面、权限和结构'
+  }
+}
+
 // Before access levels a page had one visibility; pages whose own setting predates them keep it in props.
 // It is read through this table and replaced by sys.access / sys.public the next time access is changed.
 const LEGACY_VISIBILITY: Record<string, { access: Access, public: boolean }> = {

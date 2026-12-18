@@ -36,14 +36,20 @@ immediately:
 | `edit` | a member who may also change pages members may edit |
 | `full` | the person who created it, with all of their access |
 
+A **user token** is the other kind: anyone creates their own under **Settings →
+Account**, and one token reaches every workspace they belong to, so a person with
+several workspaces configures MCP once. It has the levels `view`, `edit` and
+`full` (no `public`) with the same meaning in each workspace, and cannot be
+connected to a page. Tokens meant for one website or one page are workspace tokens.
+
 A token never exceeds the person who created it: if they leave the workspace or
 lose access, so does the token. Send it as `Authorization: Bearer <token>`.
 
 ## CMS
 
 Without a token, the CMS serves public pages only and allows 60 requests a minute
-per IP. With a token, it serves what the token may read in its workspace, without
-a limit. `:workspace` is a workspace's id or its alias. Links to pages of another
+per IP. With a token, it serves what the token may read in the requested
+workspace, without a limit. `:workspace` is a workspace's id or its alias. Links to pages of another
 workspace come back as missing.
 
 | Endpoint | Returns |
@@ -87,14 +93,24 @@ answer costs a `304`.
 `/api/v1/openapi.json` is the OpenAPI document. MCP exposes the same operations as
 tools: `search`, `list_children`, `read_page`, `create_page`, `update_page`,
 `query_collection`, `add_property`, `move_page`, `trash_page`, `read_syntax`,
-`search_files` and `create_upload`.
+`search_files`, `create_upload`, `list_workspaces` and `update_workspace`.
+
+Operations on a page find the workspace from the page, since page ids are unique
+across workspaces. Those without one (`search`, `search_files`, `create_upload`,
+`list_children` and `create_page` at the top level, `move_page` to the top level,
+the import operations) take an optional `workspace`, an id or alias. A workspace
+token defaults to its own workspace and refuses others; a user token defaults to
+the only workspace its owner belongs to, and must name one when there are
+several (the error lists them). `list_workspaces` shows the workspaces a token
+reaches with the owner's role in each; `update_workspace` changes a workspace's
+name, icon and alias, with a `full` token of its owner not connected to a page.
 
 `/api/v1` also has `import_check`, `import_pages` and `import_finish`, which run the
 admin's import (they are not MCP tools): they need a `full` token of a workspace
 owner or member, not connected to a page. `scripts/notion/upload.ts` uses them
 ([Migrating from Notion](notion-migration.md)).
 
-Files belong to workspaces: `search_files` finds the token's workspace's files,
+Files belong to workspaces: `search_files` finds one workspace's files,
 and adding one needs an `edit` or `full` token of an owner or member. The same
 bytes uploaded in two workspaces are stored once.
 `create_upload` takes either a `url` (http(s), downloaded by the server, or a

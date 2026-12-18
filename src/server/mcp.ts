@@ -6,7 +6,8 @@ import { z } from 'zod'
 import type { DB } from './db'
 import * as t from './db/schema'
 import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
-import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, type Reader } from './core/access'
+import { EDIT, FULL, VIEW, accessWhere, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
+import { releaseAlias, resolveWorkspace, setAlias, updateWorkspace } from './core/workspaces'
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
 import { ulid } from 'ulid'
 import { queryRows } from './core/collections'
@@ -24,13 +25,13 @@ import { fileBySha, importUrl, signUpload } from './core/ingest'
 const INSTRUCTIONS = `Myosotis (myo) is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
 
 Concepts
-- Workspace: a set of top-level pages and everything under them, with its own files and settings. Your token belongs to one workspace and may be connected to one page (then it sees only that page's subtree). Slugs are unique within a workspace.
+- Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. A workspace token belongs to one workspace and may be connected to one page (then it sees only that page's subtree); a user token reaches every workspace its owner belongs to. list_workspaces shows yours. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
 - Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is a revision; nothing is lost and the owner can roll back.
 - Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
 - Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and properties, full also changes access, moves, trashes and edits collection structure.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
-- Files: uploaded images and attachments of this workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_upload, then write the returned ref into a page. Keep existing references intact.
+- Files: uploaded images and attachments of a workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_upload, then write the returned ref into a page. Keep existing references intact.
 
 Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
@@ -43,8 +44,9 @@ Working rules
 - Use existing select options; create new ones only when asked to (create_missing_options).
 - Your permissions follow your token's level and your own access; a "not found" may mean the page is not visible to you.`
 
-/** `reader` is the token resolved in its own workspace. */
-export type Ctx = { db: DB, userId: string, source: string, origin: string, reader: Reader, files: { bucket: R2Bucket, secret: string } }
+export type TokenActor = Extract<Actor, { kind: 'token' }>
+/** `actor` is the token; it is resolved per workspace (readerIn), since a user token spans several. */
+export type Ctx = { db: DB, userId: string, source: string, origin: string, actor: TokenActor, files: { bucket: R2Bucket, secret: string } }
 
 class ToolError extends Error { status = 400 }
 class Forbidden extends ToolError { status = 403 }
@@ -68,15 +70,59 @@ async function run(fn: () => Promise<unknown>) {
 }
 
 // ---- access ----
-// Levels come from core/access: a capped token acts as a plain member of its workspace, a full one as its
+// Levels come from core/access: a capped token acts as a plain member of a workspace, a full one as its
 // creator. Unreadable and missing look the same, so a token cannot probe for private pages.
 
 const NOT_FOUND = 'Page not found (or in the trash).'
 
+const readerCache = new WeakMap<Ctx, Map<string, Promise<Reader>>>()
+/** The token resolved in one workspace, once per request. */
+function readerIn(ctx: Ctx, workspaceId: string) {
+  let m = readerCache.get(ctx)
+  if (!m) readerCache.set(ctx, m = new Map())
+  let r = m.get(workspaceId)
+  if (!r) m.set(workspaceId, r = readerFor(ctx.db, ctx.actor, workspaceId))
+  return r
+}
+/** The reader for the workspace a page lives in; call after the page is known to be readable. */
+async function pageReader(ctx: Ctx, pageId: string) {
+  const ws = await workspaceOf(ctx.db, pageId)
+  if (!ws) throw new NotFound(NOT_FOUND)
+  return readerIn(ctx, ws)
+}
+/**
+ * The workspace an operation without a page acts in: the given one (id or alias), else the token's own, else
+ * the only one its owner belongs to. A user token reaching several must name one.
+ */
+async function spaceReader(ctx: Ctx, workspace?: string) {
+  const a = ctx.actor
+  if (workspace) {
+    const ws = await resolveWorkspace(ctx.db, workspace)
+    if (ws && a.workspaceId && ws.id !== a.workspaceId) throw new Forbidden('This token belongs to another workspace; it cannot act in this one.')
+    if (!ws || (!a.workspaceId && !await memberRole(ctx.db, ws.id, a.userId))) throw new NotFound(`Workspace "${workspace}" not found. list_workspaces shows yours.`)
+    return readerIn(ctx, ws.id)
+  }
+  if (a.workspaceId) return readerIn(ctx, a.workspaceId)
+  const mine = await memberWorkspaces(ctx)
+  if (mine.length === 1) return readerIn(ctx, mine[0].id)
+  if (!mine.length) throw new NotFound('You belong to no workspace.')
+  throw new ToolError(`This token reaches several workspaces; pass "workspace" (id or alias): ${mine.map(w => `${w.name} (${w.alias ?? w.id})`).join(', ')}.`)
+}
+/** Workspaces the token's owner belongs to, without creating one for a fresh account as the admin does. */
+async function memberWorkspaces(ctx: Ctx) {
+  return ctx.db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, role: t.workspaceMember.role })
+    .from(t.workspaceMember).innerJoin(t.workspace, eq(t.workspace.id, t.workspaceMember.workspaceId))
+    .where(eq(t.workspaceMember.userId, ctx.actor.userId)).orderBy(asc(t.workspace.createdAt))
+}
+/** Operations that take a page refuse "workspace": the page already decides it. */
+function noWorkspaceWithPage(workspace: string | undefined, pageArg: string) {
+  if (workspace) throw new ToolError(`"workspace" is only for the top level; ${pageArg} already decides the workspace.`)
+}
+
 async function levelOn(ctx: Ctx, pageId: string) {
-  const [p] = await ctx.db.select({ deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))
+  const [p] = await ctx.db.select({ deletedAt: t.page.deletedAt, workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, pageId))
   if (!p || p.deletedAt) return 0
-  return pageLevel(ctx.db, ctx.reader, pageId)
+  return pageLevel(ctx.db, await readerIn(ctx, p.workspaceId), pageId)
 }
 async function canRead(ctx: Ctx, pageId: string) {
   return await levelOn(ctx, pageId) >= VIEW
@@ -91,21 +137,18 @@ async function assertLevel(ctx: Ctx, pageId: string, need: number, what: string)
 }
 const assertWrite = (ctx: Ctx, pageId: string) => assertLevel(ctx, pageId, EDIT, 'Changing this page')
 /** New top-level pages: owners and members of the workspace, through a token that is not tied to one page. */
-function assertTopLevel(ctx: Ctx) {
-  const r = ctx.reader
+function assertTopLevel(r: Reader) {
   if (r.scopePageId) throw new Forbidden('This token is connected to one page and cannot reach the top level.')
   if (r.publicOnly || r.cap < EDIT || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Creating top-level pages needs an edit token of a workspace owner or member.')
 }
 // Files belong to the workspace; reading them is for its owners and members, adding them needs edit.
-function assertFiles(ctx: Ctx, write: boolean) {
-  const r = ctx.reader
+function assertFiles(r: Reader, write: boolean) {
   if (r.publicOnly || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Files are for owners and members of the workspace.')
   if (write && r.cap < EDIT) throw new Forbidden('Adding files needs an edit or full token.')
 }
 
 /** Imports write anywhere in the workspace: a full token of an owner or member, not tied to one page. */
-function assertImport(ctx: Ctx) {
-  const r = ctx.reader
+function assertImport(r: Reader) {
   if (r.scopePageId) throw new Forbidden('This token is connected to one page; importing needs a token for the whole workspace.')
   if (r.publicOnly || r.cap < FULL || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Importing needs a full token of a workspace owner or member.')
 }
@@ -117,16 +160,17 @@ function assertImport(ctx: Ctx) {
 const textMentions = (schema: CollectionSchema | null, props: Props) =>
   (schema?.properties ?? []).flatMap(d => d.type === 'text' && typeof props[d.id] === 'string' ? [...(props[d.id] as string).matchAll(TEXT_MENTION)].map(m => m[1]) : [])
 
-async function mentionTitles(ctx: Ctx, ids: string[]): Promise<Record<string, string | null>> {
+/** `reader`: the reader of the workspace the mentioning page lives in; pages elsewhere are not readable from it. */
+async function mentionTitles(ctx: Ctx, reader: Reader, ids: string[]): Promise<Record<string, string | null>> {
   const uniq = [...new Set(ids)]
   const titles = await pageTitles(ctx.db, uniq)
-  const seen = await permitted(ctx.db, ctx.reader, uniq)
+  const seen = await permitted(ctx.db, reader, uniq)
   return Object.fromEntries(uniq.map(id => [id, seen.has(id) ? titles[id]?.title ?? null : null]))
 }
 
-async function inbound(ctx: Ctx, pageId: string) {
+async function inbound(ctx: Ctx, reader: Reader, pageId: string) {
   const back = await backlinks(ctx.db, pageId)
-  const seen = await permitted(ctx.db, ctx.reader, [...back.links.map(p => p.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
+  const seen = await permitted(ctx.db, reader, [...back.links.map(p => p.id), ...back.relations.flatMap(r => r.pages.map(p => p.id))])
   const readable = async (list: { id: string, title: string }[]) => list.filter(p => seen.has(p.id)).map(p => ({ id: p.id, title: p.title }))
   const referenced_by = []
   for (const r of back.relations) {
@@ -257,10 +301,10 @@ function buildOps(ctx: Ctx): Op[] {
 
   server.registerTool('search', {
     description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths and a snippet. Page with limit/offset.',
-    inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional() },
+    inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
-  }, ({ query, limit, offset }) => run(async () => {
-    const r = await search(db, ctx.reader, query, { limit: limit ?? 20, offset: offset ?? 0 })
+  }, ({ query, limit, offset, workspace }) => run(async () => {
+    const r = await search(db, await spaceReader(ctx, workspace), query, { limit: limit ?? 20, offset: offset ?? 0 })
     return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, h.id), snippet: h.snippet }))) }
   }))
 
@@ -275,11 +319,12 @@ function buildOps(ctx: Ctx): Op[] {
 
   server.registerTool('search_files', {
     description: 'Find uploaded files by name. Returns each file\'s ref (file:<id>) to write into a page, plus type, size and image dimensions.',
-    inputSchema: { query: z.string().optional(), kind: z.enum(['image', 'other']).optional(), limit: z.number().int().min(1).max(50).optional() },
+    inputSchema: { query: z.string().optional(), kind: z.enum(['image', 'other']).optional(), limit: z.number().int().min(1).max(50).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
-  }, ({ query, kind, limit }) => run(async () => {
-    assertFiles(ctx, false)
-    const r = await listFiles(db, ctx.reader.workspaceId, { q: query, kind, limit: limit ?? 20 })
+  }, ({ query, kind, limit, workspace }) => run(async () => {
+    const reader = await spaceReader(ctx, workspace)
+    assertFiles(reader, false)
+    const r = await listFiles(db, reader.workspaceId, { q: query, kind, limit: limit ?? 20 })
     return { matched: r.matched, files: r.files.map(fileOut) }
   }))
 
@@ -294,10 +339,12 @@ function buildOps(ctx: Ctx): Op[] {
       url: z.string().optional(),
       name: z.string().min(1).max(200).optional(), mime: z.string().optional(),
       size: z.number().int().min(1).max(50 * 1024 * 1024).optional(), sha256: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
+      workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)'),
     },
-  }, ({ url, name, mime, size, sha256 }) => run(async () => {
-    assertFiles(ctx, true)
-    const ws = ctx.reader.workspaceId
+  }, ({ url, name, mime, size, sha256, workspace }) => run(async () => {
+    const reader = await spaceReader(ctx, workspace)
+    assertFiles(reader, true)
+    const ws = reader.workspaceId
     if (url) return { file: fileOut(await importUrl(db, ctx.files.bucket, ws, url)) }
     if (!name || !size || !sha256) throw new ToolError('Give either url, or name, mime, size and sha256.')
     const existing = await fileBySha(db, sha256)
@@ -308,16 +355,17 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('list_children', {
-    description: 'List the child pages of a page (omit page_id for the top level of your workspace, or your connected page). Collections list their member pages. Returns "total"; page through with limit and offset.',
-    inputSchema: { page_id: z.string().optional(), limit: z.number().int().positive().max(500).optional().describe('Default 100'), offset: z.number().int().min(0).optional() },
+    description: 'List the child pages of a page (omit page_id for the top level of a workspace, or your connected page). Collections list their member pages. Returns "total"; page through with limit and offset.',
+    inputSchema: { page_id: z.string().optional(), limit: z.number().int().positive().max(500).optional().describe('Default 100'), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
-  }, ({ page_id, limit, offset }) => run(async () => {
-    if (page_id) await assertRead(ctx, page_id)
+  }, ({ page_id, limit, offset, workspace }) => run(async () => {
+    if (page_id) { noWorkspaceWithPage(workspace, 'page_id'); await assertRead(ctx, page_id) }
+    const reader = page_id ? await pageReader(ctx, page_id) : await spaceReader(ctx, workspace)
     // Access filters run in SQL, so limit/offset page what the token may read.
-    const scope = ctx.reader.scopePageId
+    const scope = reader.scopePageId
     const where = and(
-      page_id ? eq(t.page.parentId, page_id) : scope ? eq(t.page.id, scope) : isNull(t.page.parentId), isNull(t.page.deletedAt),
-      accessWhere(ctx.reader, VIEW),
+      page_id ? eq(t.page.parentId, page_id) : scope ? eq(t.page.id, scope) : and(isNull(t.page.parentId), eq(t.page.workspaceId, reader.workspaceId)), isNull(t.page.deletedAt),
+      accessWhere(reader, VIEW),
     )
     const [{ total }] = await db.select({ total: sql<number>`count(*)` }).from(t.page).where(where)
     const kids = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind }).from(t.page)
@@ -334,6 +382,7 @@ function buildOps(ctx: Ctx): Op[] {
     annotations: { readOnlyHint: true },
   }, ({ page_id }) => run(async () => {
     await assertRead(ctx, page_id)
+    const reader = await pageReader(ctx, page_id)
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
     const schema = col ? await getCollectionSchema(db, col.id) : null
@@ -346,21 +395,23 @@ function buildOps(ctx: Ctx): Op[] {
       properties: await propsOut(db, schema, p.slots.props ?? {}, ctx.origin),
       ...(p.page.kind === 'collection' ? { property_definitions: (p.slots.schema?.properties ?? []).map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })) } : {}),
       markdown: p.slots.main ?? '',
-      mentions: await mentionTitles(ctx, [...extractRefs(p.slots.main ?? '').pages, ...textMentions(schema, p.slots.props ?? {})]),
-      ...await inbound(ctx, page_id),
+      mentions: await mentionTitles(ctx, reader, [...extractRefs(p.slots.main ?? '').pages, ...textMentions(schema, p.slots.props ?? {})]),
+      ...await inbound(ctx, reader, page_id),
       base: p.shas,
     }
   }))
 
   server.registerTool('create_page', {
-    description: 'Create a page under parent_id (null for the top level of your workspace). Under a collection, the page becomes a member and may take properties by name.',
+    description: 'Create a page under parent_id (null for the top level of a workspace). Under a collection, the page becomes a member and may take properties by name.',
     inputSchema: {
       parent_id: z.string().nullable(), title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional(),
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
+      workspace: z.string().optional().describe('Workspace id or alias; for parent_id null; needed when your token reaches several (list_workspaces)'),
     },
-  }, ({ parent_id, title, markdown, properties, create_missing_options }) => run(async () => {
-    if (parent_id) await assertWrite(ctx, parent_id)
-    else assertTopLevel(ctx)
+  }, ({ parent_id, title, markdown, properties, create_missing_options, workspace }) => run(async () => {
+    if (parent_id) { noWorkspaceWithPage(workspace, 'parent_id'); await assertWrite(ctx, parent_id) }
+    const reader = parent_id ? await pageReader(ctx, parent_id) : await spaceReader(ctx, workspace)
+    if (!parent_id) assertTopLevel(reader)
     if (create_missing_options && parent_id) await assertLevel(ctx, parent_id, FULL, 'Creating select options')
     let edit: SchemaEdit | null = null
     if (parent_id) {
@@ -369,7 +420,7 @@ function buildOps(ctx: Ctx): Op[] {
     }
     const props = applyProps(edit, {}, properties)
     if (edit?.changed) await saveSchema(ctx, parent_id!, edit.schema, '新增选项')
-    const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: ctx.reader.workspaceId, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
+    const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
     return { id, title }
   }))
 
@@ -443,6 +494,7 @@ function buildOps(ctx: Ctx): Op[] {
     annotations: { readOnlyHint: true },
   }, ({ collection_id, filters, sorts, limit, offset }) => run(async () => {
     await assertRead(ctx, collection_id)
+    const reader = await pageReader(ctx, collection_id)
     const schema = await getCollectionSchema(db, collection_id)
     if (!schema) throw new ToolError('Not a collection.')
     const visible = schema.properties
@@ -467,12 +519,12 @@ function buildOps(ctx: Ctx): Op[] {
       return { property: id, op: f.op, value }
     })
     const viewSorts = (sorts ?? []).map((x: { property: string, direction?: 'asc' | 'desc' }) => ({ property: propOf(x.property, true).id, direction: x.direction ?? 'asc' as const }))
-    const { rows, total } = await queryRows(db, collection_id, schema, { reader: ctx.reader, filters: viewFilters, sorts: viewSorts, limit: limit ?? 100, offset: offset ?? 0 })
+    const { rows, total } = await queryRows(db, collection_id, schema, { reader, filters: viewFilters, sorts: viewSorts, limit: limit ?? 100, offset: offset ?? 0 })
     const titles = await relationTitles(db, schema, rows.map(r => r.props))
     return {
       properties: visible.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total,
       rows: rows.map(r => ({ id: r.id, title: r.title, properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown> })),
-      mentions: await mentionTitles(ctx, rows.flatMap(r => textMentions(schema, r.props))),
+      mentions: await mentionTitles(ctx, reader, rows.flatMap(r => textMentions(schema, r.props))),
     }
   }))
 
@@ -509,23 +561,27 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('move_page', {
-    description: 'Move a page under another parent (null for the top level of your workspace), optionally right after a sibling. Needs full access to the page and edit access to the new parent.',
-    inputSchema: { page_id: z.string(), parent_id: z.string().nullable(), after_id: z.string().optional().describe('Place right after this sibling; default is the end') },
-  }, ({ page_id, parent_id, after_id }) => run(async () => {
+    description: 'Move a page under another parent (null for the top level of a workspace: "workspace", default the page\'s own), optionally right after a sibling. Needs full access to the page and edit access to the new parent.',
+    inputSchema: {
+      page_id: z.string(), parent_id: z.string().nullable(), after_id: z.string().optional().describe('Place right after this sibling; default is the end'),
+      workspace: z.string().optional().describe('For parent_id null: the workspace (id or alias) to move to; default the page\'s own'),
+    },
+  }, ({ page_id, parent_id, after_id, workspace }) => run(async () => {
     await assertLevel(ctx, page_id, FULL, 'Moving pages')
-    if (parent_id) await assertLevel(ctx, parent_id, EDIT, 'Moving pages under this parent')
-    else assertTopLevel(ctx)
+    if (parent_id) { noWorkspaceWithPage(workspace, 'parent_id'); await assertLevel(ctx, parent_id, EDIT, 'Moving pages under this parent') }
+    const target = parent_id ? null : workspace ? await spaceReader(ctx, workspace) : await pageReader(ctx, page_id)
+    if (target) assertTopLevel(target)
     let prevId: string | null = null, nextId: string | null = null
     if (after_id) {
       const sibs = await db.select({ id: t.page.id }).from(t.page)
-        .where(and(parent_id ? eq(t.page.parentId, parent_id) : and(isNull(t.page.parentId), eq(t.page.workspaceId, ctx.reader.workspaceId)), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
+        .where(and(parent_id ? eq(t.page.parentId, parent_id) : and(isNull(t.page.parentId), eq(t.page.workspaceId, target!.workspaceId)), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
       const list = sibs.map(s => s.id).filter(id => id !== page_id)
       const at = list.indexOf(after_id)
       if (at < 0) throw new ToolError('after_id is not a child of parent_id.')
       prevId = after_id
       nextId = list[at + 1] ?? null
     }
-    await movePage(db, page_id, { parentId: parent_id, workspaceId: ctx.reader.workspaceId, prevId, nextId }, ctx.userId)
+    await movePage(db, page_id, { parentId: parent_id, workspaceId: target?.workspaceId, prevId, nextId }, ctx.userId)
     return { moved: page_id, parent_id, path: await path(db, page_id) }
   }))
 
@@ -541,24 +597,53 @@ function buildOps(ctx: Ctx): Op[] {
   // ---- import (scripts/notion/upload.ts): the admin's import, for a full token ----
   // Files go up first through create_upload; then import_check once (with update), import_pages per batch of
   // pages (parents first), import_finish per batch of ids. A bundle comes from src/shared/notion (convert-html.ts).
-  const ws = () => ctx.reader.workspaceId
+  const importReader = async (workspace?: string) => { const r = await spaceReader(ctx, workspace); assertImport(r); return r }
   const ids = z.array(z.string()).max(IMPORT_BATCH)
   server.registerTool('import_check', {
     description: 'Before an import that keeps ids (update): which of these page ids exist in this workspace, the schemas of existing collections, and pages that block the import (in another workspace or the trash). Needs a full token not connected to a page.',
-    inputSchema: { ids: z.array(z.string()) },
+    inputSchema: { ids: z.array(z.string()), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
-  }, ({ ids }) => run(async () => { assertImport(ctx); return importCheck(db, ws(), ids) }), true)
+  }, ({ ids, workspace }) => run(async () => importCheck(db, (await importReader(workspace)).workspaceId, ids)), true)
   server.registerTool('import_pages', {
     description: `Create (or with update, revise) up to ${IMPORT_BATCH} pages of an import bundle under parent_id (null: the top level). Parents come before their children. file_ids maps the bundle's file keys to uploaded file ids. Needs a full token not connected to a page.`,
-    inputSchema: { parent_id: z.string().nullable(), pages: z.array(z.record(z.string(), z.unknown())).max(IMPORT_BATCH), file_ids: z.record(z.string(), z.string()), update: z.boolean().optional() },
-  }, ({ parent_id, pages, file_ids, update }) => run(async () => {
-    assertImport(ctx)
-    return importPages(db, ctx.reader, ctx.userId, ws(), { parentId: parent_id, pages: pages as unknown as ImportPage[], fileIds: file_ids, update })
+    inputSchema: { parent_id: z.string().nullable(), pages: z.array(z.record(z.string(), z.unknown())).max(IMPORT_BATCH), file_ids: z.record(z.string(), z.string()), update: z.boolean().optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
+  }, ({ parent_id, pages, file_ids, update, workspace }) => run(async () => {
+    const reader = await importReader(workspace)
+    return importPages(db, reader, ctx.userId, reader.workspaceId, { parentId: parent_id, pages: pages as unknown as ImportPage[], fileIds: file_ids, update })
   }), true)
   server.registerTool('import_finish', {
     description: `After every page of an import exists: derive links, property values and search text for up to ${IMPORT_BATCH} imported page ids. Needs a full token not connected to a page.`,
-    inputSchema: { ids },
-  }, ({ ids }) => run(async () => { assertImport(ctx); return importFinish(db, ws(), ids) }), true)
+    inputSchema: { ids, workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
+  }, ({ ids, workspace }) => run(async () => importFinish(db, (await importReader(workspace)).workspaceId, ids)), true)
+
+  // ---- workspaces ----
+  server.registerTool('list_workspaces', {
+    description: 'The workspaces this token reaches, with your role in each. Pass an id or alias as "workspace" to operations that take no page.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  }, () => run(async () => {
+    const mine = await memberWorkspaces(ctx)
+    const reach = ctx.actor.workspaceId ? mine.filter(w => w.id === ctx.actor.workspaceId) : mine
+    return { workspaces: reach.map(w => ({ id: w.id, name: w.name, icon: w.icon, alias: w.alias, role: w.role })) }
+  }))
+
+  server.registerTool('update_workspace', {
+    description: 'Change a workspace\'s name, icon or alias (its public site address /s/<alias>; null releases it). Needs a full token of the workspace owner, not connected to a page.',
+    inputSchema: {
+      workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several'),
+      name: z.string().optional(),
+      icon: z.string().nullable().optional().describe('An emoji, an image URL, or file:<id>; null removes it'),
+      alias: z.string().nullable().optional().describe('3–32 lowercase letters, digits and hyphens, starting with a letter; null releases it'),
+    },
+  }, ({ workspace, name, icon, alias }) => run(async () => {
+    const r = await spaceReader(ctx, workspace)
+    if (r.scopePageId) throw new Forbidden('This token is connected to one page; changing the workspace needs a token for the whole workspace.')
+    if (r.cap < FULL || r.role !== 'owner') throw new Forbidden('Changing a workspace needs a full token of its owner.')
+    if (name === undefined && icon === undefined && alias === undefined) throw new ToolError('Nothing to change.')
+    if (alias !== undefined) await (alias === null ? releaseAlias(db, r.workspaceId) : setAlias(db, r.workspaceId, alias))
+    const ws = await updateWorkspace(db, r.workspaceId, { name, icon })
+    return { id: ws!.id, name: ws!.name, icon: ws!.icon, alias: ws!.alias }
+  }))
 
   return ops
 }

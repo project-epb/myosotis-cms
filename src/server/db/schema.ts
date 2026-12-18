@@ -272,8 +272,9 @@ export const apiToken = sqliteTable('api_token', {
   tokenHash: text('token_hash').notNull(),
   /** The person it acts for; it never exceeds their access. */
   userId: text('user_id').notNull(),
-  workspaceId: text('workspace_id').notNull(),
-  /** Upper bound of what it may do, see TOKEN_CAPS in shared/model. */
+  /** Null for a user token: it acts in every workspace its creator belongs to. */
+  workspaceId: text('workspace_id'),
+  /** Upper bound of what it may do, see TOKEN_CAPS in shared/model. User tokens are never `public`. */
   cap: text({ enum: ['public', 'view', 'edit', 'full'] }).notNull(),
   /** Connected page: the token sees only this page's subtree. Null for the whole workspace. */
   pageId: text('page_id'),

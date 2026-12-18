@@ -17,7 +17,8 @@ export const NONE = 0, VIEW = 1, EDIT = 2, FULL = 3
 export type Actor =
   | { kind: 'anon' }
   | { kind: 'user', userId: string }
-  | { kind: 'token', userId: string, workspaceId: string, cap: TokenCap, pageId: string | null, name: string }
+  /** `workspaceId` null: a user token, acting in every workspace its creator belongs to. */
+  | { kind: 'token', userId: string, workspaceId: string | null, cap: TokenCap, pageId: string | null, name: string }
 
 /** An actor resolved against one workspace: everything a check needs, without further lookups. */
 export interface Reader {
@@ -46,7 +47,7 @@ export async function readerFor(db: DB, actor: Actor, workspaceId: string): Prom
   const publicOnly: Reader = { workspaceId, userId: null, role: null, cap: VIEW, personal: false, publicOnly: true, scopePageId: null }
   if (actor.kind === 'anon') return publicOnly
   if (actor.kind === 'token') {
-    if (actor.workspaceId !== workspaceId) return publicOnly
+    if (actor.workspaceId !== null && actor.workspaceId !== workspaceId) return publicOnly
     const scoped = { ...publicOnly, scopePageId: actor.pageId }
     if (actor.cap === 'public') return scoped
     const role = await memberRole(db, workspaceId, actor.userId)
