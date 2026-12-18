@@ -194,6 +194,14 @@ app.put('/api/uploads/:ticket', async c => {
 })
 app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin)))
 app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin)))
+// An API sandbox over the OpenAPI document: Swagger UI from a CDN, nothing bundled. The token typed into
+// "Authorize" stays in this browser's localStorage.
+app.get('/api/v1/docs', c => c.html(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Myosotis API</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"></head>
+<body><div id="ui"></div><script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script>SwaggerUIBundle({ url: '/api/v1/openapi.json', dom_id: '#ui', persistAuthorization: true, tryItOutEnabled: true, deepLinking: true })</script>
+</body></html>`))
 app.post('/api/v1/:op', async c => {
   const ctx = await opsContext(c)
   if (!ctx) return c.json({ error: 'A valid API token is required' }, 401)

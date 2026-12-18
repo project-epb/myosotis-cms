@@ -1016,7 +1016,7 @@ function buildServer(ctx: Ctx) {
 export function v1Catalog(origin: string) {
   const ops = buildOps({} as Ctx)
   return {
-    description: 'Myosotis operations. POST /api/v1/<name> with a JSON body of the parameters; Authorization: Bearer <token>. The same operations are available over MCP at /mcp.',
+    description: 'Myosotis operations. `POST /api/v1/<name>` with a JSON body of the parameters and `Authorization: Bearer <token>`. The same operations are available over MCP at `/mcp`.',
     instructions: instructions(origin),
     syntax: `${origin}/api/docs/syntax`,
     operations: ops.map(o => ({ name: o.name, description: o.config.description, readOnly: !!o.config.annotations?.readOnlyHint, parameters: z.toJSONSchema(z.object(o.config.inputSchema)) })),
