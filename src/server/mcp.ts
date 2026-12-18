@@ -271,29 +271,34 @@ const relationIdsOf = (schema: CollectionSchema, props: Props) =>
   schema.properties.filter(p => p.type === 'relation').flatMap(p => (props[p.id] as string[] | undefined) ?? [])
 
 /** Relation targets' titles for many rows in one lookup, instead of one per row. */
-async function relationTitles(db: DB, schema: CollectionSchema, rows: Props[]) {
-  return new Map(Object.entries(await pageTitles(db, rows.flatMap(p => relationIdsOf(schema, p)))).map(([id, r]) => [id, r.title]))
+/** Relation values may hold any page id; targets the reader may not see keep their id and show no title. */
+async function relationTitles(db: DB, reader: Reader, schema: CollectionSchema, rows: Props[]) {
+  const ids = [...new Set(rows.flatMap(p => relationIdsOf(schema, p)))]
+  const seen = await permitted(db, reader, ids)
+  return new Map(Object.entries(await pageTitles(db, ids.filter(id => seen.has(id)))).map(([id, r]) => [id, r.title]))
 }
 
 function readableProps(schema: CollectionSchema, props: Props, titles: Map<string, string>, origin: string) {
   return Object.fromEntries(schema.properties.map(p => [p.name, readable(p, props[p.id], titles, origin)]))
 }
 
-async function propsOut(db: DB, schema: CollectionSchema | null, props: Props, origin: string) {
+async function propsOut(db: DB, reader: Reader, schema: CollectionSchema | null, props: Props, origin: string) {
   if (!schema) return null
-  return readableProps(schema, props, await relationTitles(db, schema, [props]), origin)
+  return readableProps(schema, props, await relationTitles(db, reader, schema, [props]), origin)
 }
 
-async function path(db: DB, id: string) {
-  const out: string[] = []
+/** Root → page titles. A readable page may sit under private ones: those show as "…", as the CMS hides them. */
+async function path(db: DB, reader: Reader, id: string) {
+  const chain: { id: string, title: string }[] = []
   let cur: string | null = id
   for (let guard = 0; cur && guard < 50; guard++) {
     const [p] = await db.select({ title: t.page.title, parentId: t.page.parentId }).from(t.page).where(eq(t.page.id, cur))
     if (!p) break
-    out.unshift(p.title || '未命名')
+    chain.unshift({ id: cur, title: p.title || '未命名' })
     cur = p.parentId
   }
-  return out.join(' / ')
+  const seen = await permitted(db, reader, chain.map(p => p.id))
+  return chain.map(p => seen.has(p.id) ? p.title : '…').join(' / ')
 }
 
 // ---- server ----
@@ -313,8 +318,9 @@ function buildOps(ctx: Ctx): Op[] {
     inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
   }, ({ query, limit, offset, workspace }) => run(async () => {
-    const r = await search(db, await spaceReader(ctx, workspace), query, { limit: limit ?? 20, offset: offset ?? 0 })
-    return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, h.id), snippet: h.snippet }))) }
+    const reader = await spaceReader(ctx, workspace)
+    const r = await search(db, reader, query, { limit: limit ?? 20, offset: offset ?? 0 })
+    return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, reader, h.id), snippet: h.snippet }))) }
   }))
 
   server.registerTool('read_syntax', {
@@ -396,12 +402,12 @@ function buildOps(ctx: Ctx): Op[] {
     const col = await parentCollection(db, p.page)
     const schema = col ? await getCollectionSchema(db, col.id) : null
     return {
-      id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, page_id),
+      id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, reader, page_id),
       access: { members: ACCESS[p.page.memberAccess], members_setting: ownAccess(p.slots.props ?? {}) ?? 'inherit', public: p.page.isPublic, public_setting: ownPublic(p.slots.props ?? {}) ?? 'inherit', yours: ACCESS[await levelOn(ctx, page_id)] },
       slugs: slugsOf(p.slots.props ?? {}), collection: col?.id ?? null,
       icon: (p.slots.props ?? {})[SYS.icon] ?? null, cover: (p.slots.props ?? {})[SYS.cover] ?? null,
       description: (p.slots.props ?? {})[SYS.description] ?? null,
-      properties: await propsOut(db, schema, p.slots.props ?? {}, ctx.origin),
+      properties: await propsOut(db, reader, schema, p.slots.props ?? {}, ctx.origin),
       ...(p.page.kind === 'collection' ? { property_definitions: (p.slots.schema?.properties ?? []).map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })) } : {}),
       markdown: p.slots.main ?? '',
       mentions: await mentionTitles(ctx, reader, [...extractRefs(p.slots.main ?? '').pages, ...textMentions(schema, p.slots.props ?? {})]),
@@ -529,7 +535,7 @@ function buildOps(ctx: Ctx): Op[] {
     })
     const viewSorts = (sorts ?? []).map((x: { property: string, direction?: 'asc' | 'desc' }) => ({ property: propOf(x.property, true).id, direction: x.direction ?? 'asc' as const }))
     const { rows, total } = await queryRows(db, collection_id, schema, { reader, filters: viewFilters, sorts: viewSorts, limit: limit ?? 100, offset: offset ?? 0 })
-    const titles = await relationTitles(db, schema, rows.map(r => r.props))
+    const titles = await relationTitles(db, reader, schema, rows.map(r => r.props))
     return {
       properties: visible.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total,
       rows: rows.map(r => ({ id: r.id, title: r.title, properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown> })),
@@ -555,7 +561,7 @@ function buildOps(ctx: Ctx): Op[] {
     if (schema.properties.some(p => p.name === name)) throw new ToolError(`Property "${name}" already exists.`)
     if (type === 'relation') {
       if (!target_collection_id) throw new ToolError('A relation needs target_collection_id.')
-      if (!(await getCollectionSchema(db, target_collection_id))) throw new ToolError('target_collection_id is not a collection.')
+      if (!await canRead(ctx, target_collection_id) || !(await getCollectionSchema(db, target_collection_id))) throw new ToolError('target_collection_id is not a collection.')
     }
     const def: PropertyDef = {
       id: 'p_' + ulid().toLowerCase(), name, type,
@@ -591,7 +597,7 @@ function buildOps(ctx: Ctx): Op[] {
       nextId = list[at + 1] ?? null
     }
     await movePage(db, page_id, { parentId: parent_id, workspaceId: target?.workspaceId, prevId, nextId }, ctx.userId)
-    return { moved: page_id, parent_id, path: await path(db, page_id) }
+    return { moved: page_id, parent_id, path: await path(db, await pageReader(ctx, page_id), page_id) }
   }))
 
   server.registerTool('trash_page', {
