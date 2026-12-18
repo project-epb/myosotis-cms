@@ -2,14 +2,23 @@ import { useEffect, useState } from 'react'
 import { Copy, Trash2, Pencil, RefreshCw, Link2 } from 'lucide-react'
 import { api } from '../../api'
 import { Button, Modal, cx, formatTime } from '../primitives'
-import { TOKEN_CAPS, TOKEN_CAP_LABEL, tokenCapSummary, type TokenCap } from '@/shared/model'
+import { TOKEN_CAPS, TOKEN_CAP_LABEL, USER_TOKEN_CAPS, tokenCapSummary, userTokenCapSummary, type TokenCap } from '@/shared/model'
 import { titleOf, useNode, useNodes, wsApi } from '../../store'
 import { PagePicker } from '../PagePicker'
 
 interface Token { id: string, name: string, cap: TokenCap, pageId: string | null, createdAt: number, lastUsedAt: number | null }
 
+/**
+ * Where a token list lives: a workspace's tokens (one workspace, may connect a page) or the signed-in person's
+ * user tokens (every workspace they belong to; no `public` level, no page).
+ */
+interface Kind { user: boolean, path: (p: string) => string }
+const workspaceKind: Kind = { user: false, path: p => wsApi(p) }
+const userKind: Kind = { user: true, path: p => `/api/me${p}` }
+
 /** Level, scope and a plain sentence of what the token may do; shared by the create form and the editor. */
-function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
+function TokenForm({ kind, init, submitLabel, onSubmit, onCancel }: {
+  kind: Kind
   init: { name: string, cap: TokenCap, pageId: string | null }
   submitLabel: string
   onSubmit: (v: { name: string, cap: TokenCap, pageId: string | null }) => Promise<void>
@@ -37,12 +46,12 @@ function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
       <div>
         <div className="text-xs text-muted mb-1.5">能做什么</div>
         <div className="flex flex-wrap gap-2">
-          {TOKEN_CAPS.map(c => (
+          {(kind.user ? USER_TOKEN_CAPS : TOKEN_CAPS).map(c => (
             <button key={c} type="button" onClick={() => setCap(c)} className={choice(cap === c)}>{TOKEN_CAP_LABEL[c]}</button>
           ))}
         </div>
       </div>
-      <div>
+      {!kind.user && <div>
         <div className="text-xs text-muted mb-1.5">能访问哪里</div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => setScoped(false)} className={choice(!scoped)}>整个工作区</button>
@@ -52,8 +61,8 @@ function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
           {scoped && <Button size="sm" onClick={() => setPicking(true)}>换一个页面</Button>}
           <PagePicker open={picking} onClose={() => setPicking(false)} title="连接到页面" placeholder="搜索页面…" onPick={id => { setPicking(false); setPageId(id) }} />
         </div>
-      </div>
-      <p className="text-[13px] text-ink-soft">这个 Token {tokenCapSummary(cap, pageTitle)}。</p>
+      </div>}
+      <p className="text-[13px] text-ink-soft">这个 Token {kind.user ? userTokenCapSummary(cap) : tokenCapSummary(cap, pageTitle)}。</p>
       {unreadable && <p className="text-xs text-[#c58a3a]">「{page?.title || '未命名'}」没有发布到网络，公开读者什么也读不到。要读未发布的内容，请选「只读」。</p>}
       {error && <p className="text-xs text-danger">{error}</p>}
       <div className="flex gap-2">
@@ -65,19 +74,22 @@ function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
 }
 
 /** How to use a token right after it is made: the CMS for every level, the API and MCP for the others. */
-function TokenUsage({ token, cap, pageId, seg }: { token: string, cap: TokenCap, pageId: string | null, seg: string }) {
+function TokenUsage({ token, cap, pageId, seg }: { token: string, cap: TokenCap, pageId: string | null, seg: string | null }) {
   const cms = pageId ? `${location.origin}/api/cms/pages/${pageId}` : `${location.origin}/api/cms/spaces/${seg}/pages`
   return (
     <div className="mt-2 space-y-2">
-      <div>
+      {seg !== null && <div>
         <div className="text-xs text-muted mb-1">网站读取内容（<a href="https://github.com/project-epb/myosotis-cms/blob/master/docs/api.md#cms" target="_blank" rel="noopener" className="text-accent hover:underline">CMS 接口说明</a>）：</div>
         <code className="block font-mono text-xs break-all">{`curl ${cms} -H "Authorization: Bearer ${token}"`}</code>
-      </div>
+      </div>}
       {cap !== 'public' && (
         <>
           <div>
             <div className="text-xs text-muted mb-1">脚本调用（<a href="/api/v1" target="_blank" className="text-accent hover:underline">全部操作</a>）：</div>
-            <code className="block font-mono text-xs break-all">{`curl -X POST ${location.origin}/api/v1/search -H "Authorization: Bearer ${token}" -d '{"query":"…"}'`}</code>
+            {/* A user token reaching several workspaces needs "workspace" for search; list_workspaces works for any token. */}
+            <code className="block font-mono text-xs break-all">{seg === null
+              ? `curl -X POST ${location.origin}/api/v1/list_workspaces -H "Authorization: Bearer ${token}" -d '{}'`
+              : `curl -X POST ${location.origin}/api/v1/search -H "Authorization: Bearer ${token}" -d '{"query":"…"}'`}</code>
           </div>
           <McpSnippet token={token} />
         </>
@@ -87,6 +99,25 @@ function TokenUsage({ token, cap, pageId, seg }: { token: string, cap: TokenCap,
 }
 
 export function Tokens({ seg }: { seg: string }) {
+  return (
+    <TokenList kind={workspaceKind} seg={seg} intro={<>
+      给网站、脚本和 AI 用。网站读 <code className="font-mono text-xs">/api/cms/*</code>，脚本和 AI 用 <code className="font-mono text-xs">/api/v1</code> 或 MCP（<code className="font-mono text-xs">/mcp</code>），修改会在历史里标出来源。
+      Token 只在这个工作区里有效，权限不会超过你本人；连接到一个页面，就等于把这个页面及其子页面分享给它。密钥只在创建时显示一次。
+    </>} />
+  )
+}
+
+/** The signed-in person's user tokens, shown on the account page. */
+export function UserTokens() {
+  return (
+    <TokenList kind={userKind} seg={null} intro={<>
+      给脚本和 AI 用（<code className="font-mono text-xs">/api/v1</code> 或 MCP），一个 Token 覆盖你加入的所有工作区，有多个工作区时也只需配置一次。
+      权限不会超过你本人，修改会在历史里标出来源。只给一个网站或一个页面用的 Token，请在工作区设置里创建。密钥只在创建时显示一次。
+    </>} />
+  )
+}
+
+function TokenList({ kind, seg, intro }: { kind: Kind, seg: string | null, intro: React.ReactNode }) {
   const [tokens, setTokens] = useState<Token[]>([])
   const [fresh, setFresh] = useState<{ token: string, name: string, cap: TokenCap, pageId: string | null } | null>(null)
   const [formKey, setFormKey] = useState(0)
@@ -94,19 +125,16 @@ export function Tokens({ seg }: { seg: string }) {
   const [rotating, setRotating] = useState<Token | null>(null)
   const [deleting, setDeleting] = useState<Token | null>(null)
   useNodes(tokens.flatMap(t => t.pageId ? [t.pageId] : []))
-  const pageTitle = (id: string | null) => id ? `「${titleOf(id) || '未命名'}」` : '整个工作区'
-  const load = () => api<Token[]>(wsApi('/tokens')).then(setTokens)
+  const pageTitle = (id: string | null) => kind.user ? '所有工作区' : id ? `「${titleOf(id) || '未命名'}」` : '整个工作区'
+  const load = () => api<Token[]>(kind.path('/tokens')).then(setTokens)
   useEffect(() => { void load() }, [])
 
   return (
     <section>
-      <p className="text-[13px] text-muted mb-4">
-        给网站、脚本和 AI 用。网站读 <code className="font-mono text-xs">/api/cms/*</code>，脚本和 AI 用 <code className="font-mono text-xs">/api/v1</code> 或 MCP（<code className="font-mono text-xs">/mcp</code>），修改会在历史里标出来源。
-        Token 只在这个工作区里有效，权限不会超过你本人；连接到一个页面，就等于把这个页面及其子页面分享给它。密钥只在创建时显示一次。
-      </p>
+      <p className="text-[13px] text-muted mb-4">{intro}</p>
       <div className="rounded-lg border border-line p-3 mb-4">
-        <TokenForm key={formKey} init={{ name: '', cap: 'view', pageId: null }} submitLabel="创建 Token" onSubmit={async v => {
-          const r = await api<{ token: string }>(wsApi('/tokens'), { body: v })
+        <TokenForm kind={kind} key={formKey} init={{ name: '', cap: 'view', pageId: null }} submitLabel="创建 Token" onSubmit={async v => {
+          const r = await api<{ token: string }>(kind.path('/tokens'), { body: kind.user ? { name: v.name, cap: v.cap } : v })
           setFresh({ token: r.token, name: v.name || '未命名', cap: v.cap, pageId: v.pageId })
           setFormKey(k => k + 1)
           void load()
@@ -124,11 +152,11 @@ export function Tokens({ seg }: { seg: string }) {
       )}
       <ul className="divide-y divide-line border-y border-line">
         {tokens.map(t => editing === t.id
-          ? <TokenEditor key={t.id} token={t} onDone={() => { setEditing(null); void load() }} />
+          ? <TokenEditor key={t.id} kind={kind} token={t} onDone={() => { setEditing(null); void load() }} />
           : (
             <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
               <span className="flex-1 min-w-24 truncate">{t.name}</span>
-              <span className={cx('text-[11px] px-1.5 rounded', t.cap === 'public' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={tokenCapSummary(t.cap, t.pageId ? titleOf(t.pageId) || '未命名' : null)}>{TOKEN_CAP_LABEL[t.cap]}</span>
+              <span className={cx('text-[11px] px-1.5 rounded', t.cap === 'public' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={kind.user ? userTokenCapSummary(t.cap) : tokenCapSummary(t.cap, t.pageId ? titleOf(t.pageId) || '未命名' : null)}>{TOKEN_CAP_LABEL[t.cap]}</span>
               <span className="text-[11px] text-muted truncate max-w-32">{pageTitle(t.pageId)}</span>
               <span className="text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>
               <span className="text-xs text-muted tabular-nums w-36 text-right">{t.lastUsedAt ? `最近使用 ${formatTime(t.lastUsedAt)}` : '从未使用'}</span>
@@ -141,9 +169,9 @@ export function Tokens({ seg }: { seg: string }) {
           ))}
         {!tokens.length && <li className="py-2 text-sm text-muted">还没有 Token</li>}
       </ul>
-      <RotateToken token={rotating} onClose={() => setRotating(null)}
+      <RotateToken kind={kind} token={rotating} onClose={() => setRotating(null)}
         onRotated={(t, key) => { setRotating(null); setFresh({ token: key, name: t.name || '未命名', cap: t.cap, pageId: t.pageId }) }} />
-      <DeleteToken token={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); void load() }} />
+      <DeleteToken kind={kind} token={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); void load() }} />
     </section>
   )
 }
@@ -179,11 +207,11 @@ function McpSnippet({ token }: { token: string }) {
   )
 }
 
-function TokenEditor({ token, onDone }: { token: Token, onDone: () => void }) {
+function TokenEditor({ kind, token, onDone }: { kind: Kind, token: Token, onDone: () => void }) {
   return (
     <li className="py-3">
-      <TokenForm init={{ name: token.name, cap: token.cap, pageId: token.pageId }} submitLabel="保存（密钥不变）" onCancel={onDone}
-        onSubmit={async v => { await api(wsApi(`/tokens/${token.id}`), { method: 'PATCH', body: v }); onDone() }} />
+      <TokenForm kind={kind} init={{ name: token.name, cap: token.cap, pageId: token.pageId }} submitLabel="保存（密钥不变）" onCancel={onDone}
+        onSubmit={async v => { await api(kind.path(`/tokens/${token.id}`), { method: 'PATCH', body: kind.user ? { name: v.name, cap: v.cap } : v }); onDone() }} />
     </li>
   )
 }
@@ -192,7 +220,7 @@ function TokenEditor({ token, onDone }: { token: Token, onDone: () => void }) {
  * Deleting cuts off whatever uses the token (a production website, an agent) at once and cannot be undone,
  * so it asks for the token's name typed out, not a click that a slip of the pointer can give.
  */
-function DeleteToken({ token, onClose, onDeleted }: { token: Token | null, onClose: () => void, onDeleted: () => void }) {
+function DeleteToken({ kind, token, onClose, onDeleted }: { kind: Kind, token: Token | null, onClose: () => void, onDeleted: () => void }) {
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -202,7 +230,7 @@ function DeleteToken({ token, onClose, onDeleted }: { token: Token | null, onClo
     if (!token || typed.trim() !== name) return
     setBusy(true)
     setError('')
-    try { await api(wsApi(`/tokens/${token.id}`), { method: 'DELETE' }); onDeleted() } catch (e) { setError(e instanceof Error ? e.message : '删除失败') } finally { setBusy(false) }
+    try { await api(kind.path(`/tokens/${token.id}`), { method: 'DELETE' }); onDeleted() } catch (e) { setError(e instanceof Error ? e.message : '删除失败') } finally { setBusy(false) }
   }
   return (
     <Modal open={!!token} onClose={onClose} title="删除 Token">
@@ -224,7 +252,7 @@ function DeleteToken({ token, onClose, onDeleted }: { token: Token | null, onClo
 }
 
 /** Rotating also cuts off everything still holding the old key, so it is a deliberate confirm, never an armed button. */
-function RotateToken({ token, onClose, onRotated }: { token: Token | null, onClose: () => void, onRotated: (t: Token, key: string) => void }) {
+function RotateToken({ kind, token, onClose, onRotated }: { kind: Kind, token: Token | null, onClose: () => void, onRotated: (t: Token, key: string) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => { setError('') }, [token?.id])
@@ -232,7 +260,7 @@ function RotateToken({ token, onClose, onRotated }: { token: Token | null, onClo
     if (!token) return
     setBusy(true)
     setError('')
-    try { onRotated(token, (await api<{ token: string }>(wsApi(`/tokens/${token.id}/rotate`), { body: {} })).token) } catch (e) { setError(e instanceof Error ? e.message : '轮转失败') } finally { setBusy(false) }
+    try { onRotated(token, (await api<{ token: string }>(kind.path(`/tokens/${token.id}/rotate`), { body: {} })).token) } catch (e) { setError(e instanceof Error ? e.message : '轮转失败') } finally { setBusy(false) }
   }
   return (
     <Modal open={!!token} onClose={onClose} title="轮转密钥">
