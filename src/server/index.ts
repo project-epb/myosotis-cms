@@ -11,7 +11,7 @@ import {
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
 import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
-import { EDIT, FULL, VIEW, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
+import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings,
@@ -92,8 +92,8 @@ async function findToken(db: DB, token: string, ctx: { waitUntil(p: Promise<unkn
   return row ?? null
 }
 
-const tokenActor = (row: typeof t.apiToken.$inferSelect): Actor =>
-  ({ kind: 'token', userId: row.userId, workspaceId: row.workspaceId, cap: row.cap, pageId: row.pageId, name: row.name })
+const tokenActor = (row: typeof t.apiToken.$inferSelect) =>
+  ({ kind: 'token', userId: row.userId, workspaceIds: row.pageId ? null : row.workspaceIds, cap: row.cap, pageId: row.pageId, name: row.name }) satisfies Actor
 
 // ---- CMS (public, token) ----
 
@@ -173,8 +173,7 @@ async function opsContext(c: { req: { header(n: string): string | undefined, url
   const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
   if (!row) return null
   // `source` keeps a token's revisions apart from its creator's own edits.
-  const reader = await readerFor(c.var.db, tokenActor(row), row.workspaceId)
-  return { db: c.var.db, userId: row.userId, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, reader, files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } }
+  return { db: c.var.db, userId: row.userId, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, actor: tokenActor(row), files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } }
 }
 app.all('/mcp', async c => {
   const ctx = await opsContext(c)
@@ -527,53 +526,75 @@ api.post('/files/backfill-sizes', async c => {
   return c.json(await backfillImageSizes(c.var.db, c.env.FILES, Math.min(50, Number((await c.req.json<{ limit?: number }>()).limit ?? 20))))
 })
 
-// ---- API tokens: managed by the workspace's owners ----
+// ---- API tokens: each person manages their own; scope and level decide what a token reaches ----
 
-api.get('/workspaces/:ws/tokens', async c => {
-  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
-  return c.json(await c.var.db.select({ id: t.apiToken.id, name: t.apiToken.name, cap: t.apiToken.cap, pageId: t.apiToken.pageId, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt })
-    .from(t.apiToken).where(eq(t.apiToken.workspaceId, c.req.param('ws'))).orderBy(desc(t.apiToken.createdAt)))
-})
-// Level and connected page are validated the same way on create and edit.
-async function tokenFields(db: DB, workspaceId: string, body: { name?: string, cap?: TokenCap, pageId?: string | null }) {
-  const cap: TokenCap = body.cap && (TOKEN_CAPS as readonly string[]).includes(body.cap) ? body.cap : 'public'
-  if (body.pageId && await workspaceOf(db, body.pageId) !== workspaceId) throw new HttpError(400, '连接的页面不在这个工作区')
-  return { name: body.name?.trim() || '未命名', cap, pageId: body.pageId || null }
-}
 function newToken() {
   const raw = new Uint8Array(32)
   crypto.getRandomValues(raw)
   return 'myocms_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
 }
-/** A token of this workspace, or 404. */
-async function ownToken(c: C) {
-  const ws = c.req.param('ws')!, id = c.req.param('id')!
-  await assertRole(c.var.db, ws, c.var.userId, ['owner'])
-  const [row] = await c.var.db.select({ id: t.apiToken.id }).from(t.apiToken).where(and(eq(t.apiToken.id, id), eq(t.apiToken.workspaceId, ws)))
+type TokenBody = { name?: string, cap?: TokenCap, workspaceIds?: string[] | null, pageId?: string | null }
+/**
+ * The fields the body gives, validated. Scope is replaced as a whole when either `workspaceIds` or `pageId` is
+ * given: a page, else the listed workspaces, else every workspace. Only workspaces and pages of workspaces the
+ * person belongs to are accepted.
+ */
+async function tokenFields(db: DB, userId: string, body: TokenBody) {
+  const out: Partial<typeof t.apiToken.$inferInsert> = {}
+  if (body.name !== undefined) out.name = body.name.trim() || '未命名'
+  if (body.cap !== undefined) {
+    if (!(TOKEN_CAPS as readonly string[]).includes(body.cap)) throw new HttpError(400, '未知的 Token 级别')
+    out.cap = body.cap
+  }
+  if (body.pageId !== undefined || body.workspaceIds !== undefined) {
+    if (body.pageId) {
+      const ws = await workspaceOf(db, body.pageId)
+      if (!ws || !await memberRole(db, ws, userId)) throw new HttpError(400, '连接的页面不存在，或不在你加入的工作区里')
+      Object.assign(out, { pageId: body.pageId, workspaceIds: null })
+    } else if (body.workspaceIds) {
+      const ids = [...new Set(body.workspaceIds)]
+      if (!ids.length) throw new HttpError(400, '请至少选择一个工作区')
+      for (const id of ids) if (!await memberRole(db, id, userId)) throw new HttpError(400, '只能选择你加入的工作区')
+      Object.assign(out, { pageId: null, workspaceIds: ids })
+    } else Object.assign(out, { pageId: null, workspaceIds: null })
+  }
+  return out
+}
+const mineWhere = (c: C, id?: string) => and(eq(t.apiToken.userId, c.var.userId), id ? eq(t.apiToken.id, id) : undefined)
+/** One of the signed-in person's tokens, or 404. */
+async function myToken(c: C) {
+  const [row] = await c.var.db.select({ id: t.apiToken.id }).from(t.apiToken).where(mineWhere(c, c.req.param('id')))
   if (!row) throw new HttpError(404, 'Not found')
   return row.id
 }
-api.post('/workspaces/:ws/tokens', async c => {
-  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
-  const fields = await tokenFields(c.var.db, c.req.param('ws'), await c.req.json())
+api.get('/me/tokens', async c => c.json(await c.var.db.select({
+  id: t.apiToken.id, name: t.apiToken.name, cap: t.apiToken.cap, workspaceIds: t.apiToken.workspaceIds, pageId: t.apiToken.pageId,
+  // The connected page may sit in another workspace than the one open in the admin, so its title comes along.
+  pageTitle: t.page.title, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt,
+}).from(t.apiToken).leftJoin(t.page, eq(t.page.id, t.apiToken.pageId)).where(mineWhere(c)).orderBy(desc(t.apiToken.createdAt))))
+api.post('/me/tokens', async c => {
   const token = newToken()
-  await c.var.db.insert(t.apiToken).values({ id: ulid(), ...fields, userId: c.var.userId, workspaceId: c.req.param('ws'), tokenHash: await tokenHash(token), createdAt: Date.now() })
+  const fields = await tokenFields(c.var.db, c.var.userId, await c.req.json<TokenBody>())
+  await c.var.db.insert(t.apiToken).values({ name: '未命名', cap: 'view', ...fields, id: ulid(), userId: c.var.userId, tokenHash: await tokenHash(token), createdAt: Date.now() })
   return c.json({ token })
 })
-api.patch('/workspaces/:ws/tokens/:id', async c => {
-  const id = await ownToken(c)
-  await c.var.db.update(t.apiToken).set(await tokenFields(c.var.db, c.req.param('ws'), await c.req.json())).where(eq(t.apiToken.id, id))
+api.patch('/me/tokens/:id', async c => {
+  const id = await myToken(c)
+  const set = await tokenFields(c.var.db, c.var.userId, await c.req.json<TokenBody>())
+  if (Object.keys(set).length) await c.var.db.update(t.apiToken).set(set).where(eq(t.apiToken.id, id))
+  // CMS responses are cached per token; a narrowed level or scope must not keep serving what it could read before.
+  await bumpEpoch(c.var.db)
   return c.json({ ok: true })
 })
 // Rotation replaces the secret in place: the old one stops working on the next request (lookups are not cached).
-api.post('/workspaces/:ws/tokens/:id/rotate', async c => {
-  const id = await ownToken(c)
+api.post('/me/tokens/:id/rotate', async c => {
+  const id = await myToken(c)
   const token = newToken()
   await c.var.db.update(t.apiToken).set({ tokenHash: await tokenHash(token) }).where(eq(t.apiToken.id, id))
   return c.json({ token })
 })
-api.delete('/workspaces/:ws/tokens/:id', async c => {
-  const id = await ownToken(c)
+api.delete('/me/tokens/:id', async c => {
+  const id = await myToken(c)
   await c.var.db.delete(t.apiToken).where(eq(t.apiToken.id, id))
   return c.json({ ok: true })
 })

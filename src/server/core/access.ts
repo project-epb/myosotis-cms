@@ -7,9 +7,11 @@ import { TOKEN_CAPS, type MemberRole, type TokenCap } from '@/shared/model'
 // - the page's member default access, if they are an owner or member of its workspace;
 // - their personal access (page_access: nearest grant, or full under a page they created);
 // - view, if the page is public.
-// A token is capped at its level. Connected to a page, it gets its creator's access inside that subtree (the
-// creator shared the subtree with it, as with a Notion integration); unconnected, a token below `full` counts as
-// an ordinary member and a `full` token is its creator. A `public` token reads published pages only.
+// A token acts for its creator, inside its scope (every workspace, some workspaces, or one page's subtree) and
+// capped at its level. Connected to a page, it gets its creator's access inside that subtree (the creator shared
+// the subtree with it, as with a Notion integration); otherwise a token below `full` counts as an ordinary member
+// and a `full` token is its creator. A `public` token reads published pages only. Outside its scope a token
+// reads like an anonymous visitor.
 // Levels are integers (none 0, view 1, edit 2, full 3) so reads filter in SQL.
 
 export const NONE = 0, VIEW = 1, EDIT = 2, FULL = 3
@@ -17,7 +19,9 @@ export const NONE = 0, VIEW = 1, EDIT = 2, FULL = 3
 export type Actor =
   | { kind: 'anon' }
   | { kind: 'user', userId: string }
-  | { kind: 'token', userId: string, workspaceId: string, cap: TokenCap, pageId: string | null, name: string }
+  /** Scope: `pageId` (one subtree), else `workspaceIds`, else (both null) every workspace of its creator. */
+  | { kind: 'token', userId: string, workspaceIds: string[] | null, cap: TokenCap, pageId: string | null, name: string }
+type TokenActor = Extract<Actor, { kind: 'token' }>
 
 /** An actor resolved against one workspace: everything a check needs, without further lookups. */
 export interface Reader {
@@ -41,12 +45,18 @@ export async function memberRole(db: DB, workspaceId: string, userId: string): P
   return m?.role ?? null
 }
 
-/** Resolve an actor in a workspace. A token outside its own workspace reads public pages only. */
+/** Whether a workspace is inside a token's scope; membership is checked separately. */
+export async function tokenCovers(db: DB, a: TokenActor, workspaceId: string): Promise<boolean> {
+  if (a.pageId) return await workspaceOf(db, a.pageId) === workspaceId
+  return !a.workspaceIds || a.workspaceIds.includes(workspaceId)
+}
+
+/** Resolve an actor in a workspace. A token outside its scope reads public pages only. */
 export async function readerFor(db: DB, actor: Actor, workspaceId: string): Promise<Reader> {
   const publicOnly: Reader = { workspaceId, userId: null, role: null, cap: VIEW, personal: false, publicOnly: true, scopePageId: null }
   if (actor.kind === 'anon') return publicOnly
   if (actor.kind === 'token') {
-    if (actor.workspaceId !== workspaceId) return publicOnly
+    if (!await tokenCovers(db, actor, workspaceId)) return publicOnly
     const scoped = { ...publicOnly, scopePageId: actor.pageId }
     if (actor.cap === 'public') return scoped
     const role = await memberRole(db, workspaceId, actor.userId)

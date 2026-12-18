@@ -93,13 +93,19 @@ export async function updateSite(db: DB, id: string, site: SiteSettings) {
   return clean
 }
 
-/** Claim or change a workspace's alias; first come, first served. Changing releases the old one. */
-export async function setAlias(db: DB, id: string, raw: string) {
+/** Throws unless `raw` is a valid alias that this workspace may take. Returns it normalised. */
+export async function assertAliasFree(db: DB, id: string, raw: string) {
   const alias = raw.trim().toLowerCase()
   const problem = aliasProblem(alias)
   if (problem) throw new HttpError(400, problem)
   const [taken] = await db.select({ id: t.workspace.id }).from(t.workspace).where(eq(t.workspace.alias, alias))
   if (taken && taken.id !== id) throw new HttpError(409, `别名「${alias}」已被占用`)
+  return alias
+}
+
+/** Claim or change a workspace's alias; first come, first served. Changing releases the old one. */
+export async function setAlias(db: DB, id: string, raw: string) {
+  const alias = await assertAliasFree(db, id, raw)
   await db.update(t.workspace).set({ alias }).where(eq(t.workspace.id, id))
   await bumpEpoch(db)
   return { alias }
