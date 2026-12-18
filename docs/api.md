@@ -88,7 +88,8 @@ answer costs a `304`.
 ## HTTP operations and MCP
 
 `GET /api/v1` lists every operation with its JSON Schema, and
-`/api/v1/openapi.json` is the OpenAPI document. MCP exposes the same operations as
+`/api/v1/openapi.json` is the OpenAPI document. `/api/v1/docs` is a sandbox over it
+(Swagger UI): paste a token under **Authorize** and try operations in the browser. MCP exposes the same operations as
 tools: `search`, `list_children`, `read_page`, `create_page`, `update_page`,
 `query_collection`, `create_collection`, `add_property`, `update_property`,
 `remove_property`, `update_view`, `remove_view`, `move_page`, `trash_page`,
