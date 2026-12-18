@@ -7,7 +7,7 @@ import type { DB } from './db'
 import * as t from './db/schema'
 import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
 import { EDIT, FULL, VIEW, accessWhere, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
-import { releaseAlias, resolveWorkspace, setAlias, updateWorkspace } from './core/workspaces'
+import { assertAliasFree, releaseAlias, resolveWorkspace, setAlias, updateWorkspace } from './core/workspaces'
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
 import { ulid } from 'ulid'
 import { queryRows } from './core/collections'
@@ -119,9 +119,18 @@ function noWorkspaceWithPage(workspace: string | undefined, pageArg: string) {
   if (workspace) throw new ToolError(`"workspace" is only for the top level; ${pageArg} already decides the workspace.`)
 }
 
+/**
+ * Whether a page's workspace is within the token's reach: its own workspace, or for a user token one its owner
+ * belongs to. Outside it nothing is readable, not even public pages (those are for the CMS and the public site);
+ * otherwise a token connected to one page would escape its subtree through another workspace.
+ */
+async function reaches(ctx: Ctx, workspaceId: string) {
+  const a = ctx.actor
+  return a.workspaceId ? a.workspaceId === workspaceId : !!await memberRole(ctx.db, workspaceId, a.userId)
+}
 async function levelOn(ctx: Ctx, pageId: string) {
   const [p] = await ctx.db.select({ deletedAt: t.page.deletedAt, workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, pageId))
-  if (!p || p.deletedAt) return 0
+  if (!p || p.deletedAt || !await reaches(ctx, p.workspaceId)) return 0
   return pageLevel(ctx.db, await readerIn(ctx, p.workspaceId), pageId)
 }
 async function canRead(ctx: Ctx, pageId: string) {
@@ -640,8 +649,10 @@ function buildOps(ctx: Ctx): Op[] {
     if (r.scopePageId) throw new Forbidden('This token is connected to one page; changing the workspace needs a token for the whole workspace.')
     if (r.cap < FULL || r.role !== 'owner') throw new Forbidden('Changing a workspace needs a full token of its owner.')
     if (name === undefined && icon === undefined && alias === undefined) throw new ToolError('Nothing to change.')
-    if (alias !== undefined) await (alias === null ? releaseAlias(db, r.workspaceId) : setAlias(db, r.workspaceId, alias))
+    // Check the alias before writing anything, so a rejected one leaves the name and icon unchanged too.
+    if (alias) await assertAliasFree(db, r.workspaceId, alias)
     const ws = await updateWorkspace(db, r.workspaceId, { name, icon })
+    if (alias !== undefined) Object.assign(ws!, await (alias === null ? releaseAlias(db, r.workspaceId) : setAlias(db, r.workspaceId, alias)))
     return { id: ws!.id, name: ws!.name, icon: ws!.icon, alias: ws!.alias }
   }))
 

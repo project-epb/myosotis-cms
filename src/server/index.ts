@@ -562,6 +562,8 @@ api.post('/workspaces/:ws/tokens', async c => {
 api.patch('/workspaces/:ws/tokens/:id', async c => {
   const id = await ownToken(c)
   await c.var.db.update(t.apiToken).set(await tokenFields(c.var.db, c.req.param('ws'), await c.req.json())).where(eq(t.apiToken.id, id))
+  // CMS responses are cached per token; a lowered level must not keep serving what it could read before.
+  await bumpEpoch(c.var.db)
   return c.json({ ok: true })
 })
 // Rotation replaces the secret in place: the old one stops working on the next request (lookups are not cached).
@@ -579,10 +581,11 @@ api.delete('/workspaces/:ws/tokens/:id', async c => {
 
 // ---- user tokens: one person's tokens for every workspace they belong to, managed by that person ----
 
+/** Fields given in the body; on create, missing ones default to an unnamed `view` token. */
 function userTokenFields(body: { name?: string, cap?: TokenCap }) {
   // A public-only reader needs no identity, and a connected page belongs to one workspace: neither fits here.
-  const cap: TokenCap = body.cap && (USER_TOKEN_CAPS as readonly string[]).includes(body.cap) ? body.cap : 'view'
-  return { name: body.name?.trim() || '未命名', cap }
+  if (body.cap !== undefined && !(USER_TOKEN_CAPS as readonly string[]).includes(body.cap)) throw new HttpError(400, '个人 Token 的级别只能是只读、可编辑或完全访问')
+  return { ...(body.name !== undefined ? { name: body.name.trim() || '未命名' } : {}), ...(body.cap !== undefined ? { cap: body.cap } : {}) }
 }
 const mineWhere = (c: C, id?: string) => and(eq(t.apiToken.userId, c.var.userId), isNull(t.apiToken.workspaceId), id ? eq(t.apiToken.id, id) : undefined)
 /** One of the signed-in person's user tokens, or 404. */
@@ -595,12 +598,15 @@ api.get('/me/tokens', async c => c.json(await c.var.db.select({ id: t.apiToken.i
   .from(t.apiToken).where(mineWhere(c)).orderBy(desc(t.apiToken.createdAt))))
 api.post('/me/tokens', async c => {
   const token = newToken()
-  await c.var.db.insert(t.apiToken).values({ id: ulid(), ...userTokenFields(await c.req.json()), userId: c.var.userId, workspaceId: null, pageId: null, tokenHash: await tokenHash(token), createdAt: Date.now() })
+  await c.var.db.insert(t.apiToken).values({ id: ulid(), name: '未命名', cap: 'view', ...userTokenFields(await c.req.json()), userId: c.var.userId, workspaceId: null, pageId: null, tokenHash: await tokenHash(token), createdAt: Date.now() })
   return c.json({ token })
 })
 api.patch('/me/tokens/:id', async c => {
   const id = await myToken(c)
-  await c.var.db.update(t.apiToken).set(userTokenFields(await c.req.json())).where(eq(t.apiToken.id, id))
+  const set = userTokenFields(await c.req.json())
+  if (Object.keys(set).length) await c.var.db.update(t.apiToken).set(set).where(eq(t.apiToken.id, id))
+  // CMS responses are cached per token; a lowered level must not keep serving what it could read before.
+  await bumpEpoch(c.var.db)
   return c.json({ ok: true })
 })
 api.post('/me/tokens/:id/rotate', async c => {

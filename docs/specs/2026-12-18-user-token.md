@@ -11,7 +11,8 @@ token 现在绑定一个工作区，同一个人有几个工作区就要配几�
 1. token 分两种：工作区 token（现状不变）和用户 token。用户 token 的 `api_token.workspace_id` 为空，属于创建者，代表本人访问其加入的所有工作区；级别只有 `view` / `edit` / `full`，不能连接页面。
    Why：一个 MCP 配置覆盖全部工作区。`public` 级只读公开页面，不需要身份；连接页面是针对一个工作区的授权，放在工作区 token 上。
 2. 用户 token 在每个工作区里的权限，与同级别、未连接页面的工作区 token 相同：`view` / `edit` 按本人的成员身份计算，不含本人被单独授予的页面权限；`full` 等同本人。可访问的工作区按成员关系实时判断，本人退出工作区后 token 随之失去访问。
-   Why：沿用工作区 spec 决定 9 的规则，`view` token 不会读到私人页面。
+   MCP 与 `/api/v1` 只在 token 够得到的工作区里工作：工作区 token 只在自己的工作区，用户 token 只在本人加入的工作区。在这之外，连已发布的页面也读不到。
+   Why：沿用工作区 spec 决定 9 的规则，`view` token 不会读到私人页面；连接页面的 token 也不会借道其他工作区跑出自己的子树。已发布的页面已经可以从 CMS 和公开站点读到。
 3. 带页面 id 的操作由页面确定工作区，不需要也不接受 `workspace` 参数。不带页面的操作新增可选参数 `workspace`（工作区 id 或别名）：`search`、`search_files`、`create_upload`、不带 `page_id` 的 `list_children`、不带 `parent_id` 的 `create_page`、`import_check` / `import_pages` / `import_finish`。`move_page` 移到顶层时，目标工作区取 `workspace`，省略时为页面当前所在的工作区。
    省略 `workspace` 时：工作区 token 用自己的工作区；用户 token 在本人只属于一个工作区时用它，否则报错，错误里列出可选工作区。工作区 token 指定其他工作区时报错。
    Why：页面 id 全局唯一，重复指定只会多出不一致的可能。多工作区时必填、报错带选项，参照 Notion MCP。
