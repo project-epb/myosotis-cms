@@ -17,13 +17,14 @@ import { ACCESS, COVER_FROM_BODY, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENT
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles, shareFile } from './core/files'
 import { extractRefs } from '@/shared/markdown'
+import { publicPath } from './site'
 import { fileBySha, importUrl, signUpload } from './core/ingest'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
 // Properties are exchanged by *name* with readable values; ids stay internal, so agents cannot
 // mistype a random property id or silently invent select options.
 
-const INSTRUCTIONS = `Myosotis (myo) is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
+const instructions = (origin: string) => `Myosotis (myo) is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
 
 Concepts
 - Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. list_workspaces shows the ones it reaches. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
@@ -32,6 +33,7 @@ Concepts
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
 - Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and property values, adds select options and edits views, full also changes access, moves, trashes and edits collection properties.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
+- Addresses: a page opens in the admin at ${origin}/p/<page id> (the link to give a person who will edit it); a public page reads on its workspace's site at ${origin}/s/<workspace alias or id>/<slug or page id>. read_page returns both as url and public_url.
 - Files: uploaded images and attachments of a workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_upload, then write the returned ref into a page. Keep existing references intact.
 
 Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing. Essentials:
@@ -306,6 +308,14 @@ async function path(db: DB, reader: Reader, id: string) {
   return chain.map(p => seen.has(p.id) ? p.title : '…').join(' / ')
 }
 
+// ---- addresses ----
+
+const adminUrl = (ctx: Ctx, pageId: string) => `${ctx.origin}/p/${pageId}`
+async function publicUrl(ctx: Ctx, pageId: string) {
+  const p = await publicPath(ctx.db, pageId)
+  return p ? ctx.origin + p : null
+}
+
 // ---- collection structure: properties and views by name ----
 
 const PROP_TYPES = Object.keys(PROP_TYPE_LABEL) as [PropType, ...PropType[]]
@@ -549,7 +559,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_page', {
-    description: 'Read a page: title, path, properties by name, markdown body, and the "base" to pass to update_page. For a collection, also its property definitions and views.',
+    description: 'Read a page: title, path, its admin url (and public_url when published), properties by name, markdown body, and the "base" to pass to update_page. For a collection, also its property definitions and views.',
     inputSchema: { page_id: z.string() },
     annotations: { readOnlyHint: true },
   }, ({ page_id }) => run(async () => {
@@ -560,6 +570,7 @@ function buildOps(ctx: Ctx): Op[] {
     const schema = col ? await getCollectionSchema(db, col.id) : null
     return {
       id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, reader, page_id),
+      url: adminUrl(ctx, page_id), public_url: await publicUrl(ctx, page_id),
       access: { members: ACCESS[p.page.memberAccess], members_setting: ownAccess(p.slots.props ?? {}) ?? 'inherit', public: p.page.isPublic, public_setting: ownPublic(p.slots.props ?? {}) ?? 'inherit', yours: ACCESS[await levelOn(ctx, page_id)] },
       slugs: slugsOf(p.slots.props ?? {}), collection: col?.id ?? null,
       icon: (p.slots.props ?? {})[SYS.icon] ?? null, cover: (p.slots.props ?? {})[SYS.cover] ?? null,
@@ -595,7 +606,7 @@ function buildOps(ctx: Ctx): Op[] {
     const props = applyProps(edit, {}, properties)
     if (edit?.changed) await saveSchema(ctx, parent_id!, edit.schema, '新增选项')
     const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
-    return { id, title }
+    return { id, title, url: adminUrl(ctx, id) }
   }))
 
   server.registerTool('update_page', {
@@ -714,7 +725,7 @@ function buildOps(ctx: Ctx): Op[] {
     for (const p of list) defs.push(await newPropertyDef(ctx, p))
     const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'collection', title, schema: { properties: defs }, source: ctx.source })
     const col = await loadPage(db, id)
-    return { id, title, properties: defs.map(defOut), views: (col.slots.views ?? []).map(v => viewOut({ properties: defs }, v)) }
+    return { id, title, url: adminUrl(ctx, id), properties: defs.map(defOut), views: (col.slots.views ?? []).map(v => viewOut({ properties: defs }, v)) }
   }))
 
   server.registerTool('update_property', {
@@ -974,7 +985,7 @@ function buildOps(ctx: Ctx): Op[] {
 }
 
 function buildServer(ctx: Ctx) {
-  const server = new McpServer({ name: 'myo-cms', version: '1.0.0' }, { instructions: INSTRUCTIONS, jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
+  const server = new McpServer({ name: 'myo-cms', version: '1.0.0' }, { instructions: instructions(ctx.origin), jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
   server.registerResource('syntax', 'myo://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
     async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: syntaxDoc }] }))
   for (const o of buildOps(ctx)) if (!o.httpOnly) server.registerTool(o.name, o.config, o.cb)
@@ -987,7 +998,7 @@ export function v1Catalog(origin: string) {
   const ops = buildOps({} as Ctx)
   return {
     description: 'Myosotis operations. POST /api/v1/<name> with a JSON body of the parameters; Authorization: Bearer <token>. The same operations are available over MCP at /mcp.',
-    instructions: INSTRUCTIONS,
+    instructions: instructions(origin),
     syntax: `${origin}/api/docs/syntax`,
     operations: ops.map(o => ({ name: o.name, description: o.config.description, readOnly: !!o.config.annotations?.readOnlyHint, parameters: z.toJSONSchema(z.object(o.config.inputSchema)) })),
   }

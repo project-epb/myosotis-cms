@@ -135,6 +135,10 @@ MCP is streamable HTTP with a bearer header, so any client that accepts a URL
 and headers works. After creating a token, Settings shows the snippet for
 Claude Code, Codex, Cursor or OpenCode.
 
+`read_page` returns a page's admin address (`url`, `/p/<id>`) and, when it is
+public, its address on the workspace's site (`public_url`); `create_page` and
+`create_collection` return `url`.
+
 Collections are edited by property and view names. `read_page` on a collection
 returns its property definitions and views. `create_collection` needs a `full`
 token and edit access to the parent. `add_property`, `update_property` and

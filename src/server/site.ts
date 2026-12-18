@@ -53,6 +53,14 @@ async function pageHref(db: DB, space: Space, pageId: string) {
   return `/s/${encodeURIComponent(space.seg)}/${encodeURIComponent(p?.slug ?? pageId)}`
 }
 
+/** A public page's path on its workspace's site (/s/…), or null when the page is not public. */
+export async function publicPath(db: DB, pageId: string) {
+  const [p] = await db.select({ workspaceId: t.page.workspaceId, isPublic: t.page.isPublic, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, pageId))
+  if (!p || !p.isPublic || p.deletedAt) return null
+  const space = await resolveSpace(db, p.workspaceId)
+  return space ? pageHref(db, space, pageId) : null
+}
+
 type HrefOf = (pageId: string) => Promise<string | null>
 
 /** Rewrite CMS links (myo:page/<id>) to reader URLs; pages without one become plain text. */

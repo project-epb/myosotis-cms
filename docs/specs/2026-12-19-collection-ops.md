@@ -4,8 +4,8 @@
 MCP 和 `/api/v1` 只能查集合、写成员、加属性，agent 没法建集合、改属性、管视图，用户只能自己去后台改。补齐这些操作，并让 `edit` 能做的事与 Notion 一致。
 
 ## Scope
-- In：建集合；属性的改名、改类型（含值转换）、选项编辑、关联设置、内部属性开关、排序、删除；视图的读取、新建、修改、删除；`edit` 级别的新建选项（MCP 与后台都适用）。
-- Out：属性副本；把已有页面转换为集合（后台已有，agent 直接建新集合）。
+- In：页面地址；建集合；属性的改名、改类型（含值转换）、选项编辑、关联设置、内部属性开关、排序、删除；视图的读取、新建、修改、删除；`edit` 级别的新建选项（MCP 与后台都适用）。
+- Out：属性副本；把已有页面转换为集合（后台已有，agent 直接建新集合）；分享链接（`/share/<token>` 相当于密钥，不交给 agent）。
 
 ## Decisions
 1. 新增操作（MCP 工具与 `/api/v1` 共用，`add_property` 保留）：
@@ -26,9 +26,12 @@ MCP 和 `/api/v1` 只能查集合、写成员、加属性，agent 没法建集�
    服务端判定保存所需级别时，schema 的变化若只是给已有属性追加选项，按 `edit` 处理。
    Why：与 Notion 一致；新建选项是填值的一部分，不该卡住有编辑权限的人，后台目前对 `edit` 用户也显示新建按钮，但保存会失败。
 5. 每次结构改动写一条集合修订，备注说明改了什么（如「属性「年龄」改名为「岁数」」），在历史里显示为「AI · token 名」。
-6. `docs/api.md` 的工具列表和 MCP 的 `INSTRUCTIONS` 同步更新。
+6. `read_page` 返回 `url`（后台编辑地址 `/p/<id>`）和 `public_url`（公开页面在站点上的地址 `/s/<工作区别名或 id>/<slug 或 id>`，首页为 `/s/<别名>`，不公开时为 null）；`create_page`、`create_collection` 返回 `url`。MCP 说明和 `/api/v1` 目录写明本实例的网址和这两种地址的拼法。
+   Why：用户让 agent 发编辑链接时，agent 不知道实例网址；两个 URL 很短，随页面返回比另设工具省一次调用。
+7. `docs/api.md` 的工具列表和 MCP 说明同步更新。
 
 ## Acceptance
+- `read_page` 给出可打开的后台地址；页面公开后 `public_url` 能访问，私有页面为 null。
 - 用 `full` token：建一个带单选属性的集合；给属性改名、追加/重命名/删除选项、调整顺序；把一列文本改成数字，能转的转、不能转的清空，成员历史里有对应修订；删除属性后它从视图列里消失。
 - 用 `full` token：新建一个按某属性筛选和排序的画廊视图，`read_page` 能读到它，`query_collection` 的结果与后台该视图一致；改名、删除视图都生效，删最后一个视图被拒绝。
 - 用 `edit` token：`create_page` 带 `create_missing_options` 新建选项成功；`update_view` 成功；`update_property`、`remove_property`、`create_collection` 被拒绝。
