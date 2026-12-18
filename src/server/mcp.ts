@@ -13,7 +13,7 @@ import { ulid } from 'ulid'
 import { queryRows } from './core/collections'
 import { CONVERT_BATCH, convertProperty, convertValues, pendingConversion } from './core/convert'
 import { search } from './core/search'
-import { ACCESS, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
+import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles, shareFile } from './core/files'
 import { extractRefs } from '@/shared/markdown'
@@ -202,9 +202,9 @@ function readable(def: PropertyDef, v: PropValue | undefined, titles: Map<string
   if (v === undefined || v === null) return null
   switch (def.type) {
     case 'select': return def.options?.find(o => o.id === v)?.name ?? null
-    case 'multi_select': return (v as string[]).map(id => def.options?.find(o => o.id === id)?.name).filter(Boolean)
-    case 'relation': return (v as string[]).map(id => ({ id, title: titles.get(id) ?? null }))
-    case 'files': return (v as string[]).map(id => ({ id, url: `${origin}/files/${id}` }))
+    case 'multi_select': return listOf(v).map(id => def.options?.find(o => o.id === id)?.name).filter(Boolean)
+    case 'relation': return listOf(v).map(id => ({ id, title: titles.get(id) ?? null }))
+    case 'files': return listOf(v).map(id => ({ id, url: `${origin}/files/${id}` }))
     default: return v
   }
 }
@@ -320,6 +320,8 @@ async function publicUrl(ctx: Ctx, pageId: string) {
 }
 
 // ---- collection structure: properties and views by name ----
+// Each change of structure is a revision of its own (forceNew): coalesced into one, the history would name only one
+// of them.
 
 const PROP_TYPES = Object.keys(PROP_TYPE_LABEL) as [PropType, ...PropType[]]
 const SYSTEM_TERMS: Record<string, string> = { title: SYS.title, created: 'sys.created', updated: 'sys.updated' }
@@ -711,7 +713,7 @@ function buildOps(ctx: Ctx): Op[] {
     schema.properties.push(def)
     // Show it in every view, as adding a property in the editor shows it in the current one.
     const views = (col.slots.views ?? []).map(v => ({ ...v, columns: [...v.columns, def.id] }))
-    await savePage(db, collection_id, { userId: ctx.userId, base: col.shas, slots: { schema, views }, source: ctx.source, comment: `新增属性「${def.name}」` })
+    await savePage(db, collection_id, { userId: ctx.userId, base: col.shas, slots: { schema, views }, source: ctx.source, comment: `新增属性「${def.name}」`, forceNew: true })
     return { added: defOut(def) }
   }))
 
@@ -739,7 +741,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_property', {
-    description: 'Change a collection property, named by its current name; only given fields change. "type" converts members\' values as the editor does (text to numbers, dates or options, options to text, …; a value that cannot convert is cleared, and stays in the member\'s history). The call that changes the type writes the definition; members\' values follow a batch per call: while "remaining" is above 0, call again with the property\'s current name and the same type, nothing else. Another change of type waits until remaining is 0. "options" is the full list in order: an option left out is deleted (members that had it show no value), rename_from renames an existing one. Needs full access.',
+    description: 'Change a collection property, named by its current name; only given fields change. "type" converts members\' values as the editor does (text to numbers, dates or options, options to text, …; a value that cannot convert is cleared, and stays in the member\'s history). Values convert a batch per call, starting with the call that changes the type: while "remaining" is above 0, you must call again with the property\'s current name and the same type, nothing else; until then those members hold values of the old type. Another change of type waits until remaining is 0. "options" is the full list in order: an option left out is deleted (members that had it show no value), rename_from renames an existing one. Needs full access.',
     inputSchema: {
       collection_id: z.string(),
       property: z.string().describe('Its current name'),
@@ -790,7 +792,7 @@ function buildOps(ctx: Ctx): Op[] {
       if (!props.some(p => p.id === def.id)) throw new NotFound(`Property "${def.name}" was removed meanwhile.`)
       const next = moveTo(props.map(p => p.id === def.id ? fn(p) : p), def.id, pos)
       if (JSON.stringify(next) === JSON.stringify(props)) return false
-      await savePage(db, collection_id, { userId: ctx.userId, base: { schema: cur.shas.schema }, slots: { schema: { properties: next } }, source: ctx.source, comment })
+      await savePage(db, collection_id, { userId: ctx.userId, base: { schema: cur.shas.schema }, slots: { schema: { properties: next } }, source: ctx.source, comment, forceNew: true })
       return true
     }
 
@@ -799,12 +801,13 @@ function buildOps(ctx: Ctx): Op[] {
       // Values still waiting for the previous change hold the type before it; converting them from this one would clear them.
       const pending = await pendingConversion(db, reader, collection_id, def.id)
       if (pending?.ids.length) throw new ToolError(`The change of "${def.name}" to ${def.type} has ${pending.ids.length} members left to convert. Finish it first: call update_property with type "${def.type}" until remaining is 0.`)
-      // This call only writes the definition (rewriting every member's derived values); the values follow in later calls.
+      // Converts the first batch in this same call: an agent may stop after one call, and until the conversion reaches
+      // them, members hold values of the old type under the new definition.
       await patch(general, position)
-      const { ids } = await convertProperty(db, reader, ctx.userId, collection_id, def.id, finalType, false) as { ids: string[] }
+      await convertProperty(db, reader, ctx.userId, collection_id, def.id, finalType, false)
       await patch(typed)
       const now = (await getCollectionSchema(db, collection_id))!.properties.find(p => p.id === def.id)!
-      return { property: defOut(now), converted: 0, remaining: ids.length }
+      return { property: defOut(now), ...(await continueConversion(collection_id, def.id) ?? { converted: 0, remaining: 0 }) }
     }
     const changed = await patch(d => typed(general(d)), position)
     const conversion = type !== undefined ? await continueConversion(collection_id, def.id) : null
@@ -840,7 +843,7 @@ function buildOps(ctx: Ctx): Op[] {
       ...(v.cover === def.id ? { cover: undefined } : {}),
     }))
     await savePage(db, collection_id, {
-      userId: ctx.userId, base: { schema: col.shas.schema, views: col.shas.views }, source: ctx.source, comment: `删除属性「${def.name}」`,
+      userId: ctx.userId, base: { schema: col.shas.schema, views: col.shas.views }, source: ctx.source, comment: `删除属性「${def.name}」`, forceNew: true,
       slots: { schema: { properties: schema.properties.filter(p => p.id !== def.id) }, views },
     })
     return { removed: def.name }
@@ -891,7 +894,7 @@ function buildOps(ctx: Ctx): Op[] {
     }
     if (before && JSON.stringify(v) === JSON.stringify(before)) throw new ToolError('Nothing to change.')
     await savePage(db, collection_id, {
-      userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source,
+      userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source, forceNew: true,
       slots: { views: before ? views.map(x => x.id === v.id ? v : x) : [...views, v] },
       comment: before ? `修改视图「${before.name}」` : `新增视图「${v.name}」`,
     })
@@ -908,7 +911,7 @@ function buildOps(ctx: Ctx): Op[] {
     const views = col.slots.views ?? []
     const v = viewByRef(views, view)
     if (views.length <= 1) throw new ToolError('A collection keeps at least one view.')
-    await savePage(db, collection_id, { userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source, slots: { views: views.filter(x => x.id !== v.id) }, comment: `删除视图「${v.name}」` })
+    await savePage(db, collection_id, { userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source, slots: { views: views.filter(x => x.id !== v.id) }, comment: `删除视图「${v.name}」`, forceNew: true })
     return { removed: { id: v.id, name: v.name } }
   }))
 

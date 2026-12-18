@@ -48,6 +48,13 @@ export const COVER_FROM_BODY = 'sys.body_image'
 export type DateValue = { start: string, end?: string }
 export type PropValue = string | number | boolean | string[] | DateValue | null
 
+/**
+ * A list property's value (multi_select, relation, files) as ids. A lone string counts as one id: a property changed
+ * from select keeps its old values until the conversion reaches them, and they must still render, not crash.
+ */
+export const listOf = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : typeof v === 'string' && v ? [v] : []
+
 /** props slot: property id → value. System properties use the reserved `sys.` prefix. */
 export type Props = Record<string, PropValue>
 

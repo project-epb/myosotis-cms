@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Ellipsis, ExternalLink, Plus, Upload, X } from 'lucide-react'
-import type { DateValue, PropertyDef, PropValue, SelectOption } from '@/shared/model'
+import { listOf, type DateValue, type PropertyDef, type PropValue, type SelectOption } from '@/shared/model'
 import { OPTION_COLORS, SYS } from '@/shared/model'
 import { api, newId, patchCollection, uploadFile, type ViewData } from '../../api'
 import { titleOf, useNode, useNodes } from '../../store'
@@ -27,12 +27,12 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
     case 'multi_select': return (
       // Compact (a table cell of fixed height): one line, clipped; wrapped chips would spill above and below.
       <span className={cx('inline-flex gap-1', compact ? 'flex-nowrap' : 'flex-wrap')}>
-        {(value as string[]).map(id => { const o = def.options?.find(o => o.id === id); return o ? <OptionChip key={id} name={o.name} color={o.color} /> : null })}
+        {listOf(value).map(id => { const o = def.options?.find(o => o.id === id); return o ? <OptionChip key={id} name={o.name} color={o.color} /> : null })}
       </span>
     )
     case 'relation': return (
       <span className={cx('inline-flex gap-x-2 gap-y-0.5', compact ? 'flex-nowrap' : 'flex-wrap')}>
-        {(value as string[]).map(id => {
+        {listOf(value).map(id => {
           const title = titleOf(id)
           return (
             <a key={id} href={`/p/${id}`} onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(`/p/${id}`) }}
@@ -45,7 +45,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
     )
     case 'files': return (
       <span className="inline-flex flex-wrap gap-1">
-        {(value as string[]).map(id => <img key={id} src={`/files/${id}?w=320`} className={cx('rounded object-cover bg-sunken', compact ? 'size-6' : 'size-10')} alt="" />)}
+        {listOf(value).map(id => <img key={id} src={`/files/${id}?w=320`} className={cx('rounded object-cover bg-sunken', compact ? 'size-6' : 'size-10')} alt="" />)}
       </span>
     )
     case 'date': {
@@ -101,7 +101,7 @@ export function PropEditor(props: EditorProps) {
     case 'date': return <DateInput value={value as DateValue | null} onChange={onChange} />
     case 'select': case 'multi_select': return <SelectEditor {...props} />
     case 'relation': return <RelationEditor {...props} />
-    case 'files': return <FilesEditor value={(value as string[]) ?? []} onChange={onChange} />
+    case 'files': return <FilesEditor value={listOf(value)} onChange={onChange} />
   }
 }
 
@@ -150,7 +150,7 @@ function SelectEditor({ def, value, onChange, collectionId, onSchemaChange, canE
   const [editing, setEditing] = useState<string | null>(null)
   const [q, setQ] = useState('')
   const multi = def.type === 'multi_select'
-  const selected: string[] = multi ? ((value as string[]) ?? []) : (value ? [value as string] : [])
+  const selected: string[] = multi ? listOf(value) : (typeof value === 'string' && value ? [value] : [])
   const options = def.options ?? []
   const filtered = options.filter(o => o.name.toLowerCase().includes(q.trim().toLowerCase()))
   const exact = options.some(o => o.name === q.trim())
@@ -231,7 +231,7 @@ function SelectEditor({ def, value, onChange, collectionId, onSchemaChange, canE
 function RelationEditor({ def, value, onChange }: EditorProps) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
-  const selected = (value as string[]) ?? []
+  const selected = listOf(value)
   const target = useNode(def.target)
   // Members of the target collection matching the typed title, from the server (a collection may be large).
   const [candidates, setCandidates] = useState<{ id: string, title: string }[]>([])

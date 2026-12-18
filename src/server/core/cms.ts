@@ -6,7 +6,7 @@ import { VIEW, accessWhere, permitted, type Reader } from './access'
 import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
 import { extractRefs, mentionIconOf, parseMd, renderHtml } from '@/shared/markdown'
-import { SYS, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+import { SYS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
 // The read model for websites: what a reader (anonymous, or a token) may see inside one workspace.
 // Internal properties never leave through here.
@@ -37,9 +37,9 @@ function resolveValue(def: PropertyDef, v: unknown, l: Lookup, origin: string, f
   if (v === undefined) return null
   switch (def.type) {
     case 'select': return def.options?.find(o => o.id === v)?.name ?? null
-    case 'multi_select': return ((v as string[]) ?? []).map(id => def.options?.find(o => o.id === id)?.name).filter(Boolean)
-    case 'relation': return ((v as string[]) ?? []).map(id => publicRef(id, l)).filter(Boolean)
-    case 'files': return ((v as string[]) ?? []).map(id => {
+    case 'multi_select': return listOf(v).map(id => def.options?.find(o => o.id === id)?.name).filter(Boolean)
+    case 'relation': return listOf(v).map(id => publicRef(id, l)).filter(Boolean)
+    case 'files': return listOf(v).map(id => {
       const f = files.get(id)
       return f ? fileOut(f, origin) : null
     }).filter(Boolean)
@@ -77,13 +77,13 @@ function pageRefsOut(ids: string[], l: Lookup, origin: string) {
 
 function relationIds(props: Props, schema: CollectionSchema | null) {
   return (schema?.properties ?? []).flatMap(p => {
-    if (p.type === 'relation') return (props[p.id] as string[] | undefined) ?? []
+    if (p.type === 'relation') return listOf(props[p.id])
     if (p.type === 'text' && typeof props[p.id] === 'string') return [...(props[p.id] as string).matchAll(TEXT_MENTION)].map(m => m[1])
     return []
   })
 }
 function fileIds(props: Props, schema: CollectionSchema | null) {
-  return (schema?.properties ?? []).filter(p => p.type === 'files').flatMap(p => (props[p.id] as string[] | undefined) ?? [])
+  return (schema?.properties ?? []).filter(p => p.type === 'files').flatMap(p => listOf(props[p.id]))
 }
 
 /** sys.icon / sys.cover as the CMS exposes them: emoji text or an absolute image URL. */
