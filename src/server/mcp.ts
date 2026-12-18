@@ -11,8 +11,9 @@ import { assertAliasFree, releaseAlias, resolveWorkspace, setAlias, updateWorksp
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
 import { ulid } from 'ulid'
 import { queryRows } from './core/collections'
+import { CONVERT_BATCH, convertProperty, convertValues, pendingConversion } from './core/convert'
 import { search } from './core/search'
-import { ACCESS, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue } from '@/shared/model'
+import { ACCESS, COVER_FROM_BODY, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles, shareFile } from './core/files'
 import { extractRefs } from '@/shared/markdown'
@@ -27,9 +28,9 @@ const INSTRUCTIONS = `Myosotis (myo) is a self-hosted knowledge base and headles
 Concepts
 - Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. list_workspaces shows the ones it reaches. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
 - Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is a revision; nothing is lost and the owner can roll back.
-- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name.
+- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_property, update_property, remove_property, update_view and remove_view change them.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
-- Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and properties, full also changes access, moves, trashes and edits collection structure.
+- Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and property values, adds select options and edits views, full also changes access, moves, trashes and edits collection properties.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
 - Files: uploaded images and attachments of a workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_upload, then write the returned ref into a page. Keep existing references intact.
 
@@ -305,6 +306,158 @@ async function path(db: DB, reader: Reader, id: string) {
   return chain.map(p => seen.has(p.id) ? p.title : '…').join(' / ')
 }
 
+// ---- collection structure: properties and views by name ----
+
+const PROP_TYPES = Object.keys(PROP_TYPE_LABEL) as [PropType, ...PropType[]]
+const SYSTEM_TERMS: Record<string, string> = { title: SYS.title, created: 'sys.created', updated: 'sys.updated' }
+const SYSTEM_NAMES: Record<string, string> = Object.fromEntries(Object.entries(SYSTEM_TERMS).map(([k, v]) => [v, k]))
+/** A gallery cover taken from the first image in each member's body. */
+const BODY_COVER = '@body'
+
+const newPropId = () => 'p_' + ulid().toLowerCase()
+const newOptionId = () => 'o_' + ulid().toLowerCase()
+const newViewId = () => 'v_' + ulid().toLowerCase()
+
+const propertyInput = {
+  name: z.string().min(1),
+  type: z.enum(PROP_TYPES),
+  options: z.array(z.string()).optional().describe('select / multi_select: initial option names'),
+  target_collection_id: z.string().optional().describe('relation: the collection it points to'),
+  multiple: z.boolean().optional().describe('relation: allow several targets (default true)'),
+}
+type PropertyIn = { name: string, type: PropType, options?: string[], target_collection_id?: string, multiple?: boolean }
+
+const viewTerms = {
+  filters: z.array(z.object({
+    property: z.string(),
+    op: z.enum(['is', 'is_not', 'contains', 'empty', 'not_empty', 'gt', 'lt']),
+    value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  })),
+  sorts: z.array(z.object({ property: z.string(), direction: z.enum(['asc', 'desc']).optional().describe('Default asc') })),
+}
+type FilterIn = { property: string, op: FilterOp, value?: string | number | boolean }
+type SortIn = { property: string, direction?: 'asc' | 'desc' }
+
+async function loadCollection(db: DB, id: string) {
+  const col = await loadPage(db, id)
+  if (col.page.kind !== 'collection') throw new ToolError('Not a collection.')
+  return col
+}
+
+function propByName(schema: CollectionSchema, name: string) {
+  const def = schema.properties.find(p => p.name === name)
+  if (!def) throw new ToolError(`No property "${name}". Properties: ${schema.properties.map(p => p.name).join(', ') || '(none)'}.`)
+  return def
+}
+
+async function assertCollectionTarget(ctx: Ctx, id: string) {
+  if (!await canRead(ctx, id) || !(await getCollectionSchema(ctx.db, id))) throw new ToolError('target_collection_id is not a collection.')
+}
+
+/** A definition for a new property, with ids and colours as the editor makes them. */
+async function newPropertyDef(ctx: Ctx, p: PropertyIn): Promise<PropertyDef> {
+  if (p.type === 'relation') {
+    if (!p.target_collection_id) throw new ToolError(`Relation "${p.name}" needs target_collection_id.`)
+    await assertCollectionTarget(ctx, p.target_collection_id)
+  }
+  return {
+    id: newPropId(), name: p.name, type: p.type,
+    ...(p.type === 'select' || p.type === 'multi_select' ? { options: [...new Set(p.options ?? [])].map((n, i) => ({ id: newOptionId(), name: n, color: OPTION_COLORS[i % OPTION_COLORS.length] })) } : {}),
+    ...(p.type === 'relation' ? { target: p.target_collection_id, multiple: p.multiple ?? true } : {}),
+  }
+}
+
+function defOut(d: PropertyDef) {
+  return {
+    name: d.name, type: d.type,
+    ...(d.options ? { options: d.options.map(o => ({ name: o.name, color: o.color })) } : {}),
+    ...(d.type === 'relation' ? { target_collection_id: d.target ?? null, multiple: !!d.multiple } : {}),
+    ...(d.internal ? { internal: true } : {}),
+  }
+}
+
+type OptionIn = { name: string, color?: string, rename_from?: string }
+/** The full option list as given: existing options keep their id (matched by rename_from, else by name). */
+function mergeOptions(current: SelectOption[], list: OptionIn[]): SelectOption[] {
+  const seen = new Set<string>()
+  for (const o of list) {
+    if (seen.has(o.name)) throw new ToolError(`Option "${o.name}" is listed twice.`)
+    seen.add(o.name)
+  }
+  const renamed = new Set(list.flatMap(o => o.rename_from === undefined ? [] : [o.rename_from]))
+  const claimed = new Set<string>()
+  return list.map((o, i) => {
+    const old = o.rename_from !== undefined
+      ? current.find(c => c.name === o.rename_from)
+      : current.find(c => c.name === o.name && !renamed.has(c.name))
+    if (o.rename_from !== undefined && !old) throw new ToolError(`No option "${o.rename_from}" to rename. Options: ${current.map(c => c.name).join(', ') || '(none)'}.`)
+    if (old && claimed.has(old.id)) throw new ToolError(`Option "${old.name}" is renamed twice.`)
+    if (old) claimed.add(old.id)
+    return { id: old?.id ?? newOptionId(), name: o.name, color: o.color ?? old?.color ?? OPTION_COLORS[i % OPTION_COLORS.length] }
+  })
+}
+
+/** `list` with the item `id` moved to `position` (clamped); unchanged without one. */
+function moveTo<T extends { id: string }>(list: T[], id: string, position: number | undefined) {
+  if (position === undefined) return list
+  const rest = list.filter(x => x.id !== id)
+  rest.splice(Math.min(position, rest.length), 0, list.find(x => x.id === id)!)
+  return rest
+}
+
+/** A filter or sort term: a property by name, or "title" (and "created", "updated" for sorts). */
+function termOf(schema: CollectionSchema, name: string, sortable: boolean): { id: string, def?: PropertyDef } {
+  const sys = SYSTEM_TERMS[name]
+  if (sys && (sortable || sys === SYS.title)) return { id: sys }
+  const def = schema.properties.find(d => d.name === name)
+  if (!def) throw new ToolError(`Unknown property "${name}". Properties: ${['title', ...schema.properties.map(d => d.name)].join(', ')}.`)
+  return { id: def.id, def }
+}
+
+function filtersIn(schema: CollectionSchema, filters: FilterIn[]): ViewFilter[] {
+  return filters.map(f => {
+    const { id, def } = termOf(schema, f.property, false)
+    if ((f.op === 'gt' || f.op === 'lt') && def?.type !== 'number') throw new ToolError(`"${f.op}" compares numbers; "${f.property}" is ${def?.type ?? 'the title'}.`)
+    let value: unknown = f.value
+    // Stored lists hold option ids; the API speaks option names.
+    if (def?.options && (f.op === 'is' || f.op === 'is_not') && value !== undefined && value !== '') {
+      const opt = def.options.find(o => o.name === String(value))
+      if (!opt) throw new ToolError(`"${f.property}" has no option "${value}". Options: ${def.options.map(o => o.name).join(', ')}.`)
+      value = opt.id
+    }
+    return { property: id, op: f.op, ...(value !== undefined ? { value } : {}) }
+  })
+}
+
+const sortsIn = (schema: CollectionSchema, sorts: SortIn[]): ViewSort[] =>
+  sorts.map(s => ({ property: termOf(schema, s.property, true).id, direction: s.direction ?? 'asc' }))
+
+/** A view as the API speaks it: properties and options by name. */
+function viewOut(schema: CollectionSchema, v: ViewDef) {
+  const defs = new Map(schema.properties.map(p => [p.id, p]))
+  const term = (id: string) => SYSTEM_NAMES[id] ?? defs.get(id)?.name ?? null
+  return {
+    id: v.id, name: v.name, type: v.type,
+    filters: v.filters.map(f => {
+      const opt = (f.op === 'is' || f.op === 'is_not') ? defs.get(f.property)?.options?.find(o => o.id === f.value) : undefined
+      return { property: term(f.property), op: f.op, ...(f.value !== undefined ? { value: opt ? opt.name : f.value } : {}) }
+    }),
+    sorts: v.sorts.map(s => ({ property: term(s.property), direction: s.direction })),
+    columns: v.columns.flatMap(id => defs.has(id) ? [defs.get(id)!.name] : []),
+    ...(v.type === 'gallery' ? { cover: v.cover === COVER_FROM_BODY ? BODY_COVER : v.cover ? defs.get(v.cover)?.name ?? null : null } : {}),
+  }
+}
+
+/** A view by id, or by name when that names exactly one. */
+function viewByRef(views: ViewDef[], ref: string) {
+  const byId = views.find(v => v.id === ref)
+  if (byId) return byId
+  const named = views.filter(v => v.name === ref)
+  if (named.length > 1) throw new ToolError(`Several views are named "${ref}"; pass its id: ${named.map(v => v.id).join(', ')}.`)
+  if (!named.length) throw new ToolError(`No view "${ref}". Views: ${views.map(v => `${v.name} (${v.id})`).join(', ') || '(none)'}.`)
+  return named[0]
+}
+
 // ---- server ----
 
 type OpResult = { content: { type: 'text', text: string }[], isError?: boolean }
@@ -396,7 +549,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_page', {
-    description: 'Read a page: title, path, properties by name, markdown body, and the "base" to pass to update_page. For a collection, also its property definitions.',
+    description: 'Read a page: title, path, properties by name, markdown body, and the "base" to pass to update_page. For a collection, also its property definitions and views.',
     inputSchema: { page_id: z.string() },
     annotations: { readOnlyHint: true },
   }, ({ page_id }) => run(async () => {
@@ -412,7 +565,10 @@ function buildOps(ctx: Ctx): Op[] {
       icon: (p.slots.props ?? {})[SYS.icon] ?? null, cover: (p.slots.props ?? {})[SYS.cover] ?? null,
       description: (p.slots.props ?? {})[SYS.description] ?? null,
       properties: await propsOut(db, reader, schema, p.slots.props ?? {}, ctx.origin),
-      ...(p.page.kind === 'collection' ? { property_definitions: (p.slots.schema?.properties ?? []).map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })) } : {}),
+      ...(p.page.kind === 'collection' ? {
+        property_definitions: (p.slots.schema?.properties ?? []).map(defOut),
+        views: (p.slots.views ?? []).map(v => viewOut(p.slots.schema ?? { properties: [] }, v)),
+      } : {}),
       markdown: p.slots.main ?? '',
       mentions: await mentionTitles(ctx, reader, [...extractRefs(p.slots.main ?? '').pages, ...textMentions(schema, p.slots.props ?? {})]),
       ...await inbound(ctx, reader, page_id),
@@ -431,7 +587,6 @@ function buildOps(ctx: Ctx): Op[] {
     if (parent_id) { noWorkspaceWithPage(workspace, 'parent_id'); await assertWrite(ctx, parent_id) }
     const reader = parent_id ? await pageReader(ctx, parent_id) : await spaceReader(ctx, workspace)
     if (!parent_id) assertTopLevel(reader)
-    if (create_missing_options && parent_id) await assertLevel(ctx, parent_id, FULL, 'Creating select options')
     let edit: SchemaEdit | null = null
     if (parent_id) {
       const parent = await loadPage(db, parent_id)
@@ -471,7 +626,6 @@ function buildOps(ctx: Ctx): Op[] {
     if (changesAccess) await assertLevel(ctx, page_id, FULL, 'Changing access')
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
-    if (create_missing_options && col) await assertLevel(ctx, col.id, FULL, 'Creating select options')
     const edit = await schemaEdit(db, col?.id, !!create_missing_options)
     const slots: Record<string, unknown> = {}
     if (markdown !== undefined) slots.main = markdown
@@ -501,12 +655,8 @@ function buildOps(ctx: Ctx): Op[] {
     description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. Returns "total" (members matching); page through with limit and offset.',
     inputSchema: {
       collection_id: z.string(),
-      filters: z.array(z.object({
-        property: z.string(),
-        op: z.enum(['is', 'is_not', 'contains', 'empty', 'not_empty', 'gt', 'lt']),
-        value: z.union([z.string(), z.number(), z.boolean()]).optional(),
-      })).optional(),
-      sorts: z.array(z.object({ property: z.string(), direction: z.enum(['asc', 'desc']).optional().describe('Default asc') })).optional().describe('Default: the collection\'s manual order'),
+      filters: viewTerms.filters.optional(),
+      sorts: viewTerms.sorts.optional().describe('Default: the collection\'s manual order'),
       limit: z.number().int().positive().max(500).optional().describe('Default 100'),
       offset: z.number().int().min(0).optional(),
     },
@@ -517,27 +667,8 @@ function buildOps(ctx: Ctx): Op[] {
     const schema = await getCollectionSchema(db, collection_id)
     if (!schema) throw new ToolError('Not a collection.')
     const visible = schema.properties
-    const SYSTEM: Record<string, string> = { title: SYS.title, created: 'sys.created', updated: 'sys.updated' }
-    const propOf = (name: string, sortable: boolean) => {
-      const sys = SYSTEM[name]
-      if (sys && (sortable || sys === SYS.title)) return { id: sys, def: undefined }
-      const def = visible.find(d => d.name === name)
-      if (!def) throw new ToolError(`Unknown property "${name}". Properties: ${['title', ...visible.map(d => d.name)].join(', ')}.`)
-      return { id: def.id, def }
-    }
-    const viewFilters = (filters ?? []).map((f: { property: string, op: FilterOp, value?: string | number | boolean }) => {
-      const { id, def } = propOf(f.property, false)
-      if ((f.op === 'gt' || f.op === 'lt') && def?.type !== 'number') throw new ToolError(`"${f.op}" compares numbers; "${f.property}" is ${def?.type ?? 'the title'}.`)
-      let value: unknown = f.value
-      // Stored lists hold option ids; the API speaks option names.
-      if (def?.options && (f.op === 'is' || f.op === 'is_not') && value !== undefined && value !== '') {
-        const opt = def.options.find(o => o.name === String(value))
-        if (!opt) throw new ToolError(`"${f.property}" has no option "${value}". Options: ${def.options.map(o => o.name).join(', ')}.`)
-        value = opt.id
-      }
-      return { property: id, op: f.op, value }
-    })
-    const viewSorts = (sorts ?? []).map((x: { property: string, direction?: 'asc' | 'desc' }) => ({ property: propOf(x.property, true).id, direction: x.direction ?? 'asc' as const }))
+    const viewFilters = filtersIn(schema, (filters ?? []) as FilterIn[])
+    const viewSorts = sortsIn(schema, (sorts ?? []) as SortIn[])
     const { rows, total } = await queryRows(db, collection_id, schema, { reader, filters: viewFilters, sorts: viewSorts, limit: limit ?? 100, offset: offset ?? 0 })
     const titles = await relationTitles(db, reader, schema, rows.map(r => r.props))
     return {
@@ -548,35 +679,210 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('add_property', {
-    description: `Add a property to a collection. Additive only: properties cannot be renamed, retyped or removed through this API. Types: ${Object.keys(PROP_TYPE_LABEL).join(', ')}.`,
-    inputSchema: {
-      collection_id: z.string(),
-      name: z.string().min(1),
-      type: z.enum(Object.keys(PROP_TYPE_LABEL) as [PropType, ...PropType[]]),
-      options: z.array(z.string()).optional().describe('select / multi_select: initial option names'),
-      target_collection_id: z.string().optional().describe('relation: the collection it points to'),
-      multiple: z.boolean().optional().describe('relation: allow several targets (default true)'),
-    },
-  }, ({ collection_id, name, type, options, target_collection_id, multiple }) => run(async () => {
+    description: `Add a property to a collection, shown in every view. Types: ${PROP_TYPES.join(', ')}. Needs full access.`,
+    inputSchema: { collection_id: z.string(), ...propertyInput },
+  }, ({ collection_id, ...input }) => run(async () => {
     await assertLevel(ctx, collection_id, FULL, 'Adding properties')
-    const col = await loadPage(db, collection_id)
-    if (col.page.kind !== 'collection') throw new ToolError('Not a collection.')
+    const col = await loadCollection(db, collection_id)
     const schema = structuredClone(col.slots.schema ?? { properties: [] })
-    if (schema.properties.some(p => p.name === name)) throw new ToolError(`Property "${name}" already exists.`)
-    if (type === 'relation') {
-      if (!target_collection_id) throw new ToolError('A relation needs target_collection_id.')
-      if (!await canRead(ctx, target_collection_id) || !(await getCollectionSchema(db, target_collection_id))) throw new ToolError('target_collection_id is not a collection.')
-    }
-    const def: PropertyDef = {
-      id: 'p_' + ulid().toLowerCase(), name, type,
-      ...(type === 'select' || type === 'multi_select' ? { options: [...new Set((options as string[] | undefined) ?? [])].map((n, i) => ({ id: 'o_' + ulid().toLowerCase(), name: n, color: OPTION_COLORS[i % OPTION_COLORS.length] })) } : {}),
-      ...(type === 'relation' ? { target: target_collection_id, multiple: multiple ?? true } : {}),
-    }
+    if (schema.properties.some(p => p.name === input.name)) throw new ToolError(`Property "${input.name}" already exists.`)
+    const def = await newPropertyDef(ctx, input)
     schema.properties.push(def)
     // Show it in every view, as adding a property in the editor shows it in the current one.
     const views = (col.slots.views ?? []).map(v => ({ ...v, columns: [...v.columns, def.id] }))
-    await savePage(db, collection_id, { userId: ctx.userId, base: col.shas, slots: { schema, views }, source: ctx.source, comment: `新增属性「${name}」` })
-    return { added: { name, type } }
+    await savePage(db, collection_id, { userId: ctx.userId, base: col.shas, slots: { schema, views }, source: ctx.source, comment: `新增属性「${def.name}」` })
+    return { added: defOut(def) }
+  }))
+
+  server.registerTool('create_collection', {
+    description: 'Create a collection (a database whose child pages are its members) under parent_id (null for the top level of a workspace), with optional properties and a table view showing them. A collection cannot be a member of another. Needs a full token and edit access to the parent.',
+    inputSchema: {
+      parent_id: z.string().nullable(), title: z.string(),
+      properties: z.array(z.object(propertyInput)).optional(),
+      workspace: z.string().optional().describe('Workspace id or alias; for parent_id null; needed when your token reaches several (list_workspaces)'),
+    },
+  }, ({ parent_id, title, properties, workspace }) => run(async () => {
+    if (parent_id) { noWorkspaceWithPage(workspace, 'parent_id'); await assertWrite(ctx, parent_id) }
+    const reader = parent_id ? await pageReader(ctx, parent_id) : await spaceReader(ctx, workspace)
+    if (!parent_id) assertTopLevel(reader)
+    if (reader.cap < FULL) throw new Forbidden('Creating collections needs a full token.')
+    if (parent_id && (await loadPage(db, parent_id)).page.kind === 'collection') throw new ToolError('A collection cannot be a member of another collection.')
+    const list = (properties ?? []) as PropertyIn[]
+    const dup = list.find((p, i) => list.findIndex(q => q.name === p.name) !== i)
+    if (dup) throw new ToolError(`Property "${dup.name}" is listed twice.`)
+    const defs: PropertyDef[] = []
+    for (const p of list) defs.push(await newPropertyDef(ctx, p))
+    const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'collection', title, schema: { properties: defs }, source: ctx.source })
+    const col = await loadPage(db, id)
+    return { id, title, properties: defs.map(defOut), views: (col.slots.views ?? []).map(v => viewOut({ properties: defs }, v)) }
+  }))
+
+  server.registerTool('update_property', {
+    description: 'Change a collection property, named by its current name; only given fields change. "type" converts members\' values as the editor does (text to numbers, dates or options, options to text, …; a value that cannot convert is cleared, and stays in the member\'s history), one batch per call: while "remaining" is above 0, call again with the same type to continue. "options" is the full list in order: an option left out is deleted (members that had it show no value), rename_from renames an existing one. Needs full access.',
+    inputSchema: {
+      collection_id: z.string(),
+      property: z.string().describe('Its current name'),
+      name: z.string().min(1).optional(),
+      type: z.enum(PROP_TYPES).optional(),
+      options: z.array(z.object({
+        name: z.string().min(1),
+        color: z.enum(OPTION_COLORS).optional().describe('Default: the existing option\'s, or the next in turn'),
+        rename_from: z.string().optional().describe('The current name of the option this one renames'),
+      })).optional().describe('select / multi_select: every option, in order. Not together with a change of type'),
+      target_collection_id: z.string().optional().describe('relation: the collection it points to; required when changing the type to relation'),
+      multiple: z.boolean().optional().describe('relation: allow several targets'),
+      internal: z.boolean().optional().describe('Hidden from the CMS API'),
+      position: z.number().int().min(0).optional().describe('Index in the collection\'s property order, 0 first'),
+    },
+  }, ({ collection_id, property, name, type, options, target_collection_id, multiple, internal, position }) => run(async () => {
+    await assertLevel(ctx, collection_id, FULL, 'Changing properties')
+    const col = await loadCollection(db, collection_id)
+    const schema = col.slots.schema ?? { properties: [] }
+    const def = propByName(schema, property)
+    const retype = type !== undefined && type !== def.type
+    const finalType: PropType = type ?? def.type
+    if (name !== undefined && name !== def.name && schema.properties.some(p => p.name === name)) throw new ToolError(`Property "${name}" already exists.`)
+    if (options && retype) throw new ToolError('Change the type first, then edit the options in another call.')
+    if (options && finalType !== 'select' && finalType !== 'multi_select') throw new ToolError('"options" is for select and multi_select properties.')
+    if ((target_collection_id !== undefined || multiple !== undefined) && finalType !== 'relation') throw new ToolError('target_collection_id and multiple are for relation properties.')
+    if (retype && finalType === 'relation' && !target_collection_id) throw new ToolError('Changing the type to relation needs target_collection_id.')
+    if (target_collection_id) await assertCollectionTarget(ctx, target_collection_id)
+
+    // Name, internal and position hold across a change of type; options and relation settings belong to the type.
+    const general = (d: PropertyDef): PropertyDef => {
+      const next = { ...d, ...(name !== undefined ? { name } : {}) }
+      if (internal === true) next.internal = true
+      else if (internal === false) delete next.internal
+      return next
+    }
+    const typed = (d: PropertyDef): PropertyDef => ({
+      ...d,
+      ...(options ? { options: mergeOptions(d.options ?? [], options) } : {}),
+      ...(target_collection_id !== undefined ? { target: target_collection_id } : {}),
+      ...(multiple !== undefined ? { multiple } : retype && finalType === 'relation' ? { multiple: true } : {}),
+    })
+    const comment = name !== undefined && name !== def.name ? `属性「${def.name}」改名为「${name}」` : `修改属性「${def.name}」`
+    // Writes `patch` over the property as it is now in the collection, if that changes anything.
+    const patch = async (fn: (d: PropertyDef) => PropertyDef, pos?: number) => {
+      const cur = await loadCollection(db, collection_id)
+      const props = cur.slots.schema?.properties ?? []
+      const next = moveTo(props.map(p => p.id === def.id ? fn(p) : p), def.id, pos)
+      if (JSON.stringify(next) === JSON.stringify(props)) return false
+      await savePage(db, collection_id, { userId: ctx.userId, base: { schema: cur.shas.schema }, slots: { schema: { properties: next } }, source: ctx.source, comment })
+      return true
+    }
+
+    let changed: boolean
+    if (retype) {
+      await patch(general, position)
+      await convertProperty(db, ctx.userId, collection_id, def.id, finalType, false)
+      await patch(typed)
+      changed = true
+    } else {
+      changed = await patch(d => typed(general(d)), position)
+    }
+    const conversion = type !== undefined ? await continueConversion(collection_id, def.id) : null
+    if (!changed && !conversion) {
+      if (type !== undefined) return { property: defOut(def), converted: 0, remaining: 0 }
+      throw new ToolError('Nothing to change.')
+    }
+    const now = (await getCollectionSchema(db, collection_id))!.properties.find(p => p.id === def.id)!
+    return { property: defOut(now), ...conversion }
+  }))
+
+  /** One batch of a type change still under way for the property, or null when none is. */
+  async function continueConversion(collectionId: string, propId: string) {
+    const reader = await pageReader(ctx, collectionId)
+    const pending = await pendingConversion(db, reader, collectionId, propId)
+    if (!pending) return null
+    const batch = pending.ids.slice(0, CONVERT_BATCH)
+    const { done } = batch.length ? await convertValues(db, reader, ctx.userId, collectionId, propId, pending.from, batch) : { done: 0 }
+    return { converted: done, remaining: pending.ids.length - batch.length }
+  }
+
+  server.registerTool('remove_property', {
+    description: 'Delete a collection property and drop it from every view\'s columns, filters and sorts. Members\' values are not rewritten; the collection\'s history keeps the definition. Needs full access.',
+    inputSchema: { collection_id: z.string(), property: z.string() },
+    annotations: { destructiveHint: true },
+  }, ({ collection_id, property }) => run(async () => {
+    await assertLevel(ctx, collection_id, FULL, 'Removing properties')
+    const col = await loadCollection(db, collection_id)
+    const schema = col.slots.schema ?? { properties: [] }
+    const def = propByName(schema, property)
+    const views = (col.slots.views ?? []).map(v => ({
+      ...v, columns: v.columns.filter(c => c !== def.id), filters: v.filters.filter(f => f.property !== def.id), sorts: v.sorts.filter(s => s.property !== def.id),
+      ...(v.cover === def.id ? { cover: undefined } : {}),
+    }))
+    await savePage(db, collection_id, {
+      userId: ctx.userId, base: { schema: col.shas.schema, views: col.shas.views }, source: ctx.source, comment: `删除属性「${def.name}」`,
+      slots: { schema: { properties: schema.properties.filter(p => p.id !== def.id) }, views },
+    })
+    return { removed: def.name }
+  }))
+
+  server.registerTool('update_view', {
+    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, or null. Needs edit access.`,
+    inputSchema: {
+      collection_id: z.string(),
+      view: z.string().optional().describe('Id or name of the view to change; omit to create one'),
+      name: z.string().min(1).optional(),
+      type: z.enum(['table', 'gallery']).optional(),
+      filters: viewTerms.filters.optional().describe('All must hold'),
+      sorts: viewTerms.sorts.optional(),
+      columns: z.array(z.string()).optional(),
+      cover: z.string().nullable().optional(),
+    },
+  }, ({ collection_id, view, name, type, filters, sorts, columns, cover }) => run(async () => {
+    await assertLevel(ctx, collection_id, EDIT, 'Changing views')
+    const col = await loadCollection(db, collection_id)
+    const schema = col.slots.schema ?? { properties: [] }
+    const views = col.slots.views ?? []
+    const before = view ? viewByRef(views, view) : null
+    const finalType = type ?? before?.type ?? 'table'
+    const v: ViewDef = before ? structuredClone(before) : { id: newViewId(), name: name ?? (finalType === 'gallery' ? '画廊' : '表格'), type: finalType, filters: [], sorts: [], columns: schema.properties.map(p => p.id) }
+    if (name !== undefined && views.some(x => x.name === name && x.id !== v.id)) throw new ToolError(`A view named "${name}" already exists.`)
+    if (name !== undefined) v.name = name
+    v.type = finalType
+    if (filters) v.filters = filtersIn(schema, filters as FilterIn[])
+    if (sorts) v.sorts = sortsIn(schema, sorts as SortIn[])
+    if (columns) {
+      if (columns.includes('title') && !schema.properties.some(p => p.name === 'title')) throw new ToolError('The title is always shown first; leave it out of "columns".')
+      v.columns = [...new Set((columns as string[]).map(c => propByName(schema, c).id))]
+    }
+    if (cover !== undefined) {
+      if (finalType !== 'gallery') throw new ToolError('"cover" is for gallery views.')
+      if (cover === null) delete v.cover
+      else if (cover === BODY_COVER) v.cover = COVER_FROM_BODY
+      else {
+        const d = propByName(schema, cover)
+        if (d.type !== 'files') throw new ToolError(`"cover" takes a files property or "${BODY_COVER}"; "${cover}" is ${d.type}.`)
+        v.cover = d.id
+      }
+    } else if (finalType === 'gallery' && !v.cover) {
+      // As a gallery made in the editor.
+      v.cover = schema.properties.find(p => p.type === 'files')?.id ?? COVER_FROM_BODY
+    }
+    if (before && JSON.stringify(v) === JSON.stringify(before)) throw new ToolError('Nothing to change.')
+    await savePage(db, collection_id, {
+      userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source,
+      slots: { views: before ? views.map(x => x.id === v.id ? v : x) : [...views, v] },
+      comment: before ? `修改视图「${before.name}」` : `新增视图「${v.name}」`,
+    })
+    return { view: viewOut(schema, v) }
+  }))
+
+  server.registerTool('remove_view', {
+    description: 'Delete a view of a collection; a collection keeps at least one. Needs edit access.',
+    inputSchema: { collection_id: z.string(), view: z.string().describe('Id or name') },
+    annotations: { destructiveHint: true },
+  }, ({ collection_id, view }) => run(async () => {
+    await assertLevel(ctx, collection_id, EDIT, 'Removing views')
+    const col = await loadCollection(db, collection_id)
+    const views = col.slots.views ?? []
+    const v = viewByRef(views, view)
+    if (views.length <= 1) throw new ToolError('A collection keeps at least one view.')
+    await savePage(db, collection_id, { userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source, slots: { views: views.filter(x => x.id !== v.id) }, comment: `删除视图「${v.name}」` })
+    return { removed: { id: v.id, name: v.name } }
   }))
 
   server.registerTool('move_page', {

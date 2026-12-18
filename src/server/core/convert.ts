@@ -1,8 +1,8 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError, getCollectionSchema, loadPage, savePage } from './pages'
-import { EDIT, pageLevel, type Reader } from './access'
+import { HttpError, getCollectionSchema, loadPage, loadRevision, savePage } from './pages'
+import { EDIT, accessWhere, pageLevel, type Reader } from './access'
 import { convertValue, convertedDef } from '@/shared/convert'
 import { PROP_TYPE_LABEL, type PropertyDef, type PropType, type PropValue } from '@/shared/model'
 
@@ -83,4 +83,39 @@ export async function convertValues(db: DB, r: Reader, userId: string, collectio
     done++
   }
   return { done, skipped }
+}
+
+/**
+ * Members a type change has not reached yet, for an agent continuing it in later calls: the latest collection
+ * revision (source schema) that changed this property's type gives the definition before it; members with any
+ * revision since then count as done (converted, or edited under the new type). Members `reader` may not edit are left
+ * out: convertValues would skip them on every call.
+ */
+export async function pendingConversion(db: DB, reader: Reader, collectionId: string, propId: string) {
+  const current = (await getCollectionSchema(db, collectionId))?.properties.find(p => p.id === propId)
+  if (!current) throw new HttpError(404, '属性不存在')
+  const revs = await db.select({ id: t.revision.id, parentRevId: t.revision.parentRevId, createdAt: t.revision.createdAt }).from(t.revision)
+    .where(and(eq(t.revision.pageId, collectionId), eq(t.revision.source, 'schema'))).orderBy(desc(t.revision.createdAt)).limit(20)
+  for (const r of revs) {
+    if (!r.parentRevId) continue
+    const [after, before] = await Promise.all([loadRevision(db, r.id), loadRevision(db, r.parentRevId)])
+    const to = after.slots.schema?.properties.find(p => p.id === propId)
+    const from = before.slots.schema?.properties.find(p => p.id === propId)
+    if (!to || !from || to.type === from.type) continue
+    // A later change of type (one not made here) supersedes this one.
+    if (to.type !== current.type) return null
+    const members = await memberValues(db, collectionId, propId)
+    const touched = new Set<string>()
+    for (const c of chunk(members.map(m => m.id), 2)) {
+      for (const x of await db.selectDistinct({ id: t.revision.pageId }).from(t.revision).where(and(inArray(t.revision.pageId, c), gte(t.revision.createdAt, r.createdAt)))) touched.add(x.id)
+    }
+    const titles = await titlesFor(db, from, members.map(m => m.value))
+    const ids = members.filter(m => !touched.has(m.id) && JSON.stringify(convertValue(m.value, from, current, titles)) !== JSON.stringify(m.value)).map(m => m.id)
+    const editable = new Set<string>()
+    for (const c of chunk(ids, 1)) {
+      for (const x of await db.select({ id: t.page.id }).from(t.page).where(and(inArray(t.page.id, c), accessWhere(reader, EDIT)))) editable.add(x.id)
+    }
+    return { from, ids: ids.filter(id => editable.has(id)) }
+  }
+  return null
 }

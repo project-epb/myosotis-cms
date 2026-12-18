@@ -10,7 +10,7 @@ import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -340,10 +340,24 @@ api.get('/pages/:id', async c => {
   return c.json(await pagePayload(c, c.req.param('id'), level, reader))
 })
 
-/** Level a save needs: full when it changes access settings or a collection's structure, else edit. */
+/** `after` is `before` with options appended to existing properties, and nothing else changed. */
+function onlyAddsOptions(before: CollectionSchema | undefined, after: CollectionSchema) {
+  if (!before || before.properties.length !== after.properties.length) return false
+  return before.properties.every((b, i) => {
+    const a = after.properties[i]
+    const { options: bo = [], ...bRest } = b, { options: ao = [], ...aRest } = a
+    return JSON.stringify(bRest) === JSON.stringify(aRest) && ao.length >= bo.length
+      && bo.every((o, j) => JSON.stringify(o) === JSON.stringify(ao[j]))
+  })
+}
+
+/**
+ * Level a save needs: full when it changes access settings or a collection's structure, else edit. Appending
+ * select options is filling in a value, not restructuring, so it needs edit (as in Notion).
+ */
 async function levelForSave(db: DB, id: string, slots: SlotsPayload) {
   const cur = await loadPage(db, id)
-  if (slots.schema && JSON.stringify(slots.schema) !== JSON.stringify(cur.slots.schema ?? null)) return FULL
+  if (slots.schema && JSON.stringify(slots.schema) !== JSON.stringify(cur.slots.schema ?? null) && !onlyAddsOptions(cur.slots.schema, slots.schema)) return FULL
   if (slots.props) {
     const before = cur.slots.props ?? {}, after = slots.props
     if (ownAccess(before) !== ownAccess(after) || ownPublic(before) !== ownPublic(after)) return FULL
