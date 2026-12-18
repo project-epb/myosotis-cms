@@ -96,9 +96,14 @@ function fitsShape(v: PropValue, def: PropertyDef) {
     case 'multi_select': case 'relation': case 'files': return Array.isArray(v)
   }
 }
-/** A select value made of `def`'s own options: one written under the new type, though it may look like text. */
-const ownOptions = (v: PropValue, def: PropertyDef) => (def.type === 'select' || def.type === 'multi_select')
-  && (Array.isArray(v) ? v : [v]).every(x => typeof x === 'string' && !!def.options?.some(o => o.id === x))
+const SELECTS = new Set(['select', 'multi_select'])
+/**
+ * A value written under the new type although it has the old type's shape: option ids of the new select property,
+ * from a type whose values are not option ids (text → select, relation → multi_select). Between select and
+ * multi_select the old values are option ids too, so they never count.
+ */
+const writtenAsNew = (v: PropValue, from: PropertyDef, to: PropertyDef) => SELECTS.has(to.type) && !SELECTS.has(from.type)
+  && (Array.isArray(v) ? v : [v]).every(x => typeof x === 'string' && !!to.options?.some(o => o.id === x))
 
 /**
  * Members a type change has not reached yet, for an agent continuing it in later calls. The latest collection
@@ -120,7 +125,7 @@ export async function pendingConversion(db: DB, reader: Reader, collectionId: st
     if (!to || !from || to.type === from.type) continue
     // A later change of type supersedes this one.
     if (to.type !== current.type) return null
-    const members = (await memberValues(db, collectionId, propId)).filter(m => fitsShape(m.value, from) && !ownOptions(m.value, current))
+    const members = (await memberValues(db, collectionId, propId)).filter(m => fitsShape(m.value, from) && !writtenAsNew(m.value, from, current))
     const converted = new Set<string>()
     for (const c of chunk(members.map(m => m.id), 4)) {
       for (const x of await db.selectDistinct({ id: t.revision.pageId }).from(t.revision).where(and(

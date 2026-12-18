@@ -7,7 +7,7 @@ import { resolveWorkspace, siteOf, getWorkspace, type SiteSettings } from './cor
 import { cmsCollection, cmsPage } from './core/cms'
 import { findViewCollection, queryRows } from './core/collections'
 import type { BodyFont } from '@/shared/model'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
 // /s/<workspace>/<page>. Workspace site settings only pick the home page, search indexing and canonical
@@ -112,7 +112,7 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
       const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
       const cover = v.cover === COVER_FROM_BODY ? (r.coverFile ? fileUrl(r.coverFile, 800) : '')
         : v.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => fileUrl(id, 800)) : '')
-        : v.cover ? ((r.props[v.cover] as string[] | undefined)?.[0] ? fileUrl((r.props[v.cover] as string[])[0], 800) : '') : ''
+        : v.cover ? (listOf(r.props[v.cover])[0] ? fileUrl(listOf(r.props[v.cover])[0], 800) : '') : ''
       const props = readable.get(r.id) ?? {}
       return `<a class="site-card"${links.get(r.id) ? ` href="${esc(links.get(r.id))}"` : ''}><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span><span class="site-card-title">${esc(r.title || '未命名')}</span>${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links)}</span>`).join('')}</a>`
     }).join('')}</div>${more}`
