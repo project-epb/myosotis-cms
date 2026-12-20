@@ -116,7 +116,8 @@ const schema = {
     '*': [...(defaultSchema.attributes?.['*'] ?? []), 'className'],
     // The default schema pins a's className to footnote values; replace it so mention classes survive.
     a: [...(defaultSchema.attributes?.a ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), 'className', 'dataPageId'],
-    div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId', 'dataMyoComponent', 'dataProps'],
+    div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId', 'dataMyoComponent', 'dataProps', 'dataMyoSlot'],
+    span: [...(defaultSchema.attributes?.span ?? []), 'dataMyoProp', 'dataDefault'],
     // Same footnote pinning as on a: section's className is limited to 'footnotes' by default.
     section: ['className'],
     // Pinned to 'sr-only' (footnote label) by default, which would drop the heading's md-h<n> class.

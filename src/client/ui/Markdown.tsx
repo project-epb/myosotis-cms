@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { mentionIconOf, parseMd, renderHtml, type Node } from '@/shared/markdown'
 import { composes, expandTree } from '@/shared/include'
 import { adminIncludeLoader } from '../compose'
+import { loadRuntime, setComponentPage } from '../components'
 import { fileUrl } from '@/shared/model'
 import { api } from '../api'
 import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion, wsApi } from '../store'
@@ -91,7 +92,13 @@ export function Markdown({ md, className, toc, pageId }: { md: string, className
     setMounts([...root.querySelectorAll('.view-embed')].map(el => ({ el, viewId: el.getAttribute('data-view-id') ?? '' })))
     enhanceCodeBlocks(root)
     enhanceTabs(root)
-  }, [html])
+    // Embedded TSX pages mount in place (src/components/runtime.tsx).
+    if (!root.querySelector('[data-myo-component]')) return
+    let live = true
+    setComponentPage(pageId ?? '')
+    void loadRuntime().then(r => { if (live) r.mountAll(root) })
+    return () => { live = false; void loadRuntime().then(r => r.unmountAll(root)) }
+  }, [html, pageId])
 
   const onClick = (e: React.MouseEvent) => {
     const img = (e.target as HTMLElement).closest<HTMLImageElement>('img[data-full]')

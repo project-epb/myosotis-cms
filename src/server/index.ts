@@ -26,7 +26,7 @@ import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { importUrl, receiveUpload } from './core/ingest'
-import { CMS_MAX, CMS_PAGE, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
+import { CMS_MAX, CMS_PAGE, type ExtraCriteria, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
@@ -102,21 +102,35 @@ app.get('/api/instance', async c => c.json({ ...await instanceInfo(c.var.db, c.e
 
 // What the component runtime may execute (core/code.ts), for whoever asks: the signed-in reader of the page's
 // workspace, else an anonymous one. `share` is a share link's token, covering only its own root page.
-app.get('/api/code/:id', async c => {
-  const id = c.req.param('id')
-  const ws = await workspaceOf(c.var.db, id)
+async function runtimeReader(c: C, pageId: string) {
+  const ws = await workspaceOf(c.var.db, pageId)
   if (!ws) throw new HttpError(404, '页面不存在')
   const session = await authFor(c).api.getSession({ headers: c.req.raw.headers }).catch(() => null)
-  let reader = await readerFor(c.var.db, { kind: 'anon' }, ws)
   if (session) {
     const member = await c.var.db.select({ role: t.workspaceMember.role }).from(t.workspaceMember)
       .where(and(eq(t.workspaceMember.workspaceId, ws), eq(t.workspaceMember.userId, session.user.id)))
-    if (member.length) reader = await readerFor(c.var.db, { kind: 'user', userId: session.user.id }, ws)
+    if (member.length) return readerFor(c.var.db, { kind: 'user', userId: session.user.id }, ws)
   }
+  return readerFor(c.var.db, { kind: 'anon' }, ws)
+}
+app.get('/api/code/:id', async c => {
+  const id = c.req.param('id')
+  const reader = await runtimeReader(c, id)
   const token = c.req.query('share')
   const share = token ? (await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)))[0] : undefined
   c.header('cache-control', 'no-store')
-  return c.json(await runnable(c.var.db, c.env, reader, id, share?.pageId === id))
+  return c.json(await runnable(c.var.db, c.env, reader, id, new URL(c.req.url).origin, share?.pageId === id))
+})
+// `myocms:query`: a collection's members filtered, sorted and sliced on the server for the same reader.
+app.get('/api/query/:id', async c => {
+  const id = c.req.param('id')
+  const reader = await runtimeReader(c, id)
+  const q = JSON.parse(c.req.query('q') || '{}') as { view?: string, where?: ExtraCriteria['where'], sort?: ExtraCriteria['sort'], limit?: number, offset?: number }
+  const paging = { limit: Math.min(Math.max(Math.floor(Number(q.limit)) || 10, 1), 50), offset: Math.max(Math.floor(Number(q.offset)) || 0, 0) }
+  if (!Array.isArray(q.where ?? []) || !Array.isArray(q.sort ?? [])) throw new HttpError(400, '查询格式不对')
+  c.header('cache-control', 'no-store')
+  const data = await cmsCollection(c.var.db, reader, id, new URL(c.req.url).origin, q.view || undefined, paging, { where: q.where ?? [], sort: q.sort ?? [] })
+  return c.json({ total: data.total, rows: data.pages })
 })
 
 app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, c.req.param('id'), Number(c.req.query('w')) || undefined))
@@ -236,10 +250,10 @@ async function withOps(c: OpsC, run: (req: Request, ctx: OpsCtx) => Promise<Resp
 app.all('/mcp', c => withOps(c, handleMcp))
 // ---- public site ----
 // Revoking a share link bumps the epoch, so a cached share page dies with it.
-app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'))))
+app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true')))
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
 // A collection page's own view pages with ?page=N; any other query string is ignored and shares the cache entry.
-app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined)))
+app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined, c.env.SAFE_MODE === 'true')))
 
 // Signed upload links from the create_upload tool; the ticket is the credential.
 app.put('/api/uploads/:ticket', async c => {

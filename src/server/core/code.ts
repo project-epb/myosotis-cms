@@ -5,6 +5,7 @@ import { permitted, type Reader } from './access'
 import { readSetting, writeSetting } from './instance'
 import { HttpError, loadPage, sha1 } from './pages'
 import { contentModelOf } from '@/shared/model'
+import { cmsPage } from './cms'
 
 // Which TSX runs (spec: 2026-12-21-page-components). TSX runs on the page itself, with the reader's session, so
 // the switch belongs to the instance, and under `review` only the instance owner can let a body run.
@@ -88,12 +89,16 @@ export async function codeStatus(db: DB, env: CodeEnv, pageId: string, latestSha
  * What the runtime may execute for page `id` as `reader`: a Markdown page's body, or the TSX source the mode
  * allows. `force` is a share link's root page, readable without the reader's own access.
  */
-export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string, force = false) {
+export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string, origin: string, force = false) {
   const { page, slots, shas } = await loadPage(db, id).catch(() => { throw new HttpError(404, '页面不存在') })
   if (page.deletedAt || page.workspaceId !== reader.workspaceId || (!force && !(await permitted(db, reader, [id])).has(id))) throw new HttpError(404, '页面不存在')
   const base = { id, title: page.title, slug: page.slug }
   if (page.kind === 'collection') throw new HttpError(400, '集合不能作为组件导入')
-  if (contentModelOf(slots.props) === 'markdown') return { ...base, model: 'markdown' as const, source: slots.main ?? '' }
+  if (contentModelOf(slots.props) === 'markdown') {
+    // Rendered here, with the page's own props and slot left as markers the runtime fills from React props.
+    const { html } = await cmsPage(db, reader, id, origin, { html: true, force, markers: true })
+    return { ...base, model: 'markdown' as const, html: html ?? '' }
+  }
   const policy = await codePolicy(db, env)
   if (policy.safe) throw new HttpError(403, '实例处于安全模式，不运行用户代码')
   if (policy.mode === 'off') throw new HttpError(403, '此实例未启用 TSX')

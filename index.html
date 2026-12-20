@@ -8,6 +8,13 @@
       // pinch zoom keeps working; elsewhere it would block pinch zoom, so it is iOS-only.
       if (/iPhone|iPad|iPod/.test(navigator.userAgent)) document.querySelector('meta[name=viewport]').content += ', maximum-scale=1'
     </script>
+    <!-- Components (src/components/runtime.tsx) share one React; packages importing bare `react` get it too. -->
+    <script type="importmap">
+      { "imports": {
+        "react": "/myo-components/react.js", "react/jsx-runtime": "/myo-components/jsx-runtime.js", "react/jsx-dev-runtime": "/myo-components/jsx-runtime.js",
+        "react-dom": "/myo-components/react-dom.js", "react-dom/client": "/myo-components/react-dom-client.js"
+      } }
+    </script>
     <title>Myosotis</title>
     <link rel="icon" href="/icon.svg" />
   </head>

@@ -58,6 +58,7 @@ export function wsApi(path: string) {
   return `/api/workspaces/${current}${path}`
 }
 export const currentWorkspace = () => current
+export const currentWorkspaceInfo = () => workspaces.find(w => w.id === current) ?? null
 
 export async function switchWorkspace(id: string) {
   if (id === current) return

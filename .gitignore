@@ -6,3 +6,4 @@ dist
 *.local
 .prod-admin
 .DS_Store
+/public/myo-components/

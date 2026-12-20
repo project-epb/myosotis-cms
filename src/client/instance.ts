@@ -2,9 +2,12 @@ import { useSyncExternalStore } from 'react'
 import { api } from './api'
 import { isImageRef, refUrl } from '@/shared/model'
 
-export interface InstanceInfo { name: string, icon: string | null, canRegister: boolean, github: boolean }
+export type TsxMode = 'off' | 'review' | 'dangerously-full-access'
+/** server/core/code.ts CodePolicy. */
+export interface CodePolicy { mode: TsxMode, from: 'setting' | 'env' | 'default', safe: boolean }
+export interface InstanceInfo { name: string, icon: string | null, canRegister: boolean, github: boolean, code: CodePolicy }
 
-const DEFAULT: InstanceInfo = { name: 'Myosotis', icon: null, canRegister: false, github: false }
+const DEFAULT: InstanceInfo = { name: 'Myosotis', icon: null, canRegister: false, github: false, code: { mode: 'off', from: 'default', safe: false } }
 let info = DEFAULT
 const listeners = new Set<() => void>()
 
@@ -27,7 +30,11 @@ function apply(next: InstanceInfo) {
 
 export const loadInstance = () => api<InstanceInfo>('/api/instance').then(apply)
 export const saveInstance = (patch: { name?: string | null, icon?: string | null }) =>
-  api<InstanceInfo>('/api/instance', { method: 'PUT', body: patch }).then(apply)
+  api<Omit<InstanceInfo, 'code'>>('/api/instance', { method: 'PUT', body: patch }).then(next => apply({ ...info, ...next }))
+/** Needs a fresh sign-in (the server answers SESSION_NOT_FRESH otherwise). Null returns to the environment's value. */
+export const saveTsxMode = (mode: TsxMode | null) =>
+  api<CodePolicy>('/api/instance/tsx-mode', { method: 'PUT', body: { mode } }).then(code => apply({ ...info, code }))
+export const instanceNow = () => info
 
 export function useInstance(): InstanceInfo {
   return useSyncExternalStore(l => { listeners.add(l); return () => listeners.delete(l) }, () => info)

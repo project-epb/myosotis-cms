@@ -8,7 +8,7 @@ import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
 import { extractRefs, mentionIconOf, renderHtml } from '@/shared/markdown'
 import { composedTree } from './compose'
-import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props, type ViewFilter } from '@/shared/model'
 
 // The read model for websites: what a reader (anonymous, or a token) may see inside one workspace.
 // Internal properties never leave through here.
@@ -129,6 +129,8 @@ export interface CmsPageOptions {
   mentionIcons?: boolean
   /** Expand ::include, :prop and ::slot in `html` and `ast` (default). False returns the body as written. */
   expand?: boolean
+  /** Leave the page's own props and slot as markers for the component runtime (a Markdown page imported into TSX). */
+  markers?: boolean
 }
 
 /** mdast without source positions: smaller, and nothing a renderer needs. */
@@ -159,7 +161,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   // A TSX page renders as its own component; its body is source, never Markdown.
   const tree = model === 'tsx'
     ? { type: 'root', children: [{ type: 'containerDirective', name: 'component', attributes: { id, props: '{}' }, children: [] }] }
-    : await composedTree(db, r, id, body, opts.expand !== false)
+    : await composedTree(db, r, id, body, opts.expand !== false, opts.markers)
   const refs = extractRefs(tree)
   const l = await lookup(db, r, [...refs.pages, ...relationIds(props, schema)])
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))
@@ -239,13 +241,42 @@ export const CMS_MAX = 500
  * A collection's rows, one slice plus `total`. With `viewId`, that view's filters and sorts apply and `view`
  * describes it; filters, sorts and the slice are applied in SQL.
  */
-export async function cmsCollection(db: DB, r: Reader, id: string, origin: string, viewId: string | undefined, paging: Paging) {
+/**
+ * Extra conditions from a component's query (`myocms:query`): filters add to the view's, sorts replace them.
+ * Properties are named as readers see them; `title`, `created` and `updated` name the page's own fields.
+ */
+export interface ExtraCriteria { where: [string, string, unknown?][], sort: [string, string][] }
+
+const FILTER_OPS = new Set(['is', 'is_not', 'contains', 'empty', 'not_empty', 'gt', 'lt'])
+function propertyIdOf(schema: CollectionSchema, name: string) {
+  if (name === 'title' || name === '标题') return SYS.title
+  if (name === 'created') return 'sys.created'
+  if (name === 'updated') return 'sys.updated'
+  const p = schema.properties.find(p => !p.internal && (p.name === name || p.id === name))
+  if (!p) throw new HttpError(400, `集合没有属性「${name}」`)
+  return p.id
+}
+function criteriaOf(schema: CollectionSchema, extra: ExtraCriteria) {
+  if (extra.where.length > 8 || extra.sort.length > 4) throw new HttpError(400, '最多 8 个筛选条件、4 个排序')
+  const filters = extra.where.map(([name, op, value]) => {
+    if (!FILTER_OPS.has(op)) throw new HttpError(400, `不支持的筛选运算符「${op}」`)
+    if (name === 'created' || name === 'updated') throw new HttpError(400, '创建和更新时间只能用于排序')
+    return { property: propertyIdOf(schema, name), op: op as ViewFilter['op'], value }
+  })
+  const sorts = extra.sort.map(([name, dir]) => ({ property: propertyIdOf(schema, name), direction: dir === 'desc' ? 'desc' as const : 'asc' as const }))
+  return { filters, sorts }
+}
+
+export async function cmsCollection(db: DB, r: Reader, id: string, origin: string, viewId: string | undefined, paging: Paging, extra?: ExtraCriteria) {
   const loaded = await loadPage(db, id)
   if (loaded.page.kind !== 'collection' || loaded.page.deletedAt || !(await permitted(db, r, [id])).has(id)) throw new HttpError(404, 'Not found')
   const schema = loaded.slots.schema ?? { properties: [] }
   const view = viewId ? loaded.slots.views?.find(v => v.id === viewId) : undefined
   if (viewId && !view) throw new HttpError(404, 'View not found')
-  const { rows, total } = await queryRows(db, id, schema, { reader: r, filters: view?.filters, sorts: view?.sorts, ...paging })
+  const more = extra ? criteriaOf(schema, extra) : { filters: [], sorts: [] }
+  const { rows, total } = await queryRows(db, id, schema, {
+    reader: r, filters: [...view?.filters ?? [], ...more.filters], sorts: more.sorts.length ? more.sorts : view?.sorts, ...paging,
+  })
   const l = await lookup(db, r, rows.flatMap(x => [...relationIds(x.props, schema), ...mentionIds(x.props, schema)]))
   const files = await fileRows(db, rows.flatMap(x => fileIds(x.props, schema)))
   return {

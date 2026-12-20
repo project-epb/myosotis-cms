@@ -206,7 +206,7 @@ const SITE_CSS = `body{background:var(--paper);color:var(--ink);margin:0}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--muted)}
 .site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--ink);text-decoration:underline}`
 
-export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg: string, pageSeg: string | undefined): Promise<Response> {
+export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg: string, pageSeg: string | undefined, safe = false): Promise<Response> {
   const space = await resolveSpace(db, spaceSeg)
   if (!space) throw new HttpError(404, 'Not found')
   // Page segment: a slug in this workspace (aliases redirect to the canonical one) or a page id.
@@ -220,6 +220,7 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
   if (!pageId || !(await permitted(db, space.reader, [pageId])).has(pageId)) throw new HttpError(404, 'Not found')
   const slug = slugsOf((await loadPage(db, pageId)).slots.props ?? {})[0]
   return renderPage(db, assets, url, pageId, space.reader, {
+    components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, safe },
     // Links reach public pages of this workspace only.
     hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
     siteTitle: space.title, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons,
@@ -229,7 +230,7 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
 }
 
 /** A shared page: readable by anyone holding the token, whatever its access. Never indexed. */
-export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token: string): Promise<Response> {
+export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token: string, safe = false): Promise<Response> {
   const [share] = await db.select().from(t.shareLink).where(eq(t.shareLink.token, token))
   const [meta] = share ? await db.select({ deletedAt: t.page.deletedAt, workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, share.pageId)) : []
   if (!share || !meta || meta.deletedAt) throw new HttpError(404, 'Not found')
@@ -238,12 +239,31 @@ export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token:
   const space = ws ? await resolveSpace(db, ws.id) : null
   if (!space) throw new HttpError(404, 'Not found')
   return renderPage(db, assets, url, share.pageId, space.reader, {
+    components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, share: token, safe },
     hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
     siteTitle: space.title, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons,
   })
 }
 
+/** What the component runtime needs on a public or shared page (src/components/context.ts). */
+interface ComponentHost { siteName: string, siteUrl: string, pageHref: string, share?: string, safe: boolean }
+
+// Bare `react` imports (esm.sh packages built with ?external=react) resolve to the runtime's one React.
+const IMPORT_MAP = JSON.stringify({ imports: {
+  'react': '/myo-components/react.js', 'react/jsx-runtime': '/myo-components/jsx-runtime.js', 'react/jsx-dev-runtime': '/myo-components/jsx-runtime.js',
+  'react-dom': '/myo-components/react-dom.js', 'react-dom/client': '/myo-components/react-dom-client.js',
+} })
+const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c')
+
+function componentScripts(host: ComponentHost, page: { id: string, title: string, slug: string | null }) {
+  const ctx = { site: { name: host.siteName, url: host.siteUrl }, page, pageHref: host.pageHref, share: host.share, safe: host.safe }
+  return `<script type="importmap">${IMPORT_MAP}</script><script>globalThis.__myo=${scriptJson(ctx)}</script>
+<script type="module">import { mountAll } from '/myo-components/runtime.js'; mountAll(document.querySelector('article'))</script>`
+}
+
 interface RenderMode {
+  /** Present when components may mount. */
+  components: ComponentHost
   hrefOf: HrefOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
   /** The workspace's typography settings. */
   font: BodyFont, mentionIcons: boolean
@@ -288,7 +308,8 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
-<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style></head><body>
+<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style>
+${body.includes('data-myo-component') ? componentScripts(mode.components, { id: pageId, title: page.title, slug: page.slug }) : ''}</head><body>
 ${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
 <main class="site">
 <nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>

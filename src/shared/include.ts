@@ -25,6 +25,11 @@ export interface ExpandOptions {
   slot?: Node[]
   /** Show missing props and slots of the root page as labelled placeholders (the admin, reading a template). */
   placeholders?: boolean
+  /**
+   * Leave the root page's props and slot as markers for the component runtime to fill (a Markdown page imported
+   * into TSX): `<span data-myo-prop="name" data-default="…">` and `<div data-myo-slot>`.
+   */
+  markers?: boolean
 }
 
 export const MAX_DEPTH = 6
@@ -68,6 +73,7 @@ interface Ctx {
   slot: Node[] | undefined
   path: string[]
   placeholders: boolean
+  markers: boolean
 }
 
 /**
@@ -93,11 +99,16 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       const name = labelOf(node)
       // A bare `:prop` (no [name]) is ordinary text, as before this syntax existed.
       if (!name) return [node]
+      if (ctx.markers) {
+        const fallback = attrsOf(node).default
+        return [{ type: 'text', value: fallback ?? '', data: { hName: 'span', hProperties: { dataMyoProp: name, ...(typeof fallback === 'string' ? { dataDefault: fallback } : {}) } } }]
+      }
       const value = ctx.props[name] ?? attrsOf(node).default
       if (typeof value === 'string') return [text(value)]
       return ctx.placeholders ? [placeholder(name, false)] : []
     }
     if (node.type === 'leafDirective' && node.name === 'slot') {
+      if (ctx.markers) return [{ type: 'paragraph', children: [], data: { hName: 'div', hProperties: { dataMyoSlot: '' } } }]
       if (ctx.slot) return structuredClone(ctx.slot)
       return ctx.placeholders ? [placeholder('slot', true)] : []
     }
@@ -123,12 +134,12 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       return [{ type: 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot }]
     }
     const child = parseMd(target.body)
-    return nodes(child.children ?? [], { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false })
+    return nodes(child.children ?? [], { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false, markers: false })
   }
 
   const root = structuredClone(tree)
   root.children = await nodes(root.children ?? [], {
-    props: opts.props ?? {}, slot: opts.slot, path: [opts.root], placeholders: !!opts.placeholders,
+    props: opts.props ?? {}, slot: opts.slot, path: [opts.root], placeholders: !!opts.placeholders, markers: !!opts.markers,
   })
   return root
 }
