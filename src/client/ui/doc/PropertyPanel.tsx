@@ -96,7 +96,7 @@ export function PropertyPanel({ draft, collection }: { draft: Draft, collection:
             <PropertyMenu open={menuFor === def.id} onClose={() => setMenuFor(m => m === def.id ? null : m)} host={host} propId={def.id} onOpenProperty={setMenuFor} />
           </div>
           <div className="py-0.5 min-h-8 flex items-center min-w-0">
-            <PropEditor def={def} value={props[def.id]} collectionId={collection.id} onSchemaChange={() => force(n => n + 1)} canEditSchema={host.canEditSchema}
+            <PropEditor def={def} value={props[def.id]} collectionId={collection.id} preview onSchemaChange={() => force(n => n + 1)} canEditSchema={host.canEditSchema}
               onChange={v => draft.update('props', { ...(draft.draft.props ?? {}), [def.id]: v })} />
           </div>
         </div>
