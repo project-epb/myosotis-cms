@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { CircleHelp, ImageDown, X } from 'lucide-react'
 import { api, uploadFile, type FileRow } from '../../api'
 import { Markdown } from '../Markdown'
@@ -7,7 +7,8 @@ import { PagePicker } from '../PagePicker'
 import { FilePicker, fileMarkdown } from '../FileBrowser'
 import { ViewPicker } from '../collection/ViewPicker'
 import { Button, Modal, cx, useMediaQuery } from '../primitives'
-import { MarkdownEditor, type MarkdownEditorHandle, type SlashCommand } from './MarkdownEditor'
+import { MarkdownEditor, type MarkdownEditorHandle, type MentionClick, type SlashCommand } from './MarkdownEditor'
+import { MentionMenu } from './MentionMenu'
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
 import { createPageOptimistic, useNode, wsApi } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
@@ -75,7 +76,7 @@ export function PageBody({ draft, room, emptyHint }: { draft: Draft, room: PageR
 /**
  * Body with read / write / split modes, live from the page's room. Writing uses the CodeMirror editor: `[[`
  * completes page mentions, pasted or dropped files upload and insert `![](file:<id>)`, the toolbar's file picker
- * inserts stored files. Until the room is ready
+ * inserts stored files, and clicking a mention chip opens its menu. Until the room is ready
  * the saved body (`saved`) is shown.
  */
 export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: { room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
@@ -90,6 +91,10 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
   // Side-by-side needs width; on narrow screens split falls back to plain writing.
   const narrow = useMediaQuery('(max-width: 1023px)')
   const [filePicker, setFilePicker] = useState(false)
+  const [mention, setMention] = useState<MentionClick | null>(null)
+  // 「换一个页面」 from the mention menu: the picker then replaces that mention instead of inserting.
+  const [repointing, setRepointing] = useState<MentionClick | null>(null)
+  const navigate = useNavigate()
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
   const [creating, setCreating] = useState<null | 'page' | 'collection'>(null)
@@ -123,6 +128,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
   }, [onSave, setMode])
 
   const insert = (text: string) => editor.current?.insert(text)
+  // The picker inserts a new mention unless it was opened by 「换一个页面」.
+  const openPicker = useCallback(() => { setRepointing(null); setPicker(true) }, [])
 
   const uploadAndInsert = async (files: File[]) => {
     for (const f of files) {
@@ -146,18 +153,18 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
       { name: 'todo', label: '待办', keywords: 'task checkbox', run: () => ed()?.linePrefix('- [ ] ') },
       { name: 'quote', label: '引用', run: () => ed()?.linePrefix('> ') },
       ...BLOCKS.map(b => ({ name: b.slash, label: b.label, run: () => ed()?.block(b.text, b.select) })),
-      { name: 'page', label: '页面链接', keywords: 'mention link 提及', run: () => setPicker(true) },
+      { name: 'page', label: '页面链接', keywords: 'mention link 提及', run: () => openPicker() },
       { name: 'collection', label: '嵌入集合视图', keywords: 'view database 数据库', run: () => setViewPicker(true) },
       { name: 'image', label: '图片 / 文件', keywords: 'file upload 上传', run: () => setFilePicker(true) },
       ...(pageId ? [{ name: 'new', label: '新建子页面', keywords: 'page 子页面', run: () => setCreating('page' as const) }] : []),
       // A collection inside a collection has no meaning, same rule as the sidebar.
       ...(pageId && pageKind !== 'collection' ? [{ name: 'new-collection', label: '新建子集合', keywords: 'database 数据库', run: () => setCreating('collection' as const) }] : []),
     ]
-  }, [pageId, pageKind])
+  }, [pageId, pageKind, openPicker])
 
   const textarea = room?.ready
     ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite}
-        onFiles={files => void uploadAndInsert(files)} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
+        onFiles={files => void uploadAndInsert(files)} onMention={setMention} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
     : <div className="min-h-80 text-muted text-sm">正在连接…</div>
 
   return (
@@ -182,7 +189,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
       </div>
       {mode !== 'read' && (
         <div className="mt-1 pl-1">
-          <EditorToolbar editor={editor} onMention={() => setPicker(true)} onImage={() => setFilePicker(true)} onView={() => setViewPicker(true)} onHelp={() => setHelp(true)} />
+          <EditorToolbar editor={editor} onMention={openPicker} onImage={() => setFilePicker(true)} onView={() => setViewPicker(true)} onHelp={() => setHelp(true)} />
         </div>
       )}
       {imported && (
@@ -211,13 +218,26 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
       <PagePicker
         open={picker}
         onClose={() => setPicker(false)}
-        onPick={id => { setPicker(false); insert(`:page{#${id}}`) }}
-        title="插入页面链接"
+        onPick={id => {
+          setPicker(false)
+          if (repointing) { editor.current?.editMention(repointing, { id }) }
+          else insert(`:page{#${id}}`)
+        }}
+        title={repointing ? '换一个页面' : '插入页面链接'}
         placeholder="搜索页面…"
       />
       <FilePicker open={filePicker} onClose={() => setFilePicker(false)}
         onPick={f => { setFilePicker(false); insert(fileMarkdown(f) + '\n') }}
         onUpload={async files => { await uploadAndInsert(files); setFilePicker(false) }} />
+      <MentionMenu
+        mention={mention}
+        canWrite={!!room?.canWrite}
+        onClose={() => setMention(null)}
+        onOpen={id => { setMention(null); navigate(`/p/${id}`) }}
+        onRepoint={m => { setMention(null); setRepointing(m); setPicker(true) }}
+        onLabel={(m, label) => { setMention(null); editor.current?.editMention(m, { label }) }}
+        onDelete={m => { setMention(null); editor.current?.editMention(m, null) }}
+      />
       {pageId && (
         <NewChild kind={creating} onClose={() => setCreating(null)}
           onCreate={(kind, title) => { setCreating(null); insert(`:page{#${createPageOptimistic(pageId, kind, title)}}`) }} />
