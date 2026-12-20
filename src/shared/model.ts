@@ -72,7 +72,17 @@ export const SYS = {
   cover: 'sys.cover',
   /** Plain-text summary for sites: meta description, listings. */
   description: 'sys.description',
+  /** How the main slot is read: `markdown` (absent) or `tsx`, a React component's source. */
+  contentModel: 'sys.contentModel',
 } as const
+
+export type ContentModel = 'markdown' | 'tsx'
+export const contentModelOf = (props: Props | undefined): ContentModel => props?.[SYS.contentModel] === 'tsx' ? 'tsx' : 'markdown'
+
+/** Pages a TSX source imports (`myocms:pages/<id>`). */
+export function tsxImports(source: string): string[] {
+  return [...new Set([...source.matchAll(/['"]myocms:pages\/([0-9A-Za-z_-]{1,64})['"]/g)].map(m => m[1]))]
+}
 
 /** Gallery cover taken from the page's own cover (sys.cover). */
 export const COVER_FROM_PAGE = 'sys.cover'

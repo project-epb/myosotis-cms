@@ -6,8 +6,9 @@ import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parent
 import { VIEW, accessWhere, permitted, type Reader } from './access'
 import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
-import { extractRefs, mentionIconOf, parseMd, renderHtml } from '@/shared/markdown'
-import { SYS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+import { extractRefs, mentionIconOf, renderHtml } from '@/shared/markdown'
+import { composedTree } from './compose'
+import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
 // The read model for websites: what a reader (anonymous, or a token) may see inside one workspace.
 // Internal properties never leave through here.
@@ -126,6 +127,8 @@ export interface CmsPageOptions {
   force?: boolean
   /** Put the target's icon before page mentions in `html` (public and shared pages; the CMS API never does). */
   mentionIcons?: boolean
+  /** Expand ::include, :prop and ::slot in `html` and `ast` (default). False returns the body as written. */
+  expand?: boolean
 }
 
 /** mdast without source positions: smaller, and nothing a renderer needs. */
@@ -152,11 +155,16 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const schema = col ? await getCollectionSchema(db, col.id) : null
   const props = loaded.slots.props ?? {}
   const body = loaded.slots.main ?? ''
-  const refs = extractRefs(body)
+  const model = contentModelOf(props)
+  // A TSX page renders as its own component; its body is source, never Markdown.
+  const tree = model === 'tsx'
+    ? { type: 'root', children: [{ type: 'containerDirective', name: 'component', attributes: { id, props: '{}' }, children: [] }] }
+    : await composedTree(db, r, id, body, opts.expand !== false)
+  const refs = extractRefs(tree)
   const l = await lookup(db, r, [...refs.pages, ...relationIds(props, schema)])
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))
   const files = await fileRows(db, [...fileIds(props, schema), ...refs.files, ...mediaIds])
-  const html = opts.html ? renderHtml(body, {
+  const html = opts.html ? renderHtml(tree, {
     page: pid => {
       const ref = publicRef(pid, l)
       if (!ref) return l.titles[pid]?.workspaceId === r.workspaceId ? 'hidden' : null
@@ -168,13 +176,13 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   // Pages the body and text properties mention.
   const pageRefs = pageRefsOut([...refs.pages, ...mentionIds(props, schema)], l, origin)
   const viewRefs: Record<string, unknown> = {}
-  for (const m of body.matchAll(/::view\{#([^}\s]+)\}/g)) {
-    const colId = await findViewCollection(db, m[1])
+  for (const viewId of refs.views) {
+    const colId = await findViewCollection(db, viewId)
     const col = colId ? await loadPage(db, colId) : null
-    if (!col || !(await permitted(db, r, [col.page.id])).has(col.page.id)) { viewRefs[m[1]] = { hidden: true }; continue }
-    const v = col.slots.views?.find(x => x.id === m[1])
+    if (!col || !(await permitted(db, r, [col.page.id])).has(col.page.id)) { viewRefs[viewId] = { hidden: true }; continue }
+    const v = col.slots.views?.find(x => x.id === viewId)
     const colSchema = col.slots.schema ?? { properties: [] }
-    viewRefs[m[1]] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
+    viewRefs[viewId] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
   }
   // The first slice of children; `pages/:id/children` pages through the rest.
   const kids = await cmsChildren(db, r, id, { limit: CMS_PAGE, offset: 0 })
@@ -185,10 +193,11 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     parent: loaded.page.parentId, ancestors: await ancestors(db, r, loaded.page.parentId, origin), collection: col?.id ?? null,
     updatedAt: loaded.page.updatedAt,
     properties: resolveProps(props, schema, l, origin, files),
+    contentModel: model,
     markdown: body,
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
     ...(html !== undefined ? { html } : {}),
-    ...(opts.ast ? { ast: stripPositions(parseMd(body)) } : {}),
+    ...(opts.ast ? { ast: stripPositions(tree) } : {}),
     children: kids.children, childrenTotal: kids.total,
     backlinks: back.links.map(x => publicRef(x.id, bl)).filter(Boolean),
     referencedBy: back.relations.map(x => ({

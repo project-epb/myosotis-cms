@@ -39,10 +39,15 @@ function directiveId(node: Node): string | undefined {
   return attrs.id || undefined
 }
 
-export function extractRefs(md: string | Node): { pages: string[], files: string[] } {
+/** What a body points at: mentioned pages, files, embedded views, and included pages (::include). */
+export function extractRefs(md: string | Node): { pages: string[], files: string[], views: string[], includes: string[] } {
   const pages = new Set<string>()
   const files = new Set<string>()
+  const views = new Set<string>()
+  const includes = new Set<string>()
   walk(typeof md === 'string' ? parseMd(md) : md, node => {
+    if (node.type === 'leafDirective' && node.name === 'view') { const id = directiveId(node); if (id) views.add(id) }
+    if ((node.type === 'leafDirective' || node.type === 'containerDirective') && node.name === 'include') { const id = directiveId(node); if (id) includes.add(id) }
     if (node.type === 'textDirective' && node.name === 'page') {
       const id = directiveId(node)
       if (id) pages.add(id)
@@ -55,7 +60,7 @@ export function extractRefs(md: string | Node): { pages: string[], files: string
       for (const v of Object.values((node.attributes ?? {}) as Record<string, string>)) if (typeof v === 'string' && v.startsWith('file:')) files.add(v.slice(5))
     }
   })
-  return { pages: [...pages], files: [...files] }
+  return { pages: [...pages], files: [...files], views: [...views], includes: [...includes] }
 }
 
 export function firstImageFile(md: string): string | null {
@@ -293,7 +298,7 @@ function directivesToHast(resolver: RenderResolver) {
       } else if (node.type === 'leafDirective' || node.type === 'containerDirective') {
         // Unknown directive: keep it visible instead of silently dropping text.
         const name = node.name as string
-        node.data = { hName: node.type === 'textDirective' ? 'span' : 'div', hProperties: { className: ['directive-unknown'], title: name } }
+        node.data = { hName: 'div', hProperties: { className: ['directive-unknown'], title: name } }
       }
     })
   }

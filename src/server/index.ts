@@ -149,7 +149,7 @@ const cmsCached = (c: { var: { db: DB, readerKey: string }, req: { url: string, 
 }
 cms.get('/pages/:id', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
-  return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1' }))
+  return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', expand: c.req.query('expand') !== '0' }))
 }))
 /** Every CMS list comes a slice at a time: `limit` 1–CMS_MAX (default CMS_PAGE), `offset`. */
 const pagingOf = (c: { req: { query(n: string): string | undefined } }) => ({

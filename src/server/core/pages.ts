@@ -11,7 +11,7 @@ import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
-  COALESCE_MS, SYS, coverProblem, level, ownAccess, ownPublic, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
+  COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
 } from '@/shared/model'
 import { rebuildPersonalAccess } from './access'
@@ -400,7 +400,10 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     const v = props[d.id]
     return Array.isArray(v) ? [...new Set(v)].map((to, i) => ({ fromPage: pageId, propertyId: d.id, toPage: to, position: i })) : []
   })
-  const links = extractRefs(slots.main ?? '').pages.map(to => ({ fromPage: pageId, toPage: to }))
+  // Mentions, includes and TSX imports all count as links: a template lists the pages that use it.
+  const body = slots.main ?? ''
+  const refs = contentModelOf(slots.props) === 'tsx' ? { pages: tsxImports(body), includes: [] } : extractRefs(body)
+  const links = [...new Set([...refs.pages, ...refs.includes])].map(to => ({ fromPage: pageId, toPage: to }))
   // Search text: the body and text-like property values, with bare mentions spelled out as the target's
   // current title (readers search for the name they see), directive ids and file targets dropped.
   const textValues = values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => v.valueText as string)
