@@ -97,7 +97,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
   const navigate = useNavigate()
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
-  const [creating, setCreating] = useState<null | 'page' | 'collection'>(null)
+  const [creating, setCreating] = useState<null | ChildKind>(null)
+  const [including, setIncluding] = useState(false)
   const pageKind = useNode(pageId)?.kind
   const [imported, setImported] = useState<{ done: number, failed: { url: string, error: string }[] } | null>(null)
 
@@ -154,6 +155,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
       { name: 'quote', label: '引用', run: () => ed()?.linePrefix('> ') },
       ...BLOCKS.map(b => ({ name: b.slash, label: b.label, run: () => ed()?.block(b.text, b.select) })),
       { name: 'page', label: '页面链接', keywords: 'mention link 提及', run: () => openPicker() },
+      { name: 'include', label: '嵌入页面', keywords: 'embed template 模板 组件', run: () => setIncluding(true) },
+      ...(pageId ? [{ name: 'component', label: '新建 React 组件并嵌入', keywords: 'tsx react 组件', run: () => setCreating('component' as const) }] : []),
       { name: 'collection', label: '嵌入集合视图', keywords: 'view database 数据库', run: () => setViewPicker(true) },
       { name: 'image', label: '图片 / 文件', keywords: 'file upload 上传', run: () => setFilePicker(true) },
       ...(pageId ? [{ name: 'new', label: '新建子页面', keywords: 'page 子页面', run: () => setCreating('page' as const) }] : []),
@@ -240,22 +243,34 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
       />
       {pageId && (
         <NewChild kind={creating} onClose={() => setCreating(null)}
-          onCreate={(kind, title) => { setCreating(null); insert(`:page{#${createPageOptimistic(pageId, kind, title)}}`) }} />
+          onCreate={(kind, title) => {
+            setCreating(null)
+            if (kind === 'component') insert(`\n::include{#${createPageOptimistic(pageId, 'page', title || '新组件', true)}}\n`)
+            else insert(`:page{#${createPageOptimistic(pageId, kind, title)}}`)
+          }} />
       )}
+      <PagePicker open={including} onClose={() => setIncluding(false)} title="嵌入页面" placeholder="搜索要嵌入的页面"
+        onPick={id => { setIncluding(false); insert(`\n::include{#${id}}\n`) }} />
       <ViewPicker open={viewPicker} onClose={() => setViewPicker(false)} onPick={viewId => { setViewPicker(false); insert(`\n::view{#${viewId}}\n`) }} />
     </div>
   )
 }
 
-/** Title for a child created from `/new`; the page is made under this one and linked where the cursor was. */
-function NewChild({ kind, onClose, onCreate }: { kind: 'page' | 'collection' | null, onClose: () => void, onCreate: (kind: 'page' | 'collection', title: string) => void }) {
+type ChildKind = 'page' | 'collection' | 'component'
+const CHILD_TITLE: Record<ChildKind, string> = { page: '新建子页面', collection: '新建子集合', component: '新建 React 组件' }
+
+/**
+ * Title for a child created from `/new` and friends; the page is made under this one and linked where the cursor
+ * was, or for `/component` embedded there.
+ */
+function NewChild({ kind, onClose, onCreate }: { kind: ChildKind | null, onClose: () => void, onCreate: (kind: ChildKind, title: string) => void }) {
   const [title, setTitle] = useState('')
   // Always mounted, so closing can animate; the last kind keeps the heading while it does.
   const last = useRef(kind)
   if (kind) last.current = kind
   useEffect(() => { if (kind) setTitle('') }, [kind])
   return (
-    <Modal open={!!kind} onClose={onClose} title={last.current === 'collection' ? '新建子集合' : '新建子页面'}>
+    <Modal open={!!kind} onClose={onClose} title={CHILD_TITLE[last.current ?? 'page']}>
       <form className="px-5 pb-4 flex gap-2" onSubmit={e => { e.preventDefault(); if (kind) onCreate(kind, title.trim()) }}>
         <input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="标题（可留空）"
           className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />

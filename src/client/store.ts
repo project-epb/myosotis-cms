@@ -315,7 +315,8 @@ export function setLocalPosition(id: string, parentId: string | null, sortKey: s
 // pendingCreate before loading. A failed create takes the page back out of the tree.
 const pending = new Map<string, Promise<unknown>>()
 export function pendingCreate(id: string) { return pending.get(id) }
-export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = ''): string {
+/** `component`: a React component page (TSX) starting from the template. */
+export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = '', component = false): string {
   const id = ulid()
   const parent = parentId ? nodes.get(parentId) : undefined
   const workspaceId = current!
@@ -325,7 +326,7 @@ export function createPageOptimistic(parentId: string | null, kind: 'page' | 'co
   const l = lists.get(keyOf(parentId))
   if (l && !l.next) lists.set(keyOf(parentId), { ...l, ids: [...l.ids, id] })
   emit()
-  const req = api('/api/pages', { body: { id, parentId, workspaceId, kind, title } })
+  const req = api('/api/pages', { body: { id, parentId, workspaceId, kind, title, ...(component ? { component: true } : {}) } })
     .catch(e => { nodes.delete(id); unplace(id, parentId); bumpChildren(parentId, -1); emit(); throw e })
     .finally(() => { pending.delete(id); void refreshTree() })
   pending.set(id, req)

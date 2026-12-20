@@ -12,7 +12,8 @@ interface Runtime {
 const RUNTIME_URL = '/myo-components/runtime.js'
 let runtime: Promise<Runtime> | undefined
 export function loadRuntime(): Promise<Runtime> {
-  return runtime ??= (import(/* @vite-ignore */ RUNTIME_URL) as Promise<Runtime>).catch(e => { runtime = undefined; throw e })
+  // A full URL: Vite's dev server rewrites a path-only dynamic import (adds ?import), which public/ files refuse.
+  return runtime ??= (import(/* @vite-ignore */ new URL(RUNTIME_URL, location.origin).href) as Promise<Runtime>).catch(e => { runtime = undefined; throw e })
 }
 
 /** Tell the runtime which page the reader is on (myocms:current-page) before mounting anything. */

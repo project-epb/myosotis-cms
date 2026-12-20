@@ -14,7 +14,8 @@ import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { TOKEN_CAPS, contentModelOf, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { COMPONENT_TEMPLATE } from '@/shared/component-template'
+import { SYS, TOKEN_CAPS, contentModelOf, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -399,7 +400,7 @@ api.get('/workspaces/:ws/search', async c => {
 // ---- pages ----
 
 api.post('/pages', async c => {
-  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string }>()
+  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, component?: boolean }>()
   // Clients may pick the id (ULID) so a new page can open before the server answers.
   if (body.id !== undefined) {
     if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(body.id)) throw new HttpError(400, '页面 id 格式不对')
@@ -408,7 +409,9 @@ api.post('/pages', async c => {
   }
   if (body.parentId) await requirePage(c, body.parentId, EDIT)
   else await assertRole(c.var.db, body.workspaceId ?? '', c.var.userId, ['owner', 'member'])
-  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '' })
+  // A React component page starts from a template (written with its model, so the owner's own new page is approved).
+  const component = body.component && body.kind === 'page' ? { main: COMPONENT_TEMPLATE, props: { [SYS.contentModel]: 'tsx' } } : {}
+  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', ...component })
   return c.json({ id })
 })
 

@@ -1,30 +1,35 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { FileText, Plus, Table2 } from 'lucide-react'
+import { Code2, FileText, Plus, Table2 } from 'lucide-react'
 import { api } from '../../api'
 import { refreshTree, useChildren, loadMore, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
 import { PageBody, useDraftRoom } from './BodyEditor'
+import type { PageRoom } from '../../room'
 import { PageCover, PageIcon, PageIconAndActions } from './PageMedia'
 import { useOnce } from '../primitives'
 import { PropertyPanel } from './PropertyPanel'
+import { ComponentWorkbench } from './ComponentPage'
+import { contentModelOf, SYS } from '@/shared/model'
+import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 
 export function DocPage({ draft }: { draft: Draft }) {
   const data = draft.data!
   const room = useDraftRoom(draft)
+  const tsx = contentModelOf(draft.draft.props ?? data.slots.props) === 'tsx'
   return (
     <div className="min-h-full">
       <TopBar draft={draft} room={room} />
       <ConflictBanner draft={draft} />
       <PageCover draft={draft} />
-      <article className="max-w-3xl mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32">
+      <article className={`${tsx ? 'max-w-6xl' : 'max-w-3xl'} mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32`}>
         <PageIconAndActions draft={draft} />
         <TitleInput draft={draft} />
         <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
         {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
-        <PageBody draft={draft} room={room} />
-        <StartAs draft={draft} body={room?.ready ? room.value : data.slots.main ?? ''} />
+        {tsx ? <ComponentWorkbench draft={draft} room={room} /> : <PageBody draft={draft} room={room} />}
+        {!tsx && <StartAs draft={draft} room={room} body={room?.ready ? room.value : data.slots.main ?? ''} />}
         <ChildPages pageId={data.page.id} />
         <Backlinks pageId={data.page.id} />
       </article>
@@ -36,7 +41,7 @@ export function DocPage({ draft }: { draft: Draft }) {
  * A fresh page from the sidebar's + is always a plain page; until it gets a body or children it can still
  * become a collection. Hidden as soon as anything is typed (the server re-checks the page's whole history).
  */
-function StartAs({ draft, body }: { draft: Draft, body: string }) {
+function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, body: string }) {
   const data = draft.data!
   const hasKids = (useChildren(data.page.id)?.ids.length ?? 0) > 0
   const [error, setError] = useState('')
@@ -46,14 +51,31 @@ function StartAs({ draft, body }: { draft: Draft, body: string }) {
       await draft.reload()
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   })
-  if (!data.convertible || body.trim() || hasKids) return null
+  // The model is saved before the template goes into the body: the owner's body write then counts as approved.
+  const [toComponent, busyTsx] = useOnce(async () => {
+    try {
+      draft.update('props', { ...(draft.draft.props ?? data.slots.props ?? {}), [SYS.contentModel]: 'tsx' })
+      await draft.save()
+      if (room?.ready && !room.value.trim()) room.text.insert(0, COMPONENT_TEMPLATE)
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
+  })
+  const editable = data.access >= 2 && data.page.kind === 'page'
+  if ((!data.convertible && !editable) || body.trim() || hasKids) return null
   return (
     <div className="mt-6 flex items-center gap-2 text-[13px] text-muted">
       <span>开始使用</span>
-      <button disabled={busy} onClick={() => void convert()}
-        className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
-        <Table2 size={13} /> 转换为集合
-      </button>
+      {data.convertible && (
+        <button disabled={busy} onClick={() => void convert()}
+          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
+          <Table2 size={13} /> 转换为集合
+        </button>
+      )}
+      {editable && room?.ready && (
+        <button disabled={busyTsx} onClick={() => void toComponent()}
+          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
+          <Code2 size={13} /> 创建 React 组件
+        </button>
+      )}
       {error && <span className="text-danger">{error}</span>}
     </div>
   )

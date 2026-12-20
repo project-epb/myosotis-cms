@@ -227,7 +227,7 @@ const MUTED_CARET = '#a3a3a3'
  * The awareness as the editor's remote cursors see it: the user's own other tabs and devices read 「你*」 in a
  * muted colour instead of their own name, since the person typing knows who that is.
  */
-function relabelOwn(awareness: Awareness, userId: string): Awareness {
+export function relabelOwn(awareness: Awareness, userId: string): Awareness {
   const getStates = () => {
     const out = new Map<number, Record<string, unknown>>()
     for (const [id, st] of awareness.getStates()) {
