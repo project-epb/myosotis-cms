@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Table2 } from 'lucide-react'
-import { chainOf, nodeOf, recentVisits, titleOf, useNodes, useTreeVersion, wsApi } from '../store'
+import { chainOf, nodeOf, recentVisits, titleOf, useCurrentWorkspace, useNodes, useTreeVersion, wsApi } from '../store'
 import { Modal, cx } from './primitives'
 import { api } from '../api'
 import { PageIcon } from './doc/PageMedia'
 
-interface Hit {
+export interface Hit {
   id: string, title: string, kind: string, parentId: string | null, icon: string | null, isPublic: boolean
   /** Ancestor titles, root first. */
   path?: string[]
@@ -30,19 +30,10 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
   const [hits, setHits] = useState<Hit[]>([])
-  const [updated, setUpdated] = useState<Hit[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
-  const visited = useMemo(() => open ? recentVisits().slice(0, 8) : [], [open])
-  useNodes(visited)
-  const version = useTreeVersion()
+  const recent = useRecentPages(open)
 
   useEffect(() => { if (open) { setQ(''); setSel(0); setTimeout(() => inputRef.current?.focus(), 0) } }, [open])
-  useEffect(() => {
-    if (!open) return
-    let stale = false
-    api<Hit[]>(wsApi('/recent')).then(r => { if (!stale) setUpdated(r) }).catch(() => {})
-    return () => { stale = true }
-  }, [open])
   useEffect(() => {
     const needle = q.trim()
     if (!open || !needle) { setHits([]); return }
@@ -59,12 +50,9 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
     const keep = (h: Hit) => !filter || filter(h)
     if (q.trim()) return hits.filter(keep)
     // Nothing typed: what you were just looking at, then what changed lately.
-    const recent = visited.map(id => nodeOf(id)).filter((n): n is NonNullable<typeof n> => !!n)
-      .map(n => ({ ...n, path: chainOf(n.id)?.map(a => titleOf(a) || '未命名') })).filter(keep)
-    const seen = new Set(recent.map(n => n.id))
-    const later = updated.filter(n => !seen.has(n.id)).filter(keep)
-    return [...recent.map((n, i) => ({ ...n, group: i === 0 ? '最近访问' : undefined })), ...later.map((n, i) => ({ ...n, group: i === 0 ? '最近更新' : undefined }))] as Hit[]
-  }, [q, hits, updated, visited, filter, version])
+    const visited = recent.visited.filter(keep), updated = recent.updated.filter(keep)
+    return [...visited.map((n, i) => ({ ...n, group: i === 0 ? '最近访问' : undefined })), ...updated.map((n, i) => ({ ...n, group: i === 0 ? '最近更新' : undefined }))]
+  }, [q, hits, recent, filter])
 
   return (
     <Modal open={open} onClose={onClose} title={title} top closeButton={false}>
@@ -84,30 +72,60 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
         />
         </div>
         <ul className="mt-2 max-h-[50vh] overflow-y-auto scroll-thin">
-          {results.map((n, i) => {
-            const path = n.path?.map(t => t || '未命名').join(' / ')
-            return (
-              <li key={n.id}>
-                {n.group && <div className="px-3 pt-2 pb-1 text-[11px] text-muted">{n.group}</div>}
-                <button
-                  onMouseEnter={() => setSel(i)}
-                  onClick={() => onPick(n.id)}
-                  className={cx('w-full text-left px-3 py-1.5 rounded-md', i === sel ? 'bg-accent-soft' : 'hover:bg-sunken')}
-                >
-                  <span className="flex items-center gap-2">
-                    {n.icon ? <PageIcon icon={n.icon} size={15} /> : n.kind === 'collection' ? <Table2 size={14} className="text-muted shrink-0" /> : <FileText size={14} className="text-muted shrink-0" />}
-                    <span className="truncate text-sm">{n.title || '未命名'}</span>
-                    {path && <span className="ml-auto truncate text-xs text-muted max-w-[45%]">{path}</span>}
-                  </span>
-                  {n.snippet && <Snippet text={n.snippet} needle={q.trim()} />}
-                </button>
-              </li>
-            )
-          })}
+          {results.map((n, i) => (
+            <li key={n.id}>
+              {n.group && <div className="px-3 pt-2 pb-1 text-[11px] text-muted">{n.group}</div>}
+              <button
+                onMouseEnter={() => setSel(i)}
+                onClick={() => onPick(n.id)}
+                className={cx('w-full text-left px-3 py-1.5 rounded-md', i === sel ? 'bg-accent-soft' : 'hover:bg-sunken')}
+              >
+                <PageLine hit={n} />
+                {n.snippet && <Snippet text={n.snippet} needle={q.trim()} />}
+              </button>
+            </li>
+          ))}
           {!results.length && <li className="px-3 py-2 text-sm text-muted">{q.trim() ? '没有匹配的页面' : '还没有页面'}</li>}
         </ul>
       </div>
     </Modal>
+  )
+}
+
+/**
+ * What the palette lists with nothing typed: pages visited lately in this browser, then the workspace's latest
+ * changes not among them. Read while `active`; the latest changes are asked for each time it turns on.
+ */
+export function useRecentPages(active: boolean): { visited: Hit[], updated: Hit[] } {
+  const [latest, setLatest] = useState<Hit[]>([])
+  const ws = useCurrentWorkspace()?.id
+  // Asked for once the workspace is known: entries are fetched from it, and a switch brings other pages.
+  const ids = useMemo(() => active && ws ? recentVisits().slice(0, 8) : [], [active, ws])
+  useNodes(ids)
+  const version = useTreeVersion()
+  useEffect(() => {
+    if (!active || !ws) return
+    let stale = false
+    api<Hit[]>(wsApi('/recent')).then(r => { if (!stale) setLatest(r) }).catch(() => {})
+    return () => { stale = true }
+  }, [active, ws])
+  return useMemo(() => {
+    const visited: Hit[] = ids.map(id => nodeOf(id)).filter((n): n is NonNullable<typeof n> => !!n)
+      .map(n => ({ ...n, path: chainOf(n.id)?.map(a => titleOf(a) || '未命名') }))
+    const seen = new Set(visited.map(n => n.id))
+    return { visited, updated: latest.filter(n => !seen.has(n.id)) }
+  }, [ids, latest, version])
+}
+
+/** One page in a list of results: icon, title and, on the right, where it sits. */
+export function PageLine({ hit }: { hit: Hit }) {
+  const path = hit.path?.map(t => t || '未命名').join(' / ')
+  return (
+    <span className="flex items-center gap-2">
+      {hit.icon ? <PageIcon icon={hit.icon} size={15} /> : hit.kind === 'collection' ? <Table2 size={14} className="text-muted shrink-0" /> : <FileText size={14} className="text-muted shrink-0" />}
+      <span className="truncate text-sm">{hit.title || '未命名'}</span>
+      {path && <span className="ml-auto truncate text-xs text-muted max-w-[45%]">{path}</span>}
+    </span>
   )
 }
 
