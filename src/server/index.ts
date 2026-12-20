@@ -126,7 +126,8 @@ app.get('/api/code/:id', async c => {
 app.get('/api/query/:id', async c => {
   const id = c.req.param('id')
   const reader = await runtimeReader(c, id)
-  const q = JSON.parse(c.req.query('q') || '{}') as { view?: string, where?: ExtraCriteria['where'], sort?: ExtraCriteria['sort'], limit?: number, offset?: number }
+  let q: { view?: string, where?: ExtraCriteria['where'], sort?: ExtraCriteria['sort'], limit?: number, offset?: number }
+  try { q = JSON.parse(c.req.query('q') || '{}') } catch { throw new HttpError(400, '查询格式不对') }
   const paging = { limit: Math.min(Math.max(Math.floor(Number(q.limit)) || 10, 1), 50), offset: Math.max(Math.floor(Number(q.offset)) || 0, 0) }
   if (!Array.isArray(q.where ?? []) || !Array.isArray(q.sort ?? [])) throw new HttpError(400, '查询格式不对')
   c.header('cache-control', 'no-store')
