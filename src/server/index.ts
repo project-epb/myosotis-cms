@@ -3,7 +3,10 @@ import { and, desc, eq, asc } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { getDb, type DB } from './db'
 import * as t from './db/schema'
-import { createAuth } from './auth'
+import { CONTENT_SCOPE, createAuth, mcpResource } from './auth'
+import { requireMcpAuth } from '@better-auth/mcp'
+import { verifyOAuthQueryParams } from '@better-auth/oauth-provider'
+import { grantActor, jsonList, listConnections, revokeApp, saveGrant } from './oauth'
 import { canRegister, instanceInfo, updateInstance } from './core/instance'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
@@ -46,6 +49,9 @@ interface Env {
   BETTER_AUTH_SECRET: string
   /** "true" lets the first visitor create the owner account while the instance has none. */
   ALLOW_REGISTER?: string
+  /** A GitHub OAuth App's credentials; without both, GitHub sign-in is hidden. */
+  GITHUB_CLIENT_ID?: string
+  GITHUB_CLIENT_SECRET?: string
   /** This deployment's version; part of every public cache key. */
   CF_VERSION_METADATA?: WorkerVersionMetadata
 }
@@ -71,11 +77,20 @@ app.use('*', async (c, next) => {
   if (new URL(c.req.url).pathname.startsWith('/api/')) try { c.res.headers.set(BUILD_HEADER, BUILD) } catch { /* immutable */ }
 })
 
-app.on(['GET', 'POST'], '/api/auth/*', async c => {
-  const signUp = new URL(c.req.url).pathname.startsWith('/api/auth/sign-up')
-  return createAuth(c.var.db, c.env.BETTER_AUTH_SECRET, signUp && await canRegister(c.var.db, c.env.ALLOW_REGISTER)).handler(c.req.raw)
+type AuthC = { req: { url: string }, env: Env, var: { db: DB } }
+const github = (env: Env) => env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } : undefined
+const authFor = (c: AuthC, allowSignUp = false) =>
+  createAuth(c.var.db, { secret: c.env.BETTER_AUTH_SECRET, origin: new URL(c.req.url).origin, allowSignUp, github: github(c.env) })
+
+app.on(['GET', 'POST', 'PATCH', 'DELETE'], '/api/auth/*', async c => {
+  const path = new URL(c.req.url).pathname
+  // Accounts are made by email sign-up and by an unlinked GitHub account coming back from GitHub.
+  const creates = path.startsWith('/api/auth/sign-up') || path.startsWith('/api/auth/callback/')
+  return authFor(c, creates && await canRegister(c.var.db, c.env.ALLOW_REGISTER)).handler(c.req.raw)
 })
-app.get('/api/instance', async c => c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER)))
+// OAuth and MCP discovery documents sit at the root, outside /api/auth; the provider plugins answer them in the handler.
+app.on(['GET', 'HEAD'], '/.well-known/*', c => authFor(c).handler(c.req.raw))
+app.get('/api/instance', async c => c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER, !!github(c.env))))
 
 app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, c.req.param('id'), Number(c.req.query('w')) || undefined))
 
@@ -168,18 +183,29 @@ cms.get('/spaces/:ws/pages', c => cmsCached(c, async () => {
 app.route('/api/cms', cms)
 
 // ---- MCP and /api/v1: one set of operations, permissions checked per operation ----
-async function opsContext(c: { req: { header(n: string): string | undefined, url: string }, var: { db: DB }, env: Env, executionCtx: { waitUntil(p: Promise<unknown>): void } }): Promise<OpsCtx | null> {
+type OpsC = AuthC & { req: { header(n: string): string | undefined, raw: Request }, executionCtx: { waitUntil(p: Promise<unknown>): void } }
+const opsCtx = (c: OpsC, actor: Extract<Actor, { kind: 'token' }>): OpsCtx =>
+  // `source` keeps a token's or app's revisions apart from the person's own edits.
+  ({ db: c.var.db, userId: actor.userId, source: `agent:${actor.name}`, origin: new URL(c.req.url).origin, actor, files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } })
+/**
+ * Runs an operation for an API token or an OAuth access token with the `content` scope. Without either, the answer
+ * is a 401 whose WWW-Authenticate points MCP clients at the protected resource metadata, which starts OAuth.
+ */
+async function withOps(c: OpsC, run: (req: Request, ctx: OpsCtx) => Promise<Response>): Promise<Response> {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
   const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
-  if (!row) return null
-  // `source` keeps a token's revisions apart from its creator's own edits.
-  return { db: c.var.db, userId: row.userId, source: `agent:${row.name}`, origin: new URL(c.req.url).origin, actor: tokenActor(row), files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } }
+  if (row) return run(c.req.raw, opsCtx(c, tokenActor(row)))
+  const resource = mcpResource(new URL(c.req.url).origin)
+  return requireMcpAuth(authFor(c), async (req, claims) => {
+    const actor = typeof claims.sub === 'string' && typeof claims.azp === 'string' ? await grantActor(c.var.db, claims.sub, claims.azp, c.executionCtx) : null
+    // Revoked: the token is still a valid JWT, but the grant behind it is gone.
+    if (!actor) return Response.json({ error: '授权已撤销，请重新连接' }, { status: 401, headers: { 'www-authenticate': `Bearer error="invalid_token", resource_metadata="${new URL(c.req.url).origin}/.well-known/oauth-protected-resource/mcp"` } })
+    return run(req, opsCtx(c, actor))
+    // MCP clients ask for the scopes the 401 names; without offline_access they get no refresh token and would have
+    // the person authorize again every hour.
+  }, { resource, requiredScopes: [CONTENT_SCOPE], challengeScopes: [CONTENT_SCOPE, 'offline_access'] })(c.req.raw)
 }
-app.all('/mcp', async c => {
-  const ctx = await opsContext(c)
-  if (!ctx) return c.json({ error: 'A valid API token is required' }, 401)
-  return handleMcp(c.req.raw, ctx)
-})
+app.all('/mcp', c => withOps(c, handleMcp))
 // ---- public site ----
 // Revoking a share link bumps the epoch, so a cached share page dies with it.
 app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'))))
@@ -202,17 +228,13 @@ app.get('/api/v1/docs', c => c.html(`<!doctype html>
 <body><div id="ui"></div><script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
 <script>SwaggerUIBundle({ url: '/api/v1/openapi.json', dom_id: '#ui', persistAuthorization: true, tryItOutEnabled: true, deepLinking: true })</script>
 </body></html>`))
-app.post('/api/v1/:op', async c => {
-  const ctx = await opsContext(c)
-  if (!ctx) return c.json({ error: 'A valid API token is required' }, 401)
-  return handleV1(c.req.raw, ctx, c.req.param('op'))
-})
+app.post('/api/v1/:op', c => withOps(c, (req, ctx) => handleV1(req, ctx, c.req.param('op'))))
 
 // ---- admin (session) ----
 
 const api = new Hono<{ Bindings: Env, Variables: Vars }>()
 api.use('*', async (c, next) => {
-  const session = await createAuth(c.var.db, c.env.BETTER_AUTH_SECRET).api.getSession({ headers: c.req.raw.headers })
+  const session = await authFor(c).api.getSession({ headers: c.req.raw.headers })
   if (!session) return c.json({ error: '未登录' }, 401)
   c.set('userId', session.user.id)
   await next()
@@ -250,7 +272,7 @@ api.get('/me', async c => {
 api.put('/instance', async c => {
   await requireInstanceOwner(c)
   await updateInstance(c.var.db, await c.req.json<{ name?: string | null, icon?: string | null }>())
-  return c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER))
+  return c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER, !!github(c.env)))
 })
 
 api.get('/prefs', async c => c.json(await readPrefs(c.var.db, c.var.userId)))
@@ -619,6 +641,83 @@ api.post('/me/tokens/:id/rotate', async c => {
 api.delete('/me/tokens/:id', async c => {
   const id = await myToken(c)
   await c.var.db.delete(t.apiToken).where(eq(t.apiToken.id, id))
+  return c.json({ ok: true })
+})
+
+// ---- OAuth: consent, connected apps, the owner's own apps ----
+
+/**
+ * The consent page's answer. With `content` among the requested scopes, accepting saves what the app may do first
+ * (same level and scope as a token); then the provider records consent and returns where to send the browser.
+ */
+api.post('/oauth/consent', async c => {
+  const body = await c.req.json<{ accept: boolean, oauth_query: string, grant?: TokenBody }>()
+  const auth = authFor(c)
+  if (body.accept) {
+    if (!await verifyOAuthQueryParams(body.oauth_query, (await auth.$context).secret)) throw new HttpError(400, '授权请求已过期，请回到应用重新发起')
+    const query = new URLSearchParams(body.oauth_query)
+    const clientId = query.get('client_id')
+    if (!clientId) throw new HttpError(400, '授权请求缺少 client_id')
+    if ((query.get('scope') ?? '').split(' ').includes(CONTENT_SCOPE)) {
+      const f = await tokenFields(c.var.db, c.var.userId, { ...body.grant, name: undefined })
+      if (!f.cap) throw new HttpError(400, '请选择应用能做什么')
+      await saveGrant(c.var.db, c.var.userId, clientId, { cap: f.cap, workspaceIds: f.workspaceIds ?? null, pageId: f.pageId ?? null })
+    }
+  }
+  return c.json(await auth.api.oauth2Consent({ body: { accept: body.accept, oauth_query: body.oauth_query }, headers: c.req.raw.headers }))
+})
+api.get('/me/connections', async c => c.json(await listConnections(c.var.db, c.var.userId)))
+api.patch('/me/connections/:clientId', async c => {
+  const clientId = c.req.param('clientId')
+  const [g] = await c.var.db.select().from(t.oauthGrant).where(and(eq(t.oauthGrant.userId, c.var.userId), eq(t.oauthGrant.clientId, clientId)))
+  if (!g) throw new HttpError(404, '这个应用没有访问内容的授权')
+  const f = await tokenFields(c.var.db, c.var.userId, { ...await c.req.json<TokenBody>(), name: undefined })
+  await saveGrant(c.var.db, c.var.userId, clientId, { cap: f.cap ?? g.cap, workspaceIds: f.workspaceIds !== undefined ? f.workspaceIds : g.workspaceIds, pageId: f.pageId !== undefined ? f.pageId : g.pageId })
+  return c.json({ ok: true })
+})
+api.delete('/me/connections/:clientId', async c => {
+  await revokeApp(c.var.db, c.var.userId, c.req.param('clientId'))
+  return c.json({ ok: true })
+})
+
+/** Apps the owner registers by hand (their own sites); clients that registered themselves are not listed. */
+api.get('/admin/apps', async c => {
+  await requireInstanceOwner(c)
+  return c.json((await c.var.db.select().from(t.oauthClient).where(eq(t.oauthClient.userId, c.var.userId)).orderBy(desc(t.oauthClient.createdAt)))
+    .map(r => ({ clientId: r.clientId, name: r.name ?? '', icon: r.icon, redirectUris: jsonList(r.redirectUris), createdAt: r.createdAt?.getTime() ?? null })))
+})
+type AppBody = { name?: string, icon?: string | null, redirectUris?: string[] }
+function appFields(body: AppBody) {
+  const name = body.name?.trim()
+  if (body.name !== undefined && !name) throw new HttpError(400, '应用名称不能为空')
+  const redirectUris = body.redirectUris?.map(u => u.trim()).filter(Boolean)
+  if (redirectUris) {
+    if (!redirectUris.length) throw new HttpError(400, '至少填一个回调地址')
+    for (const u of redirectUris) if (!/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(u)) throw new HttpError(400, `回调地址须是 https（本机调试可用 http://localhost）：${u}`)
+  }
+  return { client_name: name, logo_uri: body.icon === null ? undefined : body.icon?.trim() || undefined, redirect_uris: redirectUris }
+}
+api.post('/admin/apps', async c => {
+  await requireInstanceOwner(c)
+  const f = appFields(await c.req.json<AppBody>())
+  if (!f.client_name || !f.redirect_uris) throw new HttpError(400, '请填写应用名称和回调地址')
+  const r = await authFor(c).api.createOAuthClient({ body: { ...f, client_name: f.client_name, redirect_uris: f.redirect_uris, token_endpoint_auth_method: 'client_secret_basic' }, headers: c.req.raw.headers })
+  return c.json({ clientId: r.client_id, clientSecret: r.client_secret })
+})
+api.patch('/admin/apps/:clientId', async c => {
+  await requireInstanceOwner(c)
+  const f = appFields(await c.req.json<AppBody>())
+  await authFor(c).api.updateOAuthClient({ body: { client_id: c.req.param('clientId'), update: f }, headers: c.req.raw.headers })
+  return c.json({ ok: true })
+})
+api.post('/admin/apps/:clientId/rotate', async c => {
+  await requireInstanceOwner(c)
+  const r = await authFor(c).api.rotateClientSecret({ body: { client_id: c.req.param('clientId') }, headers: c.req.raw.headers })
+  return c.json({ clientSecret: r.client_secret })
+})
+api.delete('/admin/apps/:clientId', async c => {
+  await requireInstanceOwner(c)
+  await authFor(c).api.deleteOAuthClient({ body: { client_id: c.req.param('clientId') }, headers: c.req.raw.headers })
   return c.json({ ok: true })
 })
 

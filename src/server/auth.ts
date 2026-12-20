@@ -1,22 +1,76 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError } from 'better-auth/api'
+import { jwt } from 'better-auth/plugins'
+import { passkey } from '@better-auth/passkey'
+import { mcp } from '@better-auth/mcp'
 import type { DB } from './db'
 import * as schema from './db/schema'
 
 const NAME_MAX = 40
 
-/** `allowSignUp` is decided per request by the caller (see core/instance.ts); sign-in is always on. */
-export function createAuth(db: DB, secret: string, allowSignUp = false) {
+/** The OAuth scope that reaches content; the rest only say who the person is (spec: 2026-12-20-oauth-and-passkey). */
+export const CONTENT_SCOPE = 'content'
+export const OAUTH_SCOPES = ['openid', 'profile', 'email', 'offline_access', CONTENT_SCOPE]
+export const CONSENT_PAGE = '/oauth/consent'
+export const mcpResource = (origin: string) => `${origin}/mcp`
+
+export interface AuthOptions {
+  secret: string
+  /** The request's origin. better-auth's base URL, the OAuth issuer and the passkey relying party all follow it. */
+  origin: string
+  /** Decided per request by the caller (see core/instance.ts); sign-in is always on. */
+  allowSignUp?: boolean
+  github?: { clientId: string, clientSecret: string }
+}
+
+export function createAuth(db: DB, o: AuthOptions) {
   return betterAuth({
-    database: drizzleAdapter(db, { provider: 'sqlite', schema: { user: schema.user, account: schema.account, session: schema.session, verification: schema.verification, rateLimit: schema.rateLimit } }),
-    // No baseURL: better-auth derives the origin from each request, so any dev port works.
-    secret,
+    database: drizzleAdapter(db, {
+      provider: 'sqlite',
+      schema: {
+        user: schema.user, account: schema.account, session: schema.session, verification: schema.verification, rateLimit: schema.rateLimit,
+        jwks: schema.jwks, passkey: schema.passkey, oauthClient: schema.oauthClient, oauthResource: schema.oauthResource,
+        oauthClientResource: schema.oauthClientResource, oauthRefreshToken: schema.oauthRefreshToken, oauthAccessToken: schema.oauthAccessToken,
+        oauthConsent: schema.oauthConsent, oauthClientAssertion: schema.oauthClientAssertion,
+      },
+    }),
+    // Taken from each request rather than configured, so any dev port works.
+    baseURL: o.origin,
+    secret: o.secret,
     // Sign-up only ever creates the first (owner) account; scripts/reset-admin.ts recovers it.
-    emailAndPassword: { enabled: true, disableSignUp: !allowSignUp },
+    emailAndPassword: { enabled: true, disableSignUp: !o.allowSignUp },
+    // An unlinked GitHub account follows the same switch as sign-up, so it never makes a second account.
+    socialProviders: o.github ? { github: { ...o.github, disableSignUp: !o.allowSignUp } } : {},
+    account: {
+      // Linking happens only from the account page while signed in: a matching email on GitHub's side must not
+      // hand the account over. The owner's GitHub email may differ from the one here.
+      accountLinking: { enabled: true, disableImplicitLinking: true, allowDifferentEmails: true },
+    },
+    // Session JWTs signed with the OAuth key must not pass as access tokens (oauth-provider docs).
+    disabledPaths: ['/token'],
+    plugins: [
+      jwt({ disableSettingJwtHeader: true }),
+      passkey({ rpName: 'Myosotis' }),
+      mcp({
+        resource: mcpResource(o.origin),
+        loginPage: '/login',
+        consentPage: CONSENT_PAGE,
+        scopes: OAUTH_SCOPES,
+        // MCP clients such as claude.ai register themselves; a client gets nothing until the owner signs in and consents.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationAllowedScopes: OAUTH_SCOPES,
+        // Clients that call back to http://localhost (Claude Code) register as native apps, which RFC 8252 allows to.
+        clientRegistrationDefaultApplicationType: 'infer',
+        // The owner's own web apps may call back to localhost while being developed.
+        allowInsecureRedirectUri: url => url.hostname === 'localhost' || url.hostname === '127.0.0.1',
+        accessTokenExpiresIn: 60 * 60,
+        refreshTokenExpiresIn: 60 * 60 * 24 * 30,
+      }),
+    ],
     advanced: {
-      // Without baseURL, better-auth would fall back to NODE_ENV (undefined in workerd) and ship
-      // non-Secure cookies in production.
+      // better-auth would otherwise fall back to NODE_ENV (undefined in workerd) and decide on its own.
       useSecureCookies: !import.meta.env.DEV,
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
     },
@@ -41,7 +95,7 @@ export function createAuth(db: DB, secret: string, allowSignUp = false) {
         },
       },
     },
-    // The missing-baseURL warning is expected (see above) and fires on every request.
     logger: { level: 'error' },
   })
 }
+export type Auth = ReturnType<typeof createAuth>

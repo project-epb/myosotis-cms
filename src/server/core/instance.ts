@@ -10,6 +10,8 @@ export interface InstanceInfo {
   icon: string | null
   /** True while the instance has no account yet and the deployer opened registration. */
   canRegister: boolean
+  /** GitHub sign-in is configured. */
+  github: boolean
 }
 
 export const DEFAULT_NAME = 'Myosotis'
@@ -36,8 +38,9 @@ export async function canRegister(db: DB, allowRegister: string | undefined) {
   return n === 0
 }
 
-export async function instanceInfo(db: DB, allowRegister: string | undefined): Promise<InstanceInfo> {
+export async function instanceInfo(db: DB, allowRegister: string | undefined, github: boolean): Promise<InstanceInfo> {
   return {
+    github,
     name: (await readSetting<string>(db, 'name')) || DEFAULT_NAME,
     icon: (await readSetting<string>(db, 'icon')) ?? null,
     canRegister: await canRegister(db, allowRegister),
