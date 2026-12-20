@@ -524,3 +524,15 @@ export const oauthGrant = sqliteTable('oauth_grant', {
   updatedAt: integer('updated_at').notNull(),
   lastUsedAt: integer('last_used_at'),
 }, t => [primaryKey({ columns: [t.userId, t.clientId] })])
+
+/**
+ * The TSX body that runs under TSX_MODE=review, one row per page (spec: 2026-12-21-page-components). It names a
+ * body by content, so a revision that later merges more edits never widens what was approved. Kept out of the
+ * page's slots: saving a page can never approve its own code.
+ */
+export const codeApproval = sqliteTable('code_approval', {
+  pageId: text('page_id').primaryKey(),
+  contentSha1: text('content_sha1').notNull(),
+  approvedBy: text('approved_by').notNull(),
+  approvedAt: integer('approved_at').notNull(),
+})

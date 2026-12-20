@@ -15,6 +15,7 @@ import {
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
 } from '@/shared/model'
 import { rebuildPersonalAccess } from './access'
+import { noteCodeWrite } from './code'
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly body?: unknown) { super(message) }
@@ -200,6 +201,9 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
     ])
   }
   await db.update(t.page).set({ updatedAt: now }).where(eq(t.page.id, id))
+  if (changed.includes('main') && contentModelOf(input.slots.props ?? current.slots.props) === 'tsx') {
+    await noteCodeWrite(db, id, { userId: input.userId, source, before: current.shas.main, after: newShas.main! })
+  }
   const { node, cascaded, row } = await materialize(db, id)
   if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id)
   if (input.seal) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, revId))

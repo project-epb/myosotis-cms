@@ -176,6 +176,13 @@
       "when": 1797760778074,
       "tag": "0024_oauth_passkey",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797800973052,
+      "tag": "0025_code_approval",
+      "breakpoints": true
     }
   ]
 }

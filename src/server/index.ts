@@ -8,12 +8,13 @@ import { requireMcpAuth } from '@better-auth/mcp'
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider'
 import { grantActor, jsonList, listConnections, revokeApp, saveGrant } from './oauth'
 import { canRegister, instanceInfo, updateInstance } from './core/instance'
+import { approve, codePolicy, codeStatus, instanceOwnerId, runnable, setTsxMode } from './core/code'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
-import { TOKEN_CAPS, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { TOKEN_CAPS, contentModelOf, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -54,6 +55,10 @@ interface Env {
   GITHUB_CLIENT_SECRET?: string
   /** This deployment's version; part of every public cache key. */
   CF_VERSION_METADATA?: WorkerVersionMetadata
+  /** off | review | dangerously-full-access; the instance setting overrides it (core/code.ts). */
+  TSX_MODE?: string
+  /** "true" runs no user code anywhere; nothing overrides it. */
+  SAFE_MODE?: string
 }
 
 type Vars = { db: DB, userId: string }
@@ -68,6 +73,9 @@ app.onError((err, c) => {
 })
 
 app.use('*', async (c, next) => {
+  // Myosotis registers no service worker. Refusing every script fetched for one keeps user code (TSX, or an
+  // uploaded .js file served with its own type) from installing one that outlives safe mode.
+  if (c.req.header('service-worker') === 'script') return c.text('', 403)
   c.set('db', getDb(c.env.DB))
   setDeployment(c.env.CF_VERSION_METADATA?.id)
   // Changes made while handling this request notify the live hub (see live/notify.ts).
@@ -90,7 +98,26 @@ app.on(['GET', 'POST', 'PATCH', 'DELETE'], '/api/auth/*', async c => {
 })
 // OAuth and MCP discovery documents sit at the root, outside /api/auth; the provider plugins answer them in the handler.
 app.on(['GET', 'HEAD'], '/.well-known/*', c => authFor(c).handler(c.req.raw))
-app.get('/api/instance', async c => c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER, !!github(c.env))))
+app.get('/api/instance', async c => c.json({ ...await instanceInfo(c.var.db, c.env.ALLOW_REGISTER, !!github(c.env)), code: await codePolicy(c.var.db, c.env) }))
+
+// What the component runtime may execute (core/code.ts), for whoever asks: the signed-in reader of the page's
+// workspace, else an anonymous one. `share` is a share link's token, covering only its own root page.
+app.get('/api/code/:id', async c => {
+  const id = c.req.param('id')
+  const ws = await workspaceOf(c.var.db, id)
+  if (!ws) throw new HttpError(404, '页面不存在')
+  const session = await authFor(c).api.getSession({ headers: c.req.raw.headers }).catch(() => null)
+  let reader = await readerFor(c.var.db, { kind: 'anon' }, ws)
+  if (session) {
+    const member = await c.var.db.select({ role: t.workspaceMember.role }).from(t.workspaceMember)
+      .where(and(eq(t.workspaceMember.workspaceId, ws), eq(t.workspaceMember.userId, session.user.id)))
+    if (member.length) reader = await readerFor(c.var.db, { kind: 'user', userId: session.user.id }, ws)
+  }
+  const token = c.req.query('share')
+  const share = token ? (await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)))[0] : undefined
+  c.header('cache-control', 'no-store')
+  return c.json(await runnable(c.var.db, c.env, reader, id, share?.pageId === id))
+})
 
 app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, c.req.param('id'), Number(c.req.query('w')) || undefined))
 
@@ -266,8 +293,7 @@ async function requirePage(c: C, pageId: string, need: number) {
 }
 /** The first account runs the instance: its name, icon and maintenance. */
 async function requireInstanceOwner(c: C) {
-  const [first] = await c.var.db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
-  if (first?.id !== c.var.userId) throw new HttpError(403, '只有实例所有者可以修改')
+  if (await instanceOwnerId(c.var.db) !== c.var.userId) throw new HttpError(403, '只有实例所有者可以修改')
 }
 
 api.get('/me', async c => {
@@ -280,6 +306,18 @@ api.put('/instance', async c => {
   await requireInstanceOwner(c)
   await updateInstance(c.var.db, await c.req.json<{ name?: string | null, icon?: string | null }>())
   return c.json(await instanceInfo(c.var.db, c.env.ALLOW_REGISTER, !!github(c.env)))
+})
+
+// TSX_MODE decides whether code runs with everyone's session: a fresh sign-in, not a borrowed session, may change it.
+const FRESH_MS = 5 * 60_000
+api.put('/instance/tsx-mode', async c => {
+  await requireInstanceOwner(c)
+  const session = await authFor(c).api.getSession({ headers: c.req.raw.headers })
+  if (!session || Date.now() - new Date(session.session.createdAt).getTime() > FRESH_MS) {
+    return c.json({ error: '请重新验证身份', code: 'SESSION_NOT_FRESH' }, 403)
+  }
+  await setTsxMode(c.var.db, (await c.req.json<{ mode: string | null }>()).mode)
+  return c.json(await codePolicy(c.var.db, c.env))
 })
 
 api.get('/prefs', async c => c.json(await readPrefs(c.var.db, c.var.userId)))
@@ -369,7 +407,10 @@ async function pagePayload(c: C, id: string, level: number, reader: Reader) {
   const schema = col ? await getCollectionSchema(db, col.id) : null
   // Asked only of an empty page someone may restructure: most pages have a body and skip the history lookup.
   const convertible = level >= FULL && loaded.page.kind === 'page' && !loaded.slots.main && !(await blockedFromCollection(db, loaded.page))
-  return { ...loaded, access: level, ancestors, collection: col ? { id: col.id, title: col.title, schema } : null, convertible }
+  const code = contentModelOf(loaded.slots.props) === 'tsx'
+    ? { ...await codeStatus(db, c.env, id, loaded.shas.main ?? null), canApprove: c.var.userId === await instanceOwnerId(db) }
+    : null
+  return { ...loaded, access: level, ancestors, collection: col ? { id: col.id, title: col.title, schema } : null, convertible, code }
 }
 
 api.get('/pages/:id', async c => {
@@ -418,6 +459,18 @@ api.get('/pages/:id/room', async c => {
   req.headers.set('x-myo-write', level >= EDIT ? '1' : '0')
   req.headers.set('x-partykit-room', id)
   return roomStub(c.env.ROOMS, id).fetch(req)
+})
+// Let a TSX body run under TSX_MODE=review. Only the current body, so an approval never lands on a version the
+// owner did not see.
+api.post('/pages/:id/approve', async c => {
+  await requirePage(c, c.req.param('id'), VIEW)
+  if (c.var.userId !== await instanceOwnerId(c.var.db)) throw new HttpError(403, '只有实例所有者可以审核代码')
+  const { sha } = await c.req.json<{ sha: string }>()
+  const { shas, slots } = await loadPage(c.var.db, c.req.param('id'))
+  if (contentModelOf(slots.props) !== 'tsx') throw new HttpError(400, '不是 TSX 页面')
+  if (!sha || sha !== shas.main) throw new HttpError(409, '代码已经变了，请刷新后再审核')
+  await approve(c.var.db, c.req.param('id'), sha, c.var.userId)
+  return c.json(await codeStatus(c.var.db, c.env, c.req.param('id'), shas.main ?? null))
 })
 api.post('/pages/:id/convert', async c => {
   await requirePage(c, c.req.param('id'), FULL)
