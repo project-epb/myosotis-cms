@@ -1,0 +1,13 @@
+{
+  "name": "myo-browser-tsx-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun server.ts"
+  },
+  "dependencies": {
+    "@oxc-transform/binding-wasm32-wasi": "0.163.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

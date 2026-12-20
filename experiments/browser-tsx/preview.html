@@ -1,0 +1,95 @@
+<!doctype html><meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+/>
+<style>
+  body {
+    margin: 0;
+    font: 16px/1.5 system-ui;
+    color: #20443b;
+    background: #f7f5ec;
+  }
+  main {
+    padding: clamp(20px, 6vw, 55px);
+  }
+  small {
+    letter-spacing: 2px;
+    color: #49776a;
+    font: 600 13px monospace;
+  }
+  h1 {
+    font: 700 clamp(30px, 6vw, 54px) serif;
+    margin: 28px 0 0;
+  }
+  p {
+    color: #52655e;
+    margin: 10px 0 32px;
+  }
+  article {
+    border-top: 1px solid #c8d1c6;
+  }
+  button {
+    background: none;
+    border: 0;
+    display: flex;
+    gap: 22px;
+    align-items: center;
+    width: 100%;
+    padding: 22px 0;
+    color: inherit;
+    font: 17px system-ui;
+    cursor: pointer;
+  }
+  span {
+    margin-left: auto;
+    font-size: 24px;
+  }
+  article p {
+    animation: appear 0.25s ease-out;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+      transform: translateY(-5px);
+    }
+  }
+</style>
+<div id="root"></div>
+<script>
+  const send = (error) => parent.postMessage({ error: error && String(error) }, '*')
+  window.onerror = (_, url, line, col, e) => send(e || 'Preview error')
+  addEventListener(
+    'message',
+    async ({ data }) => {
+      try {
+        const url = (code) => URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+        const react = url(data.runtime)
+        const imports = {
+          react,
+          'react/jsx-runtime': react,
+          '@myocms/sdk': url(data.sdk),
+          'myo:components/Card': url(data.modules['Card.tsx']),
+        }
+        const map = document.createElement('script')
+        map.type = 'importmap'
+        map.textContent = JSON.stringify({ imports })
+        document.head.append(map)
+        const React = await import('react')
+        const { default: Page } = await import(url(data.modules['Page.tsx']))
+        const node = document.getElementById('root')
+        const Loaded = () => {
+          React.useEffect(() => send(null), [])
+          return null
+        }
+        const { createElement, createRoot } = React
+        createRoot(node, { onUncaughtError: send }).render(
+          createElement(React.Fragment, null, createElement(Page), createElement(Loaded)),
+        )
+      } catch (e) {
+        send(e)
+      }
+    },
+    { once: true },
+  )
+</script>

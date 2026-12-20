@@ -1,0 +1,145 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #11171f;
+  color: #e8eef7;
+  font: 15px system-ui;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+header,
+nav,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 22px;
+}
+header {
+  height: 72px;
+  font-size: 19px;
+}
+header span,
+small,
+footer {
+  color: #a4b3c5;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  padding: 9px 12px;
+}
+#run {
+  margin-left: auto;
+  background: #a0eed0;
+  border-radius: 8px;
+  color: #123e33;
+  font-size: 14px;
+  font-weight: bold;
+}
+main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 14px;
+  padding: 0 18px;
+}
+section {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #334253;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #19212d;
+}
+nav {
+  height: 50px;
+  border-bottom: 1px solid #344151;
+  font: 14px monospace;
+}
+nav small,
+#reset {
+  margin-left: auto;
+}
+#reset {
+  font: 13px system-ui;
+  color: #c5d0de;
+}
+.active {
+  border-bottom: 2px solid #93ebc3;
+  color: #93ebc3;
+}
+textarea {
+  background: #141d28;
+  flex: 1;
+  color: #cee6f5;
+  padding: 20px;
+  resize: none;
+  border: none;
+  outline-offset: -2px;
+  font:
+    15px/1.65 ui-monospace,
+    monospace;
+  tab-size: 2;
+}
+#view {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 0;
+  background: #f7f5ec;
+  color: #315448;
+}
+iframe {
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+footer {
+  min-height: 52px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+footer.error {
+  color: #ffae98;
+}
+@media (max-width: 760px) {
+  main {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+  nav {
+    gap: 2px;
+    padding: 0 6px;
+  }
+  textarea {
+    font-size: 13px;
+    padding: 10px;
+  }
+  header {
+    font-size: 15px;
+  }
+}
+
+/* Keep both panes usable on short windows and allow the document to scroll. */
+body {
+  min-height: 560px;
+}
+#view {
+  grid-template-rows: minmax(0, 1fr);
+}
+iframe {
+  min-height: 0;
+}
+@media (max-width: 760px) {
+  body {
+    min-height: 1000px;
+  }
+}
