@@ -28,6 +28,10 @@ const clampWidth = (w: number) => Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)
 /** Phones: the sidebar becomes an overlay drawer. */
 export const MOBILE_QUERY = '(max-width: 767px)'
 
+const SearchContext = createContext<() => void>(() => {})
+/** Opens the search palette (the one ⌘K opens). */
+export const useOpenSearch = () => useContext(SearchContext)
+
 export function Layout() {
   const loaded = useTreeLoaded()
   const treeLoad = useLoading(!loaded)
@@ -61,7 +65,9 @@ export function Layout() {
   const hide = () => mobile ? setDrawer(false) : sideBySide ? setShownBesidePeek(false) : setCollapsed(true)
   const show = () => mobile ? setDrawer(true) : sideBySide ? setShownBesidePeek(true) : setCollapsed(false)
 
-  useEffect(() => { loadTree(savedOpen()).catch(() => {}); loadPrefs().catch(() => {}) }, [])
+  // The tree waits for the preferences before settling which rows start expanded (see Tree).
+  const [prefsReady, setPrefsReady] = useState(false)
+  useEffect(() => { loadTree([]).catch(() => {}); loadPrefs().catch(() => {}).finally(() => setPrefsReady(true)) }, [])
   useEffect(() => installHoverPrefetch(), [])
   const wsFont = useCurrentWorkspace()?.font
   useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])
@@ -90,6 +96,7 @@ export function Layout() {
   }, [])
 
   const toggle = useRef(() => {})
+  const openSearch = useRef(() => setSearch(true))
   toggle.current = () => folded ? show() : hide()
 
   const startResize = (e: React.PointerEvent) => {
@@ -124,6 +131,7 @@ export function Layout() {
   const peeking = !mobile && folded && peek
 
   return (
+    <SearchContext.Provider value={openSearch.current}>
     <div className="flex h-full">
       {!mobile && folded && !peek && <div className="fixed inset-y-0 left-0 w-3 z-40" onMouseEnter={peekIn} />}
       {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25 motion-safe:animate-fade-in" onClick={() => setDrawer(false)} />}
@@ -150,7 +158,7 @@ export function Layout() {
             : <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>}
         </div>
         <nav className="group/tree flex-1 overflow-y-auto scroll-thin px-2 pb-4">
-          {inSettings ? <SettingsNav /> : loaded ? <div className={cx('min-h-full flex flex-col', treeLoad.reveal)}><Tree /></div> : treeLoad.skeleton && <TreeSkeleton />}
+          {inSettings ? <SettingsNav /> : loaded ? <div className={cx('min-h-full flex flex-col', treeLoad.reveal)}><Tree prefsReady={prefsReady} /></div> : treeLoad.skeleton && <TreeSkeleton />}
         </nav>
         {inSettings && (
           <Link to={ABOUT_PATH} className="px-4 pb-2 text-[11px] text-muted hover:text-ink shrink-0">Powered by Myosotis</Link>
@@ -190,14 +198,20 @@ export function Layout() {
       <PeekPanel />
       <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} placeholder="搜索标题和正文…" fullText />
     </div>
+    </SearchContext.Provider>
   )
 }
 
-function NewTopLevel() {
+/** Creates a top-level page or collection in the current workspace and opens it. */
+export function useNewTopLevel() {
   const navigate = useNavigate()
-  const [create, busy] = useOnce(async (kind: 'page' | 'collection') => {
+  return useOnce(async (kind: 'page' | 'collection') => {
     navigate(`/p/${createPageOptimistic(null, kind)}`)
   })
+}
+
+function NewTopLevel() {
+  const [create, busy] = useNewTopLevel()
   return (
     <>
       <button disabled={busy} onClick={() => void create('page')} className="inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink disabled:opacity-60">{busy ? <Spinner /> : <Plus size={14} />} 新页面</button>
@@ -221,31 +235,59 @@ const DRAG_KIND = 'tree'
 const END_ZONE = '__end'
 const OPEN_KEY = 'tree-open'
 const savedOpen = (): string[] => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]') } catch { return [] } }
+/**
+ * Whether this page load has settled which rows start expanded. Until then the tree shows none expanded and
+ * saves nothing. Module state: the tree unmounts in the settings and must not settle again on its way back.
+ */
+let openSettled = false
 const siblingIds = (parentId: string | null) => childrenOf(parentId)?.ids ?? []
 
-function Tree() {
+function Tree({ prefsReady }: { prefsReady: boolean }) {
   const version = useTreeVersion()
   const rootList = childrenOf(null)
   const roots = rootList?.nodes ?? []
-  const [open, setOpen] = useState(() => new Set<string>(savedOpen()))
+  const [open, setOpen] = useState(() => new Set<string>(openSettled ? savedOpen() : []))
   const [over, setOver] = useState<TreeCtx['over']>(null)
   const [error, setError] = useState('')
-  useEffect(() => { localStorage.setItem(OPEN_KEY, JSON.stringify([...open])) }, [open])
+  useEffect(() => { if (openSettled) localStorage.setItem(OPEN_KEY, JSON.stringify([...open])) }, [open])
   const { id: activeId } = useParams()
   const { treeFollow } = usePrefs()
   const nav = useRef<HTMLUListElement>(null)
   // Follow the open page: expand its ancestors (from its payload), load their lists in one request, then bring
   // the deepest listed row into view. A member past its collection's first page has no row; its collection is
-  // that row then. Runs on navigation only, so rows the reader collapsed stay collapsed.
+  // that row then. Runs on navigation only and only ever expands: collapsing while the reader browses would
+  // take away the row they are looking for.
+  // A page load starts over instead, else the saved set only grows: just the open page's ancestors (and a
+  // top-level page itself, to show what is under it), nothing on a route without a page. The ancestors arrive
+  // with the page's payload, so that is decided on the first page whose chain is known, not on the first render.
+  // With following off, the saved set stays as it was.
   const chain = activeId ? chainOf(activeId) : undefined
   const chainKey = chain?.join(',')
   const pendingScroll = useRef<string | null>(null)
   useEffect(() => {
+    if (!prefsReady) return
+    if (!openSettled) {
+      if (!treeFollow) {
+        openSettled = true
+        const saved = savedOpen()
+        setOpen(new Set(saved))
+        void loadTree(saved).catch(() => {})
+        return
+      }
+      if (activeId && !chain) return
+      openSettled = true
+      if (!activeId || !chain) { setOpen(new Set()); return }
+      const start = chain.length ? chain : [activeId]
+      setOpen(new Set(start))
+      void loadChain(start).catch(() => {})
+      pendingScroll.current = activeId
+      return
+    }
     if (!treeFollow || !activeId || !chain) return
     setOpen(prev => chain.every(id => prev.has(id)) ? prev : new Set([...prev, ...chain]))
     void loadChain(chain).catch(() => {})
     pendingScroll.current = activeId
-  }, [activeId, chainKey, treeFollow])
+  }, [activeId, chainKey, treeFollow, prefsReady])
   useEffect(() => {
     const id = pendingScroll.current
     if (!id || id !== activeId || !chain) return
