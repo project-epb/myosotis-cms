@@ -77,8 +77,6 @@ export const SYS = {
 /** Gallery cover taken from the page's own cover (sys.cover). */
 export const COVER_FROM_PAGE = 'sys.cover'
 
-/** Page mentions inside plain-text property values use the body's token, `:page{#<id>}`. */
-export const TEXT_MENTION = /:page\{#([^}\s]+)\}/g
 
 // ---- access (modelled on Notion) ----
 

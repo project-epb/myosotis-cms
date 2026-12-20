@@ -242,7 +242,7 @@ export function PropertyMenu({ open, onClose, host, propId, view, onOpenProperty
   }
 
   return (
-    <Popover open={open} onClose={close} portal className="w-64 p-1 text-sm">
+    <Popover open={open} onClose={close} className="w-64 p-1 text-sm">
       {body}
       {error && <p className="px-2 py-1 text-xs text-danger">{error}</p>}
     </Popover>
@@ -371,7 +371,7 @@ function RelationSettings({ def, collectionId, onChange }: { def: PropertyDef, c
 /** Type picker for a new property (the table header's +, 添加属性). */
 export function NewPropertyMenu({ open, onClose, onPick }: { open: boolean, onClose: () => void, onPick: (type: PropType) => void }) {
   return (
-    <Popover open={open} onClose={onClose} portal className="w-56 p-1 text-sm">
+    <Popover open={open} onClose={onClose} className="w-56 p-1 text-sm">
       <div className="px-2 py-1 text-xs text-muted">新属性的类型</div>
       {(Object.keys(PROP_TYPE_LABEL) as PropType[]).map(t => (
         <Item key={t} icon={<PropIcon type={t} />} onClick={() => { onClose(); onPick(t) }}>{PROP_TYPE_LABEL[t]}</Item>

@@ -107,15 +107,13 @@ export function usePresence(open: boolean, children?: ReactNode) {
  * tables and by the sidebar, and could not sit above its backdrop.
  *
  * A transparent full-screen backdrop lies under it: pressing it closes the popover and nothing else, so the press
- * never lands on what is underneath (on phones, closing a menu used to activate whatever was under the finger).
+ * never lands on what is underneath (on phones it would otherwise activate whatever is under the finger).
  * Opening another menu from an open one therefore takes two presses. Layers portaled later (a nested popover, a
  * modal, a cell editor) stack above, in the order they open.
  *
  * Transparent, not hidden, until measured: a hidden popover's autoFocus field would not take focus.
- *
- * `portal` is accepted for older callers and has no effect: every popover is portaled.
  */
-export function Popover({ open, onClose, children, className, align = 'left' }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right', portal?: boolean }) {
+export function Popover({ open, onClose, children, className, align = 'left' }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right' }) {
   const ref = useRef<HTMLDivElement>(null)
   const anchor = useRef<HTMLSpanElement>(null)
   const [pos, setPos] = useState<{ left: number, top: number, maxHeight: number } | null>(null)

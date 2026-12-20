@@ -1,17 +1,20 @@
-// Page mentions inside plain-text property values: the body's tokens, `:page{#<id>}` (shows the target's
-// title) and `:page[label]{#<id>}` (shows the label). Same grammar as src/shared/markdown.ts.
+// Page mentions, as written in bodies and in plain-text property values: `:page{#<id>}` (shows the target's title)
+// and `:page[label]{#<id>}` (shows the label). Same grammar as src/shared/markdown.ts. A label backslash-escapes
+// `\`, `[` and `]` (the directive label is markdown), which is how the editor's mention menu writes them.
 
-const MENTIONS = /:page(?:\[([^\]\n]*)\])?\{#([^}\s]+)\}/g
+export const MENTION_RE = /:page(?:\[((?:\\.|[^\\\]\n])*)\])?\{#([^}\s]+)\}/g
+export const unescapeLabel = (s: string) => s.replace(/\\(.)/g, '$1')
+export const escapeLabel = (s: string) => s.replace(/[\\[\]]/g, '\\$&')
 
-export type TextSegment = { text: string } | { id: string, /** written label; empty means the title */ label: string }
+export type TextSegment = { text: string } | { id: string, /** written label, unescaped; empty means the title */ label: string }
 
 /** A text value cut into plain runs and mentions, in order. */
 export function splitMentions(text: string): TextSegment[] {
   const out: TextSegment[] = []
   let at = 0
-  for (const m of text.matchAll(MENTIONS)) {
+  for (const m of text.matchAll(MENTION_RE)) {
     if (m.index > at) out.push({ text: text.slice(at, m.index) })
-    out.push({ id: m[2], label: m[1] ?? '' })
+    out.push({ id: m[2], label: m[1] ? unescapeLabel(m[1]) : '' })
     at = m.index + m[0].length
   }
   if (at < text.length) out.push({ text: text.slice(at) })
@@ -19,4 +22,4 @@ export function splitMentions(text: string): TextSegment[] {
 }
 
 /** Page ids a text value mentions. */
-export const mentionedIds = (text: string) => [...text.matchAll(MENTIONS)].map(m => m[2])
+export const mentionedIds = (text: string) => [...text.matchAll(MENTION_RE)].map(m => m[2])

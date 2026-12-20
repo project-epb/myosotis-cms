@@ -1,3 +1,4 @@
+import { mentionedIds } from '@/shared/mentions'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker-provider.js'
@@ -13,7 +14,7 @@ import { ulid } from 'ulid'
 import { queryRows } from './core/collections'
 import { CONVERT_BATCH, convertProperty, convertValues, pendingConversion } from './core/convert'
 import { search } from './core/search'
-import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, TEXT_MENTION, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
+import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles, shareFile } from './core/files'
 import { extractRefs } from '@/shared/markdown'
@@ -174,7 +175,7 @@ function assertImport(r: Reader) {
 // title as custom link text once written back); these maps say what each id is. Unreadable pages show as null.
 
 const textMentions = (schema: CollectionSchema | null, props: Props) =>
-  (schema?.properties ?? []).flatMap(d => d.type === 'text' && typeof props[d.id] === 'string' ? [...(props[d.id] as string).matchAll(TEXT_MENTION)].map(m => m[1]) : [])
+  (schema?.properties ?? []).flatMap(d => d.type === 'text' && typeof props[d.id] === 'string' ? mentionedIds(props[d.id] as string) : [])
 
 /** `reader`: the reader of the workspace the mentioning page lives in; pages elsewhere are not readable from it. */
 async function mentionTitles(ctx: Ctx, reader: Reader, ids: string[]): Promise<Record<string, string | null>> {

@@ -11,6 +11,7 @@ import type { Awareness } from 'y-protocols/awareness'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { requestNodes, titleOf, useTreeVersion, wsApi } from '../../store'
 import { api } from '../../api'
+import { MENTION_RE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 
 export interface MarkdownEditorHandle {
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
@@ -54,15 +55,11 @@ export interface SlashCommand {
 
 const LINE_PREFIX = /^(#{1,6} |[-*+] \[[ x]\] |[-*+] |\d+\. |> )/
 
-// Same grammar as src/shared/markdown.ts: `:page{#id}` or `:page[label]{#id}`, `![alt](file:id)`. A label may
-// backslash-escape `\`, `[` and `]` (the directive label is markdown); that is how the mention menu writes them.
-const MENTION_RE = /:page(?:\[((?:\\.|[^\\\]\n])*)\])?\{#([^}\s]+)\}/g
+// Mentions follow src/shared/mentions.ts; images are `![alt](file:id)`.
 // [text](page:<id>), the markdown-link spelling of a mention. Not after `!` (that would be an image).
 const PAGE_LINK_RE = /(?<!!)\[([^\]\n]*)\]\(page:([^)\s]+)\)/g
 const FILE_IMAGE_RE = /!\[[^\]\n]*\]\(file:([^)\s]+)\)/g
 const DIRECTIVE_LINE_RE = /^\s*:{2,}/
-const unescapeLabel = (s: string) => s.replace(/\\(.)/g, '$1')
-const escapeLabel = (s: string) => s.replace(/[\\[\]]/g, '\\$&')
 
 /** The mention written exactly over `from..to`, in either spelling. */
 function mentionAt(doc: string, from: number, to: number): { id: string, label: string | null } | null {

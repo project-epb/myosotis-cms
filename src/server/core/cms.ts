@@ -1,3 +1,4 @@
+import { mentionedIds } from '@/shared/mentions'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import * as t from '../db/schema'
@@ -6,7 +7,7 @@ import { VIEW, accessWhere, permitted, type Reader } from './access'
 import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
 import { extractRefs, mentionIconOf, parseMd, renderHtml } from '@/shared/markdown'
-import { SYS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, TEXT_MENTION, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
+import { SYS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props } from '@/shared/model'
 
 // The read model for websites: what a reader (anonymous, or a token) may see inside one workspace.
 // Internal properties never leave through here.
@@ -59,7 +60,7 @@ async function fileRows(db: DB, ids: string[]) {
 
 /** Page ids whose titles a resolved prop value needs: relation targets and mentions inside text. */
 function mentionIds(props: Props, schema: CollectionSchema | null) {
-  return (schema?.properties ?? []).flatMap(p => p.type === 'text' && typeof props[p.id] === 'string' ? [...(props[p.id] as string).matchAll(TEXT_MENTION)].map(m => m[1]) : [])
+  return (schema?.properties ?? []).flatMap(p => p.type === 'text' && typeof props[p.id] === 'string' ? mentionedIds(props[p.id] as string) : [])
 }
 
 /**
@@ -78,7 +79,7 @@ function pageRefsOut(ids: string[], l: Lookup, origin: string) {
 function relationIds(props: Props, schema: CollectionSchema | null) {
   return (schema?.properties ?? []).flatMap(p => {
     if (p.type === 'relation') return listOf(props[p.id])
-    if (p.type === 'text' && typeof props[p.id] === 'string') return [...(props[p.id] as string).matchAll(TEXT_MENTION)].map(m => m[1])
+    if (p.type === 'text' && typeof props[p.id] === 'string') return mentionedIds(props[p.id] as string)
     return []
   })
 }
