@@ -39,7 +39,6 @@ Open the app and create the first account. `ALLOW_REGISTER` defaults to `"true"`
 - **Markdown syntax**: extensions are parsed in `src/shared/markdown.ts`.
   [`markdown-syntax.md`](markdown-syntax.md) is what the editor's help, the MCP
   resource and `/api/docs/syntax` serve, so update it along with the code.
-
 - **Component runtime**: `src/components/` builds into `public/myo-components/` (ignored)
   whenever Vite starts: the runtime, React, and the `myocms:*` modules as ES modules sharing
   one React. Restart the dev server after editing them. Page composition (`::include`,
