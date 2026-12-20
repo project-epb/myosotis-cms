@@ -264,6 +264,8 @@ function criteriaOf(schema: CollectionSchema, extra: ExtraCriteria) {
     const property = propertyIdOf(schema, name)
     // Select values are stored as option ids; authors write the option names they see.
     const def = schema.properties.find(p => p.id === property)
+    // A relation filter would tell a reader whether a row points at a page they may not see.
+    if (def?.type === 'relation') throw new HttpError(400, '不能按关联属性筛选')
     const option = def?.options?.find(o => o.name === value)
     return { property, op: op as ViewFilter['op'], value: option && (op === 'is' || op === 'is_not') ? option.id : value }
   })

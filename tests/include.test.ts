@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { expandTree, MAX_DEPTH, type IncludeTarget } from '../src/shared/include'
+import { composes, expandTree, MAX_DEPTH, type IncludeTarget } from '../src/shared/include'
 import { parseMd, renderHtml } from '../src/shared/markdown'
 
 const resolver = { page: () => null, file: (id: string) => id }
@@ -73,4 +73,19 @@ test('ordinary text that looks like a directive is left alone', async () => {
   const html = await render('会议 10:30 开始，:prop 不带名字', {})
   expect(html).toContain('10<span class="directive-unknown">:30</span> 开始')
   expect(html).toContain(':prop</span> 不带名字')
+})
+
+test('slot copies count against the budget, so nested templates cannot blow up the tree', async () => {
+  const pages: Record<string, IncludeTarget> = {}
+  // Each level passes ten copies of its slot down: 10^6 copies at the bottom without a budget.
+  for (let i = 0; i < 5; i++) pages['t' + i] = { model: 'markdown', body: `:::include{#t${i + 1}}\n` + '::slot\n\n'.repeat(10) + ':::' }
+  pages.t5 = { model: 'markdown', body: '::slot\n\n'.repeat(10) }
+  const html = await render(':::include{#t0}\n' + 'x '.repeat(50) + '\n:::', pages)
+  expect(html).toContain('嵌入内容过多')
+  expect(html.length).toBeLessThan(2_000_000)
+})
+
+test('a prop right after a word is still composition syntax', () => {
+  expect(composes('A:prop[x]B')).toBe(true)
+  expect(composes('普通的一段话')).toBe(false)
 })

@@ -65,6 +65,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "drizzle-kit": "^0.31.11",
+    "es-module-lexer": "1",
     "esbuild": "0.25.12",
     "notion-client": "7.10.0",
     "sucrase": "3.35.1",

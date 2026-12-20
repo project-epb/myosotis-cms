@@ -34,6 +34,14 @@ export interface ExpandOptions {
 
 export const MAX_DEPTH = 6
 export const MAX_EXPANSIONS = 32
+/** Nodes expansion may add in one render. Each ::slot copies its content, so copies count too. */
+export const MAX_NODES = 20_000
+
+function countNodes(list: Node[]): number {
+  let n = 0
+  for (const node of list) n += 1 + (node.children ? countNodes(node.children) : 0)
+  return n
+}
 
 const attrsOf = (node: Node) => (node.attributes ?? {}) as Record<string, string | null | undefined>
 const text = (value: string): Node => ({ type: 'text', value })
@@ -82,6 +90,9 @@ interface Ctx {
  */
 export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node> {
   let budget = MAX_EXPANSIONS
+  let room = MAX_NODES
+  /** Spend room for `list`; false when it does not fit. */
+  const fits = (list: Node[]) => (room -= countNodes(list)) >= 0
   const cache = new Map<string, Promise<IncludeTarget>>()
   const load = (id: string) => {
     if (!cache.has(id)) cache.set(id, opts.load(id).catch(() => ({ error: '页面加载失败' })))
@@ -109,7 +120,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
     }
     if (node.type === 'leafDirective' && node.name === 'slot') {
       if (ctx.markers) return [{ type: 'paragraph', children: [], data: { hName: 'div', hProperties: { dataMyoSlot: '' } } }]
-      if (ctx.slot) return structuredClone(ctx.slot)
+      if (ctx.slot) return fits(ctx.slot) ? structuredClone(ctx.slot) : [includeProblem('嵌入内容过多，后面的部分没有展开')]
       return ctx.placeholders ? [placeholder('slot', true)] : []
     }
     if ((node.type === 'leafDirective' || node.type === 'containerDirective') && node.name === 'include') {
@@ -134,6 +145,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       return [{ type: 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot }]
     }
     const child = parseMd(target.body)
+    if (!fits(child.children ?? [])) return [includeProblem('嵌入内容过多，后面的部分没有展开')]
     return nodes(child.children ?? [], { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false, markers: false })
   }
 
@@ -146,5 +158,6 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
 
 /** Whether a body uses any composition syntax; most bodies skip expansion entirely. */
 export function composes(md: string) {
-  return /(^|[^\w]):{1,3}(include|prop|slot)\b/m.test(md)
+  // remark reads a directive right after a word too ("A:prop[x]"), so no boundary before the colon.
+  return /:(include|prop|slot)\b/.test(md)
 }

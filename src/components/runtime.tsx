@@ -5,6 +5,7 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
+import { init as lexerReady, parse as parseImports } from 'es-module-lexer'
 import { context, safeMode } from './context'
 import { applySafeModeParam } from '../shared/safe-mode'
 
@@ -50,7 +51,6 @@ function compile(source: string): Promise<string> {
   return compiled.get(source)!
 }
 
-const SPECIFIER = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"\n]+)\2/g
 
 /**
  * Loads pages as modules for one mount. Each mount gets its own loader, so a page edited since the last mount is
@@ -71,10 +71,18 @@ class Loader {
   /** A blob URL for TSX source, its imports resolved: React, myocms:* modules, other pages and https:// URLs. */
   async module(source: string, stack: string[]): Promise<string> {
     const code = await compile(source)
-    const specs = new Set([...code.matchAll(SPECIFIER)].map(m => m[3]))
-    const resolved = new Map<string, string>()
-    for (const spec of specs) resolved.set(spec, await this.resolve(spec, stack))
-    return blob(code.replace(SPECIFIER, (all, head: string, q: string, spec: string) => head + q + (resolved.get(spec) ?? spec) + q))
+    await lexerReady
+    // A real module lexer, not a regex: `from "x"` inside a string or a comment is not an import.
+    const [imports] = parseImports(code)
+    let out = '', at = 0
+    for (const i of imports) {
+      if (i.n === undefined || i.d === -2) continue // import.meta, or a computed dynamic import: left as written
+      const url = await this.resolve(i.n, stack)
+      // A static import's range is the bare specifier; a dynamic import's includes its quotes.
+      out += code.slice(at, i.s) + (i.d > -1 ? JSON.stringify(url) : url)
+      at = i.e
+    }
+    return blob(out + code.slice(at))
   }
 
   private resolve(spec: string, stack: string[]): Promise<string> | string {
@@ -149,13 +157,28 @@ function Problem({ message }: { message: string }) {
 
 // ---- mounting ----
 
-const roots = new Map<Element, Root>()
+/** Mounted components by element; null while one is still loading. */
+const roots = new Map<Element, Root | null>()
+const MAX_NESTING = 6
 
 function problemBefore(el: Element, message: string) {
   const box = document.createElement('div')
-  createRoot(box).render(<Problem message={message} />)
+  const root = createRoot(box)
+  roots.set(box, root)
+  root.render(<Problem message={message} />)
   // insertBefore, not prepend: the Workers types declare their own Element#prepend.
   el.insertBefore(box, el.firstChild)
+}
+
+/**
+ * Component ids from `el` outward. A component reached again through its own output (a TSX page importing a
+ * Markdown page that embeds it) would mount forever: each mount has its own loader, so only the DOM remembers.
+ */
+function enclosing(el: Element): string[] {
+  const ids: string[] = []
+  for (let at = el.parentElement?.closest<HTMLElement>('[data-myo-component],[data-myo-preview]'); at; at = at.parentElement?.closest<HTMLElement>('[data-myo-component],[data-myo-preview]'))
+    ids.push(at.dataset.myoComponent ?? at.dataset.myoPreview ?? '')
+  return ids
 }
 
 /** Mounts the default export of a compiled module into `el`. */
@@ -163,22 +186,29 @@ async function render(el: HTMLElement, url: string, props: Record<string, unknow
   const mod = await import(/* @vite-ignore */ url)
   const View = mod.default
   if (typeof View !== 'function') throw new Error('请默认导出一个 React 组件：export default function …')
+  // Unmounted while loading (the host replaced its HTML): mount nothing.
+  if (!el.isConnected || roots.get(el) !== null) return
   const root = createRoot(el)
   roots.set(el, root)
   root.render(<Boundary><View {...props}>{children.trim() ? <Slot html={children} /> : undefined}</View></Boundary>)
 }
 
 async function mount(el: HTMLElement) {
-  roots.set(el, null as unknown as Root)
   const id = el.dataset.myoComponent ?? ''
+  const outer = enclosing(el)
+  if (outer.includes(id) || outer.length >= MAX_NESTING) {
+    roots.set(el, null)
+    problemBefore(el, outer.includes(id) ? '组件循环嵌入了自己' : `组件嵌套超过 ${MAX_NESTING} 层`)
+    return
+  }
+  roots.set(el, null)
   let props: Record<string, unknown> = {}
   try { props = JSON.parse(el.dataset.props || '{}') } catch { /* keep none */ }
   const children = el.innerHTML
   try {
     await render(el, await new Loader().page(id), props, children)
   } catch (e) {
-    roots.delete(el)
-    problemBefore(el, (e as Error).message)
+    if (el.isConnected) problemBefore(el, (e as Error).message)
   }
 }
 
@@ -197,6 +227,7 @@ export function mountAll(container: Element) {
 export function unmountAll(container: Element) {
   for (const [el, root] of roots) {
     if (el.isConnected && !container.contains(el)) continue
+    // A mount still loading sees its entry gone and gives up (render()).
     roots.delete(el)
     // Unmounting synchronously inside another root's commit makes React warn.
     if (root) queueMicrotask(() => root.unmount())
@@ -211,7 +242,9 @@ export async function preview(el: HTMLElement, source: string): Promise<() => vo
   el.replaceChildren()
   if (safeMode()) { el.textContent = '安全模式下不运行组件'; return () => {} }
   const target = document.createElement('div')
+  target.dataset.myoPreview = context().page.id
   el.appendChild(target)
+  roots.set(target, null)
   try {
     await render(target, await new Loader().module(source, [context().page.id]), {}, '')
   } catch (e) {

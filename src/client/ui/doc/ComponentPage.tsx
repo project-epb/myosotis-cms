@@ -177,7 +177,9 @@ export function ComponentWorkbench({ draft, room }: { draft: Draft, room: PageRo
         <div className="rounded-lg border border-line p-4 min-h-[8rem]">
           {blocked ? <p className="text-[13px] text-muted">{blocked}</p>
             : running ? <Preview source={source} pageId={data.page.id} />
-              : <p className="text-[13px] text-muted">{policy.mode === 'review' ? '审核模式下预览不会自动运行。确认代码可信后点「运行预览」。' : '点「运行预览」查看效果。'}</p>}
+              : <p className="text-[13px] text-muted">{policy.mode === 'review'
+                ? '审核模式下预览不会自动运行。预览以你的身份运行这段代码，它能做你能做的任何事，包括让自己通过审核：运行前先看过代码。'
+                : '点「运行预览」查看效果。'}</p>}
         </div>
       </div>
       <PagePicker open={picking} onClose={() => setPicking(false)} title="导入页面" placeholder="搜索要导入的页面"

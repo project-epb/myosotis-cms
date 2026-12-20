@@ -72,7 +72,9 @@ page stays a `containerDirective` named `component`, with attributes `id` and
 `props` (JSON) and the passed content as its children; in `html` it is a
 `div[data-myo-component]` showing that content until a component runtime mounts
 it. Add `&expand=0` for the body as written. `contentModel` is `markdown`, or
-`tsx` for a React component page, whose `markdown` is then its source.
+`tsx` for a React component page, whose `markdown` is then its latest source,
+reviewed or not: run component code only as the instance serves it to its own
+component runtime.
 
 The title you render should be the page's only `<h1>`. A body that uses `#`
 headings comes out one level down (`#` as `<h2>`, `##` as `<h3>`, `#####` and

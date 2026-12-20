@@ -566,7 +566,8 @@ export async function rollback(db: DB, pageId: string, revId: string, userId: st
   const target = await loadRevision(db, revId)
   if (target.rev.pageId !== pageId) throw new HttpError(400, '版本不属于这个页面')
   const current = await loadPage(db, pageId)
-  return savePage(db, pageId, { userId, base: current.shas, slots: target.slots, forceNew: true, comment: `回滚到 ${revId}` })
+  // Not `web`: an older body coming back is not the owner's own edit, so TSX review does not pass it (core/code.ts).
+  return savePage(db, pageId, { userId, base: current.shas, slots: target.slots, forceNew: true, comment: `回滚到 ${revId}`, source: 'rollback' })
 }
 
 // ---- tree & lifecycle ----

@@ -171,7 +171,6 @@ const ENHANCE = `<script type="module">
   const v = new URLSearchParams(location.search).get('safemode'), KEY = 'myo:safemode'
   try {
     if (v === '1') { localStorage.setItem(KEY, '1'); navigator.serviceWorker?.getRegistrations().then(rs => rs.forEach(r => r.unregister())) }
-    else if (v === '0') localStorage.removeItem(KEY)
     if (localStorage.getItem(KEY) === '1') {
       const bar = document.createElement('div'); bar.className = 'safe-mode-bar'; bar.textContent = '安全模式：不运行任何用户代码 '
       const out = document.createElement('button'); out.textContent = '退出'; out.onclick = () => { localStorage.removeItem(KEY); location.reload() }
@@ -313,7 +312,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const propMentions = await mentionTargets(db, mode.hrefOf, propsHtml.map(([, v]) => v))
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
-  const description = page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+  const description = page.contentModel === 'tsx' ? (page.description ?? '') : page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
   const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${mode.font})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
