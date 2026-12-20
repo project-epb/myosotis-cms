@@ -26,6 +26,21 @@ export interface MarkdownEditorHandle {
    * otherwise the selection, if any, replaces `{sel}`.
    */
   block: (text: string, select?: string) => void
+  /**
+   * Rewrite a clicked mention as `:page[label]{#id}`, keeping whatever `next` leaves out; an empty label goes back
+   * to `:page{#id}` (the live title), `null` deletes it. Does nothing if the mention is no longer there.
+   */
+  editMention: (m: MentionClick, next: { id?: string, label?: string } | null) => void
+}
+
+/** A mention chip the writer clicked. Its range follows later edits (local or remote) until the next click. */
+export interface MentionClick {
+  id: string
+  /** The written text, unescaped; null when the chip shows the live title. */
+  label: string | null
+  /** Where the chip is on screen now (it moves with scrolling and edits); null when it is not rendered. */
+  rect: () => { left: number, top: number, bottom: number } | null
+  range: { from: number, to: number }
 }
 
 /** A `/` command: typed at the start of a line or after a space, it removes what was typed and runs. */
@@ -39,12 +54,25 @@ export interface SlashCommand {
 
 const LINE_PREFIX = /^(#{1,6} |[-*+] \[[ x]\] |[-*+] |\d+\. |> )/
 
-// Same grammar as src/shared/markdown.ts: `:page{#id}` or `:page[label]{#id}`, `![alt](file:id)`.
-const MENTION_RE = /:page(?:\[([^\]\n]*)\])?\{#([^}\s]+)\}/g
+// Same grammar as src/shared/markdown.ts: `:page{#id}` or `:page[label]{#id}`, `![alt](file:id)`. A label may
+// backslash-escape `\`, `[` and `]` (the directive label is markdown); that is how the mention menu writes them.
+const MENTION_RE = /:page(?:\[((?:\\.|[^\\\]\n])*)\])?\{#([^}\s]+)\}/g
 // [text](page:<id>), the markdown-link spelling of a mention. Not after `!` (that would be an image).
 const PAGE_LINK_RE = /(?<!!)\[([^\]\n]*)\]\(page:([^)\s]+)\)/g
 const FILE_IMAGE_RE = /!\[[^\]\n]*\]\(file:([^)\s]+)\)/g
 const DIRECTIVE_LINE_RE = /^\s*:{2,}/
+const unescapeLabel = (s: string) => s.replace(/\\(.)/g, '$1')
+const escapeLabel = (s: string) => s.replace(/[\\[\]]/g, '\\$&')
+
+/** The mention written exactly over `from..to`, in either spelling. */
+function mentionAt(doc: string, from: number, to: number): { id: string, label: string | null } | null {
+  const text = doc.slice(from, to)
+  for (const re of [MENTION_RE, PAGE_LINK_RE]) {
+    const m = new RegExp(`^(?:${re.source})$`).exec(text)
+    if (m) return { id: m[2], label: m[1] ? (re === MENTION_RE ? unescapeLabel(m[1]) : m[1]) : null }
+  }
+  return null
+}
 
 const refreshTitles = StateEffect.define<null>()
 
@@ -95,7 +123,8 @@ function buildDecorations(state: EditorState): { inline: DecorationSet, blocks: 
     for (const m of mentions) {
       if (m.index < lastEnd) continue
       const from = line.from + m.index
-      inline.add(from, from + m[0].length, Decoration.replace({ widget: new MentionWidget(m[2], m[1] || null) }))
+      const label = m[1] ? (m[0].startsWith(':page') ? unescapeLabel(m[1]) : m[1]) : null
+      inline.add(from, from + m[0].length, Decoration.replace({ widget: new MentionWidget(m[2], label) }))
       lastEnd = m.index + m[0].length
     }
     const images = [...line.text.matchAll(FILE_IMAGE_RE)]
@@ -191,6 +220,7 @@ const theme = EditorView.theme({
   '.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-sans)', fontSize: '14px', maxHeight: '18em' },
   '.cm-tooltip-autocomplete > ul > li': { padding: '4px 10px' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--accent-soft)', color: 'var(--ink)' },
+  '.cm-mention': { cursor: 'pointer' },
   '.cm-completionDetail': { marginLeft: '0.75em', color: 'var(--muted)', fontStyle: 'normal', fontSize: '12px' },
 })
 
@@ -228,14 +258,18 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   userId: string
   readOnly?: boolean
   onFiles: (files: File[]) => void
+  /** A mention chip was clicked (or tapped); the chip's text is not selected or edited. */
+  onMention?: (m: MentionClick) => void
   placeholder?: string
   slash?: SlashCommand[]
-}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, placeholder, slash }, ref) {
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, placeholder, slash }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
-  const cb = useRef({ onFiles, slash })
-  cb.current = { onFiles, slash }
+  const cb = useRef({ onFiles, onMention, slash })
+  cb.current = { onFiles, onMention, slash }
+  // The last clicked mention; its range is mapped through every change so a menu action edits the right text.
+  const clicked = useRef<MentionClick | null>(null)
   const pages = useTreeVersion()
 
   useEffect(() => {
@@ -251,7 +285,31 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
       placeholderExt(placeholder ?? ''),
       theme,
+      EditorView.updateListener.of(u => {
+        const m = clicked.current
+        if (!m || !u.docChanged) return
+        m.range = { from: u.changes.mapPos(m.range.from, 1), to: u.changes.mapPos(m.range.to, -1) }
+      }),
       EditorView.domEventHandlers({
+        // Mousedown is swallowed so the click neither moves the cursor nor (on phones) raises the keyboard.
+        mousedown: e => !!(e.target as HTMLElement).closest?.('.cm-mention') && (e.preventDefault(), true),
+        click: (e, v) => {
+          const chip = (e.target as HTMLElement).closest?.('.cm-mention')
+          if (!chip || !cb.current.onMention) return false
+          const pos = v.posAtDOM(chip)
+          let hit = null as MentionClick | null
+          v.state.field(decorationField).inline.between(pos, pos + 1, (from, to, deco) => {
+            if (!(deco.spec.widget instanceof MentionWidget)) return
+            const m: MentionClick = { id: deco.spec.widget.id, label: deco.spec.widget.label, range: { from, to }, rect: () => v.coordsAtPos(m.range.from, 1) }
+            hit = m
+            return false
+          })
+          if (!hit) return false
+          e.preventDefault()
+          clicked.current = hit
+          cb.current.onMention(hit)
+          return true
+        },
         paste: e => {
           const files = [...(e.clipboardData?.files ?? [])]
           if (!files.length) return false
@@ -325,6 +383,18 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       // assoc 1: a cursor at the line start (a `/h2` command just removed) ends up after the new prefix.
       const mapped = v.state.selection.map(v.state.changes(changes), 1)
       v.dispatch({ changes, selection: mapped, scrollIntoView: true })
+      v.focus()
+    },
+    editMention(m, next) {
+      const v = view.current
+      if (!v) return
+      const { from, to } = m.range
+      const cur = to > from ? mentionAt(v.state.doc.toString(), from, to) : null
+      if (!cur || cur.id !== m.id) return
+      const id = next?.id ?? cur.id
+      const label = next && 'label' in next ? next.label?.trim() || null : cur.label
+      const insert = next ? (label ? `:page[${escapeLabel(label)}]{#${id}}` : `:page{#${id}}`) : ''
+      v.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: next ? 'input' : 'delete' })
       v.focus()
     },
     block(text, select) {
