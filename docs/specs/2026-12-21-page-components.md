@@ -32,10 +32,10 @@
 9. 虚拟模块：
    - `myocms:site`：默认导出 `{ name, url }`。
    - `myocms:current-page`：默认导出读者正在看的页面 `{ id, title, slug }`；组件被嵌入时指外层页面。
-   - `myocms:query`：`query(集合ID)` 返回查询构造器（`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' | 'desc')`、`.limit(n)`、`.offset(n)`），`await` 得到 `{ total, rows }`；`useQuery(q)` 是对应的 Hook，返回 `{ data, error, loading }`。筛选、排序、分页在服务端按读者权限执行，单次最多 50 行。行的形状同 CMS 接口的集合成员。
+   - `myocms:query`：`query(集合ID)` 返回查询构造器（`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' | 'desc')`、`.limit(n)`、`.offset(n)`），`await` 得到 `{ total, rows }`；`useQuery(q)` 是对应的 Hook，返回 `{ data, error, loading }`。筛选、排序、分页在服务端按读者权限执行，单次最多 50 行；下拉选项按选项名筛选。行的形状同 CMS 接口的集合成员。
    - `myocms:pages/<页面ID>`：默认导出该页面作为组件。Markdown 页面渲染为展开后的正文，`:prop` 取 props、`::slot` 放 children。
    Why：同 Astro 的虚拟模块、Hugo 的 `.Page`；查询交给服务端，不把整个集合拉到浏览器。
-10. 运行：浏览器在 Web Worker 里用 Sucrase 编译源码，组件直接挂载在页面上，不用 iframe，不隔离样式。后台、公开站点、分享页用同一个运行时脚本，只在页面含组件时加载。运行时向服务端取源码时，服务端按 `TSX_MODE` 决定给哪个版本。
+10. 运行：浏览器用按需加载的 Sucrase 把源码编译成 ES 模块，组件直接挂载在页面上，不用 iframe，不隔离样式。React 与 `myocms:*` 模块是同一组 ES 模块文件，共用一个 React；宿主页面的 import map 把裸 `react` 指向它，esm.sh 上带 `?external=react` 的库因此共用同一个 React。后台、公开站点、分享页用同一个运行时脚本，只在页面含组件时加载。运行时向服务端取源码时，服务端按 `TSX_MODE` 决定给哪个版本。
     Why：代码可信时，iframe 只带来高度同步、样式割裂等拧巴；样式隔离会挡住在 `document.head` 注入样式的第三方库。
 11. 编辑：TSX 页面的编辑区是带语法高亮的源码编辑器，旁边是实时预览。空白页面可选「创建 React 组件」；Markdown 编辑器的 `/component` 在当前页下新建 TSX 子页面并在光标处插入 `::include`，`/include` 选择页面插入 `::include`。
 
