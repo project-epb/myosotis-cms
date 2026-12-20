@@ -22,25 +22,30 @@ myocms 要成为主人各个项目的身份中枢：Only Chat、Flare Drive、�
    绑定只能在已登录状态下从「账号」页发起。不按邮箱相同自动关联。
    Why：GitHub 邮箱相同就自动并入账号，等于把登录权交给了 GitHub 的邮箱验证。
 4. GitHub OAuth App 由部署者在 GitHub 创建，回调地址为 `<实例地址>/api/auth/callback/github`。client id 和 secret 用环境变量配置；未配置时登录页和账号页不显示 GitHub。
-5. myocms 作为授权服务器，使用 `@better-auth/oauth-provider`，支持以下 scope：
+5. myocms 作为授权服务器，使用 `@better-auth/mcp`。它是 `@better-auth/oauth-provider` 针对 MCP 的配置：受保护资源为 `<实例地址>/mcp`，签发的 token 绑定这个资源。OIDC 登录也由它提供。支持以下 scope：
    - `openid` `profile` `email`：只给身份，即账号 id、名称、头像、邮箱，用于「用 myocms 登录」；
    - `content`：访问内容，权限等同一个 token。
    Why：给 Only Chat 这类应用登录只需要知道是谁，不应顺带拿到读写内容的权限。
-6. 授权页显示应用名称、图标和回调地址的域名，以及请求的 scope。请求了 `content` 时，授权页让用户选级别和范围，选项和新建 token 相同：
+   Rejected：直接用 `oauth-provider` 并自己写资源元数据和 401 质询。官方的 MCP 插件已经实现了这些。
+6. 授权页显示应用名称和回调地址的域名，以及请求的 scope。请求了 `content` 时，授权页让用户选级别和范围，选项和新建 token 相同：
    - 级别：`public` / `view` / `edit` / `full`；
    - 范围：全部工作区、指定工作区，或一个页面及其子页面。
    同意后，access token 按这个级别和范围判断权限，判断逻辑与 token 是同一套。授权记录按用户和应用保存，同一个应用再次请求相同 scope 时不再弹授权页。
    Why：主人要求授权像 token 一样可选范围；共用一套判断，不会出现两种权限语义。
 7. 应用有两种来源：
-   - 自建应用：在实例设置的「应用」页新建，填名称、图标和回调地址，得到 client id 和 secret（机密客户端）。可以改回调地址、轮换 secret、删除。
-   - 动态注册（RFC 7591）：不需要预先认证，只能注册公开客户端，必须使用 PKCE，scope 限 `openid profile email content`。
+   - 自建应用：在实例设置的「应用」页新建，填名称和回调地址，得到 client id 和 secret（机密客户端）。可以改名称和回调地址、轮换 secret、删除。回调地址须是 https，本机调试可用 `http://localhost` 或 `http://127.0.0.1`。
+   - 动态注册（RFC 7591）：不需要预先认证，必须使用 PKCE，scope 限 `openid profile email offline_access content`。回调到 `http://localhost` 的客户端（Claude Code）按本机应用登记，回调到 https 的按网页应用登记。
    Why：Only Chat、Flare Drive 是主人自己的服务端应用，适合机密客户端；claude.ai 等 MCP 客户端只会动态注册。动态注册的应用没有主人登录并同意就拿不到任何东西。
 8. 「账号」页新增「已连接的应用」（同 Notion 的连接管理），列出每个已授权的应用：名称、图标、scope、级别与范围、授权时间。可以修改级别和范围，也可以撤销。撤销后，该应用的 access token 和 refresh token 立即失效，下次使用需要重新授权。
-9. access token 有效期 1 小时，refresh token 有效期 30 天。修改授权的级别或范围后，已签发的 token 立即按新权限判断。
-   Why：权限每次请求时从授权记录读取，而不是写死在 token 里，所以收窄权限不用等 token 过期。
+9. access token 是 JWT，有效期 1 小时；refresh token 有效期 30 天，只发给请求了 `offline_access` 的应用。修改授权的级别或范围后，已签发的 token 立即按新权限判断。撤销后，已签发的 token 立即失效。
+   Why：每次请求都按 token 里的用户和应用读取授权记录，没有记录就拒绝。所以 JWT 本身虽然撤不回，权限仍然实时生效。
 10. MCP 接入：
-    - 提供 `/.well-known/oauth-authorization-server`、`/.well-known/openid-configuration` 和 `/.well-known/oauth-protected-resource`（受保护资源为 `/mcp`）。
-    - `/mcp` 没有凭据或凭据无效时返回 401，并带 `WWW-Authenticate` 指向资源元数据。
+    - 授权服务器的 issuer 是 `<实例地址>/api/auth`，发现端点：
+      - `/.well-known/oauth-protected-resource/mcp`
+      - `/.well-known/oauth-authorization-server/api/auth`
+      - `/api/auth/.well-known/openid-configuration`
+    - `/mcp` 没有凭据或凭据无效时返回 401，带 `WWW-Authenticate` 指向资源元数据，scope 为 `content offline_access`。`/mcp` 用插件的 `requireMcpAuth` 校验 OAuth token。
+      Why：MCP 客户端按 401 里的 scope 申请授权，不带 `offline_access` 就拿不到 refresh token，每小时要重新授权一次。
     - `/mcp` 和 `/api/v1` 同时接受 token 与 OAuth access token。access token 必须带 `content` scope，且签发对象（resource）是本实例。
     Why：这是 MCP 授权规范要求的发现流程，claude.ai 远程连接器靠它自动完成授权。
 11. 授权流程中，未登录的用户先到登录页，三种登录方式都可以用，登录后回到授权页。
@@ -52,9 +57,9 @@ myocms 要成为主人各个项目的身份中枢：Only Chat、Flare Drive、�
   - 已绑定的 GitHub 账号能登录；
   - 未绑定的 GitHub 账号登录时，提示「网站暂时未开启注册功能」，数据库里没有新增用户；
   - 「账号」页能绑定和解绑 GitHub。
-- 在「应用」页新建一个应用后，用标准 OIDC 授权码流程（带 PKCE）走通：授权页只请求 `openid profile email` 时不显示范围选项，拿到的 id_token 能用 JWKS 验证，userinfo 返回本人信息。用这个 access token 调用 `/mcp` 返回 403。
+- 在「应用」页新建一个应用后，用标准 OIDC 授权码流程（带 PKCE）走通：授权页只请求 `openid profile email` 时不显示范围选项，拿到的 id_token 能用 JWKS 验证，userinfo 返回本人信息。用这个 access token 调用 `/mcp` 被拒（401）。
 - claude.ai 添加远程连接器，地址填 `<实例地址>/mcp`：
-  - 自动完成动态注册，跳到 myocms 登录；
+  - 自动完成动态注册，跳到本实例的登录页；
   - 在授权页选「指定工作区 + view」后，`list_workspaces` 只列出该工作区，`update_page` 被拒。
 - 「已连接的应用」：
   - 把上面的授权改成 `edit` 后，不用重新授权就能 `update_page`；
