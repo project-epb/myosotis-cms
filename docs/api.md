@@ -136,6 +136,22 @@ MCP is streamable HTTP with a bearer header, so any client that accepts a URL
 and headers works. After creating a token, Settings shows the snippet for
 Claude Code, Codex, Cursor or OpenCode.
 
+Clients that support MCP authorization (claude.ai connectors, Claude Code) need
+no token: add `https://your-instance/mcp` and they register themselves, open the
+sign-in page, and ask for the `content` scope. The consent page picks the level
+and scope, as for a token; Settings → Account → Connected apps changes or revokes
+it, which takes effect on the next request. `/api/v1` accepts the same access
+tokens.
+
+## Signing in with this instance (OIDC)
+
+The instance is an OpenID Connect provider for your own sites: create an app
+under Settings → Apps (name and callback URLs) to get a client id and secret,
+then use the authorization code flow with PKCE. Discovery is at
+`https://your-instance/api/auth/.well-known/openid-configuration`. With
+`openid profile email` the app learns who signed in and nothing else; asking for
+`content` as well gives its access tokens a level and scope chosen on the consent page.
+
 `read_page` returns a page's admin address (`url`, `/p/<id>`) and, when it is
 public, its address on the workspace's site (`public_url`); `create_page` and
 `create_collection` return `url`.

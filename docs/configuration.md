@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | `BETTER_AUTH_SECRET` | secret | Signs login sessions. 32+ random characters. Changing it signs everyone out | — |
 | `ALLOW_REGISTER` | var | `"true"` lets the first visitor create the owner account while the instance has none | `"true"` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | secret | A GitHub OAuth App for signing in with GitHub. Its callback URL is `https://<your-instance>/api/auth/callback/github`. Without both, GitHub sign-in is hidden | — |
 
 Set secrets with `bunx wrangler secret put <NAME>`, and variables in the `vars` of
 `wrangler.jsonc` or in the dashboard. For local development, put both in
