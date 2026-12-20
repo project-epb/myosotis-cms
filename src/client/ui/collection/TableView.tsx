@@ -1,11 +1,11 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { ArrowDown, ArrowUp, GripVertical, Plus } from 'lucide-react'
 import { patchProps, type ViewRow } from '../../api'
 import { SYS, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
 import { PropEditor, PropValueView } from '../props/PropEditor'
-import { useClickOutside, useMediaQuery, cx } from '../primitives'
+import { inOtherLayer, useMediaQuery, cx } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, reorder, startDrag, touchDragProps } from '../dnd'
 import { useMemberLink } from '../peek'
 import { NewPropertyMenu, PropIcon, PropertyMenu, addProperty, type CollectionHost } from '../props/PropertyMenu'
@@ -83,7 +83,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
   }
 
   return (
-    <div className="overflow-x-auto scroll-thin">
+    <div data-table className="overflow-x-auto scroll-thin">
       <table className="w-full border-collapse text-[14px]">
         <thead>
           <tr>
@@ -176,6 +176,7 @@ function useClipped(ref: React.RefObject<HTMLElement | null>, value: unknown) {
 /**
  * A layer over a cell, portaled to body: the table scrolls sideways and clips anything inside it. Starts at the
  * cell's top-left, at least as wide as the cell, kept inside the window; follows the cell while anything scrolls.
+ * Transparent, not hidden, until measured: a hidden field cannot take focus when the editor opens.
  */
 function CellLayer({ anchor, layer, children, className, onKeyDown }: {
   anchor: React.RefObject<HTMLElement | null>, layer: React.RefObject<HTMLDivElement | null>, children: ReactNode, className?: string, onKeyDown?: (e: React.KeyboardEvent) => void,
@@ -200,11 +201,47 @@ function CellLayer({ anchor, layer, children, className, onKeyDown }: {
   return createPortal(
     <div ref={layer} data-layer onKeyDown={onKeyDown}
       className={cx('fixed z-[60] w-max max-w-[min(24rem,calc(100vw-1rem))] rounded-lg border border-line bg-surface shadow-lg p-2', className)}
-      style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
+      style={pos ?? { left: 0, top: 0, opacity: 0 }}>
       {children}
     </div>,
     document.body,
   )
+}
+
+/**
+ * Closes a cell's layer on a press outside it or on Escape. A press inside the same table is used up (no click
+ * reaches the cell or button under it, nor the synthetic click after a touch), so tapping away from an editor on a
+ * phone does not open the next cell; a press anywhere else (sidebar, toolbar, links) closes the layer and goes
+ * through. Layers opened from the editor (a dropdown, a page picker) are not outside.
+ */
+function useCellDismiss(cell: React.RefObject<HTMLElement | null>, layer: React.RefObject<HTMLElement | null>, close: () => void, active: boolean) {
+  useEffect(() => {
+    if (!active) return
+    const outside = (target: Element) => {
+      const own = cell.current
+      return !!own && !own.contains(target) && !layer.current?.contains(target) && !inOtherLayer(target, own)
+    }
+    const press = (e: PointerEvent) => {
+      const target = e.target as Element
+      if (!outside(target)) return
+      close()
+      if (!cell.current?.closest('[data-table]')?.contains(target)) return
+      // Until this press's click, or the next press when none comes (a scroll or a drag).
+      const swallow = (c: Event) => { c.preventDefault(); c.stopPropagation(); done() }
+      const done = () => { removeEventListener('click', swallow, true); removeEventListener('pointerdown', done, true) }
+      addEventListener('click', swallow, true)
+      addEventListener('pointerdown', done, true)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const target = e.target as Element
+      if (layer.current?.contains(target) || outside(target)) close()
+    }
+    // Capture: runs before the press reaches anything in the page.
+    addEventListener('pointerdown', press, true)
+    document.addEventListener('keydown', key)
+    return () => { removeEventListener('pointerdown', press, true); document.removeEventListener('keydown', key) }
+  }, [cell, layer, close, active])
 }
 
 /** Read-only cell (embedded views): a cut-off value opens in full on click. */
@@ -213,7 +250,7 @@ function ReadCell({ def, value }: { def: PropertyDef, value: PropValue | undefin
   const layer = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const clip = useClipped(ref, value)
-  useClickOutside(layer, () => setOpen(false), open, () => ref.current)
+  useCellDismiss(ref, layer, useCallback(() => setOpen(false), []), open)
   return (
     <>
       <div ref={ref} onClick={() => { if (clip.any) setOpen(true) }} className={cx(CELL, clip.wide && 'cell-clipped', clip.any && 'cursor-pointer')}>
@@ -247,7 +284,10 @@ function Cell({ def, row, collectionId, onSaved, canEditSchema }: { def: Propert
     }
   }
   const close = () => { if (editing) { setEditing(false); void commit(local) } }
-  useClickOutside(ref, close, editing)
+  // The listener stays put while the value changes; it calls the latest close.
+  const closeRef = useRef(close)
+  closeRef.current = close
+  useCellDismiss(ref, layer, useCallback(() => closeRef.current(), []), editing)
   useEffect(() => {
     if (!editing) return
     const el = layer.current?.querySelector<HTMLElement>('input, textarea, button')

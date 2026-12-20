@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Ellipsis, ExternalLink, Plus, Upload, X } from 'lucide-react'
+import { AtSign, Ellipsis, ExternalLink, Plus, Upload, X } from 'lucide-react'
 import { listOf, type DateValue, type PropertyDef, type PropValue, type SelectOption } from '@/shared/model'
 import { OPTION_COLORS, SYS } from '@/shared/model'
 import { api, newId, patchCollection, uploadFile, type ViewData } from '../../api'
 import { titleOf, useNode, useNodes } from '../../store'
 import { OptionChip, Popover, cx } from '../primitives'
 import { OptionFields } from './PropertyMenu'
+import { PagePicker } from '../PagePicker'
+import { mentionedIds, splitMentions } from '@/shared/mentions'
 
 // One editor per property type. Values are the persisted shapes from shared/model.
 
 export function PropValueView({ def, value, compact }: { def: PropertyDef, value: PropValue | undefined, compact?: boolean }) {
   const navigate = useNavigate()
   // Relation targets and text mentions: titles come by id, batched with every other cell's.
-  useNodes(def.type === 'relation' && Array.isArray(value) ? value as string[] : typeof value === 'string' && value.includes(':page{#') ? [...value.matchAll(/:page\{#([^}\s]+)\}/g)].map(m => m[1]) : [])
+  useNodes(def.type === 'relation' && Array.isArray(value) ? value as string[] : def.type === 'text' && typeof value === 'string' ? mentionedIds(value) : [])
   if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) {
     return <span className="text-muted/60">{compact ? '' : '空'}</span>
   }
@@ -56,17 +58,15 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
     case 'number': return <span className="tabular-nums">{String(value)}</span>
     default: {
       const text = String(value)
-      if (!text.includes(':page{#')) return <span className={cx(compact && 'truncate')}>{text}</span>
-      // Split on mention tokens; odd indexes are page ids.
-      const parts = text.split(/:page\{#([^}\s]+)\}/)
       return (
-        <span className={cx(compact && 'truncate')}>
-          {parts.map((part, i) => {
-            if (i % 2 === 0) return part
-            const title = titleOf(part)
+        <span className={cx(compact ? 'truncate' : 'whitespace-pre-wrap break-words')}>
+          {splitMentions(text).map((s, i) => {
+            if ('text' in s) return s.text
+            const title = titleOf(s.id)
             return (
-              <a key={i} href={`/p/${part}`} onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(`/p/${part}`) }}
-                className={cx('text-accent hover:underline', title === null && 'text-danger')}>{title === null ? '已删除页面' : title === undefined ? '…' : title || '未命名'}</a>
+              <a key={i} href={`/p/${s.id}`} onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(`/p/${s.id}`) }}
+                title={title === null ? `页面不存在（${s.id}）` : undefined}
+                className={cx('text-accent hover:underline', title === null && 'text-danger')}>{s.label || (title === null ? '已删除页面' : title === undefined ? '…' : title || '未命名')}</a>
             )
           })}
         </span>
@@ -84,12 +84,14 @@ interface EditorProps {
   onSchemaChange?: () => void
   /** Full access to the collection: options can be renamed, recoloured and deleted from the dropdown. */
   canEditSchema?: boolean
+  /** Text with page mentions shows rendered until clicked (the page's property panel; a table cell already does). */
+  preview?: boolean
 }
 
 export function PropEditor(props: EditorProps) {
   const { def, value, onChange } = props
   switch (def.type) {
-    case 'text': return <TextInput value={(value as string) ?? ''} onChange={onChange} multiline />
+    case 'text': return <TextField def={def} value={typeof value === 'string' ? value : ''} onChange={onChange} preview={props.preview} />
     case 'url': return (
       <div className="flex items-center gap-1 w-full">
         <TextInput value={(value as string) ?? ''} onChange={onChange} placeholder="https://" />
@@ -107,16 +109,76 @@ export function PropEditor(props: EditorProps) {
 
 const fieldCls = 'w-full bg-transparent rounded px-1.5 py-0.5 -mx-1.5 outline-none hover:bg-sunken focus:bg-sunken placeholder:text-muted/60'
 
-function TextInput({ value, onChange, placeholder, multiline }: { value: string, onChange: (v: string) => void, placeholder?: string, multiline?: boolean }) {
-  if (multiline) {
+function TextInput({ value, onChange, placeholder }: { value: string, onChange: (v: string) => void, placeholder?: string }) {
+  return <input value={value} placeholder={placeholder ?? '空'} onChange={e => onChange(e.target.value)} className={fieldCls} />
+}
+
+/**
+ * A text property. Typing `[[` or pressing「@」searches pages and puts `:page{#id}` at the caret (in place of the
+ * `[[`). With `preview`, text holding mentions shows them as links until clicked, then edits the source; plain
+ * text stays an input.
+ */
+function TextField({ def, value, onChange, preview }: { def: PropertyDef, value: string, onChange: (v: string) => void, preview?: boolean }) {
+  const input = useRef<HTMLTextAreaElement>(null)
+  const [focused, setFocused] = useState(false)
+  // Range the picked mention replaces; set while the page search is open.
+  const [picking, setPicking] = useState<{ start: number, end: number } | null>(null)
+  const caret = useRef<number | null>(null)
+  const rendered = preview && !focused && !picking && splitMentions(value).some(s => 'id' in s)
+
+  // Focus and caret after switching from the rendered view, or after the page search closes (both set `focused`
+  // first, so the field is mounted).
+  useEffect(() => {
+    const el = input.current
+    if (caret.current === null || !el || picking) return
+    const at = caret.current
+    caret.current = null
+    el.focus()
+    el.setSelectionRange(at, at)
+  })
+
+  const pick = (id: string) => {
+    if (!picking) return
+    const token = `:page{#${id}}`
+    onChange(value.slice(0, picking.start) + token + value.slice(picking.end))
+    caret.current = picking.start + token.length
+    setPicking(null)
+    setFocused(true)
+  }
+  const openPicker = () => {
+    const el = input.current
+    // Unfocused, the field's selection is stale: add at the end.
+    const live = el && document.activeElement === el
+    setPicking(live ? { start: el.selectionStart, end: el.selectionEnd } : { start: value.length, end: value.length })
+  }
+
+  if (rendered) {
     return (
-      <textarea value={value} placeholder={placeholder ?? '空'} rows={1}
-        onChange={e => onChange(e.target.value)}
-        ref={el => { if (el) { el.style.height = '0'; el.style.height = el.scrollHeight + 'px' } }}
-        className={cx(fieldCls, 'resize-none leading-6 overflow-hidden')} />
+      <div onClick={() => { caret.current = value.length; setFocused(true) }} className={cx(fieldCls, 'cursor-text leading-6 min-h-6')}>
+        <PropValueView def={def} value={value} />
+      </div>
     )
   }
-  return <input value={value} placeholder={placeholder ?? '空'} onChange={e => onChange(e.target.value)} className={fieldCls} />
+  return (
+    <div className="group/text flex items-start gap-1 w-full">
+      <textarea ref={el => { input.current = el; if (el) { el.style.height = '0'; el.style.height = el.scrollHeight + 'px' } }}
+        value={value} placeholder="空" rows={1}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        onChange={e => {
+          const next = e.target.value, at = e.target.selectionStart
+          onChange(next)
+          if (next.length > value.length && at >= 2 && next.slice(at - 2, at) === '[[') setPicking({ start: at - 2, end: at })
+        }}
+        className={cx(fieldCls, 'resize-none leading-6 overflow-hidden')} />
+      {/* mousedown keeps the field focused, so its caret is where the mention goes. */}
+      <button type="button" title="提及页面（或输入 [[）" onMouseDown={e => e.preventDefault()} onClick={openPicker}
+        className="shrink-0 mt-0.5 size-6 inline-flex items-center justify-center rounded text-muted hover:text-ink hover:bg-sunken invisible group-hover/text:visible group-focus-within/text:visible">
+        <AtSign size={13} />
+      </button>
+      <PagePicker open={!!picking} title="提及页面" placeholder="搜索要提及的页面…" onPick={pick}
+        onClose={() => { caret.current = picking?.end ?? null; setPicking(null); setFocused(true) }} />
+    </div>
+  )
 }
 
 function NumberInput({ value, onChange }: { value: number | null, onChange: (v: number | null) => void }) {

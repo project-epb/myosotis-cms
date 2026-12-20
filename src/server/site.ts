@@ -1,12 +1,13 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import type { DB } from './db'
 import * as t from './db/schema'
-import { HttpError, loadPage } from './core/pages'
+import { HttpError, loadPage, pageTitles } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, type SiteSettings } from './core/workspaces'
 import { cmsCollection, cmsPage } from './core/cms'
 import { findViewCollection, queryRows } from './core/collections'
 import type { BodyFont } from '@/shared/model'
+import { mentionedIds, splitMentions } from '@/shared/mentions'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
@@ -75,9 +76,34 @@ async function relink(hrefOf: HrefOf, html: string) {
 /** A /files URL's thumbnail; anything else (an external image) as it is. */
 const thumb = (url: string, w: ThumbWidth) => /\/files\/[0-9A-Z]+$/.test(url) ? `${url}?w=${w}` : url
 
-function cell(v: unknown, links: Map<string, string>): string {
+/** Where each page mentioned in text values leads: its title and site path when linkable, else null. */
+type Mentions = Map<string, { href: string, title: string } | null>
+
+async function mentionTargets(db: DB, hrefOf: HrefOf, values: unknown[]): Promise<Mentions> {
+  const ids = new Set<string>()
+  const collect = (v: unknown) => { if (typeof v === 'string') mentionedIds(v).forEach(id => ids.add(id)); else if (Array.isArray(v)) v.forEach(collect) }
+  values.forEach(collect)
+  const titles = await pageTitles(db, [...ids])
+  const out: Mentions = new Map()
+  for (const id of ids) { const href = await hrefOf(id); out.set(id, href ? { href, title: titles[id]?.title ?? '' } : null) }
+  return out
+}
+
+/**
+ * A text value with its page mentions, by the body's rule: a page the site may link to becomes a link, any other
+ * shows only its written label (or a neutral placeholder), never its title or id.
+ */
+function mentionText(text: string, mentions: Mentions) {
+  return splitMentions(text).map(s => {
+    if ('text' in s) return esc(s.text)
+    const target = mentions.get(s.id)
+    return target ? `<a href="${esc(target.href)}">${esc(s.label || target.title || '未命名')}</a>` : `<span class="page-mention-hidden">${esc(s.label || '未公开的页面')}</span>`
+  }).join('')
+}
+
+function cell(v: unknown, links: Map<string, string>, mentions: Mentions): string {
   if (v === null || v === undefined || v === '') return ''
-  if (Array.isArray(v)) return v.map(x => cell(x, links)).filter(Boolean).join('、')
+  if (Array.isArray(v)) return v.map(x => cell(x, links, mentions)).filter(Boolean).join('、')
   if (typeof v === 'object') {
     const o = v as Record<string, unknown>
     if ('url' in o && typeof o.url === 'string') return /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(String(o.name ?? o.url)) || String(o.mime ?? '').startsWith('image/') ? `<img src="${esc(thumb(o.url, 320))}" alt="" class="cell-img">` : `<a href="${esc(o.url)}">${esc(o.name ?? '文件')}</a>`
@@ -85,6 +111,7 @@ function cell(v: unknown, links: Map<string, string>): string {
     if ('start' in o) return esc(o.end ? `${o.start} → ${o.end}` : o.start)
   }
   if (typeof v === 'boolean') return v ? '✓' : ''
+  if (typeof v === 'string') return mentionText(v, mentions)
   return esc(v)
 }
 
@@ -107,6 +134,7 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
   const links = new Map<string, string>()
   for (const r of rows) { const h = await hrefOf(r.id); if (h) links.set(r.id, h) }
   const defs = (v?.columns ?? []).map(id => schema.properties.find(p => p.id === id)).filter((d): d is NonNullable<typeof d> => !!d && !d.internal)
+  const mentions = await mentionTargets(db, hrefOf, [...readable.values()].flatMap(props => defs.map(d => props[d.name])))
   if (v?.type === 'gallery') {
     return `<div class="site-gallery">${rows.map(r => {
       const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
@@ -114,12 +142,14 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
         : v.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => fileUrl(id, 800)) : '')
         : v.cover ? (listOf(r.props[v.cover])[0] ? fileUrl(listOf(r.props[v.cover])[0], 800) : '') : ''
       const props = readable.get(r.id) ?? {}
-      return `<a class="site-card"${links.get(r.id) ? ` href="${esc(links.get(r.id))}"` : ''}><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span><span class="site-card-title">${esc(r.title || '未命名')}</span>${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links)}</span>`).join('')}</a>`
+      // The title link covers the card (::after); links inside property values sit above it, since links cannot nest.
+      const title = links.get(r.id) ? `<a class="site-card-title" href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : `<span class="site-card-title">${esc(r.title || '未命名')}</span>`
+      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span>${title}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
     }).join('')}</div>${more}`
   }
   return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => {
     const props = readable.get(r.id) ?? {}
-    return `<tr><td>${links.get(r.id) ? `<a href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : esc(r.title || '未命名')}</td>${defs.map(d => `<td>${cell(props[d.name], links)}</td>`).join('')}</tr>`
+    return `<tr><td>${links.get(r.id) ? `<a href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : esc(r.title || '未命名')}</td>${defs.map(d => `<td>${cell(props[d.name], links, mentions)}</td>`).join('')}</tr>`
   }).join('')}</tbody></table></div>${more}`
 }
 
@@ -168,10 +198,11 @@ const SITE_CSS = `body{background:var(--paper);color:var(--ink);margin:0}
 .site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon img{width:3.5rem;height:3.5rem;object-fit:contain}
 .site h1.site-title{font-family:var(--font-body);font-size:2.1rem;margin:0 0 1rem;font-weight:600}
 .site-props{display:grid;grid-template-columns:8rem 1fr;gap:.35rem .75rem;font:14px var(--font-sans);border-block:1px solid var(--line);padding:.75rem 0;margin-bottom:2rem}.site-props dt{color:var(--muted)}.site-props dd{margin:0}
+.site-props a{color:var(--accent);text-decoration:none}.site-props a:hover{text-decoration:underline}.page-mention-hidden{color:var(--muted)}
 .site-section{margin-top:3rem;font:13px var(--font-sans);color:var(--muted)}.site-section ul{list-style:none;padding:0;margin:.5rem 0 0}.site-section li{margin:.25rem 0}.site-section a{color:var(--accent);text-decoration:none}
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);white-space:nowrap}.site-table th{color:var(--muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
 .site-pager{display:flex;gap:1rem;justify-content:center;font-family:var(--font-sans);font-size:14px;color:var(--muted)}.site-pager span{color:var(--muted)}
-.site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--ink);background:var(--surface)}.site-card-cover{aspect-ratio:4/5;background:var(--sunken)}.site-card-cover img{width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--ink-soft)}
+.site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--ink);background:var(--surface)}.site-card-cover{aspect-ratio:4/5;background:var(--sunken)}.site-card-cover img{width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500;color:inherit;text-decoration:none}a.site-card-title::after{content:'';position:absolute;inset:0}.site-card-prop a{position:relative;z-index:1}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--ink-soft)}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--muted)}
 .site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--ink);text-decoration:underline}`
 
@@ -245,6 +276,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const propsHtml = Object.entries(page.properties).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length))
   const relLinks = new Map<string, string>()
   for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) { const h = await mode.hrefOf(String((x as { id: string }).id)); if (h) relLinks.set(String((x as { id: string }).id), h) }
+  const propMentions = await mentionTargets(db, mode.hrefOf, propsHtml.map(([, v]) => v))
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
   const description = page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
@@ -261,7 +293,7 @@ ${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))
 <main class="site">
 <nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>
-${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${cell(v, relLinks)}</dd>`).join('')}</dl>` : ''}
+${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${cell(v, relLinks, propMentions)}</dd>`).join('')}</dl>` : ''}
 <article class="prose prose-myo max-w-none">${body}</article>
 ${childLinks.length ? `<section class="site-section">子页面<ul>${childLinks.join('')}</ul></section>` : ''}
 ${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
