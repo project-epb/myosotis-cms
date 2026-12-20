@@ -55,7 +55,7 @@ export function MentionMenu({ mention, canWrite, onClose, onOpen, onRepoint, onL
   const shownTitle = title === null ? '页面不存在' : title === undefined ? '…' : title || '未命名'
 
   return createPortal(
-    <div data-layer className="fixed inset-0 z-50" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div data-layer className="fixed inset-0 z-[60]" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={box} role="menu" className="fixed w-60 max-w-[calc(100vw-1rem)] rounded-lg border border-line bg-surface shadow-xl shadow-black/10 p-1 motion-safe:animate-drop-in"
         style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
         <div className="px-2.5 pt-1 pb-1.5 text-xs text-muted truncate" title={shownTitle}>{shownTitle}</div>
