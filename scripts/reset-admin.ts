@@ -1,6 +1,7 @@
 // Usage: ADMIN_PASSWORD=… bunx tsx scripts/reset-admin.ts <email> <name> [--remote]
 // Account recovery. Sign-up only creates the first account (see core/instance.ts); this takes over that
-// account: its email, name and password are overwritten, every other login method and session is dropped.
+// account: its email, name and password are overwritten, every other login method (GitHub link, passkeys) and
+// session is dropped. Passkeys must go too: with one on the account, re-authentication accepts only a passkey.
 // With no user yet, it creates one. Also the way back in after a forgotten password.
 import { execFileSync } from 'node:child_process'
 import { hashPassword } from 'better-auth/crypto'
@@ -29,6 +30,7 @@ d1([
     : `INSERT INTO user (id, name, email, email_verified, created_at, updated_at) VALUES (${q(userId)}, ${q(name)}, ${q(email.toLowerCase())}, 1, ${now}, ${now});`,
   `DELETE FROM account WHERE user_id = ${q(userId)};`,
   `DELETE FROM session WHERE user_id = ${q(userId)};`,
+  `DELETE FROM passkey WHERE user_id = ${q(userId)};`,
   `INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at) VALUES (${q(ulid())}, ${q(userId)}, 'credential', ${q(userId)}, ${q(hash)}, ${now}, ${now});`,
 ].join('\n'))
 console.log(`${first ? 'took over' : 'created'} user ${userId} as ${email} (${target.slice(2)})`)

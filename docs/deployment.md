@@ -55,6 +55,14 @@ Forgot the password, or want to take over the owner account from the command lin
 ADMIN_PASSWORD='…' bunx tsx scripts/reset-admin.ts you@example.com "Your Name" --remote
 ```
 
+It sets the password and removes every other way in: sessions, the GitHub link
+and passkeys. There is no email reset; access to your Cloudflare account is the
+way back in.
+
+Passkeys work only on the domain they were added on. After moving the instance
+to another domain, sign in with the password (or GitHub), delete the old passkeys
+under Settings → Account, and add new ones.
+
 ## Your own domain
 
 In the Cloudflare dashboard, open the Worker, then **Settings → Domains & Routes →
