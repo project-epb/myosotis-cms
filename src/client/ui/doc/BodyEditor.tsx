@@ -4,6 +4,7 @@ import { CircleHelp, ImageDown, X } from 'lucide-react'
 import { api, uploadFile, type FileRow } from '../../api'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
+import { FilePicker, fileMarkdown } from '../FileBrowser'
 import { ViewPicker } from '../collection/ViewPicker'
 import { Button, Modal, cx, useMediaQuery } from '../primitives'
 import { MarkdownEditor, type MarkdownEditorHandle, type SlashCommand } from './MarkdownEditor'
@@ -73,7 +74,8 @@ export function PageBody({ draft, room, emptyHint }: { draft: Draft, room: PageR
 
 /**
  * Body with read / write / split modes, live from the page's room. Writing uses the CodeMirror editor: `[[`
- * completes page mentions, pasted or dropped files upload and insert `![](file:<id>)`. Until the room is ready
+ * completes page mentions, pasted or dropped files upload and insert `![](file:<id>)`, the toolbar's file picker
+ * inserts stored files. Until the room is ready
  * the saved body (`saved`) is shown.
  */
 export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: { room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
@@ -87,7 +89,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
   const editor = useRef<MarkdownEditorHandle>(null)
   // Side-by-side needs width; on narrow screens split falls back to plain writing.
   const narrow = useMediaQuery('(max-width: 1023px)')
-  const fileInput = useRef<HTMLInputElement>(null)
+  const [filePicker, setFilePicker] = useState(false)
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
   const [creating, setCreating] = useState<null | 'page' | 'collection'>(null)
@@ -126,13 +128,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
     for (const f of files) {
       setUploading(n => n + 1)
       try {
-        const row = await uploadFile(f)
-        // Media by MIME type: iOS screen recordings arrive as video/quicktime and must still become a player.
-        const name = f.name.replace(/[[\]]/g, '')
-        insert(f.type.startsWith('image/') ? `![${name}](file:${row.id})\n`
-          : f.type.startsWith('video/') ? `::video{src="file:${row.id}"}\n`
-          : f.type.startsWith('audio/') ? `::audio{src="file:${row.id}"}\n`
-          : `[${name}](file:${row.id})\n`)
+        // The stored row, not the dropped File: an identical upload answers with the file already there.
+        insert(fileMarkdown(await uploadFile(f)) + '\n')
       } finally {
         setUploading(n => n - 1)
       }
@@ -151,7 +148,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
       ...BLOCKS.map(b => ({ name: b.slash, label: b.label, run: () => ed()?.block(b.text, b.select) })),
       { name: 'page', label: '页面链接', keywords: 'mention link 提及', run: () => setPicker(true) },
       { name: 'collection', label: '嵌入集合视图', keywords: 'view database 数据库', run: () => setViewPicker(true) },
-      { name: 'image', label: '图片 / 文件', keywords: 'file upload 上传', run: () => fileInput.current?.click() },
+      { name: 'image', label: '图片 / 文件', keywords: 'file upload 上传', run: () => setFilePicker(true) },
       ...(pageId ? [{ name: 'new', label: '新建子页面', keywords: 'page 子页面', run: () => setCreating('page' as const) }] : []),
       // A collection inside a collection has no meaning, same rule as the sidebar.
       ...(pageId && pageKind !== 'collection' ? [{ name: 'new-collection', label: '新建子集合', keywords: 'database 数据库', run: () => setCreating('collection' as const) }] : []),
@@ -182,11 +179,10 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
           </Button>
         )}
         {mode === 'read' && <Button size="sm" onClick={() => setHelp(true)} title="语法帮助"><CircleHelp size={14} /></Button>}
-        <input ref={fileInput} type="file" multiple hidden onChange={e => { void uploadAndInsert([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
       {mode !== 'read' && (
         <div className="mt-1 pl-1">
-          <EditorToolbar editor={editor} onMention={() => setPicker(true)} onImage={() => fileInput.current?.click()} onView={() => setViewPicker(true)} onHelp={() => setHelp(true)} />
+          <EditorToolbar editor={editor} onMention={() => setPicker(true)} onImage={() => setFilePicker(true)} onView={() => setViewPicker(true)} onHelp={() => setHelp(true)} />
         </div>
       )}
       {imported && (
@@ -219,6 +215,9 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
         title="插入页面链接"
         placeholder="搜索页面…"
       />
+      <FilePicker open={filePicker} onClose={() => setFilePicker(false)}
+        onPick={f => { setFilePicker(false); insert(fileMarkdown(f) + '\n') }}
+        onUpload={async files => { await uploadAndInsert(files); setFilePicker(false) }} />
       {pageId && (
         <NewChild kind={creating} onClose={() => setCreating(null)}
           onCreate={(kind, title) => { setCreating(null); insert(`:page{#${createPageOptimistic(pageId, kind, title)}}`) }} />

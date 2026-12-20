@@ -1,102 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { Copy, ExternalLink, FileText, Play, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react'
+import { Copy, ExternalLink, FileText, Trash2, X } from 'lucide-react'
 import { ApiError, api, uploadFile } from '../api'
 import { wsApi } from '../store'
-import { Button, IconButton, Modal, Spinner, cx, formatTime } from './primitives'
-import { FileGridSkeleton, useLoading } from './skeletons'
+import { Button, IconButton, Modal, Spinner, formatTime } from './primitives'
+import { FileBrowser, fileMarkdown, formatSize, type FileItem, type FileTotal } from './FileBrowser'
 
-interface FileItem { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null, pages: number }
-interface FileList { files: FileItem[], matched: number, total: { n: number, bytes: number } }
 interface Usage { file: FileItem, pages: { id: string, title: string }[], inHistory: boolean }
-type Kind = '' | 'image' | 'other' | 'unused' | 'orphan'
-
-const KINDS: { value: Kind, label: string }[] = [
-  { value: '', label: '全部' }, { value: 'image', label: '图片' }, { value: 'other', label: '其他' },
-  { value: 'unused', label: '未使用' }, { value: 'orphan', label: '孤儿' },
-]
-const PAGE = 60
-
-export const formatSize = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`
-const snippet = (f: FileItem) => f.mime.startsWith('image/') ? `![](file:${f.id})`
-  : f.mime.startsWith('video/') ? `::video{src="file:${f.id}"}`
-  : f.mime.startsWith('audio/') ? `::audio{src="file:${f.id}"}`
-  : `[${f.name.replace(/[[\]]/g, '')}](file:${f.id})`
 
 export function FilesPage() {
-  const [q, setQ] = useState('')
-  const [kind, setKind] = useState<Kind>('')
-  const [sort, setSort] = useState('new')
-  const [data, setData] = useState<FileList | null>(null)
-  const fileLoad = useLoading(!data)
-  const [busy, setBusy] = useState(false)
+  const [total, setTotal] = useState<FileTotal | null>(null)
   const [open, setOpen] = useState<FileItem | null>(null)
-  const input = useRef<HTMLInputElement>(null)
-
-  const load = useCallback(async (offset = 0) => {
-    const params = new URLSearchParams({ q, kind, sort, offset: String(offset), limit: String(PAGE) })
-    const res = await api<FileList>(wsApi(`/files?${params}`))
-    setData(prev => offset && prev ? { ...res, files: [...prev.files, ...res.files] } : res)
-  }, [q, kind, sort])
-  useEffect(() => { const t = setTimeout(() => void load(0), q ? 250 : 0); return () => clearTimeout(t) }, [load, q])
-
-  const upload = async (files: File[]) => {
-    setBusy(true)
-    try { for (const f of files) await uploadFile(f) } finally { setBusy(false); void load(0) }
-  }
+  const [reload, setReload] = useState(0)
 
   return (
     <div className="max-w-6xl mx-auto px-5 sm:px-10 pt-14 sm:pt-16 pb-24">
       <div className="flex flex-wrap items-end gap-3 mb-1">
         <h1 className="font-serif text-2xl font-semibold tracking-wide mr-auto">文件</h1>
-        {data && <span className="text-xs text-muted">共 {data.total.n} 个 · {formatSize(data.total.bytes)}</span>}
+        {total && <span className="text-xs text-muted">共 {total.n} 个 · {formatSize(total.bytes)}</span>}
       </div>
       <p className="text-[13px] text-muted mb-5">「未使用」指当前没有页面在用，历史版本可能还引用着；「孤儿」指连历史版本都不再引用，可以放心删除。</p>
 
-      <div className="flex flex-wrap items-center gap-2 mb-4">
-        <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-sunken flex-1 min-w-48 max-w-80">
-          <Search size={14} className="text-muted" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="按文件名搜索" className="flex-1 min-w-0 bg-transparent outline-none text-sm" />
-        </div>
-        <div className="inline-flex rounded-md bg-sunken p-0.5">
-          {KINDS.map(k => (
-            <button key={k.value} onClick={() => setKind(k.value)} className={cx('h-7 px-2.5 rounded text-xs', kind === k.value ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}>{k.label}</button>
-          ))}
-        </div>
-        <select value={sort} onChange={e => setSort(e.target.value)} className="h-8 rounded-md bg-sunken px-2 text-sm outline-none">
-          <option value="new">最新上传</option><option value="old">最早上传</option><option value="big">最大</option><option value="name">文件名</option>
-        </select>
-        {kind === 'orphan' && <Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); await api('/api/orphans/sweep', { body: {} }); await load(0); setBusy(false) }}><RefreshCw size={13} /> 立即扫描</Button>}
-        <Button size="sm" variant="solid" disabled={busy} onClick={() => input.current?.click()}>{busy ? <Spinner /> : <Upload size={14} />} 上传</Button>
-        <input ref={input} type="file" multiple hidden onChange={e => { void upload([...(e.target.files ?? [])]); e.target.value = '' }} />
-      </div>
+      <FileBrowser manage onOpen={setOpen} onTotal={setTotal} reloadKey={reload}
+        onUpload={async files => { for (const f of files) await uploadFile(f) }} />
 
-      {fileLoad.skeleton && <FileGridSkeleton />}
-      <div className={cx('grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3', fileLoad.reveal)}>
-        {data?.files.map(f => (
-          <button key={f.id} onClick={() => setOpen(f)} className="text-left rounded-lg border border-line bg-surface overflow-hidden hover:border-line-strong hover:shadow-sm transition">
-            <div className="relative aspect-square bg-sunken flex items-center justify-center overflow-hidden">
-              {f.mime.startsWith('image/') ? <img src={`/files/${f.id}?w=320`} loading="lazy" alt="" className="w-full h-full object-cover" />
-                : f.mime.startsWith('video/') ? (
-                  <>
-                    {/* The start fragment makes iOS Safari paint the first frame instead of nothing. */}
-                    <video src={`/files/${f.id}#t=0.001`} muted playsInline preload="metadata" className="w-full h-full object-cover pointer-events-none" />
-                    <span className="absolute inset-0 m-auto size-9 rounded-full bg-black/50 text-white flex items-center justify-center"><Play size={16} className="ml-0.5" fill="currentColor" /></span>
-                  </>
-                )
-                : <FileText size={28} className="text-muted" />}
-            </div>
-            <div className="px-2 py-1.5">
-              <div className="text-xs truncate">{f.name}</div>
-              <div className="text-[11px] text-muted flex justify-between"><span>{formatSize(f.size)}</span><span className={cx(!f.pages && 'text-[#c58a3a]')}>{f.pages ? `${f.pages} 个页面` : '未使用'}</span></div>
-            </div>
-          </button>
-        ))}
-      </div>
-      {data && !data.files.length && <div className="text-sm text-muted py-6">没有文件</div>}
-      {data && data.files.length < data.matched && <div className="mt-4"><Button variant="outline" onClick={() => void load(data.files.length)}>加载更多（还有 {data.matched - data.files.length} 个）</Button></div>}
-
-      <FileDetail file={open} onClose={() => setOpen(null)} onChanged={() => void load(0)} />
+      <FileDetail file={open} onClose={() => setOpen(null)} onChanged={() => setReload(n => n + 1)} />
     </div>
   )
 }
@@ -155,7 +83,7 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
             <div className="font-mono break-all">file:{shown.id}</div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(snippet(shown)); setCopied(true) }}><Copy size={13} /> {copied ? '已复制' : '复制插入代码'}</Button>
+            <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(fileMarkdown(shown)); setCopied(true) }}><Copy size={13} /> {copied ? '已复制' : '复制插入代码'}</Button>
             <a href={`/files/${shown.id}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line text-[13px] hover:bg-sunken"><ExternalLink size={13} /> 打开</a>
           </div>
           <div>
