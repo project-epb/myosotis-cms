@@ -63,6 +63,15 @@ TSX 编译为 ES 模块，原地挂载在页面上，与后台同源执行；可
 - 每个页面独立审核：A 导入 B 时，用的是 B 最后一个过审的版本。
 - Markdown 页面不执行代码，不需要审核。
 
+### 安全模式
+
+用于救回被用户代码弄坏的页面，同 MediaWiki 的 `?safemode=1`。
+
+- 访问时带上 `?safemode=1` 即进入安全模式，状态存在 `localStorage`，直到点击顶部横幅的「退出」。
+- 安全模式下不执行任何用户提供的代码和样式。TSX 是其中之一；以后新增的同类能力都必须遵守这一规则。正文照常由服务端渲染，可以阅读、编辑、回滚。
+- 横幅属于 myo 自身的界面，不受用户代码影响。
+- `dangerously-full-access` 下，恶意代码可以注册常驻的 Service Worker，`localStorage` 中的开关挡不住它。进入安全模式时需要清除 Service Worker（如 `Clear-Site-Data` 响应头），并保证用户上传的文件不能被注册为 Service Worker。
+
 ## 后续阶段
 
 - 服务端渲染：在 Cloudflare Dynamic Workers 中渲染 TSX 的首帧，浏览器端再接管交互；渲染失败的组件退回浏览器渲染；声明为静态的组件只输出 HTML，不发 JS。
