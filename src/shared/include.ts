@@ -1,0 +1,139 @@
+import { parseMd } from './markdown'
+
+// Page composition on the parsed tree (see docs/specs/2026-12-21-page-components.md):
+//   ::include{#id a="x"}  /  :::include{#id a="x"} … :::   embed a page, passing props (and a slot)
+//   :prop[name]{default="…"}                              a prop of the page being rendered
+//   ::slot                                                 the content passed to the page
+// Expansion only substitutes: no conditions, loops or expressions. A Markdown page is spliced in place; a TSX
+// page becomes a `component` container directive (attributes id, props as JSON) whose children are the slot.
+
+export type { Node } from './markdown'
+import type { Node } from './markdown'
+
+export type ContentModel = 'markdown' | 'tsx'
+export type IncludeTarget = { model: ContentModel, body: string } | { error: string }
+/** Reads a page for the current reader; an error is shown in place of the include. */
+export type IncludeLoader = (id: string) => Promise<IncludeTarget>
+
+export interface ExpandOptions {
+  load: IncludeLoader
+  /** The page being rendered: the root of the include path. */
+  root: string
+  /** Props of the root page (when it is rendered as a component itself). */
+  props?: Record<string, string>
+  /** Content passed to the root page's ::slot. */
+  slot?: Node[]
+  /** Show missing props and slots of the root page as labelled placeholders (the admin, reading a template). */
+  placeholders?: boolean
+}
+
+export const MAX_DEPTH = 6
+export const MAX_EXPANSIONS = 32
+
+const attrsOf = (node: Node) => (node.attributes ?? {}) as Record<string, string | null | undefined>
+const text = (value: string): Node => ({ type: 'text', value })
+
+/** A warning in place of an include that cannot be expanded; a plain callout, so any renderer shows it. */
+export function includeProblem(message: string): Node {
+  return { type: 'containerDirective', name: 'callout', attributes: { type: 'warning' }, children: [{ type: 'paragraph', children: [text(message)] }] }
+}
+
+function placeholder(label: string, block: boolean): Node {
+  const span: Node = { type: 'text', value: label, data: { hName: 'span', hProperties: { className: ['prop-placeholder'] } } }
+  return block ? { type: 'paragraph', children: [span] } : span
+}
+
+/** The label text of `:prop[name]`. */
+function labelOf(node: Node) {
+  return (node.children ?? []).map(c => typeof c.value === 'string' ? c.value : '').join('').trim()
+}
+
+/** Props written on an include: every attribute but the id and class. */
+export function includeProps(node: Node): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(attrsOf(node))) if (k !== 'id' && k !== 'class' && typeof v === 'string') out[k] = v
+  return out
+}
+
+/** Children of `:::include`, without a `[label]` paragraph remark-directive may have put first. */
+function slotChildren(node: Node) {
+  if (node.type !== 'containerDirective') return []
+  const kids = node.children ?? []
+  const first = kids[0]
+  return first?.data && (first.data as Record<string, unknown>).directiveLabel ? kids.slice(1) : kids
+}
+
+interface Ctx {
+  props: Record<string, string>
+  slot: Node[] | undefined
+  path: string[]
+  placeholders: boolean
+}
+
+/**
+ * Expand the includes, props and slots of a parsed body. Returns a new tree; the input is not modified.
+ * Each include costs one expansion out of MAX_EXPANSIONS for the whole render.
+ */
+export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node> {
+  let budget = MAX_EXPANSIONS
+  const cache = new Map<string, Promise<IncludeTarget>>()
+  const load = (id: string) => {
+    if (!cache.has(id)) cache.set(id, opts.load(id).catch(() => ({ error: '页面加载失败' })))
+    return cache.get(id)!
+  }
+
+  async function nodes(list: Node[], ctx: Ctx): Promise<Node[]> {
+    const out: Node[] = []
+    for (const node of list) out.push(...await one(node, ctx))
+    return out
+  }
+
+  async function one(node: Node, ctx: Ctx): Promise<Node[]> {
+    if (node.type === 'textDirective' && node.name === 'prop') {
+      const name = labelOf(node)
+      // A bare `:prop` (no [name]) is ordinary text, as before this syntax existed.
+      if (!name) return [node]
+      const value = ctx.props[name] ?? attrsOf(node).default
+      if (typeof value === 'string') return [text(value)]
+      return ctx.placeholders ? [placeholder(name, false)] : []
+    }
+    if (node.type === 'leafDirective' && node.name === 'slot') {
+      if (ctx.slot) return structuredClone(ctx.slot)
+      return ctx.placeholders ? [placeholder('slot', true)] : []
+    }
+    if ((node.type === 'leafDirective' || node.type === 'containerDirective') && node.name === 'include') {
+      return include(node, ctx)
+    }
+    if (!node.children || node.type === 'code' || node.type === 'inlineCode') return [node]
+    return [{ ...node, children: await nodes(node.children, ctx) }]
+  }
+
+  async function include(node: Node, ctx: Ctx): Promise<Node[]> {
+    const id = attrsOf(node).id
+    if (!id) return [includeProblem('嵌入缺少页面 ID：写成 ::include{#页面ID}')]
+    if (ctx.path.includes(id)) return [includeProblem('循环嵌入：页面嵌入了自己')]
+    if (ctx.path.length > MAX_DEPTH) return [includeProblem(`嵌入超过 ${MAX_DEPTH} 层`)]
+    if (--budget < 0) return [includeProblem(`一个页面最多展开 ${MAX_EXPANSIONS} 次嵌入`)]
+    const props = includeProps(node)
+    // The slot belongs to the including page: its props, slots and includes resolve there first.
+    const slot = await nodes(slotChildren(node), ctx)
+    const target = await load(id)
+    if ('error' in target) return [includeProblem(target.error)]
+    if (target.model === 'tsx') {
+      return [{ type: 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot }]
+    }
+    const child = parseMd(target.body)
+    return nodes(child.children ?? [], { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false })
+  }
+
+  const root = structuredClone(tree)
+  root.children = await nodes(root.children ?? [], {
+    props: opts.props ?? {}, slot: opts.slot, path: [opts.root], placeholders: !!opts.placeholders,
+  })
+  return root
+}
+
+/** Whether a body uses any composition syntax; most bodies skip expansion entirely. */
+export function composes(md: string) {
+  return /(^|[^\w]):{1,3}(include|prop|slot)\b/m.test(md)
+}

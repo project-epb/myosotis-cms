@@ -21,7 +21,7 @@ import { iconProblem, isImageRef, refUrl, thumbShrinks, type ThumbWidth } from '
 //   :emoji[name]{src}                    custom emoji image
 //   ::notion{type id} / :notion[‣]{…}    Notion content without a Myosotis equivalent; data kept, shown as unsupported
 
-interface Node { type: string, children?: Node[], [key: string]: unknown }
+export interface Node { type: string, children?: Node[], [key: string]: unknown }
 
 function walk(node: Node, fn: (node: Node, parent: Node | null) => void, parent: Node | null = null) {
   fn(node, parent)
@@ -39,10 +39,10 @@ function directiveId(node: Node): string | undefined {
   return attrs.id || undefined
 }
 
-export function extractRefs(md: string): { pages: string[], files: string[] } {
+export function extractRefs(md: string | Node): { pages: string[], files: string[] } {
   const pages = new Set<string>()
   const files = new Set<string>()
-  walk(parseMd(md), node => {
+  walk(typeof md === 'string' ? parseMd(md) : md, node => {
     if (node.type === 'textDirective' && node.name === 'page') {
       const id = directiveId(node)
       if (id) pages.add(id)
@@ -111,7 +111,7 @@ const schema = {
     '*': [...(defaultSchema.attributes?.['*'] ?? []), 'className'],
     // The default schema pins a's className to footnote values; replace it so mention classes survive.
     a: [...(defaultSchema.attributes?.a ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), 'className', 'dataPageId'],
-    div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId'],
+    div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId', 'dataMyoComponent', 'dataProps'],
     // Same footnote pinning as on a: section's className is limited to 'footnotes' by default.
     section: ['className'],
     // Pinned to 'sr-only' (footnote label) by default, which would drop the heading's md-h<n> class.
@@ -121,6 +121,12 @@ const schema = {
     code: [...(defaultSchema.attributes?.code ?? []), 'dataTitle'],
     img: [...(defaultSchema.attributes?.img ?? []), 'srcSet', 'sizes', 'width', 'height', 'loading', 'decoding', 'dataFull'],
   },
+}
+
+/** `{#id .a k="v"}` as written, for showing a directive as plain text. */
+function directiveAttrsText(attrs: Record<string, string>) {
+  const parts = Object.entries(attrs).map(([k, v]) => k === 'id' ? '#' + v : k === 'class' ? v.split(/\s+/).map(c => '.' + c).join(' ') : `${k}="${v}"`)
+  return parts.length ? '{' + parts.join(' ') + '}' : ''
 }
 
 function directivesToHast(resolver: RenderResolver) {
@@ -193,6 +199,11 @@ function directivesToHast(resolver: RenderResolver) {
             { type: 'text', value: target ? label : `${label === '未命名' ? id : label}（不存在）` },
           ] } : {}),
         }
+      } else if (node.type === 'containerDirective' && node.name === 'component') {
+        // An embedded TSX page (see shared/include.ts). The slot renders inside as the content shown until the
+        // component mounts, and is what the component receives as children.
+        const a = (node.attributes ?? {}) as Record<string, string>
+        node.data = { hName: 'div', hProperties: { className: ['myo-component'], dataMyoComponent: a.id ?? '', dataProps: a.props ?? '{}' } }
       } else if (node.type === 'leafDirective' && node.name === 'view') {
         node.data = { hName: 'div', hProperties: { className: ['view-embed'], dataViewId: directiveId(node) ?? '' }, hChildren: [] }
       } else if (node.type === 'containerDirective' && node.name === 'callout') {
@@ -273,7 +284,13 @@ function directivesToHast(resolver: RenderResolver) {
       } else if (node.type === 'code' && typeof node.meta === 'string') {
         const title = /title="((?:[^"\\]|\\.)*)"/.exec(node.meta)?.[1]
         if (title) node.data = { hProperties: { dataTitle: title.replace(/\\(.)/g, '$1') } }
-      } else if (node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective') {
+      } else if (node.type === 'textDirective') {
+        // Unknown inline directive: almost always ordinary text ("10:30", "a:b"). Show it as written; an empty
+        // span would swallow the colon and the word after it.
+        node.data = { hName: 'span', hProperties: { className: ['directive-unknown'] } }
+        node.children = [{ type: 'text', value: ':' + node.name + (node.children?.length ? '[' : '') }, ...(node.children ?? []),
+          { type: 'text', value: (node.children?.length ? ']' : '') + directiveAttrsText((node.attributes ?? {}) as Record<string, string>) }]
+      } else if (node.type === 'leafDirective' || node.type === 'containerDirective') {
         // Unknown directive: keep it visible instead of silently dropping text.
         const name = node.name as string
         node.data = { hName: node.type === 'textDirective' ? 'span' : 'div', hProperties: { className: ['directive-unknown'], title: name } }
@@ -294,7 +311,8 @@ function footnoteLinks() {
   })
 }
 
-export function renderHtml(md: string, resolver: RenderResolver): string {
+/** Render a body, or a tree already parsed (and expanded, see shared/include.ts). */
+export function renderHtml(md: string | Node, resolver: RenderResolver): string {
   const processor = unified()
     .use(remarkParse)
     .use(remarkGfm)
@@ -308,5 +326,6 @@ export function renderHtml(md: string, resolver: RenderResolver): string {
     .use(rehypeSanitize, { ...schema, clobberPrefix: SANITIZE_PREFIX })
     .use(footnoteLinks)
     .use(rehypeStringify)
-  return String(processor.processSync(md))
+  if (typeof md === 'string') return String(processor.processSync(md))
+  return processor.stringify(processor.runSync(structuredClone(md) as never) as never)
 }

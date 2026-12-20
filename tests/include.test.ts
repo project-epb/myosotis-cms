@@ -1,0 +1,76 @@
+import { expect, test } from 'bun:test'
+import { expandTree, MAX_DEPTH, type IncludeTarget } from '../src/shared/include'
+import { parseMd, renderHtml } from '../src/shared/markdown'
+
+const resolver = { page: () => null, file: (id: string) => id }
+
+async function render(md: string, pages: Record<string, IncludeTarget>, placeholders = false) {
+  const tree = await expandTree(parseMd(md), {
+    root: 'root', placeholders,
+    load: async id => pages[id] ?? { error: '页面不可用' },
+  })
+  return renderHtml(tree, resolver)
+}
+
+test('props, defaults and the slot fill a Markdown template', async () => {
+  const html = await render(':::include{#card title="你好"}\n**正文**\n:::', {
+    card: { model: 'markdown', body: '## :prop[title]\n\n来自 :prop[who]{default="匿名"}\n\n::slot' },
+  })
+  expect(html).toContain('你好')
+  expect(html).toContain('来自 匿名')
+  expect(html).toContain('<strong>正文</strong>')
+})
+
+test('a missing prop is empty when included and a placeholder on the template itself', async () => {
+  const pages = { t: { model: 'markdown' as const, body: 'A:prop[x]B' } }
+  expect(await render('::include{#t}', pages)).toContain('<p>AB</p>')
+  expect(await render('A:prop[x]B', pages, true)).toContain('prop-placeholder')
+})
+
+test('code keeps composition syntax as written', async () => {
+  const html = await render('`::include{#t}`\n\n```md\n::include{#t}\n:prop[x]\n```', { t: { model: 'markdown', body: 'EXPANDED' } })
+  expect(html).not.toContain('EXPANDED')
+  expect(html).toContain('::include{#t}')
+})
+
+test('the slot resolves in the including page, not in the template', async () => {
+  const html = await render(':::include{#outer v="外层"}\n:::include{#inner v="内层"}\n:prop[v]\n:::\n:::', {
+    outer: { model: 'markdown', body: '::slot' },
+    inner: { model: 'markdown', body: '[::slot]' },
+  })
+  // The innermost :prop[v] belongs to the root page here, which has no props.
+  expect(html).not.toContain('内层')
+  expect(html).not.toContain('外层')
+})
+
+test('a cycle or a missing page only affects its own include', async () => {
+  const html = await render('前\n\n::include{#a}\n\n::include{#gone}\n\n后', {
+    a: { model: 'markdown', body: 'A\n\n::include{#a}' },
+  })
+  expect(html).toContain('前')
+  expect(html).toContain('后')
+  expect(html).toContain('循环嵌入')
+  expect(html).toContain('页面不可用')
+})
+
+test('nesting stops at the depth limit', async () => {
+  const pages: Record<string, IncludeTarget> = {}
+  for (let i = 0; i < 10; i++) pages['p' + i] = { model: 'markdown', body: `L${i}\n\n::include{#p${i + 1}}` }
+  const html = await render('::include{#p0}', pages)
+  expect(html).toContain(`L${MAX_DEPTH - 1}`)
+  expect(html).not.toContain(`L${MAX_DEPTH + 1}`)
+  expect(html).toContain('嵌入超过')
+})
+
+test('a TSX page becomes a component container that keeps its props and slot', async () => {
+  const html = await render(':::include{#c n="3"}\n兜底 *内容*\n:::', { c: { model: 'tsx', body: 'export default () => null' } })
+  expect(html).toContain('data-myo-component="c"')
+  expect(html).toContain('data-props="{&#x22;n&#x22;:&#x22;3&#x22;}"')
+  expect(html).toContain('<em>内容</em>')
+})
+
+test('ordinary text that looks like a directive is left alone', async () => {
+  const html = await render('会议 10:30 开始，:prop 不带名字', {})
+  expect(html).toContain('10<span class="directive-unknown">:30</span> 开始')
+  expect(html).toContain(':prop</span> 不带名字')
+})

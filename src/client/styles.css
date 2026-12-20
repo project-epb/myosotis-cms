@@ -148,7 +148,13 @@ body {
   margin: 1.2em 0;
 }
 .prose-myo .callout-warning { border-left-color: #c58a3a; }
-.prose-myo .directive-unknown { outline: 1px dashed var(--line-strong); border-radius: 3px; }
+.prose-myo div.directive-unknown { outline: 1px dashed var(--line-strong); border-radius: 3px; }
+/* A template's prop or slot with no value, shown on the template page itself (shared/include.ts). */
+.prose-myo .prop-placeholder {
+  font-family: var(--font-sans); font-size: 0.8em; color: var(--muted);
+  background: var(--sunken); border: 1px dashed var(--line-strong); border-radius: 4px; padding: 0 0.35em;
+}
+.prose-myo .myo-component { margin: 1.2em 0; }
 .prose-myo .view-embed { font-family: var(--font-sans); margin: 1.5em 0; }
 
 /* Writing surface (CodeMirror) */
