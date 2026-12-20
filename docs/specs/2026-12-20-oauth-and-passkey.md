@@ -54,9 +54,15 @@ myocms 要成为主人各个项目的身份中枢：Only Chat、Flare Drive、�
 12. OAuth 授权使用的签名密钥（用于 id_token 和 JWKS）存在数据库里，由 better-auth 的 jwt 插件管理。
 13. 登录态下的接口（`/api/*` 中用会话的部分），写请求的 `Origin` 必须是本站。
     Why：会话 cookie 是 SameSite=Lax，同站的其他子域也会带上；授权确认接口若不校验来源，别的子域可以替主人点「允许」。
+14. 敏感操作前重新验证身份（同 MediaWiki 的 reauth）：操作被拒且原因是会话不够新时，弹窗要求验证，通过后自动重试原操作。
+    - 账号有 Passkey：只能用 Passkey 验证；没有 Passkey：重新输入密码。
+    - 现在需要重新验证的是 better-auth 要求「一天内登录过」的操作：添加 Passkey、解绑 GitHub。
+    - 以后的高风险操作（例如删除工作区）由服务端要求会话在几分钟内验证过；账号有 Passkey 时还要求这次验证用的是 Passkey，为此会话要记录登录方式。这部分随第一个高风险操作一起做。
+    Why：会话有效期 30 天，敏感操作不能只靠一个可能被借用的登录态；有 Passkey 时密码泄露不应足以完成高风险操作。眼下 Passkey 优先只在前端执行，因为当前的敏感操作本来就允许用密码登录后完成。
 
 ## Acceptance
 - 登录页可以直接用 Passkey 登录，不用输入邮箱。「账号」页能添加、改名、删除 Passkey。
+- 登录超过一天后添加 Passkey：没有 Passkey 时弹出密码验证，有 Passkey 时只弹 Passkey 验证；验证通过后自动继续添加。
 - GitHub：
   - 已绑定的 GitHub 账号能登录；
   - 未绑定的 GitHub 账号登录时，提示「网站暂时未开启注册功能」，数据库里没有新增用户；

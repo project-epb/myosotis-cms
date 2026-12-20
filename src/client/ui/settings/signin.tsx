@@ -3,6 +3,7 @@ import { Fingerprint, Pencil, Trash2 } from 'lucide-react'
 import { authClient } from '../../auth'
 import { useInstance } from '../../instance'
 import { Button, ConfirmModal, formatTime } from '../primitives'
+import { isStaleSession, withFreshSession } from '../Reauth'
 
 interface Passkey { id: string, name?: string | null, createdAt?: string | Date | null }
 
@@ -30,10 +31,11 @@ function Passkeys() {
 
   const add = async () => {
     setError('')
-    const r = await authClient.passkey.addPasskey({ name: deviceName() })
+    // Registering needs a recent sign-in; withFreshSession asks for one and retries.
+    const r = await withFreshSession(() => authClient.passkey.addPasskey({ name: deviceName() }))
     const code = (r?.error as { code?: string } | null | undefined)?.code
-    // Registering needs a sign-in from the last day (better-auth's fresh session); sessions here last 30 days.
-    if (code === 'SESSION_NOT_FRESH') setError('为了安全，添加 Passkey 需要最近一天内登录过。请退出后重新登录，再来添加。')
+    if (isStaleSession(r)) setError('需要重新验证身份才能添加 Passkey')
+    else if (code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED') setError('这台设备或密码管理器已经添加过 Passkey 了')
     else if (r?.error && code !== 'AUTH_CANCELLED' && code !== 'ERROR_CEREMONY_ABORTED') setError(errorText(r.error, '添加失败'))
     void load()
   }
@@ -108,8 +110,9 @@ function GithubLink() {
     if (r.error) setError(errorText(r.error, '绑定失败'))
   }
   const unlink = async () => {
-    const r = await authClient.unlinkAccount({ accountId: linked! })
+    const r = await withFreshSession(() => authClient.unlinkAccount({ accountId: linked! }))
     void load()
+    if (isStaleSession(r)) throw new Error('需要重新验证身份才能解绑')
     if (r.error) throw new Error(errorText(r.error, '解绑失败'))
   }
   if (linked === null) return null

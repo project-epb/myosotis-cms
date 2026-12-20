@@ -13,6 +13,7 @@ import { loadInstance } from './instance'
 import { TRASH_PATH } from './ui/settings/nav'
 import { UpdateModal } from './ui/UpdateModal'
 import { ConsentPage } from './ui/ConsentPage'
+import { ReauthModal } from './ui/Reauth'
 
 void loadInstance()
 
@@ -39,5 +40,6 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <RouterProvider router={router} />
     <UpdateModal />
+    <ReauthModal />
   </StrictMode>,
 )
