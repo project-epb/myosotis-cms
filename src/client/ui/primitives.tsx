@@ -239,3 +239,29 @@ export function formatTime(ms: number) {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+
+/** A yes/no question before something that cannot be undone. Focus starts on cancel, so Enter right after opening does nothing. */
+export function ConfirmModal({ open, title, children, confirmLabel, onConfirm, onClose }: {
+  open: boolean, title: string, children: ReactNode, confirmLabel: string, onConfirm: () => Promise<void> | void, onClose: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { if (open) setError('') }, [open])
+  const confirm = async () => {
+    setBusy(true)
+    setError('')
+    try { await onConfirm(); onClose() } catch (e) { setError(e instanceof Error ? e.message : '操作失败') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open={open} onClose={onClose} title={title}>
+      <div className="px-5 pb-4 space-y-3 text-sm">
+        <div className="text-ink-soft">{children}</div>
+        {error && <p className="text-xs text-danger">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button autoFocus onClick={onClose}>取消</Button>
+          <Button variant="danger" disabled={busy} onClick={() => void confirm()}>{busy ? '请稍候…' : confirmLabel}</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}

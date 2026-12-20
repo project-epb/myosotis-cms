@@ -2,9 +2,9 @@ import { useSyncExternalStore } from 'react'
 import { api } from './api'
 import { isImageRef, refUrl } from '@/shared/model'
 
-export interface InstanceInfo { name: string, icon: string | null, canRegister: boolean }
+export interface InstanceInfo { name: string, icon: string | null, canRegister: boolean, github: boolean }
 
-const DEFAULT: InstanceInfo = { name: 'Myosotis', icon: null, canRegister: false }
+const DEFAULT: InstanceInfo = { name: 'Myosotis', icon: null, canRegister: false, github: false }
 let info = DEFAULT
 const listeners = new Set<() => void>()
 

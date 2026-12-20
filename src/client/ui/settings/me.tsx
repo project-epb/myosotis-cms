@@ -6,6 +6,8 @@ import { PEEK_MODE_LABEL, savePrefs, setCustomFont, useCustomFont, usePrefs, typ
 import { reloadMe, type Me } from './nav'
 import { clearBodyCopies } from '../../room'
 import { Tokens } from './tokens'
+import { SignInMethods } from './signin'
+import { Connections } from './connections'
 
 /** The signed-in person's habits (synced) and this browser's custom font. */
 export function Preferences() {
@@ -50,9 +52,14 @@ export function Account({ me }: { me: Me }) {
     <section className="space-y-8">
       <AccountName me={me} />
       <PasswordForm />
+      <SignInMethods />
       <div>
         <h2 className="text-[15px] font-medium mb-1">API Token</h2>
         <Tokens />
+      </div>
+      <div>
+        <h2 className="text-[15px] font-medium mb-1">已连接的应用</h2>
+        <Connections />
       </div>
       <div>
         <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); await clearBodyCopies(); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>

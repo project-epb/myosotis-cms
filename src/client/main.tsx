@@ -12,6 +12,7 @@ import { FilesPage } from './ui/FilesPage'
 import { loadInstance } from './instance'
 import { TRASH_PATH } from './ui/settings/nav'
 import { UpdateModal } from './ui/UpdateModal'
+import { ConsentPage } from './ui/ConsentPage'
 
 void loadInstance()
 
@@ -28,6 +29,8 @@ const router = createBrowserRouter([
       // Old address; the trash is a settings tab now.
       { path: 'trash', element: <Navigate to={TRASH_PATH} replace /> },
       { path: 'files', element: <FilesPage /> },
+      // OAuth consent: inside the app, so choosing a page to share can search the tree.
+      { path: 'oauth/consent', element: <ConsentPage /> },
     ],
   },
 ])

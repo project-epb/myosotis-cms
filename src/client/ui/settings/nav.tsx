@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router'
-import { Globe, Import, Trash2, Info, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { AppWindow, Globe, Import, Trash2, Info, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { api } from '../../api'
 import { useCurrentWorkspace, useWorkspaces, type WorkspaceInfo } from '../../store'
 import { cx } from '../primitives'
@@ -48,7 +48,7 @@ export function settingsTabs(role: WorkspaceInfo['role'] | null, instanceOwner: 
     tabs.push(tab('workspace', 'trash', '回收站', Trash2))
   }
   tabs.push(tab('me', 'prefs', '偏好', SlidersHorizontal), tab('me', 'account', '账号', UserRound))
-  if (instanceOwner) tabs.push(tab('admin', 'instance', '实例', Server))
+  if (instanceOwner) tabs.push(tab('admin', 'instance', '实例', Server), tab('admin', 'apps', '应用', AppWindow))
   tabs.push({ group: 'about', id: 'about', label: '关于', icon: Info, path: ABOUT_PATH })
   return tabs
 }

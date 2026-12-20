@@ -10,6 +10,7 @@ import { GROUP_LABEL, SettingsNav, useMe, useSettingsTabs, type SettingsTab } fr
 import { Members, PublicSite, WorkspaceGeneral, type WorkspaceDetail } from './workspace'
 import { Trash } from './trash'
 import { Instance } from './admin'
+import { Apps } from './apps'
 import { Account, Preferences } from './me'
 import { PoweredBy } from './PoweredBy'
 import { ImportTab } from './import'
@@ -54,6 +55,7 @@ function TabPage({ tab, back }: { tab: SettingsTab, back: boolean }) {
         : tab.path === '/settings/me/prefs' ? <Preferences />
         : tab.path === '/settings/me/account' ? me && <Account me={me} />
         : tab.path === '/settings/admin/instance' ? <Instance />
+        : tab.path === '/settings/admin/apps' ? <Apps />
         : <PoweredBy />}
     </Shell>
   )

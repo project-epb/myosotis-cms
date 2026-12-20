@@ -12,22 +12,27 @@ interface Token extends Scope { id: string, name: string, cap: TokenCap, pageTit
 type TokenInput = Scope & { name: string, cap: TokenCap }
 
 const path = (p: string) => `/api/me${p}`
-const spaceNames = (ids: string[], all: WorkspaceInfo[]) => ids.map(id => all.find(w => w.id === id)?.name ?? '已退出的工作区')
+export const spaceNames = (ids: string[], all: WorkspaceInfo[]) => ids.map(id => all.find(w => w.id === id)?.name ?? '已退出的工作区')
 function scopeLabel(s: Scope & { pageTitle: string | null }, all: WorkspaceInfo[]): TokenScopeLabel {
   if (s.pageId) return { page: s.pageTitle || '未命名' }
   return { spaces: s.workspaceIds ? spaceNames(s.workspaceIds, all) : null }
 }
-function scopeText(s: Scope & { pageTitle: string | null }, all: WorkspaceInfo[]) {
+export function scopeText(s: Scope & { pageTitle: string | null }, all: WorkspaceInfo[]) {
   const l = scopeLabel(s, all)
   return 'page' in l ? `「${l.page}」及其子页面` : l.spaces ? l.spaces.join('、') : '所有工作区'
 }
 
-/** Level, scope and a plain sentence of what the token may do; shared by the create form and the editor. */
-function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
+/**
+ * Level, scope and a plain sentence of what the token may do; shared by the create form, the editor, and OAuth apps
+ * (consent page, connected apps), which have no name of their own to give.
+ */
+export function TokenForm({ init, submitLabel, onSubmit, onCancel, app }: {
   init: TokenInput & { pageTitle: string | null }
   submitLabel: string
   onSubmit: (v: TokenInput) => Promise<void>
   onCancel?: () => void
+  /** For an OAuth app: no name field, and the summary speaks of the app. */
+  app?: boolean
 }) {
   const all = useWorkspaces()
   const current = useCurrentWorkspace()
@@ -53,8 +58,8 @@ function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
   const toggle = (id: string) => setSpaces(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id])
   return (
     <div className="space-y-3">
-      <input value={name} onChange={e => setName(e.target.value)} placeholder="用途，比如 my-website、claude" autoFocus={!!onCancel}
-        className="h-8 w-full rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />
+      {!app && <input value={name} onChange={e => setName(e.target.value)} placeholder="用途，比如 my-website、claude" autoFocus={!!onCancel}
+        className="h-8 w-full rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent" />}
       <div>
         <div className="text-xs text-muted mb-1.5">能做什么</div>
         <div className="flex flex-wrap gap-2">
@@ -67,7 +72,8 @@ function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
         <div className="text-xs text-muted mb-1.5">能访问哪里</div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => setMode('all')} className={choice(mode === 'all')}>所有工作区</button>
-          <button type="button" onClick={() => setMode('spaces')} className={choice(mode === 'spaces')}>指定工作区</button>
+          {/* The workspace list may arrive after mount (the consent page), so the open one is picked here, not in the initial state. */}
+          <button type="button" onClick={() => { setMode('spaces'); if (!spaces.length && current) setSpaces([current.id]) }} className={choice(mode === 'spaces')}>指定工作区</button>
           <button type="button" onClick={() => { setMode('page'); if (!pageId) setPicking(true) }} className={choice(mode === 'page')}>
             <span className="inline-flex items-center gap-1.5"><Link2 size={13} /> {mode === 'page' && pageId ? `「${pageTitle}」及其子页面` : '某个页面及其子页面'}</span>
           </button>
@@ -91,7 +97,7 @@ function TokenForm({ init, submitLabel, onSubmit, onCancel }: {
         )}
         <PagePicker open={picking} onClose={() => setPicking(false)} title="连接到页面" placeholder="搜索页面…" onPick={id => { setPicking(false); setPageId(id) }} />
       </div>
-      <p className="text-[13px] text-ink-soft">这个 Token {tokenCapSummary(cap, scopeLabel({ ...scope, pageTitle }, all))}。</p>
+      <p className="text-[13px] text-ink-soft">{app ? '这个应用' : '这个 Token '}{tokenCapSummary(cap, scopeLabel({ ...scope, pageTitle }, all))}。</p>
       {unreadable && <p className="text-xs text-[#c58a3a]">「{pageTitle}」没有发布到网络，公开读者什么也读不到。要读未发布的内容，请选「只读」。</p>}
       {error && <p className="text-xs text-danger">{error}</p>}
       <div className="flex gap-2">
