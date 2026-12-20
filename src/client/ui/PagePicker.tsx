@@ -99,7 +99,8 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
 export function useRecentPages(active: boolean): { visited: Hit[], updated: Hit[] } {
   const [latest, setLatest] = useState<Hit[]>([])
   const ws = useCurrentWorkspace()?.id
-  const ids = useMemo(() => active ? recentVisits().slice(0, 8) : [], [active])
+  // Asked for once the workspace is known: entries are fetched from it, and a switch brings other pages.
+  const ids = useMemo(() => active && ws ? recentVisits().slice(0, 8) : [], [active, ws])
   useNodes(ids)
   const version = useTreeVersion()
   useEffect(() => {
