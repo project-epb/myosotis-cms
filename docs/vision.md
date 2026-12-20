@@ -30,6 +30,7 @@ Notion 的组织方式（无限子页面、Collection、嵌入视图、多端同
 ## TSX
 
 - 默认导出 React 组件。参数和 children 通过 React props 传入。
+- 对作者提供的是 React API（`import { useState } from 'react'`）。实际运行时由 import map 映射，可以是 React 或 `preact/compat`，更换时作者的代码不变。
 - `import X from 'myocms:pages/<页面ID>'` 导入任意页面。导入的 Markdown 页面也是组件，`:prop` 和 `::slot` 由传入的 props 和 children 填充。
 - 虚拟模块提供全局只读上下文：
 
