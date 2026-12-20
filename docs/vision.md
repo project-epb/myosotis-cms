@@ -1,0 +1,65 @@
+# 页面即组件
+
+Notion 的组织方式（无限子页面、Collection、嵌入视图、多端同步），Astro 的组件化思路，MediaWiki 的「任何页面都能嵌入」。内容在浏览器里随时编辑，改完即生效，不经过构建和部署。
+
+本文档是方向，不是实现细节；具体做法写进各阶段的 spec。
+
+## 页面
+
+- 每个页面都是组件：接收参数和一段正文（children），输出内容。被嵌入、被导入时，调用方不区分页面的写法。
+- 内容模型存在页面属性 `sys.contentModel`，与 `kind`（page / collection）无关：
+  - `markdown`（默认）：现有的 Markdown 方言（CommonMark + GFM + directive）。不执行代码，没有条件、循环和表达式。
+  - `tsx`：React 组件，负责逻辑与交互，定位相当于 MediaWiki 的 Lua Module。
+- 普通作者只写 Markdown，不会接触到任何代码概念。旧笔记不含新指令，渲染结果不变。
+
+## Markdown 中的组合
+
+| 写法 | 作用 |
+| --- | --- |
+| `::include{#页面ID title="本周推荐"}` | 嵌入任意页面（Markdown 或 TSX），传参数 |
+| `:::include{#页面ID}` … `:::` | 嵌入并传入一段 Markdown 正文 |
+| `:prop[title]` | 模板中取参数，行内 |
+| `:prop[title]{default="…"}` | 带默认值的参数 |
+| `::slot` | 模板中放置传入的正文，独占一行 |
+
+- `:prop` 必须带 `[参数名]`，`::slot` 必须独占一行；其余写法沿用现有规则，不认识的指令原样显示。
+- 只做替换，不做逻辑。需要判断、循环、读数据时写 TSX 页面再嵌入。
+- myo 在服务端展开嵌入：按读者权限读取被嵌入页面，检测循环，限制嵌套深度和展开总数。`?ast=1`、`?html=1`、公开站点、MCP 得到的都是展开后的结果；`?expand=0` 取原文。epb-universe 无需改动即可渲染 Markdown 之间的组合。
+- TSX 嵌入在展开结果中保留为组件节点，由读取方挂载。
+
+## TSX
+
+- 默认导出 React 组件。参数和 children 通过 React props 传入。
+- `import X from 'myocms:pages/<页面ID>'` 导入任意页面。导入的 Markdown 页面也是组件，`:prop` 和 `::slot` 由传入的 props 和 children 填充。
+- 虚拟模块提供全局只读上下文：
+
+| 模块 | 内容 |
+| --- | --- |
+| `myocms:site` | 站点名、地址 |
+| `myocms:current-page` | 读者正在看的页面（嵌入时指外层页面，同 Hugo 的 `.Page`） |
+| `myocms:query` | 查询集合：筛选、排序、分页在服务端按读者权限执行，只返回需要的行 |
+
+- `import.meta.page` 保留给组件自身所在的页面，暂不实现。
+- 读数据走 `myocms:query`，不直接用登录 cookie 请求 API。执行环境日后可以更换，作者代码不变。
+- Markdown 中不能内联 TSX。编辑器的 `/component` 在当前页下新建 TSX 子页，并在光标处插入 `::include`；只在一处使用的组件挂在使用它的页面下面。
+
+## 执行与信任
+
+- 实例级环境变量 `DANGEROUSLY_TRUST_TSX` 控制是否启用 TSX：
+  - 开启：TSX 编译为 ES 模块，原地挂载在页面上；可导入 URL 模块（如 esm.sh），可任意 fetch。
+  - 关闭：TSX 页面不运行，只显示源码和「此实例未启用 TSX」。
+- 开关只在部署配置中，不在工作空间设置中。TSX 与后台同源执行，影响整个实例。
+- MCP token 不能编辑 `tsx` 页面，与开关无关：防止被提示注入的 agent 植入带着 owner 登录态运行的代码。
+
+## 后续阶段
+
+- 服务端渲染：在 Cloudflare Dynamic Workers 中渲染 TSX 的首帧，浏览器端再接管交互；渲染失败的组件退回浏览器渲染；声明为静态的组件只输出 HTML，不发 JS。
+- 表单：collection 设置「接受提交」，限定只能新建行、只能写指定的列，并限频；TSX 只调用提交接口，权限由 collection 决定。
+- 多租户：公开站点与后台分到不同的源（独立域名，每个工作空间一个子域名，域名登记进 Public Suffix List）。后台不直接执行 TSX，预览用加载站点源的 iframe。
+- 站点 layout：工作空间指定站点根页面，其下按约定命名的页面控制公开站点的渲染。
+
+## 待定
+
+- 参数未传时的显示：嵌入时为空；单独查看模板页时，编辑器中显示参数名标签。
+- 具名插槽 `::slot{name="…"}`。
+- 组件样式与后台样式的隔离方式。
