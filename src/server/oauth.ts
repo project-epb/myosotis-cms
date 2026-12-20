@@ -3,18 +3,24 @@ import type { DB } from './db'
 import * as t from './db/schema'
 import type { Actor } from './core/access'
 import type { TokenCap } from '@/shared/model'
+import { CONTENT_SCOPE } from './auth'
 
 // OAuth apps (spec: 2026-12-20-oauth-and-passkey). better-auth's provider keeps clients, consents and tokens; what an
 // app granted `content` may do lives in oauth_grant, shaped like an api_token and checked by the same rules.
 
 export interface GrantScope { cap: TokenCap, workspaceIds: string[] | null, pageId: string | null }
 
-/** An access token's actor: the person, inside the scope they granted this app. Null when there is no grant (never made, or revoked). */
-export async function grantActor(db: DB, userId: string, clientId: string, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Extract<Actor, { kind: 'token' }> | null> {
+/**
+ * An access token's actor: the person, inside the scope they granted this app. Null when there is no grant (never
+ * made, or revoked), or when the token predates it: a code or refresh racing a revoke must not come back to life
+ * when the app is authorized again. Editing a grant keeps its `createdAt`, so tokens survive edits.
+ */
+export async function grantActor(db: DB, userId: string, clientId: string, issuedAt: number, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Extract<Actor, { kind: 'token' }> | null> {
   const [row] = await db.select({ grant: t.oauthGrant, name: t.oauthClient.name }).from(t.oauthGrant)
     .innerJoin(t.oauthClient, eq(t.oauthClient.clientId, t.oauthGrant.clientId))
     .where(and(eq(t.oauthGrant.userId, userId), eq(t.oauthGrant.clientId, clientId)))
-  if (!row) return null
+  // `iat` is whole seconds; a token minted in the grant's own second is still after it.
+  if (!row || (issuedAt + 1) * 1000 < row.grant.createdAt) return null
   ctx.waitUntil(db.update(t.oauthGrant).set({ lastUsedAt: Date.now() }).where(and(eq(t.oauthGrant.userId, userId), eq(t.oauthGrant.clientId, clientId))))
   const g = row.grant
   return { kind: 'token', userId, workspaceIds: g.pageId ? null : g.workspaceIds, cap: g.cap, pageId: g.pageId, name: row.name || clientId }
@@ -53,6 +59,16 @@ export async function listConnections(db: DB, userId: string) {
   // A consent row per resource set is possible; one entry per app.
   const byClient = new Map<string, (typeof rows)[number]>()
   for (const r of rows) if (!byClient.has(r.clientId)) byClient.set(r.clientId, r)
+  // A grant whose consent was removed another way (better-auth's own delete-consent) still works, so it must
+  // still show up here to be revoked.
+  const orphans = await db.select({
+    clientId: t.oauthGrant.clientId, name: t.oauthClient.name, icon: t.oauthClient.icon, uri: t.oauthClient.uri, redirectUris: t.oauthClient.redirectUris,
+    grant: t.oauthGrant, pageTitle: t.page.title,
+  }).from(t.oauthGrant)
+    .innerJoin(t.oauthClient, eq(t.oauthClient.clientId, t.oauthGrant.clientId))
+    .leftJoin(t.page, eq(t.page.id, t.oauthGrant.pageId))
+    .where(eq(t.oauthGrant.userId, userId))
+  for (const o of orphans) if (!byClient.has(o.clientId)) byClient.set(o.clientId, { ...o, scopes: JSON.stringify([CONTENT_SCOPE]), consentedAt: new Date(o.grant.createdAt) })
   return [...byClient.values()].map(r => ({
     clientId: r.clientId,
     name: r.name || r.clientId,

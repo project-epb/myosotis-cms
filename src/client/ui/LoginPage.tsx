@@ -10,8 +10,9 @@ type AuthResult = { data: unknown, error: { status?: number, code?: string, mess
 /** Why GitHub sent the browser back here (better-auth's `error` query). */
 function githubError(error: string | null) {
   if (!error) return ''
-  // An unlinked GitHub account while registration is closed: it is never turned into a new account.
-  if (/signup/i.test(error)) return '网站暂时未开启注册功能。已有账号可以登录后在「账号」页绑定 GitHub。'
+  // An unlinked GitHub account while registration is closed (`account_not_linked` when its email matches this
+  // account's): it is never turned into a new account nor linked by email.
+  if (/signup|not_linked/i.test(error)) return '网站暂时未开启注册功能。已有账号可以登录后在「账号」页绑定 GitHub。'
   return `GitHub 登录失败（${error}）`
 }
 

@@ -32,7 +32,9 @@ function Passkeys() {
     setError('')
     const r = await authClient.passkey.addPasskey({ name: deviceName() })
     const code = (r?.error as { code?: string } | null | undefined)?.code
-    if (r?.error && code !== 'AUTH_CANCELLED' && code !== 'ERROR_CEREMONY_ABORTED') setError(errorText(r.error, '添加失败'))
+    // Registering needs a sign-in from the last day (better-auth's fresh session); sessions here last 30 days.
+    if (code === 'SESSION_NOT_FRESH') setError('为了安全，添加 Passkey 需要最近一天内登录过。请退出后重新登录，再来添加。')
+    else if (r?.error && code !== 'AUTH_CANCELLED' && code !== 'ERROR_CEREMONY_ABORTED') setError(errorText(r.error, '添加失败'))
     void load()
   }
   const rename = async (id: string) => {

@@ -36,9 +36,11 @@ myocms 要成为主人各个项目的身份中枢：Only Chat、Flare Drive、�
    - 自建应用：在实例设置的「应用」页新建，填名称和回调地址，得到 client id 和 secret（机密客户端）。可以改名称和回调地址、轮换 secret、删除。回调地址须是 https，本机调试可用 `http://localhost` 或 `http://127.0.0.1`。
    - 动态注册（RFC 7591）：不需要预先认证，必须使用 PKCE，scope 限 `openid profile email offline_access content`。回调到 `http://localhost` 的客户端（Claude Code）按本机应用登记，回调到 https 的按网页应用登记。
    Why：Only Chat、Flare Drive 是主人自己的服务端应用，适合机密客户端；claude.ai 等 MCP 客户端只会动态注册。动态注册的应用没有主人登录并同意就拿不到任何东西。
-8. 「账号」页新增「已连接的应用」（同 Notion 的连接管理），列出每个已授权的应用：名称、图标、scope、级别与范围、授权时间。可以修改级别和范围，也可以撤销。撤销后，该应用的 access token 和 refresh token 立即失效，下次使用需要重新授权。
+8. 「账号」页新增「已连接的应用」（同 Notion 的连接管理），列出每个已授权的应用：名称、回调域名、级别与范围（只做登录的显示「仅登录」）、授权时间。可以修改级别和范围，也可以撤销。撤销后，该应用访问内容立即被拒、refresh token 立即作废，下次使用需要重新授权；只用于登录的 access token 在有效期（最长 1 小时）内仍能读取 userinfo。
+   Rejected：显示应用自报的图标——动态注册的应用可以随意填写，插件文档建议不要直接引用。
 9. access token 是 JWT，有效期 1 小时；refresh token 有效期 30 天，只发给请求了 `offline_access` 的应用。修改授权的级别或范围后，已签发的 token 立即按新权限判断。撤销后，已签发的 token 立即失效。
    Why：每次请求都按 token 里的用户和应用读取授权记录，没有记录就拒绝。所以 JWT 本身虽然撤不回，权限仍然实时生效。
+   签发时间早于当前授权记录的 token 一律拒绝，撤销瞬间签出的 token 不会在重新授权后复活。
 10. MCP 接入：
     - 授权服务器的 issuer 是 `<实例地址>/api/auth`，发现端点：
       - `/.well-known/oauth-protected-resource/mcp`
@@ -50,6 +52,8 @@ myocms 要成为主人各个项目的身份中枢：Only Chat、Flare Drive、�
     Why：这是 MCP 授权规范要求的发现流程，claude.ai 远程连接器靠它自动完成授权。
 11. 授权流程中，未登录的用户先到登录页，三种登录方式都可以用，登录后回到授权页。
 12. OAuth 授权使用的签名密钥（用于 id_token 和 JWKS）存在数据库里，由 better-auth 的 jwt 插件管理。
+13. 登录态下的接口（`/api/*` 中用会话的部分），写请求的 `Origin` 必须是本站。
+    Why：会话 cookie 是 SameSite=Lax，同站的其他子域也会带上；授权确认接口若不校验来源，别的子域可以替主人点「允许」。
 
 ## Acceptance
 - 登录页可以直接用 Passkey 登录，不用输入邮箱。「账号」页能添加、改名、删除 Passkey。
@@ -57,7 +61,7 @@ myocms 要成为主人各个项目的身份中枢：Only Chat、Flare Drive、�
   - 已绑定的 GitHub 账号能登录；
   - 未绑定的 GitHub 账号登录时，提示「网站暂时未开启注册功能」，数据库里没有新增用户；
   - 「账号」页能绑定和解绑 GitHub。
-- 在「应用」页新建一个应用后，用标准 OIDC 授权码流程（带 PKCE）走通：授权页只请求 `openid profile email` 时不显示范围选项，拿到的 id_token 能用 JWKS 验证，userinfo 返回本人信息。用这个 access token 调用 `/mcp` 被拒（401）。
+- 在「应用」页新建一个应用后，用标准 OIDC 授权码流程（带 PKCE）走通：授权页只请求 `openid profile email` 时不显示范围选项，拿到的 id_token 能用 JWKS 验证，userinfo 返回本人信息。用这个 access token 调用 `/mcp` 被拒。
 - claude.ai 添加远程连接器，地址填 `<实例地址>/mcp`：
   - 自动完成动态注册，跳到本实例的登录页；
   - 在授权页选「指定工作区 + view」后，`list_workspaces` 只列出该工作区，`update_page` 被拒。

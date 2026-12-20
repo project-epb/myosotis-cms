@@ -197,7 +197,8 @@ async function withOps(c: OpsC, run: (req: Request, ctx: OpsCtx) => Promise<Resp
   if (row) return run(c.req.raw, opsCtx(c, tokenActor(row)))
   const resource = mcpResource(new URL(c.req.url).origin)
   return requireMcpAuth(authFor(c), async (req, claims) => {
-    const actor = typeof claims.sub === 'string' && typeof claims.azp === 'string' ? await grantActor(c.var.db, claims.sub, claims.azp, c.executionCtx) : null
+    const actor = typeof claims.sub === 'string' && typeof claims.azp === 'string' && typeof claims.iat === 'number'
+      ? await grantActor(c.var.db, claims.sub, claims.azp, claims.iat, c.executionCtx) : null
     // Revoked: the token is still a valid JWT, but the grant behind it is gone.
     if (!actor) return Response.json({ error: '授权已撤销，请重新连接' }, { status: 401, headers: { 'www-authenticate': `Bearer error="invalid_token", resource_metadata="${new URL(c.req.url).origin}/.well-known/oauth-protected-resource/mcp"` } })
     return run(req, opsCtx(c, actor))
@@ -234,6 +235,12 @@ app.post('/api/v1/:op', c => withOps(c, (req, ctx) => handleV1(req, ctx, c.req.p
 
 const api = new Hono<{ Bindings: Env, Variables: Vars }>()
 api.use('*', async (c, next) => {
+  // Session cookies are SameSite=Lax, which another subdomain of the same site still sends: a write must come
+  // from this origin's own pages. Hono parses JSON whatever the content-type, so a text/plain form post would
+  // otherwise get through without a preflight. Browsers always send Origin on POST/PUT/PATCH/DELETE.
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.header('origin') !== new URL(c.req.url).origin) {
+    return c.json({ error: '请求来源不对' }, 403)
+  }
   const session = await authFor(c).api.getSession({ headers: c.req.raw.headers })
   if (!session) return c.json({ error: '未登录' }, 401)
   c.set('userId', session.user.id)
@@ -647,12 +654,14 @@ api.delete('/me/tokens/:id', async c => {
 // ---- OAuth: consent, connected apps, the owner's own apps ----
 
 /**
- * The consent page's answer. With `content` among the requested scopes, accepting saves what the app may do first
- * (same level and scope as a token); then the provider records consent and returns where to send the browser.
+ * The consent page's answer. The provider records consent and returns where to send the browser; when that is the
+ * app with a code and `content` was asked for, what the app may do (same level and scope as a token) is saved
+ * before the browser goes, so it is in place by the time the app exchanges the code.
  */
 api.post('/oauth/consent', async c => {
   const body = await c.req.json<{ accept: boolean, oauth_query: string, grant?: TokenBody }>()
   const auth = authFor(c)
+  let grant: { clientId: string, scope: Parameters<typeof saveGrant>[3] } | null = null
   if (body.accept) {
     if (!await verifyOAuthQueryParams(body.oauth_query, (await auth.$context).secret)) throw new HttpError(400, '授权请求已过期，请回到应用重新发起')
     const query = new URLSearchParams(body.oauth_query)
@@ -661,10 +670,13 @@ api.post('/oauth/consent', async c => {
     if ((query.get('scope') ?? '').split(' ').includes(CONTENT_SCOPE)) {
       const f = await tokenFields(c.var.db, c.var.userId, { ...body.grant, name: undefined })
       if (!f.cap) throw new HttpError(400, '请选择应用能做什么')
-      await saveGrant(c.var.db, c.var.userId, clientId, { cap: f.cap, workspaceIds: f.workspaceIds ?? null, pageId: f.pageId ?? null })
+      grant = { clientId, scope: { cap: f.cap, workspaceIds: f.workspaceIds ?? null, pageId: f.pageId ?? null } }
     }
   }
-  return c.json(await auth.api.oauth2Consent({ body: { accept: body.accept, oauth_query: body.oauth_query }, headers: c.req.raw.headers }))
+  const r = await auth.api.oauth2Consent({ body: { accept: body.accept, oauth_query: body.oauth_query }, headers: c.req.raw.headers })
+  // Anything but a code (denied, sent back to sign in) leaves no grant behind.
+  if (grant && new URL(r.url, c.req.url).searchParams.has('code')) await saveGrant(c.var.db, c.var.userId, grant.clientId, grant.scope)
+  return c.json(r)
 })
 api.get('/me/connections', async c => c.json(await listConnections(c.var.db, c.var.userId)))
 api.patch('/me/connections/:clientId', async c => {
