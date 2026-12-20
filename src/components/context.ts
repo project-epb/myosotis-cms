@@ -1,3 +1,5 @@
+import { inSafeMode } from '../shared/safe-mode'
+
 // What the page hosting components tells the runtime (set on globalThis.__myo before it loads): the admin, the
 // public site and share pages each fill it in. Read live, so the admin can update it as the reader navigates.
 
@@ -22,9 +24,8 @@ export function context(): MyoContext {
   return globalThis.__myo ?? { site: { name: '', url: location.origin }, page: { id: '', title: '', slug: null }, pageHref: '/p/' }
 }
 
-export const SAFE_MODE_KEY = 'myo:safemode'
 export function safeMode() {
-  try { return !!context().safe || localStorage.getItem(SAFE_MODE_KEY) === '1' } catch { return !!context().safe }
+  return !!context().safe || inSafeMode()
 }
 
 /** A live view of part of the context, for modules evaluated once but read after the reader navigates. */

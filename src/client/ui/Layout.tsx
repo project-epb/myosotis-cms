@@ -1,3 +1,5 @@
+import { inSafeMode, leaveSafeMode } from '@/shared/safe-mode'
+import { useInstance } from '../instance'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images } from 'lucide-react'
@@ -132,6 +134,7 @@ export function Layout() {
 
   return (
     <SearchContext.Provider value={openSearch.current}>
+    <SafeModeBanner />
     <div className="flex h-full">
       {!mobile && folded && !peek && <div className="fixed inset-y-0 left-0 w-3 z-40" onMouseEnter={peekIn} />}
       {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25 motion-safe:animate-fade-in" onClick={() => setDrawer(false)} />}
@@ -471,5 +474,18 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
         </ul>
       )}
     </li>
+  )
+}
+
+/** Shown while safe mode is on (shared/safe-mode.ts). Part of the admin itself, so no user code can hide it. */
+function SafeModeBanner() {
+  const { code } = useInstance()
+  const [local, setLocal] = useState(inSafeMode)
+  if (!local && !code.safe) return null
+  return (
+    <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[80] flex items-center gap-3 rounded-full bg-[#7a4a12] text-white text-[13px] px-4 py-1.5 shadow-lg">
+      <span>{code.safe ? '实例处于安全模式（SAFE_MODE）：不运行任何用户代码' : '安全模式：不运行任何用户代码'}</span>
+      {local && !code.safe && <button className="underline" onClick={() => { leaveSafeMode(); setLocal(false); location.reload() }}>退出</button>}
+    </div>
   )
 }

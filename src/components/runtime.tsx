@@ -6,6 +6,10 @@ import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { context, safeMode } from './context'
+import { applySafeModeParam } from '../shared/safe-mode'
+
+// A page may mount before its other scripts read ?safemode=1: honour it here first.
+applySafeModeParam(location.search)
 
 const BASE = new URL('./', import.meta.url).href
 const BUILTIN: Record<string, string> = {

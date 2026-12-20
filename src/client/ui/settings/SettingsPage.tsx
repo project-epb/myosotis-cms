@@ -9,7 +9,7 @@ import { MOBILE_QUERY } from '../Layout'
 import { GROUP_LABEL, SettingsNav, useMe, useSettingsTabs, type SettingsTab } from './nav'
 import { Members, PublicSite, WorkspaceGeneral, type WorkspaceDetail } from './workspace'
 import { Trash } from './trash'
-import { Instance } from './admin'
+import { Instance, TsxModeSetting } from './admin'
 import { Apps } from './apps'
 import { Account, Preferences } from './me'
 import { PoweredBy } from './PoweredBy'
@@ -54,7 +54,7 @@ function TabPage({ tab, back }: { tab: SettingsTab, back: boolean }) {
       {tab.group === 'workspace' ? <WorkspaceTab id={tab.id} />
         : tab.path === '/settings/me/prefs' ? <Preferences />
         : tab.path === '/settings/me/account' ? me && <Account me={me} />
-        : tab.path === '/settings/admin/instance' ? <Instance />
+        : tab.path === '/settings/admin/instance' ? <><Instance /><TsxModeSetting /></>
         : tab.path === '/settings/admin/apps' ? <Apps />
         : <PoweredBy />}
     </Shell>

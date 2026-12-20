@@ -14,7 +14,9 @@ import { TRASH_PATH } from './ui/settings/nav'
 import { UpdateModal } from './ui/UpdateModal'
 import { ConsentPage } from './ui/ConsentPage'
 import { ReauthModal } from './ui/Reauth'
+import { applySafeModeParam } from '@/shared/safe-mode'
 
+applySafeModeParam(location.search)
 void loadInstance()
 
 const router = createBrowserRouter([

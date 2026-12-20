@@ -166,6 +166,19 @@ async function pager(hrefOf: HrefOf, collectionId: string, page: number | null, 
 }
 
 const ENHANCE = `<script type="module">
+// Safe mode (shared/safe-mode.ts, inlined): ?safemode=1 stops user code in this browser until left.
+{
+  const v = new URLSearchParams(location.search).get('safemode'), KEY = 'myo:safemode'
+  try {
+    if (v === '1') { localStorage.setItem(KEY, '1'); navigator.serviceWorker?.getRegistrations().then(rs => rs.forEach(r => r.unregister())) }
+    else if (v === '0') localStorage.removeItem(KEY)
+    if (localStorage.getItem(KEY) === '1') {
+      const bar = document.createElement('div'); bar.className = 'safe-mode-bar'; bar.textContent = '安全模式：不运行任何用户代码 '
+      const out = document.createElement('button'); out.textContent = '退出'; out.onclick = () => { localStorage.removeItem(KEY); location.reload() }
+      bar.appendChild(out); document.body.appendChild(bar)
+    }
+  } catch {}
+}
 for (const g of document.querySelectorAll('.tabs')) {
   const tabs = [...g.children].filter(c => c.classList.contains('tab')); if (!tabs.length) continue
   const bar = document.createElement('div'); bar.className = 'tab-bar'
@@ -203,6 +216,7 @@ const SITE_CSS = `body{background:var(--paper);color:var(--ink);margin:0}
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);white-space:nowrap}.site-table th{color:var(--muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
 .site-pager{display:flex;gap:1rem;justify-content:center;font-family:var(--font-sans);font-size:14px;color:var(--muted)}.site-pager span{color:var(--muted)}
 .site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--ink);background:var(--surface)}.site-card-cover{aspect-ratio:4/5;background:var(--sunken)}.site-card-cover img{width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500;color:inherit;text-decoration:none}a.site-card-title::after{content:'';position:absolute;inset:0}.site-card-prop a{position:relative;z-index:1}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--ink-soft)}
+.safe-mode-bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:60;background:#7a4a12;color:#fff;font:13px var(--font-sans);padding:6px 16px;border-radius:999px}.safe-mode-bar button{color:inherit;background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--muted)}
 .site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--ink);text-decoration:underline}`
 

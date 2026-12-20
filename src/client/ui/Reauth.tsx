@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Fingerprint } from 'lucide-react'
 import { authClient } from '../auth'
+import { ApiError } from '../api'
 import { Button, Modal } from './primitives'
 import { useMe } from './settings/nav'
 
@@ -36,6 +37,15 @@ export async function withFreshSession<T extends AuthResult>(run: () => Promise<
   return await reauthenticate() ? run() : first
 }
 export const isStaleSession = (r: AuthResult) => codeOf(r) === 'SESSION_NOT_FRESH'
+
+/** Same for our own API: a call the server refuses with SESSION_NOT_FRESH runs again after signing in again. */
+export async function withFreshApi<T>(run: () => Promise<T>): Promise<T> {
+  try { return await run() } catch (e) {
+    if (!(e instanceof ApiError) || (e.body as { code?: string } | null)?.code !== 'SESSION_NOT_FRESH') throw e
+    if (!await reauthenticate()) throw e
+    return run()
+  }
+}
 
 /** Mounted once at the root. */
 export function ReauthModal() {
