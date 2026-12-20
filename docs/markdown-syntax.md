@@ -111,3 +111,49 @@ flowchart LR
 | ```` ```math ```` | 公式源码（TeX），目前按代码显示 |
 | `::toc` | 目录（暂不支持，显示占位） |
 | `::notion{type="…" id="…"}` | 从 Notion 迁入、暂不支持的内容，显示「暂不支持」占位，原始类型和 id 保留 |
+
+## 嵌入页面与模板
+
+任何页面都能嵌进别的页面，并接收参数和一段正文。只做替换，没有条件、循环和表达式；需要逻辑时写 React 组件页面再嵌入。编辑器里输入 `/include` 选择页面，`/component` 新建一个 React 组件子页面并嵌入。
+
+| 写法 | 效果 |
+|---|---|
+| `::include{#<页面ID> 参数="值"}` | 嵌入任意页面（Markdown 或 React 组件），传入参数 |
+| `:::include{#<页面ID> 参数="值"}` … `:::` | 同上，并把包住的 Markdown 作为正文传入 |
+| `:prop[参数名]` | 模板中：传入的参数，按文字显示；没传时为空 |
+| `:prop[参数名]{default="…"}` | 没传时用默认值 |
+| `::slot` | 模板中（独占一行）：传入的正文 |
+
+```markdown
+## :prop[title]
+
+来自 :prop[who]{default="匿名"}
+
+::slot
+```
+
+嵌入的页面按读者自己的权限读取，读不到的、循环嵌入的、超过 6 层或一页展开超过 32 次的，只在那一处显示提示。代码块和行内代码里的这些写法原样显示。
+
+## React 组件页面
+
+空白页面点「创建 React 组件」，正文就是一个 React 组件的 TSX 源码，默认导出组件。嵌入时的参数和正文作为 props 与 `children` 传入。组件直接运行在页面上，带着读者的登录态，是否运行由实例的 `TSX_MODE` 决定。
+
+```tsx
+import { useState } from 'react'
+import { query, useQuery } from 'myocms:query'
+import Card from 'myocms:pages/<模板页ID>'
+
+export default function Latest({ title = '最新文章' }: { title?: string }) {
+  const { data } = useQuery(query('<集合ID>').where('状态', 'is', '已发布').sort('日期', 'desc').limit(5))
+  return <section><h2>{title}</h2>{data?.rows.map(r => <Card key={r.id} title={r.title} />)}</section>
+}
+```
+
+| 可导入 | 内容 |
+|---|---|
+| `react`、`react-dom`、`react-dom/client` | 所有组件共用的同一个 React |
+| `myocms:site` | 默认导出 `{ name, url }` |
+| `myocms:current-page` | 默认导出读者正在看的页面 `{ id, title, slug }`；嵌入时指外层页面 |
+| `myocms:query` | `query(集合ID)` 构造查询：`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`；`await` 得到 `{ total, rows }`，`useQuery(q)` 得到 `{ data, error, loading }`。运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还可用 `title`，排序另可用 `created`、`updated` |
+| `myocms:pages/<页面ID>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:prop` 取 props，`::slot` 放 children |
+| `https://…` | 任意 ES 模块地址，如 esm.sh。React 组件库请加 `?external=react,react-dom`，以共用同一个 React |

@@ -34,10 +34,16 @@ Open the app and create the first account. `ALLOW_REGISTER` defaults to `"true"`
 
 - **Schema**: edit `src/server/db/schema.ts`, run `bun run db:generate`, and commit
   the migration it writes. Never edit a migration that has been released.
-- **Checks**: `bun run typecheck`, then try the change in `bun run dev`. There is no
-  test suite yet.
+- **Checks**: `bun run typecheck`, then try the change in `bun run dev`. `bun test`
+  covers the logic with unit tests (`tests/`).
 - **Markdown syntax**: extensions are parsed in `src/shared/markdown.ts`.
   [`markdown-syntax.md`](markdown-syntax.md) is what the editor's help, the MCP
   resource and `/api/docs/syntax` serve, so update it along with the code.
+
+- **Component runtime**: `src/components/` builds into `public/myo-components/` (ignored)
+  whenever Vite starts: the runtime, React, and the `myocms:*` modules as ES modules sharing
+  one React. Restart the dev server after editing them. Page composition (`::include`,
+  `:prop`, `::slot`) lives in `src/shared/include.ts`; which TSX may run, in
+  `src/server/core/code.ts`.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) before opening a pull request.

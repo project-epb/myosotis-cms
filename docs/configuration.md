@@ -7,6 +7,8 @@
 | `BETTER_AUTH_SECRET` | secret | Signs login sessions. 32+ random characters. Changing it signs everyone out | — |
 | `ALLOW_REGISTER` | var | `"true"` lets the first visitor create the owner account while the instance has none | `"true"` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | secret | A GitHub OAuth App for signing in with GitHub. Its callback URL is `https://<your-instance>/api/auth/callback/github`. Without both, GitHub sign-in is hidden | — |
+| `TSX_MODE` | var | Which React component pages run: `off`; `review`, the last body the instance owner approved; `dangerously-full-access`, the latest body, whoever wrote it. Components run on the page with the reader's session. The instance owner can override it in Settings → 实例, after signing in again | `off` |
+| `SAFE_MODE` | var | `"true"` runs no user code anywhere, whatever `TSX_MODE` says. Nothing in the app can override it: the way back in after a component goes wrong or a session is stolen | — |
 
 Set secrets with `bunx wrangler secret put <NAME>`, and variables in the `vars` of
 `wrangler.jsonc` or in the dashboard. For local development, put both in

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { tags } from '@lezer/highlight'
 import { javascript } from '@codemirror/lang-javascript'
 import { closeBrackets } from '@codemirror/autocomplete'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
@@ -24,6 +25,18 @@ export interface CodeStatus {
   canApprove: boolean
 }
 
+// Mid-tone colours that read on both the light and the dark theme.
+const TSX_HIGHLIGHT = HighlightStyle.define([
+  { tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword, tags.operatorKeyword], color: '#a05ad0' },
+  { tag: [tags.string, tags.special(tags.string)], color: '#3f9a5d' },
+  { tag: tags.comment, color: '#8b8b8b', fontStyle: 'italic' },
+  { tag: [tags.number, tags.bool, tags.null], color: '#d0782c' },
+  { tag: [tags.function(tags.variableName), tags.definition(tags.variableName)], color: '#3d85d8' },
+  { tag: [tags.typeName, tags.className], color: '#2a9d99' },
+  { tag: [tags.tagName, tags.angleBracket], color: '#d14b6b' },
+  { tag: tags.attributeName, color: '#c08a2e' },
+])
+
 function Source({ room }: { room: PageRoom }) {
   const host = useRef<HTMLDivElement>(null)
   const userId = useMe()?.id ?? ''
@@ -37,7 +50,7 @@ function Source({ room }: { room: PageRoom }) {
         keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
         javascript({ jsx: true, typescript: true }),
         lineNumbers(), bracketMatching(), closeBrackets(),
-        syntaxHighlighting(defaultHighlightStyle),
+        syntaxHighlighting(TSX_HIGHLIGHT),
         EditorView.lineWrapping,
         EditorView.editable.of(room.canWrite),
         EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'TSX 源码' }),
