@@ -28,6 +28,7 @@ export function IconButton({ className, ...rest }: ButtonHTMLAttributes<HTMLButt
 }
 
 /**
+ * Calls `onOutside` on a press outside `ref` or on Escape; presses and keys in layers opened from it do not count.
  * `trigger`: the element that opened this layer. Pressing it closes the layer and swallows the click that
  * follows, so the trigger toggles instead of closing on pointerdown and reopening on click.
  */
@@ -36,10 +37,7 @@ export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOuts
     if (!active) return
     const handler = (e: PointerEvent) => {
       const target = e.target as Element
-      // A portaled layer (a phone popover sheet) sits outside the DOM of whatever opened it; touching it is
-      // not an outside click for the editor or popover underneath.
-      if (target.closest?.('[data-layer]') && !ref.current?.contains(target)) return
-      if (!ref.current || ref.current.contains(target)) return
+      if (!ref.current || ref.current.contains(target) || inOtherLayer(target, ref.current)) return
       onOutside()
       if (trigger?.()?.contains(target)) {
         const swallow = (c: Event) => { c.preventDefault(); c.stopPropagation() }
@@ -47,11 +45,21 @@ export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOuts
         setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 500)
       }
     }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onOutside() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(ref.current && inOtherLayer(e.target as Element, ref.current))) onOutside() }
     document.addEventListener('pointerdown', handler)
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('pointerdown', handler); document.removeEventListener('keydown', key) }
   }, [ref, onOutside, active, trigger])
+}
+
+/**
+ * Whether `target` is in a layer (`data-layer`: popovers, their backdrops, cell editors, modals) that `owner`
+ * does not live in. Layers are portaled, outside the DOM of whatever opened them, so a press or Escape in a
+ * layer opened from `owner` (a dropdown in a cell editor, a page picker) is not "outside" for `owner`.
+ */
+export function inOtherLayer(target: Element | null, owner: Element) {
+  const layer = target?.closest?.('[data-layer]')
+  return !!layer && !layer.contains(owner) && !owner.contains(layer)
 }
 
 export function useMediaQuery(query: string) {
@@ -93,27 +101,30 @@ export function usePresence(open: boolean, children?: ReactNode) {
 }
 
 /**
- * Popover anchored below its trigger (the positioned element it is rendered in).
- * On phones it is portaled and placed with fixed coordinates measured from the trigger: kept inside the
- * viewport, flipped above when there is no room below. A fixed element left in place would be clipped by a
- * backdrop-blur ancestor (the sticky page header), and an absolute one by scrolling tables.
+ * Popover anchored below its trigger (the positioned element it is rendered in), portaled to the body and placed
+ * with fixed coordinates measured from the trigger: kept inside the viewport, flipped above when there is no room
+ * below. Left in place it would be clipped by a backdrop-blur ancestor (the sticky page header), by scrolling
+ * tables and by the sidebar, and could not sit above its backdrop.
+ *
+ * A transparent full-screen backdrop lies under it: pressing it closes the popover and nothing else, so the press
+ * never lands on what is underneath (on phones, closing a menu used to activate whatever was under the finger).
+ * Opening another menu from an open one therefore takes two presses. Layers portaled later (a nested popover, a
+ * modal, a cell editor) stack above, in the order they open.
+ *
+ * Transparent, not hidden, until measured: a hidden popover's autoFocus field would not take focus.
+ *
+ * `portal` is accepted for older callers and has no effect: every popover is portaled.
  */
-/**
- * `portal`: always placed on the body against the viewport, as on phones. For a trigger inside a container that
- * clips its overflow (the sidebar), where a popover wider than the container would be cut off.
- */
-export function Popover({ open, onClose, children, className, align = 'left', portal }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right', portal?: boolean }) {
+export function Popover({ open, onClose, children, className, align = 'left' }: { open: boolean, onClose: () => void, children: ReactNode, className?: string, align?: 'left' | 'right', portal?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const anchor = useRef<HTMLSpanElement>(null)
-  const phone = useMediaQuery('(max-width: 639.98px)') || !!portal
   const [pos, setPos] = useState<{ left: number, top: number, maxHeight: number } | null>(null)
-  // The popover renders inside its trigger's positioned wrapper (an anchor stands in for it when portaled).
-  useClickOutside(ref, onClose, open, () => anchor.current?.parentElement)
+  // Escape. Pointer presses outside land on the backdrop, which closes by itself.
+  useClickOutside(ref, onClose, open)
   const { shown, closing, content } = usePresence(open, children)
   useLayoutEffect(() => {
     // While closing, keep the last position so the exit animation plays where the popover was.
     if (!open) return
-    if (!phone) { setPos(null); return }
     const place = () => {
       const trigger = anchor.current?.parentElement
       const el = ref.current
@@ -126,32 +137,41 @@ export function Popover({ open, onClose, children, className, align = 'left', po
       const above = r.top - gap - m
       const down = h <= below || below >= above
       const maxHeight = down ? below : above
-      setPos({ left, maxHeight, top: down ? r.bottom + gap : r.top - gap - Math.min(h, maxHeight) })
+      setPos(p => {
+        const top = down ? r.bottom + gap : r.top - gap - Math.min(h, maxHeight)
+        return p && p.left === left && p.top === top && p.maxHeight === maxHeight ? p : { left, top, maxHeight }
+      })
     }
     place()
+    // Content that grows or shrinks (filter rows, search results) may need to flip or move.
+    const ro = new ResizeObserver(place)
+    if (ref.current) ro.observe(ref.current)
     addEventListener('scroll', place, true)
     addEventListener('resize', place)
-    return () => { removeEventListener('scroll', place, true); removeEventListener('resize', place) }
-  }, [open, phone, align])
+    return () => { ro.disconnect(); removeEventListener('scroll', place, true); removeEventListener('resize', place) }
+  }, [open, align])
   if (!shown) return null
-  const box = cx('z-40 min-w-56 rounded-lg border border-line bg-surface shadow-lg shadow-black/5 p-1',
-    closing ? 'pointer-events-none motion-safe:animate-drop-out' : 'motion-safe:animate-drop-in')
-  if (!phone) {
-    return (
-      <>
-        <span ref={anchor} hidden />
-        <div ref={ref} data-layer className={cx('absolute top-full mt-1', box, align === 'right' ? 'right-0' : 'left-0', className)}>{content}</div>
-      </>
-    )
-  }
+  // React events bubble from a portal to the popover's ancestors (a table row, a header): the backdrop's must not.
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation()
   return (
     <>
       <span ref={anchor} hidden />
       {createPortal(
-        <div ref={ref} data-layer className={cx('fixed', box, className, 'z-[60] max-w-[calc(100vw-1rem)] overflow-y-auto shadow-xl')}
-          style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
-          {content}
-        </div>,
+        <>
+          {/* Closes on its own click, not on pointerdown: unmounting on pointerdown would let the click (and the
+              synthetic click after a touch) fall through to the element underneath. */}
+          {!closing && (
+            <div data-layer aria-hidden className="fixed inset-0 z-[60]"
+              onPointerDown={e => { e.preventDefault(); stop(e) }} onMouseDown={e => { e.preventDefault(); stop(e) }} onTouchStart={stop}
+              onClick={e => { stop(e); onClose() }} onContextMenu={e => { e.preventDefault(); stop(e); onClose() }} />
+          )}
+          <div ref={ref} data-layer
+            className={cx('fixed z-[60] min-w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-line bg-surface shadow-xl shadow-black/5 p-1', className,
+              closing ? 'pointer-events-none motion-safe:animate-drop-out' : 'motion-safe:animate-drop-in')}
+            style={pos ?? { left: 0, top: 0, opacity: 0 }}>
+            {content}
+          </div>
+        </>,
         document.body,
       )}
     </>
@@ -174,10 +194,12 @@ export function Modal({ open, onClose, children, title, wide, top, closeButton =
   const { shown, closing, content } = usePresence(open, children)
   if (!shown) return null
   // Portaled to body: a fixed element inside a backdrop-blur or transformed ancestor (the sticky page header)
-  // is positioned and clipped by that ancestor instead of the viewport.
+  // is positioned and clipped by that ancestor instead of the viewport. Same z as popovers and cell editors, so
+  // layers stack in the order they open (a page picker opened from a cell editor sits above it); data-layer
+  // keeps presses in it from closing the layer that opened it.
   return createPortal(
-    <div
-      className={cx('fixed inset-0 z-50 bg-black/20 dark:bg-black/50 overflow-y-auto overscroll-contain flex flex-col items-center px-4 py-6 max-sm:px-2 max-sm:py-2',
+    <div data-layer
+      className={cx('fixed inset-0 z-[60] bg-black/20 dark:bg-black/50 overflow-y-auto overscroll-contain flex flex-col items-center px-4 py-6 max-sm:px-2 max-sm:py-2',
         // A closing modal lets clicks through to the page, so the next action does not wait for the animation.
         closing ? 'pointer-events-none motion-safe:animate-fade-out' : 'motion-safe:animate-fade-in')}
       data-closing={closing || undefined}
