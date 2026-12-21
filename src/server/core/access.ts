@@ -110,7 +110,7 @@ export async function workspaceOf(db: DB, pageId: string): Promise<string | null
 }
 
 /**
- * Page ids for references written in bodies (`::include{#…}`, `myocms:pages/…`). A ULID is taken as the page id
+ * Page ids for references written in bodies (`::include{#…}`, `myo:page/…`). A ULID is taken as the page id
  * as is, without a query (callers check the page itself); anything else is a slug or slug alias of the workspace.
  * Unresolved slugs are absent: a slug renamed away breaks its references, which then show as not found.
  */

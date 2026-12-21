@@ -151,7 +151,7 @@ export function ComponentWorkbench({ draft, room }: { draft: Draft, room: PageRo
   const insertImport = (id: string) => {
     if (!room?.ready) return
     const name = 'Page' + id.slice(-4)
-    room.text.insert(0, `import ${name} from 'myocms:pages/${id}'\n`)
+    room.text.insert(0, `import ${name} from 'myo:page/${id}'\n`)
   }
   const copyEmbed = async () => {
     await navigator.clipboard.writeText(`::include{#${data.page.id}}`)

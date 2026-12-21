@@ -242,7 +242,7 @@ export const CMS_MAX = 500
  * describes it; filters, sorts and the slice are applied in SQL.
  */
 /**
- * Extra conditions from a component's query (`myocms:query`): filters add to the view's, sorts replace them.
+ * Extra conditions from a component's query (`myo:query`): filters add to the view's, sorts replace them.
  * Properties are named as readers see them; `title`, `created` and `updated` name the page's own fields.
  */
 export interface ExtraCriteria { where: [string, string, unknown?][], sort: [string, string][] }

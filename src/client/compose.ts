@@ -24,7 +24,7 @@ async function fetchTarget(id: string): Promise<IncludeTarget> {
 
 /** The page id an include names: an id, else a slug of the current workspace (asked of the server, once). */
 const resolved = new Map<string, Promise<string | null>>()
-function resolveRef(ref: string): Promise<string | null> {
+export function resolveRef(ref: string): Promise<string | null> {
   if (isPageId(ref)) return Promise.resolve(ref)
   const key = `${currentWorkspace()}:${ref}`
   if (!resolved.has(key)) {

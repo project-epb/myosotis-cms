@@ -40,7 +40,7 @@ Open the app and create the first account. `ALLOW_REGISTER` defaults to `"true"`
   [`markdown-syntax.md`](markdown-syntax.md) is what the editor's help, the MCP
   resource and `/api/docs/syntax` serve, so update it along with the code.
 - **Component runtime**: `src/components/` builds into `public/myo-components/` (ignored)
-  whenever Vite starts: the runtime, React, and the `myocms:*` modules as ES modules sharing
+  whenever Vite starts: the runtime, React, and the `myo:*` modules as ES modules sharing
   one React. Restart the dev server after editing them. Page composition (`::include`,
   `:prop`, `::slot`) lives in `src/shared/include.ts`; which TSX may run, in
   `src/server/core/code.ts`.

@@ -1,6 +1,6 @@
 /** The body a new React component page starts with: interactive, and showing props and children at work. */
 export const COMPONENT_TEMPLATE = `import { useState } from 'react'
-import { currentPage } from 'myocms:page'
+import { currentPage } from 'myo:context'
 
 // 嵌入写法：::include{#本页ID title="标题"}
 // 用 :::include{#本页ID} … ::: 包住的正文会作为 children 传进来。

@@ -1,6 +1,6 @@
 // The component runtime (spec: 2026-12-21-page-components). It mounts TSX pages straight into the page that
 // embeds them: no iframe. Shared by the admin, the public site and share pages; built into
-// public/myo-components/ with React and the myocms:* modules as sibling ES modules, so every component, and
+// public/myo-components/ with React and the myo:* modules as sibling ES modules, so every component, and
 // every esm.sh package mapped through the page's import map, uses this one React.
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -19,13 +19,12 @@ const BUILTIN: Record<string, string> = {
   'react/jsx-dev-runtime': 'jsx-runtime.js',
   'react-dom': 'react-dom.js',
   'react-dom/client': 'react-dom-client.js',
-  'myocms:site': 'site.js',
-  'myocms:page': 'page.js',
-  'myocms:query': 'query.js',
+  'myo:context': 'context.js',
+  'myo:query': 'query.js',
 }
 
 /** The import map a host page puts in its <head>, so packages importing bare `react` share this React. */
-export const IMPORT_MAP = { imports: Object.fromEntries(Object.entries(BUILTIN).filter(([k]) => !k.startsWith('myocms:')).map(([k, v]) => [k, BASE + v])) }
+export const IMPORT_MAP = { imports: Object.fromEntries(Object.entries(BUILTIN).filter(([k]) => !k.startsWith('myo:')).map(([k, v]) => [k, BASE + v])) }
 
 type Loaded = { id: string, title: string } & ({ model: 'tsx', source: string } | { model: 'markdown', html: string })
 
@@ -76,7 +75,7 @@ class Loader {
     return this.modules.get(ref)!
   }
 
-  /** A blob URL for TSX source, its imports resolved: React, myocms:* modules, other pages and https:// URLs. */
+  /** A blob URL for TSX source, its imports resolved: React, myo:* modules, other pages and https:// URLs. */
   async module(source: string, stack: string[]): Promise<string> {
     const code = await compile(source)
     await lexerReady
@@ -95,11 +94,11 @@ class Loader {
 
   private resolve(spec: string, stack: string[]): Promise<string> | string {
     if (BUILTIN[spec]) return BASE + BUILTIN[spec]
-    const page = /^myocms:pages\/([^/\\#?%\s]{1,128})$/.exec(spec)
+    const page = /^myo:page\/([^/\\#?%\s]{1,128})$/.exec(spec)
     if (page) return this.page(page[1], stack)
     if (/^https?:\/\//.test(spec)) return spec
-    if (spec.startsWith('myocms:')) throw new Error(`没有这个模块：${spec}`)
-    throw new Error(`不能导入「${spec}」：只支持 react、react-dom、myocms:* 和 https:// 地址`)
+    if (spec.startsWith('myo:')) throw new Error(`没有这个模块：${spec}`)
+    throw new Error(`不能导入「${spec}」：只支持 react、react-dom、myo:* 和 https:// 地址`)
   }
 }
 

@@ -115,7 +115,7 @@ async function runtimeReader(c: C, pageId: string) {
   return readerFor(c.var.db, { kind: 'anon' }, ws)
 }
 app.get('/api/code/:id', async c => {
-  // Components import pages by id or slug (myocms:pages/…); `from`, the page the reader is on, names the workspace.
+  // Components import pages by id or slug (myo:page/…); `from`, the page the reader is on, names the workspace.
   const ref = c.req.param('id')
   const ws = await workspaceOf(c.var.db, c.req.query('from') || ref)
   const id = ws ? await resolvePageRef(c.var.db, ws, ref) : null
@@ -126,7 +126,7 @@ app.get('/api/code/:id', async c => {
   c.header('cache-control', 'no-store')
   return c.json(await runnable(c.var.db, c.env, reader, id, new URL(c.req.url).origin, share?.pageId === id))
 })
-// `myocms:query`: a collection's members filtered, sorted and sliced on the server for the same reader.
+// `myo:query`: a collection's members filtered, sorted and sliced on the server for the same reader.
 app.get('/api/query/:id', async c => {
   const id = c.req.param('id')
   const reader = await runtimeReader(c, id)

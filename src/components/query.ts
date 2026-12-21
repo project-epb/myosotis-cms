@@ -1,4 +1,4 @@
-// myocms:query. Filtering, sorting and paging run on the server for the same reader (spec: page components);
+// myo:query. Filtering, sorting and paging run on the server for the same reader (spec: page components);
 // only the requested rows come back.
 import { useEffect, useState } from 'react'
 

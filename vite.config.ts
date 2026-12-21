@@ -43,8 +43,7 @@ function componentRuntime(): Plugin {
         entryPoints: {
           ...Object.fromEntries(Object.entries(SHIMS).map(([out, mod]) => [out, 'myo-shim:' + mod])),
           'runtime': 'src/components/runtime.tsx',
-          'site': 'src/components/site.ts',
-          'page': 'src/components/page.ts',
+          'context': 'src/components/myo-context.ts',
           'query': 'src/components/query.ts',
         },
         outdir: 'public/myo-components', entryNames: '[name]', chunkNames: 'chunks/[name]-[hash]',

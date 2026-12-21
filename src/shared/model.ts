@@ -79,9 +79,9 @@ export const SYS = {
 export type ContentModel = 'markdown' | 'tsx'
 export const contentModelOf = (props: Props | undefined): ContentModel => props?.[SYS.contentModel] === 'tsx' ? 'tsx' : 'markdown'
 
-/** Pages a TSX source imports (`myocms:pages/<id or slug>`), as written. */
+/** Pages a TSX source imports (`myo:page/<id or slug>`), as written. */
 export function tsxImports(source: string): string[] {
-  return [...new Set([...source.matchAll(/['"]myocms:pages\/([^'"/\\#?%\s]{1,128})['"]/g)].map(m => m[1]))]
+  return [...new Set([...source.matchAll(/['"]myo:page\/([^'"/\\#?%\s]{1,128})['"]/g)].map(m => m[1]))]
 }
 
 /** Gallery cover taken from the page's own cover (sys.cover). */

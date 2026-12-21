@@ -32,17 +32,16 @@ Notion 的组织方式（无限子页面、Collection、嵌入视图、多端同
 
 - 默认导出 React 组件。参数和 children 通过 React props 传入。
 - 对作者提供的是 React API（`import { useState } from 'react'`）。实际运行时由 import map 映射，可以是 React 或 `preact/compat`，更换时作者的代码不变。
-- `import X from 'myocms:pages/<页面ID>'` 导入任意页面。导入的 Markdown 页面也是组件，`:prop` 和 `::slot` 由传入的 props 和 children 填充。
+- `import X from 'myo:page/<页面ID>'` 导入任意页面。导入的 Markdown 页面也是组件，`:prop` 和 `::slot` 由传入的 props 和 children 填充。
 - 虚拟模块提供全局只读上下文：
 
 | 模块 | 内容 |
 | --- | --- |
-| `myocms:site` | 站点名、地址 |
-| `myocms:page` | `currentPage`：读者正在看的页面（嵌入时指外层页面，同 Hugo 的 `.Page`） |
-| `myocms:query` | 查询集合：筛选、排序、分页在服务端按读者权限执行，只返回需要的行 |
+| `myo:context` | 组件运行的环境：站点名与地址、读者正在看的页面（嵌入时指外层页面，同 Hugo 的 `.Page`）、指向页面的链接；同 Astro 的 `context` |
+| `myo:query` | 查询集合：筛选、排序、分页在服务端按读者权限执行，只返回需要的行 |
 
 - `import.meta.page` 保留给组件自身所在的页面，暂不实现。
-- 读数据走 `myocms:query`，不直接用登录 cookie 请求 API。执行环境日后可以更换，作者代码不变。
+- 读数据走 `myo:query`，不直接用登录 cookie 请求 API。执行环境日后可以更换，作者代码不变。
 - 组件直接挂载在页面上，不隔离样式：第三方库常在 `document.head` 注入样式。被样式弄坏时用安全模式恢复。
 - Markdown 中不能内联 TSX。编辑器的 `/component` 在当前页下新建 TSX 子页，并在光标处插入 `::include`；只在一处使用的组件挂在使用它的页面下面。
 
