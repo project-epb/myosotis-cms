@@ -186,6 +186,9 @@ export function aliasProblem(alias: string): string | null {
   return null
 }
 
+/** A page id is a ULID; anything else a body names a page by is a slug. */
+export const isPageId = (s: string) => /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s)
+
 export const normalizeSlug = (raw: string) => raw.normalize('NFC').trim()
 /** Error message for an unusable slug, or null. Same rules as epb-universe so migrated slugs stay valid. */
 export function slugProblem(slug: string): string | null {

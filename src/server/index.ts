@@ -15,7 +15,7 @@ import {
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
-import { SYS, TOKEN_CAPS, contentModelOf, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { SYS, TOKEN_CAPS, contentModelOf, isPageId, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, resolvePageRef, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -408,7 +408,7 @@ api.post('/pages', async c => {
   const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, component?: boolean }>()
   // Clients may pick the id (ULID) so a new page can open before the server answers.
   if (body.id !== undefined) {
-    if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(body.id)) throw new HttpError(400, '页面 id 格式不对')
+    if (!isPageId(body.id)) throw new HttpError(400, '页面 id 格式不对')
     const [dup] = await c.var.db.select({ id: t.page.id }).from(t.page).where(eq(t.page.id, body.id))
     if (dup) throw new HttpError(409, '页面 id 已存在')
   }

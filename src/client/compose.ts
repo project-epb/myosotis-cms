@@ -1,4 +1,4 @@
-import { contentModelOf, type Props } from '@/shared/model'
+import { contentModelOf, isPageId, type Props } from '@/shared/model'
 import type { IncludeLoader, IncludeTarget } from '@/shared/include'
 import { api, ApiError } from './api'
 import { currentWorkspace, nodeOf, requestNodes } from './store'
@@ -25,7 +25,7 @@ async function fetchTarget(id: string): Promise<IncludeTarget> {
 /** The page id an include names: an id, else a slug of the current workspace (asked of the server, once). */
 const resolved = new Map<string, Promise<string | null>>()
 function resolveRef(ref: string): Promise<string | null> {
-  if (nodeOf(ref)) return Promise.resolve(ref)
+  if (isPageId(ref)) return Promise.resolve(ref)
   const key = `${currentWorkspace()}:${ref}`
   if (!resolved.has(key)) {
     const p = api<{ id: string }>(`/api/workspaces/${encodeURIComponent(currentWorkspace() ?? '')}/resolve/${encodeURIComponent(ref)}`)

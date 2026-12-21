@@ -1,7 +1,7 @@
-import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { TOKEN_CAPS, normalizeSlug, type MemberRole, type TokenCap } from '@/shared/model'
+import { TOKEN_CAPS, isPageId, normalizeSlug, type MemberRole, type TokenCap } from '@/shared/model'
 
 // Who may do what (spec: 2026-12-01-workspaces). A person's access to a page is the highest of:
 // - the page's member default access, if they are an owner or member of its workspace;
@@ -110,17 +110,14 @@ export async function workspaceOf(db: DB, pageId: string): Promise<string | null
 }
 
 /**
- * Page ids for references written in bodies (`::include{#…}`, `myocms:pages/…`): a page id of the workspace,
- * else one of its slugs or slug aliases. An id wins over a slug. Unresolved references are absent: a slug renamed
- * away breaks its references, which then show as not found.
+ * Page ids for references written in bodies (`::include{#…}`, `myocms:pages/…`). A ULID is taken as the page id
+ * as is, without a query (callers check the page itself); anything else is a slug or slug alias of the workspace.
+ * Unresolved slugs are absent: a slug renamed away breaks its references, which then show as not found.
  */
 export async function resolvePageRefs(db: DB, workspaceId: string, refs: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const all = [...new Set(refs)]
-  for (const c of chunk(all, 1)) {
-    const rows = await db.select({ id: t.page.id }).from(t.page).where(and(inArray(t.page.id, c), eq(t.page.workspaceId, workspaceId), isNull(t.page.deletedAt)))
-    for (const r of rows) out.set(r.id, r.id)
-  }
+  for (const r of all) if (isPageId(r)) out.set(r, r)
   const bySlug = new Map(all.filter(r => !out.has(r)).map(r => [normalizeSlug(r), r]))
   // Slug rows of trashed pages are removed, so no deletedAt check here.
   for (const c of chunk([...bySlug.keys()], 1)) {
