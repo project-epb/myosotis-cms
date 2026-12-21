@@ -1,4 +1,4 @@
-import { parseMd } from './markdown'
+import { includeRef, parseMd } from './markdown'
 
 // Page composition on the parsed tree (see docs/specs/2026-12-21-page-components.md):
 //   ::include{#id a="x"}  /  :::include{#id a="x"} … :::   embed a page, passing props (and a slot)
@@ -141,7 +141,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
   async function include(node: Node, ctx: Ctx): Promise<Node[]> {
     const inline = node.type === 'textDirective'
     const problem = (message: string) => [inline ? inlineProblem(message) : includeProblem(message)]
-    const id = attrsOf(node).id
+    const id = includeRef(node)
     if (!id) return problem(inline ? '嵌入缺少页面 ID：写成 :include{#页面ID}' : '嵌入缺少页面 ID：写成 ::include{#页面ID}')
     if (ctx.path.includes(id)) return problem('循环嵌入：页面嵌入了自己')
     if (ctx.path.length > MAX_DEPTH) return problem(`嵌入超过 ${MAX_DEPTH} 层`)

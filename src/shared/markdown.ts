@@ -39,6 +39,16 @@ function directiveId(node: Node): string | undefined {
   return attrs.id || undefined
 }
 
+/**
+ * The page an include names: an id or a slug. Slugs may hold dots (`widget:jobs.tsx`), which the `#` shorthand
+ * reads as classes (`#a.b` gives id `a`, class `b`); includes take no classes, so they are joined back.
+ */
+export function includeRef(node: Node): string | undefined {
+  const attrs = (node.attributes ?? {}) as Record<string, string>
+  if (!attrs.id) return undefined
+  return attrs.class ? [attrs.id, ...attrs.class.split(' ')].join('.') : attrs.id
+}
+
 /** What a body points at: mentioned pages, files, embedded views, and included pages (::include). */
 export function extractRefs(md: string | Node): { pages: string[], files: string[], views: string[], includes: string[] } {
   const pages = new Set<string>()
@@ -47,7 +57,7 @@ export function extractRefs(md: string | Node): { pages: string[], files: string
   const includes = new Set<string>()
   walk(typeof md === 'string' ? parseMd(md) : md, node => {
     if (node.type === 'leafDirective' && node.name === 'view') { const id = directiveId(node); if (id) views.add(id) }
-    if ((node.type === 'leafDirective' || node.type === 'containerDirective' || node.type === 'textDirective') && node.name === 'include') { const id = directiveId(node); if (id) includes.add(id) }
+    if ((node.type === 'leafDirective' || node.type === 'containerDirective' || node.type === 'textDirective') && node.name === 'include') { const id = includeRef(node); if (id) includes.add(id) }
     if (node.type === 'textDirective' && node.name === 'page') {
       const id = directiveId(node)
       if (id) pages.add(id)
