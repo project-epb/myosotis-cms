@@ -648,7 +648,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('create_page', {
-    description: 'Create a page under parent_id (null for the top level of a workspace). Under a collection, the page becomes a member and may take properties by name.',
+    description: 'Create a page under parent_id (null for the top level of a workspace). Under a collection, the page becomes a member and may take properties by name. Returns its id, url and the "base" for update_page.',
     inputSchema: {
       parent_id: z.string().nullable(), title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional(),
       content_model: z.enum(['markdown', 'tsx']).optional().describe('"tsx" makes a React component page: markdown is then its TSX source'),
@@ -667,7 +667,8 @@ function buildOps(ctx: Ctx): Op[] {
     const props = { ...applyProps(edit, {}, properties), ...(content_model === 'tsx' ? { [SYS.contentModel]: 'tsx' } : {}) }
     if (edit?.changed) await saveSchema(ctx, parent_id!, edit, '新增选项')
     const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
-    return { id, title, url: adminUrl(ctx, id) }
+    // The base update_page needs, so a new page can be edited without reading it back first.
+    return { id, title, url: adminUrl(ctx, id), base: (await loadPage(db, id)).shas }
   }))
 
   server.registerTool('update_page', {
