@@ -4,7 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker-provider.js'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import type { DB } from './db'
+import { chunk, type DB } from './db'
 import * as t from './db/schema'
 import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
 import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, readerFor, tokenCovers, workspaceOf, type Actor, type Reader } from './core/access'
@@ -88,6 +88,9 @@ function embedOut(id: string, model: 'markdown' | 'tsx', body: string) {
     ...(model === 'tsx' && !declared ? { note: 'The source declares no Props interface; read it for the props it uses.' } : {}),
   }
 }
+
+/** Pages list_children lists at most when it goes deeper than one level. */
+const TREE_MAX = 200
 
 export type TokenActor = Extract<Actor, { kind: 'token' }>
 /** `actor` is the token; it is resolved per workspace (readerIn), since its scope may span several. */
@@ -531,7 +534,7 @@ function buildOps(ctx: Ctx): Op[] {
   const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => { ops.push({ name, config, cb, httpOnly }) } }
 
   server.registerTool('search', {
-    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, body length in characters, last update and a snippet (the matching text, or the opening of the page when only its title matched). "under" limits it to the pages below one page. Page with limit/offset.',
+    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, length (characters of the body alone, 0 for a page holding only properties), last update and a snippet (the opening of the page when its title holds every term, else the matching text; text properties count as part of the page). "under" limits it to the pages below one page. Page with limit/offset.',
     inputSchema: { query: z.string().min(1), under: z.string().optional().describe('Only search the pages below this page (its descendants)'), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
   }, ({ query, under, limit, offset, workspace }) => run(async () => {
@@ -588,10 +591,14 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('list_children', {
-    description: 'List the child pages of a page (omit page_id for the top level of a workspace, or your connected page). Collections list their member pages. Returns "total"; page through with limit and offset.',
-    inputSchema: { page_id: z.string().optional(), limit: z.number().int().positive().max(500).optional().describe('Default 100'), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
+    description: 'List the child pages of a page (omit page_id for the top level of a workspace, or your connected page), with each one\'s description and number of children. Collections list their member pages. Returns "total"; page through with limit and offset. depth 2 or 3 also lists their children ("subpages", nested) in one call, up to 200 pages in all; collections are not expanded below the first level, and a page whose children were cut off says so.',
+    inputSchema: {
+      page_id: z.string().optional(), limit: z.number().int().positive().max(500).optional().describe('Default 100'), offset: z.number().int().min(0).optional(),
+      depth: z.number().int().min(1).max(3).optional().describe('Levels to list, default 1'),
+      workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)'),
+    },
     annotations: { readOnlyHint: true },
-  }, ({ page_id, limit, offset, workspace }) => run(async () => {
+  }, ({ page_id, limit, offset, depth, workspace }) => run(async () => {
     if (page_id) { noWorkspaceWithPage(workspace, 'page_id'); await assertRead(ctx, page_id) }
     const reader = page_id ? await pageReader(ctx, page_id) : await spaceReader(ctx, workspace)
     // Access filters run in SQL, so limit/offset page what the token may read.
@@ -601,12 +608,53 @@ function buildOps(ctx: Ctx): Op[] {
       accessWhere(reader, VIEW),
     )
     const [{ total }] = await db.select({ total: sql<number>`count(*)` }).from(t.page).where(where)
-    const kids = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind }).from(t.page)
+    const top = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, kind: t.page.kind }).from(t.page)
       .where(where).orderBy(asc(t.page.sortKey)).limit(limit ?? 100).offset(offset ?? 0)
-    const counts = kids.length ? await db.select({ parentId: t.page.parentId, n: sql<number>`count(*)` }).from(t.page)
-      .where(and(inArray(t.page.parentId, kids.map(k => k.id)), isNull(t.page.deletedAt))).groupBy(t.page.parentId) : []
-    const n = new Map(counts.map(c => [c.parentId, c.n]))
-    return { total, children: kids.map(k => ({ ...k, children: n.get(k.id) ?? 0 })) }
+
+    type Row = typeof top[number]
+    type Out = { id: string, title: string, kind: string, description?: string, children: number, subpages?: Out[], truncated?: true }
+    const rows: Row[][] = [top]
+    let budget = TREE_MAX - top.length
+    /** Pages some of whose children did not fit. */
+    const cut = new Set<string>()
+    // Deeper levels, one query per level; collections keep their members to themselves.
+    for (let level = 1; level < (depth ?? 1) && budget > 0; level++) {
+      const parents = rows[level - 1].filter(r => r.kind !== 'collection').map(r => r.id)
+      if (!parents.length) break
+      const next: Row[] = []
+      for (const c of chunk(parents, 1)) {
+        next.push(...await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, kind: t.page.kind }).from(t.page)
+          .where(and(inArray(t.page.parentId, c), isNull(t.page.deletedAt), accessWhere(reader, VIEW))).orderBy(asc(t.page.sortKey)))
+      }
+      for (const r of next.slice(budget)) cut.add(r.parentId!)
+      rows.push(next.slice(0, budget))
+      budget -= next.length
+    }
+    const all = rows.flat()
+    const ids = all.map(r => r.id)
+    const counts = new Map<string | null, number>()
+    const descriptions = new Map<string, string>()
+    for (const c of chunk(ids, 1)) {
+      for (const k of await db.select({ parentId: t.page.parentId, n: sql<number>`count(*)` }).from(t.page)
+        .where(and(inArray(t.page.parentId, c), isNull(t.page.deletedAt))).groupBy(t.page.parentId)) counts.set(k.parentId, k.n)
+      for (const d of await db.select({ pageId: t.propValue.pageId, text: t.propValue.valueText }).from(t.propValue)
+        .where(and(inArray(t.propValue.pageId, c), eq(t.propValue.propertyId, SYS.description)))) if (d.text) descriptions.set(d.pageId, d.text)
+    }
+    const listed = new Map<string, Row[]>()
+    for (const r of rows.slice(1).flat()) listed.set(r.parentId!, [...listed.get(r.parentId!) ?? [], r])
+    const out = (r: Row, level: number): Out => {
+      const n = counts.get(r.id) ?? 0
+      const below = listed.get(r.id) ?? []
+      const wanted = level < (depth ?? 1) && r.kind !== 'collection' && n > 0
+      // Its level was fetched (rows holds one array per level), unless the budget ran out first.
+      const fetched = level < rows.length
+      return {
+        id: r.id, title: r.title, kind: r.kind, ...(descriptions.has(r.id) ? { description: descriptions.get(r.id) } : {}), children: n,
+        ...(wanted && fetched ? { subpages: below.map(b => out(b, level + 1)) } : {}),
+        ...(wanted && (!fetched || cut.has(r.id)) ? { truncated: true as const } : {}),
+      }
+    }
+    return { total, children: top.map(r => out(r, 1)) }
   }))
 
   server.registerTool('read_page', {

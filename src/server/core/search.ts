@@ -15,7 +15,7 @@ const LEAD_LENGTH = 150
 const MAX_TERMS = 6
 const MAX_COUNT = 10
 
-/** The opening of an indexed body as plain text: the snippet of a hit found only in its title. */
+/** The opening of an indexed body (the body, then text property values) as plain text: a title hit's snippet. */
 function lead(body: string) {
   const text = body
     .replace(/```[\s\S]*?```/g, ' ')
@@ -67,12 +67,14 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
   return {
     total: n,
     hits: rows.map(r => {
+      // A page whose title holds every term is about it: its opening says more than a passing mention.
+      const titled = r.inTitle === terms.length
       const lower = r.body.toLowerCase()
-      const term = terms.find(t => lower.includes(t.toLowerCase()))
+      const term = titled ? undefined : terms.find(t => lower.includes(t.toLowerCase()))
       const at = term ? lower.indexOf(term.toLowerCase()) : -1
       const len = term?.length ?? 0
-      const snippet = at < 0 ? lead(r.body) : (at > SNIPPET_RADIUS ? '…' : '') + r.body.slice(Math.max(0, at - SNIPPET_RADIUS), at + len + SNIPPET_RADIUS).replace(/\s+/g, ' ') + (at + len + SNIPPET_RADIUS < r.body.length ? '…' : '')
-      return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, contentModel: r.contentModel, snippet, inTitle: r.inTitle === terms.length, length: sizes.get(r.id) ?? 0, updatedAt: r.updatedAt }
+      const snippet = at < 0 ? lead(r.body) : (at > SNIPPET_RADIUS ? '…' : '') + r.body.slice(Math.max(0, at - SNIPPET_RADIUS), at + len + SNIPPET_RADIUS).replace(/\s+/g, ' ').trim() + (at + len + SNIPPET_RADIUS < r.body.length ? '…' : '')
+      return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, contentModel: r.contentModel, snippet, inTitle: titled, length: sizes.get(r.id) ?? 0, updatedAt: r.updatedAt }
     }),
   }
 }
