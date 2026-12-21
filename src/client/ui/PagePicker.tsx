@@ -16,7 +16,7 @@ export interface Hit {
  * starting with the query, then containing it), then, with `fullText`, body matches. With nothing typed it
  * lists pages visited lately in this browser and the workspace's latest changes.
  */
-export function PagePicker({ open, onClose, onPick, title, placeholder, filter, fullText }: {
+export function PagePicker({ open, onClose, onPick, title, placeholder, filter, fullText, scope }: {
   open: boolean
   /** Omit where the input says it all (search); untitled, it has no close button (Escape or the backdrop). */
   title?: string
@@ -25,25 +25,30 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
   placeholder?: string
   filter?: (node: { id: string, parentId: string | null, kind: string, isPublic: boolean }) => boolean
   fullText?: boolean
+  /** The page being viewed: offers searching only below it (off until turned on). */
+  scope?: string
 }) {
   const [q, setQ] = useState('')
+  const [scoped, setScoped] = useState(false)
+  useTreeVersion()
   const [sel, setSel] = useState(0)
   const [hits, setHits] = useState<Hit[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const recent = useRecentPages(open)
 
-  useEffect(() => { if (open) { setQ(''); setSel(0); setTimeout(() => inputRef.current?.focus(), 0) } }, [open])
+  useEffect(() => { if (open) { setQ(''); setSel(0); setScoped(false); setTimeout(() => inputRef.current?.focus(), 0) } }, [open])
+  const under = scope && scoped ? scope : undefined
   useEffect(() => {
     const needle = q.trim()
     if (!open || !needle) { setHits([]); return }
     let stale = false
     const timer = setTimeout(() => {
-      api<Hit[]>(wsApi(`/search?q=${encodeURIComponent(needle)}`))
+      api<Hit[]>(wsApi(`/search?q=${encodeURIComponent(needle)}${under ? `&under=${under}` : ''}`))
         .then(r => { if (!stale) { setHits(fullText ? r : r.filter(h => h.inTitle).map(h => ({ ...h, snippet: undefined }))); setSel(0) } })
         .catch(() => {})
     }, 150)
     return () => { stale = true; clearTimeout(timer) }
-  }, [q, fullText, open])
+  }, [q, fullText, open, under])
 
   const results = useMemo(() => {
     const keep = (h: Hit) => !filter || filter(h)
@@ -69,6 +74,12 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
           placeholder={placeholder ?? '搜索页面…'}
           className="flex-1 min-w-0 h-10 px-3 rounded-lg bg-sunken text-[15px] outline-none placeholder:text-muted"
         />
+        {scope && (
+          <button type="button" onClick={() => { setScoped(s => !s); inputRef.current?.focus() }} title={scoped ? '改为搜索整个工作区' : '只搜这个页面下的子页面'}
+            className={cx('shrink-0 max-w-44 h-8 px-2.5 rounded-md text-xs truncate border', scoped ? 'border-accent bg-accent-soft text-ink' : 'border-line text-muted hover:text-ink')}>
+            {scoped ? `仅在「${titleOf(scope) || '未命名'}」下` : '仅此页面下'}
+          </button>
+        )}
         </div>
         <ul className="mt-2 max-h-[50vh] overflow-y-auto scroll-thin">
           {results.map((n, i) => (

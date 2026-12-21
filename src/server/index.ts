@@ -393,7 +393,7 @@ api.get('/workspaces/:ws/recent', async c => {
 api.get('/workspaces/:ws/collections', async c => c.json(await collectionEntries(c.var.db, await wsReader(c, c.req.param('ws')))))
 api.get('/workspaces/:ws/search', async c => {
   const r = await wsReader(c, c.req.param('ws'))
-  const { hits } = await search(c.var.db, r, c.req.query('q') ?? '', { limit: 50 })
+  const { hits } = await search(c.var.db, r, c.req.query('q') ?? '', { limit: 50, under: c.req.query('under') || undefined })
   const chains = await ancestorChains(c.var.db, r, hits.map(h => h.id))
   return c.json(hits.map(h => ({ ...h, path: (chains.get(h.id) ?? []).map(a => a.title) })))
 })

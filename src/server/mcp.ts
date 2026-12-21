@@ -17,7 +17,7 @@ import { search } from './core/search'
 import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles, shareFile } from './core/files'
-import { extractRefs } from '@/shared/markdown'
+import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
 import { contentModelOf } from '@/shared/model'
 import { approvalOf } from './core/code'
@@ -52,6 +52,27 @@ Working rules
 - Prefer "edits" (exact find-and-replace) over rewriting the whole markdown; keep the author's wording unless asked to rewrite.
 - Use existing select options; create new ones only when asked to (create_missing_options).
 - Your permissions follow your token's level and your own access; a "not found" may mean the page is not visible to you.`
+
+function plainText(n: Node): string {
+  return typeof n.value === 'string' ? n.value : (n.children ?? []).map(plainText).join('')
+}
+
+const LEAD_MAX = 500
+
+/** A body's top-level headings (# to ###), the text before the first one, and its length: read_page's outline. */
+function outlineOf(md: string) {
+  const headings: { level: number, text: string }[] = []
+  const lead: string[] = []
+  let started = false
+  for (const n of parseMd(md).children ?? []) {
+    if (n.type === 'heading') {
+      started = true
+      if (Number(n.depth) <= 3) headings.push({ level: Number(n.depth), text: plainText(n).trim() })
+    } else if (!started && n.type !== 'code') lead.push(plainText(n).trim())
+  }
+  const text = lead.filter(Boolean).join('\n')
+  return { outline: headings, lead: text.length > LEAD_MAX ? text.slice(0, LEAD_MAX) + '…' : text, length: md.length }
+}
 
 /** How to embed a page and what it takes (spec: page components, 11), for agents as for the editor's panel. */
 function embedOut(id: string, model: 'markdown' | 'tsx', body: string) {
@@ -510,12 +531,13 @@ function buildOps(ctx: Ctx): Op[] {
   const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => { ops.push({ name, config, cb, httpOnly }) } }
 
   server.registerTool('search', {
-    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths and a snippet. Page with limit/offset.',
-    inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
+    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths and a snippet (the matching text, or the opening of the page when only its title matched). "under" limits it to the pages below one page. Page with limit/offset.',
+    inputSchema: { query: z.string().min(1), under: z.string().optional().describe('Only search the pages below this page (its descendants)'), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
-  }, ({ query, limit, offset, workspace }) => run(async () => {
-    const reader = await spaceReader(ctx, workspace)
-    const r = await search(db, reader, query, { limit: limit ?? 20, offset: offset ?? 0 })
+  }, ({ query, under, limit, offset, workspace }) => run(async () => {
+    if (under) { noWorkspaceWithPage(workspace, 'under'); await assertRead(ctx, under) }
+    const reader = under ? await pageReader(ctx, under) : await spaceReader(ctx, workspace)
+    const r = await search(db, reader, query, { limit: limit ?? 20, offset: offset ?? 0, under })
     return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, reader, h.id), snippet: h.snippet }))) }
   }))
 
@@ -588,17 +610,22 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_page', {
-    description: 'Read a page: title, path, its admin url (and public_url when published), properties by name, markdown body (TSX source when content_model is "tsx"), and the "base" to pass to update_page. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the props it takes (from its :prop directives or its TSX Props interface) and whether it takes content.',
-    inputSchema: { page_id: z.string() },
+    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx"), and the "base" to pass to update_page. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the props it takes (from its :prop directives or its TSX Props interface) and whether it takes content.',
+    inputSchema: { page_id: z.string(), outline: z.boolean().optional().describe('Headings, lead and length instead of the whole body') },
     annotations: { readOnlyHint: true },
-  }, ({ page_id }) => run(async () => {
+  }, ({ page_id, outline }) => run(async () => {
     await assertRead(ctx, page_id)
     const reader = await pageReader(ctx, page_id)
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
     const schema = col ? await getCollectionSchema(db, col.id) : null
+    const body = p.slots.main ?? ''
+    const model = contentModelOf(p.slots.props)
+    const [last] = p.page.latestRevId ? await db.select({ at: t.revision.updatedAt, by: t.user.name }).from(t.revision)
+      .leftJoin(t.user, eq(t.user.id, t.revision.userId)).where(eq(t.revision.id, p.page.latestRevId)) : []
     return {
       id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, reader, page_id),
+      updated_at: new Date(last?.at ?? p.page.updatedAt).toISOString(), updated_by: last?.by ?? null,
       url: adminUrl(ctx, page_id), public_url: await publicUrl(ctx, page_id),
       access: { members: ACCESS[p.page.memberAccess], members_setting: ownAccess(p.slots.props ?? {}) ?? 'inherit', public: p.page.isPublic, public_setting: ownPublic(p.slots.props ?? {}) ?? 'inherit', yours: ACCESS[await levelOn(ctx, page_id)] },
       slugs: slugsOf(p.slots.props ?? {}), collection: col?.id ?? null,
@@ -609,11 +636,12 @@ function buildOps(ctx: Ctx): Op[] {
         property_definitions: (p.slots.schema?.properties ?? []).map(defOut),
         views: (p.slots.views ?? []).map(v => viewOut(p.slots.schema ?? { properties: [] }, v)),
       } : {}),
-      content_model: contentModelOf(p.slots.props),
-      ...(p.page.kind === 'collection' ? {} : { embed: embedOut(page_id, contentModelOf(p.slots.props), p.slots.main ?? '') }),
-      ...(contentModelOf(p.slots.props) === 'tsx' ? { code_review: { approved: (await approvalOf(db, page_id))?.contentSha1 === p.shas.main } } : {}),
-      markdown: p.slots.main ?? '',
-      mentions: await mentionTitles(ctx, reader, [...extractRefs(p.slots.main ?? '').pages, ...textMentions(schema, p.slots.props ?? {})]),
+      content_model: model,
+      ...(p.page.kind === 'collection' ? {} : { embed: embedOut(page_id, model, body) }),
+      ...(model === 'tsx' ? { code_review: { approved: (await approvalOf(db, page_id))?.contentSha1 === p.shas.main } } : {}),
+      ...(outline
+        ? (model === 'tsx' ? { length: body.length } : outlineOf(body))
+        : { markdown: body, mentions: await mentionTitles(ctx, reader, [...extractRefs(body).pages, ...textMentions(schema, p.slots.props ?? {})]) }),
       ...await inbound(ctx, reader, page_id),
       base: p.shas,
     }

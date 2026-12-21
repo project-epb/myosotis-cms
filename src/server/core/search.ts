@@ -6,9 +6,23 @@ export interface SearchHit { id: string, title: string, slug: string | null, kin
 export interface SearchOptions {
   limit?: number
   offset?: number
+  /** Only pages below this one (its descendants, not itself). */
+  under?: string
 }
 
 const SNIPPET_RADIUS = 40
+const LEAD_LENGTH = 150
+
+/** The opening of an indexed body as plain text: the snippet of a hit found only in its title. */
+function lead(body: string) {
+  const text = body
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+|:{2,}\w*.*$)/gm, '')
+    .replace(/[*_~`]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text.length > LEAD_LENGTH ? text.slice(0, LEAD_LENGTH) + '…' : text
+}
 
 /**
  * Substring search over page_fts (trigram) inside the reader's workspace. Title hits rank before body hits: the
@@ -19,8 +33,13 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
   const q = raw.trim()
   if (!q) return { total: 0, hits: [] }
   const pattern = `%${q.replace(/[\\%_]/g, m => '\\' + m)}%`
+  // A subtree by its parent links; workspaces are small enough that walking it per search is cheap.
+  const scope = opts.under ? sql` and p.id in (with recursive sub(id) as (
+      select id from page where parent_id = ${opts.under} and deleted_at is null
+      union all select c.id from page c join sub on c.parent_id = sub.id where c.deleted_at is null
+    ) select id from sub)` : sql``
   const where = sql`p.deleted_at is null and (f.title like ${pattern} escape '\\' or f.body like ${pattern} escape '\\')
-    and ${accessWhere(r, VIEW, 'p')}`
+    and ${accessWhere(r, VIEW, 'p')}${scope}`
   const [{ n }] = await db.all<{ n: number }>(sql`select count(*) as n from page_fts f join page p on p.id = f.page_id where ${where}`)
   const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: number, contentModel: 'markdown' | 'tsx', body: string, inTitle: number }>(sql`
     select p.id as id, p.title as title, p.slug as slug, p.kind as kind, p.parent_id as parentId, p.icon as icon, p.is_public as isPublic, p.content_model as contentModel,
@@ -34,7 +53,7 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
     total: n,
     hits: rows.map(r => {
       const at = r.body.toLowerCase().indexOf(needle)
-      const snippet = at < 0 ? '' : (at > SNIPPET_RADIUS ? '…' : '') + r.body.slice(Math.max(0, at - SNIPPET_RADIUS), at + q.length + SNIPPET_RADIUS).replace(/\s+/g, ' ') + (at + q.length + SNIPPET_RADIUS < r.body.length ? '…' : '')
+      const snippet = at < 0 ? lead(r.body) : (at > SNIPPET_RADIUS ? '…' : '') + r.body.slice(Math.max(0, at - SNIPPET_RADIUS), at + q.length + SNIPPET_RADIUS).replace(/\s+/g, ' ') + (at + q.length + SNIPPET_RADIUS < r.body.length ? '…' : '')
       return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, contentModel: r.contentModel, snippet, inTitle: !!r.inTitle }
     }),
   }

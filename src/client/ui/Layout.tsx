@@ -199,7 +199,8 @@ export function Layout() {
         <Outlet />
       </main>
       <PeekPanel />
-      <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} placeholder="搜索标题和正文…" fullText />
+      <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} placeholder="搜索标题和正文…" fullText
+        scope={/^\/p\/[0-9A-Z]{26}$/.test(location.pathname) ? location.pathname.slice(3) : undefined} />
     </div>
     </SearchContext.Provider>
   )
