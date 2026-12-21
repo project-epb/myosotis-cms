@@ -1,13 +1,16 @@
 import { expect, test } from 'bun:test'
-import { composes, expandTree, MAX_DEPTH, type IncludeTarget } from '../src/shared/include'
+import { composes, expandTree, MAX_DEPTH, type ContentModel } from '../src/shared/include'
 import { parseMd, renderHtml } from '../src/shared/markdown'
 
 const resolver = { page: () => null, file: (id: string) => id }
 
-async function render(md: string, pages: Record<string, IncludeTarget>, placeholders = false) {
+/** A page by the name an include uses; `id` when that name is a slug. */
+type Page = { model: ContentModel, body: string, id?: string }
+
+async function render(md: string, pages: Record<string, Page>, placeholders = false) {
   const tree = await expandTree(parseMd(md), {
     root: 'root', placeholders,
-    load: async id => pages[id] ?? { error: '页面不可用' },
+    load: async ref => pages[ref] ? { id: ref, ...pages[ref] } : { error: '页面不可用' },
   })
   return renderHtml(tree, resolver)
 }
@@ -54,7 +57,7 @@ test('a cycle or a missing page only affects its own include', async () => {
 })
 
 test('nesting stops at the depth limit', async () => {
-  const pages: Record<string, IncludeTarget> = {}
+  const pages: Record<string, Page> = {}
   for (let i = 0; i < 10; i++) pages['p' + i] = { model: 'markdown', body: `L${i}\n\n::include{#p${i + 1}}` }
   const html = await render('::include{#p0}', pages)
   expect(html).toContain(`L${MAX_DEPTH - 1}`)
@@ -76,7 +79,7 @@ test('ordinary text that looks like a directive is left alone', async () => {
 })
 
 test('slot copies count against the budget, so nested templates cannot blow up the tree', async () => {
-  const pages: Record<string, IncludeTarget> = {}
+  const pages: Record<string, Page> = {}
   // Each level passes ten copies of its slot down: 10^6 copies at the bottom without a budget.
   for (let i = 0; i < 5; i++) pages['t' + i] = { model: 'markdown', body: `:::include{#t${i + 1}}\n` + '::slot\n\n'.repeat(10) + ':::' }
   pages.t5 = { model: 'markdown', body: '::slot\n\n'.repeat(10) }
@@ -103,4 +106,11 @@ test('an inline include splices a one-paragraph page into the line', async () =>
 test('an inline TSX include is a span holding its label', async () => {
   const html = await render('我是:include[战士]{#icon job="warrior"}。', { icon: { model: 'tsx', body: '' } })
   expect(html).toMatch(/<p>我是<span class="myo-component" data-myo-component="icon" data-props="[^"]*warrior[^"]*">战士<\/span>。<\/p>/)
+})
+
+test('an include by slug runs as the page it names', async () => {
+  const html = await render(':include{#job-badge job="mage"}', { 'job-badge': { model: 'tsx', body: '', id: 'BADGE' } })
+  expect(html).toContain('data-myo-component="BADGE"')
+  // The root page reached through its slug is still a cycle.
+  expect(await render('::include{#me}', { me: { model: 'markdown', body: '再来一次', id: 'root' } })).toContain('循环嵌入')
 })

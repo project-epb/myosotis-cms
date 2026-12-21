@@ -133,6 +133,8 @@ flowchart LR
 ::slot
 ```
 
+`#` 后面写页面 ID 或它的 slug（含别名），如 `::include{#job}`；ID 优先。slug 改掉之后，用旧 slug 的地方会显示「找不到引用的页面」，除非把旧 slug 留作别名。
+
 嵌入的页面按读者自己的权限读取，读不到的、循环嵌入的、超过 6 层或一页展开超过 32 次的，只在那一处显示提示。代码块和行内代码里的这些写法原样显示。
 
 ## React 组件页面
@@ -156,5 +158,5 @@ export default function Latest({ title = '最新文章' }: { title?: string }) {
 | `myocms:site` | 默认导出 `{ name, url }` |
 | `myocms:page` | 按命名空间导入：`import * as page from 'myocms:page'`。`page.currentPage` 是读者正在看的页面 `{ id, title, slug }`，嵌入时指外层页面；`page.href(页面ID)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
 | `myocms:query` | `query(集合ID)` 构造查询：`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`；`await` 得到 `{ total, rows }`，`useQuery(q)` 得到 `{ data, error, loading }`。运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还可用 `title`，排序另可用 `created`、`updated` |
-| `myocms:pages/<页面ID>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:prop` 取 props，`::slot` 放 children |
+| `myocms:pages/<页面ID或slug>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:prop` 取 props，`::slot` 放 children |
 | `https://…` | 任意 ES 模块地址，如 esm.sh。React 组件库请加 `?external=react,react-dom`，以共用同一个 React |

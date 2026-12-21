@@ -13,8 +13,9 @@ export type { Node } from './markdown'
 import type { Node } from './markdown'
 
 export type ContentModel = 'markdown' | 'tsx'
-export type IncludeTarget = { model: ContentModel, body: string } | { error: string }
-/** Reads a page for the current reader; an error is shown in place of the include. */
+/** `id` is the page's id, also when the include named it by slug. */
+export type IncludeTarget = { id: string, model: ContentModel, body: string } | { error: string }
+/** Reads a page, named by id or slug, for the current reader; an error is shown in place of the include. */
 export type IncludeLoader = (id: string) => Promise<IncludeTarget>
 
 export interface ExpandOptions {
@@ -150,8 +151,9 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
     const slot = await nodes(inline ? node.children ?? [] : slotChildren(node), ctx)
     const target = await load(id)
     if ('error' in target) return problem(target.error)
+    if (target.id !== id && ctx.path.includes(target.id)) return problem('循环嵌入：页面嵌入了自己')
     if (target.model === 'tsx') {
-      return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot }]
+      return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id: target.id, props: JSON.stringify(props) }, children: slot }]
     }
     let body = parseMd(target.body).children ?? []
     if (inline) {
@@ -160,7 +162,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       body = body[0].children ?? []
     }
     if (!fits(body)) return problem('嵌入内容过多，后面的部分没有展开')
-    return nodes(body, { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false, markers: false })
+    return nodes(body, { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, target.id], placeholders: false, markers: false })
   }
 
   const root = structuredClone(tree)

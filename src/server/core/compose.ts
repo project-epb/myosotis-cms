@@ -3,7 +3,7 @@ import { composes, expandTree, type IncludeLoader, type Node } from '@/shared/in
 import { parseMd } from '@/shared/markdown'
 import type { DB } from '../db'
 import * as t from '../db/schema'
-import { permitted, type Reader } from './access'
+import { permitted, resolvePageRef, type Reader } from './access'
 import { loadPage } from './pages'
 import { contentModelOf } from '@/shared/model'
 
@@ -12,12 +12,14 @@ import { contentModelOf } from '@/shared/model'
  * reader without `force`: an included page must be visible to that reader in its own right.
  */
 export function includeLoader(db: DB, reader: Reader): IncludeLoader {
-  return async id => {
+  return async ref => {
+    const id = await resolvePageRef(db, reader.workspaceId, ref)
+    if (!id) return { error: `找不到引用的页面「${ref}」` }
     const [p] = await db.select({ kind: t.page.kind, workspaceId: t.page.workspaceId, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, id))
     if (!p || p.deletedAt || p.workspaceId !== reader.workspaceId || !(await permitted(db, reader, [id])).has(id)) return { error: '嵌入的页面不存在或无权查看' }
     if (p.kind === 'collection') return { error: '不能嵌入集合，请改用 ::view 嵌入它的视图' }
     const { slots } = await loadPage(db, id)
-    return { model: contentModelOf(slots.props), body: slots.main ?? '' }
+    return { id, model: contentModelOf(slots.props), body: slots.main ?? '' }
   }
 }
 

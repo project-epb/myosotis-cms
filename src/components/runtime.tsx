@@ -27,11 +27,13 @@ const BUILTIN: Record<string, string> = {
 /** The import map a host page puts in its <head>, so packages importing bare `react` share this React. */
 export const IMPORT_MAP = { imports: Object.fromEntries(Object.entries(BUILTIN).filter(([k]) => !k.startsWith('myocms:')).map(([k, v]) => [k, BASE + v])) }
 
-type Loaded = { model: 'tsx', source: string, title: string } | { model: 'markdown', html: string, title: string }
+type Loaded = { id: string, title: string } & ({ model: 'tsx', source: string } | { model: 'markdown', html: string })
 
-async function fetchPage(id: string): Promise<Loaded> {
-  const share = context().share
-  const res = await fetch(`/api/code/${encodeURIComponent(id)}${share ? `?share=${encodeURIComponent(share)}` : ''}`, { credentials: 'same-origin' })
+/** Page `ref`, an id or a slug of the workspace of the page the reader is on. */
+async function fetchPage(ref: string): Promise<Loaded> {
+  const { share, page } = context()
+  const q = new URLSearchParams({ from: page.id, ...(share ? { share } : {}) })
+  const res = await fetch(`/api/code/${encodeURIComponent(ref)}?${q}`, { credentials: 'same-origin' })
   // Workers types are in scope here too; their Response#json() returns unknown.
   const data = await res.json().catch(() => null) as (Loaded & { error?: string }) | null
   if (!res.ok || !data) throw new Error(data?.error ?? `组件加载失败（${res.status}）`)
@@ -59,13 +61,19 @@ function compile(source: string): Promise<string> {
 class Loader {
   private modules = new Map<string, Promise<string>>()
 
-  /** A blob URL for page `id` as an ES module. `stack` is the import chain, to report cycles. */
-  page(id: string, stack: string[] = []): Promise<string> {
-    if (stack.includes(id)) return Promise.reject(new Error('组件循环导入了自己'))
-    if (!this.modules.has(id)) this.modules.set(id, fetchPage(id).then(p => p.model === 'tsx'
-      ? this.module(p.source, [...stack, id])
-      : blob(`import { markdownPage } from ${JSON.stringify(BASE + 'runtime.js')}\nexport default markdownPage(${JSON.stringify(p.html)})`)))
-    return this.modules.get(id)!
+  /**
+   * A blob URL for page `ref` (id or slug) as an ES module. `stack` is the import chain, as written and as ids, to
+   * report cycles: a module still loading that imports itself would otherwise wait for itself forever.
+   */
+  page(ref: string, stack: string[] = []): Promise<string> {
+    if (stack.includes(ref)) return Promise.reject(new Error('组件循环导入了自己'))
+    if (!this.modules.has(ref)) this.modules.set(ref, fetchPage(ref).then(p => {
+      if (stack.includes(p.id)) throw new Error('组件循环导入了自己')
+      return p.model === 'tsx'
+        ? this.module(p.source, [...stack, ref, p.id])
+        : blob(`import { markdownPage } from ${JSON.stringify(BASE + 'runtime.js')}\nexport default markdownPage(${JSON.stringify(p.html)})`)
+    }))
+    return this.modules.get(ref)!
   }
 
   /** A blob URL for TSX source, its imports resolved: React, myocms:* modules, other pages and https:// URLs. */
@@ -87,7 +95,7 @@ class Loader {
 
   private resolve(spec: string, stack: string[]): Promise<string> | string {
     if (BUILTIN[spec]) return BASE + BUILTIN[spec]
-    const page = /^myocms:pages\/([\w-]{1,64})$/.exec(spec)
+    const page = /^myocms:pages\/([^/\\#?%\s]{1,128})$/.exec(spec)
     if (page) return this.page(page[1], stack)
     if (/^https?:\/\//.test(spec)) return spec
     if (spec.startsWith('myocms:')) throw new Error(`没有这个模块：${spec}`)
