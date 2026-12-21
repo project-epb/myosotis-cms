@@ -531,14 +531,14 @@ function buildOps(ctx: Ctx): Op[] {
   const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => { ops.push({ name, config, cb, httpOnly }) } }
 
   server.registerTool('search', {
-    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, body length in characters and a snippet (the matching text, or the opening of the page when only its title matched). "under" limits it to the pages below one page. Page with limit/offset.',
+    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, body length in characters, last update and a snippet (the matching text, or the opening of the page when only its title matched). "under" limits it to the pages below one page. Page with limit/offset.',
     inputSchema: { query: z.string().min(1), under: z.string().optional().describe('Only search the pages below this page (its descendants)'), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
   }, ({ query, under, limit, offset, workspace }) => run(async () => {
     if (under) { noWorkspaceWithPage(workspace, 'under'); await assertRead(ctx, under) }
     const reader = under ? await pageReader(ctx, under) : await spaceReader(ctx, workspace)
     const r = await search(db, reader, query, { limit: limit ?? 20, offset: offset ?? 0, under })
-    return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, reader, h.id), snippet: h.snippet, length: h.length }))) }
+    return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, reader, h.id), snippet: h.snippet, length: h.length, updated_at: new Date(h.updatedAt).toISOString() }))) }
   }))
 
   server.registerTool('read_syntax', {

@@ -15,7 +15,7 @@ Agent 通过 MCP 找页面、读页面时，常要读完几万字的正文才知
    Why：同 Notion 的「In: 页面」筛选，在大的设定集里找东西不被别处同名内容干扰。
 4. MCP `read_page` 加 `outline: true`：不返回正文（`markdown`）与提及，改为返回 `outline`（`#` 到 `###` 标题，按顺序，含层级）、`lead`（第一个标题之前的文字，最多 500 字）、`length`（正文字数）。其余字段（属性、`embed`、`base` 等）照常。
    Why：先看目录和导言再决定读不读全文，长页面省大量 token。
-   搜索结果带 `length`：正文字数（TSX 页面为源码字数），与 `read_page` 提纲的 `length` 同一口径，便于先判断要不要读提纲。
+   搜索结果带 `length`（正文字数，TSX 页面为源码字数，与 `read_page` 提纲的 `length` 同一口径）和 `updated_at`：先判断要不要读提纲、内容新不新。
 5. `read_page` 返回 `updated_at`（ISO 时间）与 `updated_by`（最后一次修改正文或属性的人的名字）。
    Why：让 agent 知道自己读到的是哪一版、离现在多久；防改错仍靠 `base` 冲突检测与 `edits` 在最新正文上执行。
 
