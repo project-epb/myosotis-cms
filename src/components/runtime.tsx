@@ -20,7 +20,7 @@ const BUILTIN: Record<string, string> = {
   'react-dom': 'react-dom.js',
   'react-dom/client': 'react-dom-client.js',
   'myocms:site': 'site.js',
-  'myocms:current-page': 'current-page.js',
+  'myocms:page': 'page.js',
   'myocms:query': 'query.js',
 }
 

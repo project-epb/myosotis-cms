@@ -4,7 +4,7 @@
 任何页面都能被别的页面嵌入、当模板传参；想要复杂交互时写 React（TSX）页面，像 MediaWiki 的 Lua Module 一样被 Markdown 调用。方向见 [vision](../vision.md)，本文是第一阶段的落地范围。
 
 ## Scope
-- In：Markdown 的嵌入与模板指令及其服务端/后台展开；TSX 页面的编辑、编译、运行；虚拟模块 `myocms:site`、`myocms:current-page`、`myocms:query`、`myocms:pages/<ID>`；`TSX_MODE` 与审核；安全模式。
+- In：Markdown 的嵌入与模板指令及其服务端/后台展开；TSX 页面的编辑、编译、运行；虚拟模块 `myocms:site`、`myocms:page`、`myocms:query`、`myocms:pages/<ID>`；`TSX_MODE` 与审核；安全模式。
 - Out：TSX 服务端渲染、表单提交、站点 layout、多租户源隔离、具名插槽、`import.meta.page`、epb-universe 的改动（另开 PR）。
 
 ## Decisions
@@ -31,7 +31,7 @@
 8. TSX 页面默认导出 React 组件，参数和传入的正文经 props（`children`）给出。可导入：`react`、`react/jsx-runtime`、`react-dom`、`react-dom/client`、`myocms:*` 虚拟模块、`https://` 地址（如 esm.sh）。其他说明符报错。
 9. 虚拟模块：
    - `myocms:site`：默认导出 `{ name, url }`。
-   - `myocms:current-page`：默认导出读者正在看的页面 `{ id, title, slug }`；组件被嵌入时指外层页面。
+   - `myocms:page`：具名导出 `currentPage`，读者正在看的页面 `{ id, title, slug }`；组件被嵌入时指外层页面。
    - `myocms:query`：`query(集合ID)` 返回查询构造器（`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' | 'desc')`、`.limit(n)`、`.offset(n)`），`await` 得到 `{ total, rows }`；`useQuery(q)` 是对应的 Hook，返回 `{ data, error, loading }`。筛选、排序、分页在服务端按读者权限执行，单次最多 50 行；下拉选项按选项名筛选；不能按关联属性筛选（否则能探出不可见页面是否被关联）。行的形状同 CMS 接口的集合成员。
    - `myocms:pages/<页面ID>`：默认导出该页面作为组件。Markdown 页面渲染为展开后的正文，`:prop` 取 props、`::slot` 放 children。
    Why：同 Astro 的虚拟模块、Hugo 的 `.Page`；查询交给服务端，不把整个集合拉到浏览器。

@@ -38,7 +38,7 @@ Notion 的组织方式（无限子页面、Collection、嵌入视图、多端同
 | 模块 | 内容 |
 | --- | --- |
 | `myocms:site` | 站点名、地址 |
-| `myocms:current-page` | 读者正在看的页面（嵌入时指外层页面，同 Hugo 的 `.Page`） |
+| `myocms:page` | `currentPage`：读者正在看的页面（嵌入时指外层页面，同 Hugo 的 `.Page`） |
 | `myocms:query` | 查询集合：筛选、排序、分页在服务端按读者权限执行，只返回需要的行 |
 
 - `import.meta.page` 保留给组件自身所在的页面，暂不实现。

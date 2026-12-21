@@ -16,7 +16,7 @@ export function loadRuntime(): Promise<Runtime> {
   return runtime ??= (import(/* @vite-ignore */ new URL(RUNTIME_URL, location.origin).href) as Promise<Runtime>).catch(e => { runtime = undefined; throw e })
 }
 
-/** Tell the runtime which page the reader is on (myocms:current-page) before mounting anything. */
+/** Tell the runtime which page the reader is on (myocms:page) before mounting anything. */
 export function setComponentPage(pageId: string) {
   const ws = currentWorkspaceInfo()
   const n = nodeOf(pageId)
