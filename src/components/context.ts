@@ -5,7 +5,7 @@ import { inSafeMode } from '../shared/safe-mode'
 
 export interface MyoContext {
   site: { name: string, url: string }
-  /** The page the reader is looking at: currentPage in myo:context. */
+  /** The page the reader is looking at: viewingPage in myo:context. */
   page: { id: string, title: string, slug: string | null }
   /** Where a page link goes: `/p/` in the admin, the site's base path on the public site. */
   pageHref: string

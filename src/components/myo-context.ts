@@ -5,7 +5,7 @@ import { context, live } from './context'
 export const site = live(() => context().site)
 
 /** The page the reader is looking at, also inside an embedded component. */
-export const currentPage = live(() => context().page)
+export const viewingPage = live(() => context().page)
 
 /** Where a link to page `id` goes from here: the admin, the public site or a share page. */
 export function href(id: string) {

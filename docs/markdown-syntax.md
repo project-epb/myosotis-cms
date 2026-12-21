@@ -156,7 +156,7 @@ export default function Latest({ title = '最新文章' }: { title?: string }) {
 | 可导入 | 内容 |
 |---|---|
 | `react`、`react-dom`、`react-dom/client` | 所有组件共用的同一个 React |
-| `myo:context` | 组件运行的环境：`site` 是站点 `{ name, url }`；`currentPage` 是读者正在看的页面 `{ id, title, slug }`，嵌入时指外层页面；`href(页面ID)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
+| `myo:context` | 组件运行的环境：`site` 是站点 `{ name, url }`；`viewingPage` 是读者正在看的页面 `{ id, title, slug }`，嵌入时指外层页面；`href(页面ID)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
 | `myo:query` | `query(集合ID)` 构造查询：`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`；`await` 得到 `{ total, rows }`，`useQuery(q)` 得到 `{ data, error, loading }`。运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还可用 `title`，排序另可用 `created`、`updated` |
 | `myo:page/<页面ID>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:prop` 取 props，`::slot` 放 children |
 | `https://…` | 任意 ES 模块地址，如 esm.sh。React 组件库请加 `?external=react,react-dom`，以共用同一个 React |
