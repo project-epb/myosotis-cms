@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import { VIEW, accessWhere, type Reader } from './access'
 
-export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, contentModel: 'markdown' | 'tsx', snippet: string, inTitle: boolean }
+export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, contentModel: 'markdown' | 'tsx', snippet: string, inTitle: boolean, /** Characters in the body (a TSX page's source). */ length: number }
 export interface SearchOptions {
   limit?: number
   offset?: number
@@ -49,12 +49,20 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
     order by lower(p.title) = lower(${q}) desc, p.title like ${pattern.slice(1)} escape '\\' desc, inTitle desc, p.updated_at desc
     limit ${opts.limit ?? 30} offset ${opts.offset ?? 0}`)
   const needle = q.toLowerCase()
+  // Body sizes for the hits only: the index holds a rewritten body (and a TSX page's description), not the body.
+  const sizes = new Map<string, number>()
+  if (rows.length) {
+    const sized = await db.all<{ id: string, n: number }>(sql`select p.id as id, length(c.body) as n from page p
+      join slot s on s.rev_id = p.latest_rev_id and s.role = 'main' join content c on c.sha1 = s.content_sha1
+      where p.id in (${sql.join(rows.map(r => sql`${r.id}`), sql`, `)})`)
+    for (const s of sized) sizes.set(s.id, s.n)
+  }
   return {
     total: n,
     hits: rows.map(r => {
       const at = r.body.toLowerCase().indexOf(needle)
       const snippet = at < 0 ? lead(r.body) : (at > SNIPPET_RADIUS ? '…' : '') + r.body.slice(Math.max(0, at - SNIPPET_RADIUS), at + q.length + SNIPPET_RADIUS).replace(/\s+/g, ' ') + (at + q.length + SNIPPET_RADIUS < r.body.length ? '…' : '')
-      return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, contentModel: r.contentModel, snippet, inTitle: !!r.inTitle }
+      return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, contentModel: r.contentModel, snippet, inTitle: !!r.inTitle, length: sizes.get(r.id) ?? 0 }
     }),
   }
 }
