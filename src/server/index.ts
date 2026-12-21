@@ -67,6 +67,19 @@ type C = Context<{ Bindings: Env, Variables: Vars }>
 
 const app = new Hono<{ Bindings: Env, Variables: Vars }>()
 
+/** The D1 binding, counting the statements it prepares (a batch counts each of its statements). */
+function countingD1(d1: D1Database) {
+  const stats = { queries: 0 }
+  const db = new Proxy(d1, {
+    get(target, prop) {
+      if (prop === 'prepare') return (query: string) => { stats.queries++; return target.prepare(query) }
+      const v = Reflect.get(target, prop, target)
+      return typeof v === 'function' ? v.bind(target) : v
+    },
+  })
+  return { db, stats }
+}
+
 app.onError((err, c) => {
   if (err instanceof HttpError) return c.json({ error: err.message, ...(err.body as object ?? {}) }, err.status as 400)
   console.error(err)
@@ -77,10 +90,17 @@ app.use('*', async (c, next) => {
   // Myosotis registers no service worker. Refusing every script fetched for one keeps user code (TSX, or an
   // uploaded .js file served with its own type) from installing one that outlives safe mode.
   if (c.req.header('service-worker') === 'script') return c.text('', 403)
-  c.set('db', getDb(c.env.DB))
+  const started = Date.now()
+  const d1 = countingD1(c.env.DB)
+  c.set('db', getDb(d1.db))
   setDeployment(c.env.CF_VERSION_METADATA?.id)
   // Changes made while handling this request notify the live hub (see live/notify.ts).
   await withLive({ hub: c.env.LIVE, rooms: c.env.ROOMS, waitUntil: p => c.executionCtx.waitUntil(p) }, () => next())
+  // Where a slow request spends its time: on the wire, or in round trips to D1 (Workers Logs keep the line).
+  const ms = Date.now() - started
+  const path = new URL(c.req.url).pathname
+  try { c.res.headers.set('server-timing', `app;dur=${ms}, d1;desc="${d1.stats.queries} queries"`) } catch { /* immutable */ }
+  if (path === '/mcp' || path.startsWith('/api/v1/')) console.log(JSON.stringify({ timing: path, ms, queries: d1.stats.queries, colo: (c.req.raw as { cf?: { colo?: string } }).cf?.colo }))
   // Lets a page built before the last deploy notice it (client/build.ts). Upgrades and proxied responses
   // carry immutable headers; those simply go without.
   if (new URL(c.req.url).pathname.startsWith('/api/')) try { c.res.headers.set(BUILD_HEADER, BUILD) } catch { /* immutable */ }

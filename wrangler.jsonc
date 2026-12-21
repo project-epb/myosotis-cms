@@ -27,5 +27,9 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveHub"] }, { "tag": "v2", "new_sqlite_classes": ["PageRoom"] }],
   "triggers": { "crons": ["0 4 * * *"] },
   // Its id goes into public cache keys, so a deploy never serves pages rendered by the previous code.
-  "version_metadata": { "binding": "CF_VERSION_METADATA" }
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  // D1 lives in APAC; requests arriving elsewhere (an agent's server behind a US proxy) otherwise run far from it
+  // and pay an ocean crossing per query. Smart Placement runs the Worker near what it talks to.
+  "placement": { "mode": "smart" },
+  "observability": { "enabled": true }
 }
