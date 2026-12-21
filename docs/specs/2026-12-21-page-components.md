@@ -17,13 +17,14 @@
 2. 语法：
    - `::include{#页面ID 参数="值"}` 嵌入任意页面（Markdown 或 TSX）并传参。
    - `:::include{#页面ID 参数="值"}` … `:::` 同时传入一段 Markdown 正文。
+   - `:include{#页面ID 参数="值"}`、`:include[文字]{#页面ID}` 在行内嵌入：Markdown 页面须只有一段文字，展开为这段文字的行内内容，否则该处显示行内提示；TSX 页面以方括号里的文字为 children。
    - `:prop[参数名]`、`:prop[参数名]{default="…"}` 在模板中取参数；`::slot` 独占一行，放传入的正文。
    - 只做替换，没有条件、循环和表达式。参数值一律是字符串。
    Why：沿用已有的 directive 方言，普通文字不会误触发；逻辑交给 TSX，避免 wikitext 式的模板语言。
 3. 展开在解析后的语法树上进行：被嵌入的 Markdown 页面的语法树原地替换 `include` 节点，其中的 `:prop` 换成文字、`::slot` 换成传入的正文。参数缺失且无默认值时：嵌入时为空；直接查看模板页时，后台显示参数名标签，公开站点为空。
 4. 被嵌入页面按当前读者的权限读取；不可见、不存在、是集合、或超出限制时，该处显示一条提示，其余内容照常。分享链接的凭据只对根页有效，嵌入的页面按匿名读者判断。
 5. 限制：嵌套深度 6 层，一次渲染最多展开 32 次、新增 2 万个节点（`::slot` 的每份复制都计入）；按当前路径检测循环，同一页面在不同分支重复嵌入是允许的。组件运行时按页面上的祖先组件检测循环，最多嵌套 6 层。
-6. 嵌入 TSX 页面时，展开结果是一个组件节点：语法树中为 `leafDirective`/`containerDirective` `name="component"`，属性 `id` 和 `props`（JSON 字符串），子节点是传入的正文；HTML 中为带 `data-myo-component`、`data-props` 的容器，传入的正文渲染在容器里，组件挂载前作为可见的兜底内容。
+6. 嵌入 TSX 页面时，展开结果是一个组件节点：语法树中为 `containerDirective`（行内为 `textDirective`）`name="component"`，属性 `id` 和 `props`（JSON 字符串），子节点是传入的正文；HTML 中为带 `data-myo-component`、`data-props` 的 `div`（行内为 `span`），传入的正文渲染在容器里，组件挂载前作为可见的兜底内容。
 7. 服务端：CMS 接口的 `html`、`ast` 默认返回展开后的结果，`expand=0` 返回原文；`refs` 包含展开后正文引用的页面与文件。公开站点和分享页沿用同一套展开。后台阅读与编辑预览在浏览器里用同一份展开代码，按需向服务端取被嵌入页面。
    Why：展开结果就是普通的语法树，读取方无需理解模板。
 
@@ -31,7 +32,7 @@
 8. TSX 页面默认导出 React 组件，参数和传入的正文经 props（`children`）给出。可导入：`react`、`react/jsx-runtime`、`react-dom`、`react-dom/client`、`myocms:*` 虚拟模块、`https://` 地址（如 esm.sh）。其他说明符报错。
 9. 虚拟模块：
    - `myocms:site`：默认导出 `{ name, url }`。
-   - `myocms:page`：具名导出 `currentPage`，读者正在看的页面 `{ id, title, slug }`；组件被嵌入时指外层页面。
+   - `myocms:page`：按命名空间导入。`currentPage` 是读者正在看的页面 `{ id, title, slug }`，组件被嵌入时指外层页面；`href(页面ID)` 是从当前宿主（后台、公开站点、分享页）指向该页面的链接。
    - `myocms:query`：`query(集合ID)` 返回查询构造器（`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' | 'desc')`、`.limit(n)`、`.offset(n)`），`await` 得到 `{ total, rows }`；`useQuery(q)` 是对应的 Hook，返回 `{ data, error, loading }`。筛选、排序、分页在服务端按读者权限执行，单次最多 50 行；下拉选项按选项名筛选；不能按关联属性筛选（否则能探出不可见页面是否被关联）。行的形状同 CMS 接口的集合成员。
    - `myocms:pages/<页面ID>`：默认导出该页面作为组件。Markdown 页面渲染为展开后的正文，`:prop` 取 props、`::slot` 放 children。
    Why：同 Astro 的虚拟模块、Hugo 的 `.Page`；查询交给服务端，不把整个集合拉到浏览器。

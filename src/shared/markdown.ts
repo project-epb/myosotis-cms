@@ -47,7 +47,7 @@ export function extractRefs(md: string | Node): { pages: string[], files: string
   const includes = new Set<string>()
   walk(typeof md === 'string' ? parseMd(md) : md, node => {
     if (node.type === 'leafDirective' && node.name === 'view') { const id = directiveId(node); if (id) views.add(id) }
-    if ((node.type === 'leafDirective' || node.type === 'containerDirective') && node.name === 'include') { const id = directiveId(node); if (id) includes.add(id) }
+    if ((node.type === 'leafDirective' || node.type === 'containerDirective' || node.type === 'textDirective') && node.name === 'include') { const id = directiveId(node); if (id) includes.add(id) }
     if (node.type === 'textDirective' && node.name === 'page') {
       const id = directiveId(node)
       if (id) pages.add(id)
@@ -117,7 +117,7 @@ const schema = {
     // The default schema pins a's className to footnote values; replace it so mention classes survive.
     a: [...(defaultSchema.attributes?.a ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), 'className', 'dataPageId'],
     div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId', 'dataMyoComponent', 'dataProps', 'dataMyoSlot'],
-    span: [...(defaultSchema.attributes?.span ?? []), 'dataMyoProp', 'dataDefault'],
+    span: [...(defaultSchema.attributes?.span ?? []), 'dataMyoProp', 'dataDefault', 'dataMyoComponent', 'dataProps'],
     // Same footnote pinning as on a: section's className is limited to 'footnotes' by default.
     section: ['className'],
     // Pinned to 'sr-only' (footnote label) by default, which would drop the heading's md-h<n> class.
@@ -205,11 +205,11 @@ function directivesToHast(resolver: RenderResolver) {
             { type: 'text', value: target ? label : `${label === '未命名' ? id : label}（不存在）` },
           ] } : {}),
         }
-      } else if (node.type === 'containerDirective' && node.name === 'component') {
-        // An embedded TSX page (see shared/include.ts). The slot renders inside as the content shown until the
-        // component mounts, and is what the component receives as children.
+      } else if ((node.type === 'containerDirective' || node.type === 'textDirective') && node.name === 'component') {
+        // An embedded TSX page (see shared/include.ts); a span when inline. The slot renders inside as the content
+        // shown until the component mounts, and is what the component receives as children.
         const a = (node.attributes ?? {}) as Record<string, string>
-        node.data = { hName: 'div', hProperties: { className: ['myo-component'], dataMyoComponent: a.id ?? '', dataProps: a.props ?? '{}' } }
+        node.data = { hName: node.type === 'textDirective' ? 'span' : 'div', hProperties: { className: ['myo-component'], dataMyoComponent: a.id ?? '', dataProps: a.props ?? '{}' } }
       } else if (node.type === 'leafDirective' && node.name === 'view') {
         node.data = { hName: 'div', hProperties: { className: ['view-embed'], dataViewId: directiveId(node) ?? '' }, hChildren: [] }
       } else if (node.type === 'containerDirective' && node.name === 'callout') {

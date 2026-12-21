@@ -132,27 +132,29 @@ export function markdownPage(html: string) {
 }
 
 /** Content passed to a component from Markdown (`:::include`), already rendered; may hold more components. */
-function Slot({ html }: { html: string }) {
-  const ref = useRef<HTMLDivElement>(null)
+function Slot({ html, inline }: { html: string, inline: boolean }) {
+  const ref = useRef<HTMLElement>(null)
   useEffect(() => {
     const el = ref.current!
     mountAll(el)
     return () => unmountAll(el)
   }, [html])
-  return <div ref={ref} style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} />
+  const Tag = inline ? 'span' : 'div'
+  return <Tag ref={ref as never} style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
-class Boundary extends Component<{ children: ReactNode }, { error: unknown }> {
+class Boundary extends Component<{ children: ReactNode, inline: boolean }, { error: unknown }> {
   state = { error: null as unknown }
   static getDerivedStateFromError(error: unknown) { return { error } }
   render() {
-    if (this.state.error) return <Problem message={String((this.state.error as Error)?.message ?? this.state.error)} />
+    if (this.state.error) return <Problem inline={this.props.inline} message={String((this.state.error as Error)?.message ?? this.state.error)} />
     return this.props.children
   }
 }
 
-function Problem({ message }: { message: string }) {
-  return <div className="myo-component-error" style={{ font: '13px/1.5 system-ui, sans-serif', color: '#b4442c', border: '1px dashed #d9a08f', borderRadius: 6, padding: '6px 10px', whiteSpace: 'pre-wrap' }}>组件出错：{message}</div>
+function Problem({ message, inline }: { message: string, inline: boolean }) {
+  const Tag = inline ? 'span' : 'div'
+  return <Tag className="myo-component-error" style={{ font: '13px/1.5 system-ui, sans-serif', color: '#b4442c', border: '1px dashed #d9a08f', borderRadius: 6, padding: inline ? '0 4px' : '6px 10px', whiteSpace: 'pre-wrap' }}>组件出错：{message}</Tag>
 }
 
 // ---- mounting ----
@@ -161,11 +163,14 @@ function Problem({ message }: { message: string }) {
 const roots = new Map<Element, Root | null>()
 const MAX_NESTING = 6
 
+/** An inline component (`:include`) is a span, and so is everything the runtime puts in it. */
+const isInline = (el: Element) => el.tagName === 'SPAN'
+
 function problemBefore(el: Element, message: string) {
-  const box = document.createElement('div')
+  const box = document.createElement(isInline(el) ? 'span' : 'div')
   const root = createRoot(box)
   roots.set(box, root)
-  root.render(<Problem message={message} />)
+  root.render(<Problem inline={isInline(el)} message={message} />)
   // insertBefore, not prepend: the Workers types declare their own Element#prepend.
   el.insertBefore(box, el.firstChild)
 }
@@ -190,7 +195,8 @@ async function render(el: HTMLElement, url: string, props: Record<string, unknow
   if (!el.isConnected || roots.get(el) !== null) return
   const root = createRoot(el)
   roots.set(el, root)
-  root.render(<Boundary><View {...props}>{children.trim() ? <Slot html={children} /> : undefined}</View></Boundary>)
+  const inline = isInline(el)
+  root.render(<Boundary inline={inline}><View {...props}>{children.trim() ? <Slot html={children} inline={inline} /> : undefined}</View></Boundary>)
 }
 
 async function mount(el: HTMLElement) {

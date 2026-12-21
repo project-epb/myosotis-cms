@@ -2,6 +2,8 @@ import { parseMd } from './markdown'
 
 // Page composition on the parsed tree (see docs/specs/2026-12-21-page-components.md):
 //   ::include{#id a="x"}  /  :::include{#id a="x"} … :::   embed a page, passing props (and a slot)
+//   :include{#id a="x"}  /  :include[label]{#id}           embed a page inline: a one-paragraph Markdown page's
+//                                                          text, or a TSX page whose children are the label
 //   :prop[name]{default="…"}                              a prop of the page being rendered
 //   ::slot                                                 the content passed to the page
 // Expansion only substitutes: no conditions, loops or expressions. A Markdown page is spliced in place; a TSX
@@ -49,6 +51,11 @@ const text = (value: string): Node => ({ type: 'text', value })
 /** A warning in place of an include that cannot be expanded; a plain callout, so any renderer shows it. */
 export function includeProblem(message: string): Node {
   return { type: 'containerDirective', name: 'callout', attributes: { type: 'warning' }, children: [{ type: 'paragraph', children: [text(message)] }] }
+}
+
+/** includeProblem inside a line of text. */
+function inlineProblem(message: string): Node {
+  return { type: 'textDirective', name: 'span', attributes: { class: 'c-red' }, children: [text(`⚠ ${message}`)] }
 }
 
 function placeholder(label: string, block: boolean): Node {
@@ -123,7 +130,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       if (ctx.slot) return fits(ctx.slot) ? structuredClone(ctx.slot) : [includeProblem('嵌入内容过多，后面的部分没有展开')]
       return ctx.placeholders ? [placeholder('slot', true)] : []
     }
-    if ((node.type === 'leafDirective' || node.type === 'containerDirective') && node.name === 'include') {
+    if ((node.type === 'leafDirective' || node.type === 'containerDirective' || node.type === 'textDirective') && node.name === 'include') {
       return include(node, ctx)
     }
     if (!node.children || node.type === 'code' || node.type === 'inlineCode') return [node]
@@ -131,22 +138,29 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
   }
 
   async function include(node: Node, ctx: Ctx): Promise<Node[]> {
+    const inline = node.type === 'textDirective'
+    const problem = (message: string) => [inline ? inlineProblem(message) : includeProblem(message)]
     const id = attrsOf(node).id
-    if (!id) return [includeProblem('嵌入缺少页面 ID：写成 ::include{#页面ID}')]
-    if (ctx.path.includes(id)) return [includeProblem('循环嵌入：页面嵌入了自己')]
-    if (ctx.path.length > MAX_DEPTH) return [includeProblem(`嵌入超过 ${MAX_DEPTH} 层`)]
-    if (--budget < 0) return [includeProblem(`一个页面最多展开 ${MAX_EXPANSIONS} 次嵌入`)]
+    if (!id) return problem(inline ? '嵌入缺少页面 ID：写成 :include{#页面ID}' : '嵌入缺少页面 ID：写成 ::include{#页面ID}')
+    if (ctx.path.includes(id)) return problem('循环嵌入：页面嵌入了自己')
+    if (ctx.path.length > MAX_DEPTH) return problem(`嵌入超过 ${MAX_DEPTH} 层`)
+    if (--budget < 0) return problem(`一个页面最多展开 ${MAX_EXPANSIONS} 次嵌入`)
     const props = includeProps(node)
     // The slot belongs to the including page: its props, slots and includes resolve there first.
-    const slot = await nodes(slotChildren(node), ctx)
+    const slot = await nodes(inline ? node.children ?? [] : slotChildren(node), ctx)
     const target = await load(id)
-    if ('error' in target) return [includeProblem(target.error)]
+    if ('error' in target) return problem(target.error)
     if (target.model === 'tsx') {
-      return [{ type: 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot }]
+      return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot }]
     }
-    const child = parseMd(target.body)
-    if (!fits(child.children ?? [])) return [includeProblem('嵌入内容过多，后面的部分没有展开')]
-    return nodes(child.children ?? [], { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false, markers: false })
+    let body = parseMd(target.body).children ?? []
+    if (inline) {
+      // Inline, a page can only be a run of text: its single paragraph, unwrapped.
+      if (body.length !== 1 || body[0].type !== 'paragraph') return problem('行内嵌入的页面只能有一段文字')
+      body = body[0].children ?? []
+    }
+    if (!fits(body)) return problem('嵌入内容过多，后面的部分没有展开')
+    return nodes(body, { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false, markers: false })
   }
 
   const root = structuredClone(tree)

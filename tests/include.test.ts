@@ -89,3 +89,18 @@ test('a prop right after a word is still composition syntax', () => {
   expect(composes('A:prop[x]B')).toBe(true)
   expect(composes('普通的一段话')).toBe(false)
 })
+
+test('an inline include splices a one-paragraph page into the line', async () => {
+  const pages = {
+    job: { model: 'markdown' as const, body: '**:prop[name]**' },
+    long: { model: 'markdown' as const, body: '一段\n\n两段' },
+  }
+  expect(await render('我是:include{#job name="战士"}。', pages)).toContain('<p>我是<strong>战士</strong>。</p>')
+  const bad = await render('看:include{#long}这里', pages)
+  expect(bad).toMatch(/<p>看<span[^>]*>⚠ 行内嵌入的页面只能有一段文字<\/span>这里<\/p>/)
+})
+
+test('an inline TSX include is a span holding its label', async () => {
+  const html = await render('我是:include[战士]{#icon job="warrior"}。', { icon: { model: 'tsx', body: '' } })
+  expect(html).toMatch(/<p>我是<span class="myo-component" data-myo-component="icon" data-props="[^"]*warrior[^"]*">战士<\/span>。<\/p>/)
+})

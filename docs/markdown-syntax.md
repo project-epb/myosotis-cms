@@ -120,6 +120,7 @@ flowchart LR
 |---|---|
 | `::include{#<页面ID> 参数="值"}` | 嵌入任意页面（Markdown 或 React 组件），传入参数 |
 | `:::include{#<页面ID> 参数="值"}` … `:::` | 同上，并把包住的 Markdown 作为正文传入 |
+| `:include{#<页面ID> 参数="值"}`、`:include[文字]{#<页面ID>}` | 在一行文字中间嵌入：Markdown 页面只能有一段文字，嵌入的是这段文字；React 组件页面以方括号里的文字为 children |
 | `:prop[参数名]` | 模板中：传入的参数，按文字显示；没传时为空 |
 | `:prop[参数名]{default="…"}` | 没传时用默认值 |
 | `::slot` | 模板中（独占一行）：传入的正文 |
@@ -153,7 +154,7 @@ export default function Latest({ title = '最新文章' }: { title?: string }) {
 |---|---|
 | `react`、`react-dom`、`react-dom/client` | 所有组件共用的同一个 React |
 | `myocms:site` | 默认导出 `{ name, url }` |
-| `myocms:page` | `currentPage`：读者正在看的页面 `{ id, title, slug }`；嵌入时指外层页面 |
+| `myocms:page` | 按命名空间导入：`import * as page from 'myocms:page'`。`page.currentPage` 是读者正在看的页面 `{ id, title, slug }`，嵌入时指外层页面；`page.href(页面ID)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
 | `myocms:query` | `query(集合ID)` 构造查询：`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`；`await` 得到 `{ total, rows }`，`useQuery(q)` 得到 `{ data, error, loading }`。运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还可用 `title`，排序另可用 `created`、`updated` |
 | `myocms:pages/<页面ID>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:prop` 取 props，`::slot` 放 children |
 | `https://…` | 任意 ES 模块地址，如 esm.sh。React 组件库请加 `?external=react,react-dom`，以共用同一个 React |

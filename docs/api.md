@@ -66,12 +66,12 @@ them), files (with URL, type, size and image dimensions) and embedded views.
 Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
 syntax tree.
 
-`html` and `ast` come with embedded pages (`::include`) already expanded for the
-reader: templates are spliced in as ordinary nodes. An embedded React component
-page stays a `containerDirective` named `component`, with attributes `id` and
-`props` (JSON) and the passed content as its children; in `html` it is a
-`div[data-myo-component]` showing that content until a component runtime mounts
-it. Add `&expand=0` for the body as written. `contentModel` is `markdown`, or
+`html` and `ast` come with embedded pages (`::include`, inline `:include`)
+already expanded for the reader: templates are spliced in as ordinary nodes. An
+embedded React component page stays a `containerDirective` named `component`
+(a `textDirective` when inline), with attributes `id` and `props` (JSON) and the
+passed content as its children; in `html` it is a `div[data-myo-component]`
+(`span` when inline) showing that content until a component runtime mounts it. Add `&expand=0` for the body as written. `contentModel` is `markdown`, or
 `tsx` for a React component page, whose `markdown` is then its latest source,
 reviewed or not: run component code only as the instance serves it to its own
 component runtime.
