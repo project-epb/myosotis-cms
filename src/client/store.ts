@@ -320,7 +320,7 @@ export function createPageOptimistic(parentId: string | null, kind: 'page' | 'co
   const id = ulid()
   const parent = parentId ? nodes.get(parentId) : undefined
   const workspaceId = current!
-  nodes.set(id, { id, parentId, workspaceId, kind, title, sortKey: ulid(), memberAccess: parent?.memberAccess ?? 0, isPublic: parent?.isPublic ?? false, access: 3, icon: null, bodyLen: 0, updatedAt: Date.now(), children: 0 })
+  nodes.set(id, { id, parentId, workspaceId, kind, title, sortKey: ulid(), memberAccess: parent?.memberAccess ?? 0, isPublic: parent?.isPublic ?? false, access: 3, icon: null, bodyLen: 0, contentModel: component ? 'tsx' : 'markdown', updatedAt: Date.now(), children: 0 })
   bumpChildren(parentId, 1)
   // New pages go last among their siblings.
   const l = lists.get(keyOf(parentId))

@@ -75,12 +75,12 @@ export function firstImageFile(md: string): string | null {
  * What a page mention shows before its text: the page's own icon (an emoji, or an image URL already resolved),
  * else a generic glyph for its kind. Absent means no icon, which is what the CMS output uses.
  */
-export type MentionIcon = { emoji: string } | { image: string } | { glyph: 'page' | 'page-empty' | 'collection' }
+export type MentionIcon = { emoji: string } | { image: string } | { glyph: 'page' | 'page-empty' | 'collection' | 'component' }
 
 /** Same choice as the sidebar tree: the page's own icon, else a glyph for a collection, a page, or an empty page. */
-export function mentionIconOf(p: { icon: string | null, kind: string, bodyLen: number }, file: (id: string) => string): MentionIcon {
+export function mentionIconOf(p: { icon: string | null, kind: string, bodyLen: number, contentModel?: string }, file: (id: string) => string): MentionIcon {
   if (p.icon) return isImageRef(p.icon) ? { image: refUrl(p.icon, file) } : { emoji: p.icon }
-  return { glyph: p.kind === 'collection' ? 'collection' : p.bodyLen ? 'page' : 'page-empty' }
+  return { glyph: p.kind === 'collection' ? 'collection' : p.contentModel === 'tsx' ? 'component' : p.bodyLen ? 'page' : 'page-empty' }
 }
 
 function mentionIconHast(icon: MentionIcon) {

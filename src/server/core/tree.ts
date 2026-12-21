@@ -8,7 +8,7 @@ import { NONE, VIEW, accessWhere, levelOf, type Reader } from './access'
 
 export interface TreeEntry {
   id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
-  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, updatedAt: number,
+  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, contentModel: 'markdown' | 'tsx', updatedAt: number,
   /** The reader's level on this page (see core/access). */
   access: number
   /** Live children, whoever may see them: counted from page_live_parent_idx alone. */
@@ -17,7 +17,7 @@ export interface TreeEntry {
 
 const entry = {
   id: t.page.id, parentId: t.page.parentId, workspaceId: t.page.workspaceId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey,
-  memberAccess: t.page.memberAccess, isPublic: t.page.isPublic, icon: t.page.icon, bodyLen: t.page.bodyLen, updatedAt: t.page.updatedAt,
+  memberAccess: t.page.memberAccess, isPublic: t.page.isPublic, icon: t.page.icon, bodyLen: t.page.bodyLen, contentModel: t.page.contentModel, updatedAt: t.page.updatedAt,
   children: sql<number>`(select count(*) from page c where c.parent_id = "page"."id" and c.deleted_at is null)`.as('children'),
 }
 type EntryRow = Omit<TreeEntry, 'access'>

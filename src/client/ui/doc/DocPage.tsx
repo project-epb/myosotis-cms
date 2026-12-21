@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Code2, FileText, Plus, Table2 } from 'lucide-react'
+import { Code2, Plus, Table2 } from 'lucide-react'
 import { api } from '../../api'
 import { refreshTree, useChildren, loadMore, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
 import { PageBody, useDraftRoom } from './BodyEditor'
 import type { PageRoom } from '../../room'
-import { PageCover, PageIcon, PageIconAndActions } from './PageMedia'
+import { NodeIcon, PageCover, PageIconAndActions } from './PageMedia'
 import { useOnce } from '../primitives'
 import { PropertyPanel } from './PropertyPanel'
 import { ComponentWorkbench } from './ComponentPage'
@@ -100,7 +100,7 @@ function ChildPages({ pageId }: { pageId: string }) {
           {kids.map(k => (
             <li key={k.id}>
               <Link to={`/p/${k.id}`} className="flex items-center gap-2 py-1 text-[14px] text-ink-soft hover:text-ink">
-                {k.icon ? <PageIcon icon={k.icon} size={15} /> : k.kind === 'collection' ? <Table2 size={14} className="text-muted" /> : <FileText size={14} className="text-muted" />}
+                <NodeIcon node={{ ...k, bodyLen: undefined }} />
                 <span className="truncate">{k.title || '未命名'}</span>
               </Link>
             </li>

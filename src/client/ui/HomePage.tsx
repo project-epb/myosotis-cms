@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
-import { FileText, Plus, Search, Table2 } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { loadMore, useChildren, useCurrentWorkspace } from '../store'
-import { PageIcon } from './doc/PageMedia'
+import { NodeIcon } from './doc/PageMedia'
 import { PageLine, useRecentPages, type Hit } from './PagePicker'
 import { useNewTopLevel, useOpenSearch } from './Layout'
 import { Spinner, useMediaQuery } from './primitives'
@@ -40,7 +40,7 @@ export function HomePage() {
       <div className="grid grid-cols-2 gap-3">
         {roots.map(n => (
           <Link key={n.id} to={`/p/${n.id}`} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 hover:border-line-strong transition-colors">
-            {n.icon ? <PageIcon icon={n.icon} size={17} /> : n.kind === 'collection' ? <Table2 size={16} className="text-muted" /> : <FileText size={16} className="text-muted" />}
+            <NodeIcon node={{ ...n, bodyLen: undefined }} size={17} />
             <span className="truncate">{n.title || '未命名'}</span>
             <span className="ml-auto text-xs text-muted">{n.children} 项</span>
           </Link>

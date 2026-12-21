@@ -424,6 +424,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const title = String(props[SYS.title] ?? '')
   const icon = typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null
   const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
+  const contentModel = contentModelOf(props)
   const coverFile = firstImageFile(slots.main ?? '')
   const slugRows = slugs.map((s, i) => ({ workspaceId: page.workspaceId, slug: s, pageId, position: i }))
   const viewRows = page.kind === 'collection' ? (slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })) : []
@@ -444,10 +445,10 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const dSlugs = diffRows(curSlugs, slugRows, r => `${r.workspaceId}\n${r.slug}`)
   const dViews = diffRows(curViews, viewRows, r => r.viewId)
   const accessChanged = memberAccess !== page.memberAccess || isPublic !== page.isPublic
-  const pageChanged = title !== page.title || slug !== page.slug || accessChanged || coverFile !== page.coverFile || bodyLen !== page.bodyLen || icon !== page.icon
+  const pageChanged = title !== page.title || slug !== page.slug || accessChanged || coverFile !== page.coverFile || bodyLen !== page.bodyLen || icon !== page.icon || contentModel !== page.contentModel
 
   const writes = [
-    ...(pageChanged ? [db.update(t.page).set({ title, slug, memberAccess, isPublic, coverFile, bodyLen, icon }).where(eq(t.page.id, pageId))] : []),
+    ...(pageChanged ? [db.update(t.page).set({ title, slug, memberAccess, isPublic, coverFile, bodyLen, icon, contentModel }).where(eq(t.page.id, pageId))] : []),
     ...chunk(dValues.gone, 1).map(c => db.delete(t.propValue).where(and(eq(t.propValue.pageId, pageId), inArray(t.propValue.propertyId, c.map(r => r.propertyId))))),
     ...chunk(dValues.put, 5).map(c => db.insert(t.propValue).values(c).onConflictDoUpdate({
       target: [t.propValue.pageId, t.propValue.propertyId],
@@ -480,7 +481,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     await db.run(sql`insert into page_fts (rowid, page_id, title, body) values (${ftsRowid}, ${pageId}, ${title}, ${searchBody})`)
   }
   return {
-    node: { id: pageId, parentId: page.parentId, workspaceId: page.workspaceId, kind: page.kind, title, sortKey: page.sortKey, memberAccess, isPublic, icon, bodyLen, updatedAt: page.updatedAt },
+    node: { id: pageId, parentId: page.parentId, workspaceId: page.workspaceId, kind: page.kind, title, sortKey: page.sortKey, memberAccess, isPublic, icon, bodyLen, contentModel, updatedAt: page.updatedAt },
     cascaded,
     // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
     row: col ? {
@@ -700,7 +701,7 @@ export async function pageTitles(db: DB, ids: string[]) {
   if (!ids.length) return {}
   const rows = []
   for (const c of chunk([...new Set(ids)], 1)) {
-    rows.push(...await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind, workspaceId: t.page.workspaceId, parentId: t.page.parentId, icon: t.page.icon, bodyLen: t.page.bodyLen })
+    rows.push(...await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind, workspaceId: t.page.workspaceId, parentId: t.page.parentId, icon: t.page.icon, bodyLen: t.page.bodyLen, contentModel: t.page.contentModel })
       .from(t.page).where(and(inArray(t.page.id, c), isNull(t.page.deletedAt))))
   }
   return Object.fromEntries(rows.map(r => [r.id, r]))

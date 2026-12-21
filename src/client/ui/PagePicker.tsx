@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Table2 } from 'lucide-react'
 import { chainOf, nodeOf, recentVisits, titleOf, useCurrentWorkspace, useNodes, useTreeVersion, wsApi } from '../store'
 import { Modal, cx } from './primitives'
 import { api } from '../api'
-import { PageIcon } from './doc/PageMedia'
+import { NodeIcon } from './doc/PageMedia'
 
 export interface Hit {
-  id: string, title: string, kind: string, parentId: string | null, icon: string | null, isPublic: boolean
+  id: string, title: string, kind: string, parentId: string | null, icon: string | null, isPublic: boolean, contentModel?: string
   /** Ancestor titles, root first. */
   path?: string[]
   snippet?: string, inTitle?: boolean, group?: string
@@ -122,7 +121,7 @@ export function PageLine({ hit }: { hit: Hit }) {
   const path = hit.path?.map(t => t || '未命名').join(' / ')
   return (
     <span className="flex items-center gap-2">
-      {hit.icon ? <PageIcon icon={hit.icon} size={15} /> : hit.kind === 'collection' ? <Table2 size={14} className="text-muted shrink-0" /> : <FileText size={14} className="text-muted shrink-0" />}
+      <NodeIcon node={hit} />
       <span className="truncate text-sm">{hit.title || '未命名'}</span>
       {path && <span className="ml-auto truncate text-xs text-muted max-w-[45%]">{path}</span>}
     </span>

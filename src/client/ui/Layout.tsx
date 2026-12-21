@@ -2,7 +2,7 @@ import { inSafeMode, leaveSafeMode } from '@/shared/safe-mode'
 import { useInstance } from '../instance'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ChevronRight, File, FileText, Table2, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { CHILD_PAGE, MEMBER_PAGE, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, nodeOf, patchTreeNode, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
 import { loadPrefs, setWorkspaceFont, usePrefs } from '../prefs'
@@ -12,7 +12,7 @@ import { PagePicker } from './PagePicker'
 import { PeekPanel } from './PeekPanel'
 import { PEEK_QUERY, usePeekId } from './peek'
 import { installHoverPrefetch } from '../pageCache'
-import { PageIcon } from './doc/PageMedia'
+import { NodeIcon } from './doc/PageMedia'
 import { ulid } from 'ulid'
 import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
@@ -447,7 +447,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
           )
           // A leaf marks the chevron's column too, so its level lines up with its siblings' chevrons.
           : <span className="size-5 inline-flex items-center justify-center shrink-0"><span className="size-1 rounded-full bg-line-strong" /></span>}
-        {node.icon ? <PageIcon icon={node.icon} size={15} className="mr-1.5" /> : node.kind === 'collection' ? <Table2 size={14} className="shrink-0 text-muted mr-1.5" /> : node.bodyLen ? <FileText size={14} className="shrink-0 text-muted mr-1.5" /> : <File size={14} className="shrink-0 text-muted mr-1.5" />}
+        <NodeIcon node={node} className="mr-1.5" />
         <span className={cx('truncate flex-1', !node.title && 'text-muted')}>{node.title || '未命名'}</span>
         {node.kind === 'collection' && node.children > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{node.children}</span>}
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}

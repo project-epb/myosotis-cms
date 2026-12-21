@@ -28,7 +28,7 @@ export interface ChangeMessage {
 /** One entry of the workspace tree, without the viewer's own level. */
 export interface TreeNode {
   id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
-  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, updatedAt: number
+  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, contentModel: 'markdown' | 'tsx', updatedAt: number
 }
 
 export class LiveHub extends DurableObject {

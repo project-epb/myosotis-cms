@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ImagePlus, Smile, Trash2, Link2, Move } from 'lucide-react'
+import { File, FileText, ImagePlus, Puzzle, Smile, Table2, Trash2, Link2, Move } from 'lucide-react'
 import { SYS, coverProblem, iconProblem, isImageRef, refUrl, fileUrl, type Props } from '@/shared/model'
 import { uploadFile } from '../../api'
 import type { Draft } from '../PageRoute'
@@ -14,6 +14,16 @@ export function PageIcon({ icon, size = 16, className }: { icon: string | null |
     return <img src={refUrl(icon, id => fileUrl(id, 320))} alt="" className={cx('shrink-0 object-contain rounded-[3px]', className)} style={{ width: size, height: size }} />
   }
   return <span className={cx('shrink-0 inline-flex items-center justify-center leading-none overflow-hidden', className)} style={{ width: size, height: size, fontSize: size * 0.9 }}>{icon}</span>
+}
+
+/**
+ * A page's icon in lists: its own, else a glyph for what it is (collection, React component, page, empty page).
+ * `bodyLen` left out shows any page as a written one.
+ */
+export function NodeIcon({ node, size = 15, className }: { node: { icon: string | null, kind: string, contentModel?: string, bodyLen?: number }, size?: number, className?: string }) {
+  if (node.icon) return <PageIcon icon={node.icon} size={size} className={className} />
+  const Glyph = node.kind === 'collection' ? Table2 : node.contentModel === 'tsx' ? Puzzle : node.bodyLen === 0 ? File : FileText
+  return <Glyph size={size - 1} className={cx('shrink-0 text-muted', className)} />
 }
 
 /** Vertical focus of the cover, Notion's convention: 0 shows the bottom of the image, 1 the top. */

@@ -59,6 +59,8 @@ export interface TreeNode {
   /** Effective member default access (0–3) and published-to-the-web, both inherited. */
   memberAccess: number, isPublic: boolean,
   icon: string | null, bodyLen: number, updatedAt: number,
+  /** `tsx`: a React component page. */
+  contentModel: 'markdown' | 'tsx',
   /** The signed-in person's level (0–3); live messages leave it out, the tree keeps the last known one. */
   access?: number
   /** Live children, whoever may see them; live messages leave it out, the tree keeps the last known one. */
