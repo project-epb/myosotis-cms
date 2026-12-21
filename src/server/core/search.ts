@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import { VIEW, accessWhere, type Reader } from './access'
 
-export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, contentModel: 'markdown' | 'tsx', snippet: string, inTitle: boolean, /** Characters in the body (a TSX page's source). */ length: number, updatedAt: number }
+export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, contentModel: 'markdown' | 'tsx', snippet: string, inTitle: boolean, /** Characters in the body (a TSX page's source), properties not counted. */ bodyLength: number, updatedAt: number }
 export interface SearchOptions {
   limit?: number
   offset?: number
@@ -74,7 +74,7 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
       const at = term ? lower.indexOf(term.toLowerCase()) : -1
       const len = term?.length ?? 0
       const snippet = at < 0 ? lead(r.body) : (at > SNIPPET_RADIUS ? '…' : '') + r.body.slice(Math.max(0, at - SNIPPET_RADIUS), at + len + SNIPPET_RADIUS).replace(/\s+/g, ' ').trim() + (at + len + SNIPPET_RADIUS < r.body.length ? '…' : '')
-      return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, contentModel: r.contentModel, snippet, inTitle: titled, length: sizes.get(r.id) ?? 0, updatedAt: r.updatedAt }
+      return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, contentModel: r.contentModel, snippet, inTitle: titled, bodyLength: sizes.get(r.id) ?? 0, updatedAt: r.updatedAt }
     }),
   }
 }

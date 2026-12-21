@@ -71,7 +71,7 @@ function outlineOf(md: string) {
     } else if (!started && n.type !== 'code') lead.push(plainText(n).trim())
   }
   const text = lead.filter(Boolean).join('\n')
-  return { outline: headings, lead: text.length > LEAD_MAX ? text.slice(0, LEAD_MAX) + '…' : text, length: md.length }
+  return { outline: headings, lead: text.length > LEAD_MAX ? text.slice(0, LEAD_MAX) + '…' : text, body_length: md.length }
 }
 
 /** How to embed a page and what it takes (spec: page components, 11), for agents as for the editor's panel. */
@@ -534,14 +534,14 @@ function buildOps(ctx: Ctx): Op[] {
   const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => { ops.push({ name, config, cb, httpOnly }) } }
 
   server.registerTool('search', {
-    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, length (characters of the body alone, 0 for a page holding only properties), last update and a snippet (the opening of the page when its title holds every term, else the matching text; text properties count as part of the page). "under" limits it to the pages below one page. Page with limit/offset.',
+    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, body_length, last update and a snippet (the opening of the page when its title holds every term, else the matching text; text properties count as part of the page). "under" limits it to the pages below one page. Page with limit/offset.',
     inputSchema: { query: z.string().min(1), under: z.string().optional().describe('Only search the pages below this page (its descendants)'), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
   }, ({ query, under, limit, offset, workspace }) => run(async () => {
     if (under) { noWorkspaceWithPage(workspace, 'under'); await assertRead(ctx, under) }
     const reader = under ? await pageReader(ctx, under) : await spaceReader(ctx, workspace)
     const r = await search(db, reader, query, { limit: limit ?? 20, offset: offset ?? 0, under })
-    return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, reader, h.id), snippet: h.snippet, length: h.length, updated_at: new Date(h.updatedAt).toISOString() }))) }
+    return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, reader, h.id), snippet: h.snippet, body_length: h.bodyLength, updated_at: new Date(h.updatedAt).toISOString() }))) }
   }))
 
   server.registerTool('read_syntax', {
@@ -658,8 +658,8 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_page', {
-    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx"), and the "base" to pass to update_page. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the props it takes (from its :prop directives or its TSX Props interface) and whether it takes content.',
-    inputSchema: { page_id: z.string(), outline: z.boolean().optional().describe('Headings, lead and length instead of the whole body') },
+    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx"), and the "base" to pass to update_page. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the props it takes (from its :prop directives or its TSX Props interface) and whether it takes content.',
+    inputSchema: { page_id: z.string(), outline: z.boolean().optional().describe('Headings, lead and body_length instead of the whole body') },
     annotations: { readOnlyHint: true },
   }, ({ page_id, outline }) => run(async () => {
     await assertRead(ctx, page_id)
@@ -688,7 +688,7 @@ function buildOps(ctx: Ctx): Op[] {
       ...(p.page.kind === 'collection' ? {} : { embed: embedOut(page_id, model, body) }),
       ...(model === 'tsx' ? { code_review: { approved: (await approvalOf(db, page_id))?.contentSha1 === p.shas.main } } : {}),
       ...(outline
-        ? (model === 'tsx' ? { length: body.length } : outlineOf(body))
+        ? (model === 'tsx' ? { body_length: body.length } : outlineOf(body))
         : { markdown: body, mentions: await mentionTitles(ctx, reader, [...extractRefs(body).pages, ...textMentions(schema, p.slots.props ?? {})]) }),
       ...await inbound(ctx, reader, page_id),
       base: p.shas,
