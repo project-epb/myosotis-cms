@@ -7,7 +7,8 @@ import { PagePicker } from '../PagePicker'
 import { FilePicker, fileMarkdown } from '../FileBrowser'
 import { ViewPicker } from '../collection/ViewPicker'
 import { Button, Modal, cx, useMediaQuery } from '../primitives'
-import { MarkdownEditor, type MarkdownEditorHandle, type MentionClick, type SlashCommand } from './MarkdownEditor'
+import { MarkdownEditor, type IncludeClick, type MarkdownEditorHandle, type MentionClick, type SlashCommand } from './MarkdownEditor'
+import { IncludePanel } from './IncludePanel'
 import { MentionMenu } from './MentionMenu'
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
 import { createPageOptimistic, useNode, wsApi } from '../../store'
@@ -94,6 +95,9 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
   const [mention, setMention] = useState<MentionClick | null>(null)
   // 「换一个页面」 from the mention menu: the picker then replaces that mention instead of inserting.
   const [repointing, setRepointing] = useState<MentionClick | null>(null)
+  const [include, setInclude] = useState<IncludeClick | null>(null)
+  // 「换一个页面」 from an include's panel: the picker then rewrites that include.
+  const [repointingInclude, setRepointingInclude] = useState<IncludeClick | null>(null)
   const navigate = useNavigate()
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
@@ -167,7 +171,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
 
   const textarea = room?.ready
     ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite}
-        onFiles={files => void uploadAndInsert(files)} onMention={setMention} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
+        onFiles={files => void uploadAndInsert(files)} onMention={setMention} onInclude={setInclude} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
     : <div className="min-h-80 text-muted text-sm">正在连接…</div>
 
   return (
@@ -249,8 +253,21 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
             else insert(`:page{#${createPageOptimistic(pageId, kind, title)}}`)
           }} />
       )}
-      <PagePicker open={including} onClose={() => setIncluding(false)} title="嵌入页面" placeholder="搜索要嵌入的页面"
-        onPick={id => { setIncluding(false); insert(`\n::include{#${id}}\n`) }} />
+      <PagePicker open={including} onClose={() => { setIncluding(false); setRepointingInclude(null) }} title={repointingInclude ? '换一个嵌入的页面' : '嵌入页面'} placeholder="搜索要嵌入的页面"
+        onPick={id => {
+          setIncluding(false)
+          if (repointingInclude) { editor.current?.editInclude(repointingInclude, { ...repointingInclude.parts, ref: id }); setRepointingInclude(null) }
+          else insert(`\n::include{#${id}}\n`)
+        }} />
+      <IncludePanel
+        include={include}
+        canWrite={!!room?.canWrite}
+        onClose={() => setInclude(null)}
+        onOpen={id => { setInclude(null); navigate(`/p/${id}`) }}
+        onRepoint={m => { setInclude(null); setRepointingInclude(m); setIncluding(true) }}
+        onSave={(m, next) => { setInclude(null); editor.current?.editInclude(m, next) }}
+        onDelete={m => { setInclude(null); editor.current?.editInclude(m, null) }}
+      />
       <ViewPicker open={viewPicker} onClose={() => setViewPicker(false)} onPick={viewId => { setViewPicker(false); insert(`\n::view{#${viewId}}\n`) }} />
     </div>
   )

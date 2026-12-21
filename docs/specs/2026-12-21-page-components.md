@@ -4,7 +4,7 @@
 任何页面都能被别的页面嵌入、当模板传参；想要复杂交互时写 React（TSX）页面，像 MediaWiki 的 Lua Module 一样被 Markdown 调用。方向见 [vision](../vision.md)，本文是第一阶段的落地范围。
 
 ## Scope
-- In：Markdown 的嵌入与模板指令及其服务端/后台展开；TSX 页面的编辑、编译、运行；虚拟模块 `myo:context`、`myo:query`、`myo:page/<ID或slug>`；`TSX_MODE` 与审核；安全模式。
+- In：Markdown 的嵌入与模板指令及其服务端/后台展开；TSX 页面的编辑、编译、运行；虚拟模块 `myo:context`、`myo:query`、`myo:page/<ID>`；`TSX_MODE` 与审核；安全模式。
 - Out：TSX 服务端渲染、表单提交、站点 layout、多租户源隔离、具名插槽、`import.meta.page`、epb-universe 的改动（另开 PR）。
 
 ## Decisions
@@ -20,9 +20,9 @@
    - `:::include{#页面ID 参数="值"}` … `:::` 同时传入一段 Markdown 正文。
    - `:include{#页面ID 参数="值"}`、`:include[文字]{#页面ID}` 在行内嵌入：Markdown 页面须只有一段文字，展开为这段文字的行内内容，否则该处显示行内提示；TSX 页面以方括号里的文字为 children。
    - `:prop[参数名]`、`:prop[参数名]{default="…"}` 在模板中取参数；`::slot` 独占一行，放传入的正文。
-   - `#` 后面是页面 ID 或同一工作区里的 slug（含别名）：ULID 形状的一律当 ID，其余按 slug 查；`#` 简写会把 `.` 后的部分读成 class，嵌入不用 class，故拼回 slug（`#widget:jobs.tsx`），含空格等字符时写 `id="…"`；`myo:page/` 后面同样。slug 解析不到时按「找不到引用的页面」处理，不做其他兜底；展开结果与引用关系都记解析出的页面 ID。
+   - 页面一律按 ID 引用。
    - 只做替换，没有条件、循环和表达式。参数值一律是字符串。
-   Why：沿用已有的 directive 方言，普通文字不会误触发；逻辑交给 TSX，避免 wikitext 式的模板语言。按 slug 引用让正文读得懂（同 MediaWiki 按名字调用模板），代价是 slug 改名后引用失效、slug 转给别的页面后引用随之改指。
+   Why：沿用已有的 directive 方言，普通文字不会误触发；逻辑交给 TSX，避免 wikitext 式的模板语言。ID 难读的问题由编辑器的可视化解决（见 11），不按 slug 引用：slug 可改名、可转给别的页面，引用会失效或改指。
 3. 展开在解析后的语法树上进行：被嵌入的 Markdown 页面的语法树原地替换 `include` 节点，其中的 `:prop` 换成文字、`::slot` 换成传入的正文。参数缺失且无默认值时：嵌入时为空；直接查看模板页时，后台显示参数名标签，公开站点为空。
 4. 被嵌入页面按当前读者的权限读取；不可见、不存在、是集合、或超出限制时，该处显示一条提示，其余内容照常。分享链接的凭据只对根页有效，嵌入的页面按匿名读者判断。
 5. 限制：嵌套深度 6 层，一次渲染最多展开 32 次、新增 2 万个节点（`::slot` 的每份复制都计入）；按当前路径检测循环，同一页面在不同分支重复嵌入是允许的。组件运行时按页面上的祖先组件检测循环，最多嵌套 6 层。
@@ -33,13 +33,18 @@
 ### TSX
 8. TSX 页面默认导出 React 组件，参数和传入的正文经 props（`children`）给出。可导入：`react`、`react/jsx-runtime`、`react-dom`、`react-dom/client`、`myo:*` 虚拟模块、`https://` 地址（如 esm.sh）。其他说明符报错。
 9. 虚拟模块：
-   - `myo:context`：组件运行的环境，同 Astro 的 `context`。`site` 是 `{ name, url }`；`currentPage` 是读者正在看的页面 `{ id, title, slug }`，组件被嵌入时指外层页面；`href(页面ID或slug)` 是从当前宿主（后台、公开站点、分享页）指向该页面的链接，后台的 `/p/<slug>` 跳转到该页面。
+   - `myo:context`：组件运行的环境，同 Astro 的 `context`。`site` 是 `{ name, url }`；`currentPage` 是读者正在看的页面 `{ id, title, slug }`，组件被嵌入时指外层页面；`href(页面ID)` 是从当前宿主（后台、公开站点、分享页）指向该页面的链接。
    - `myo:query`：`query(集合ID)` 返回查询构造器（`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' | 'desc')`、`.limit(n)`、`.offset(n)`），`await` 得到 `{ total, rows }`；`useQuery(q)` 是对应的 Hook，返回 `{ data, error, loading }`。筛选、排序、分页在服务端按读者权限执行，单次最多 50 行；下拉选项按选项名筛选；不能按关联属性筛选（否则能探出不可见页面是否被关联）。行的形状同 CMS 接口的集合成员。
-   - `myo:page/<页面ID或slug>`：默认导出该页面作为组件。Markdown 页面渲染为展开后的正文，`:prop` 取 props、`::slot` 放 children。
+   - `myo:page/<页面ID>`：默认导出该页面作为组件。Markdown 页面渲染为展开后的正文，`:prop` 取 props、`::slot` 放 children。
    Why：同 Astro 的虚拟模块、Hugo 的 `.Page`；查询交给服务端，不把整个集合拉到浏览器。
 10. 运行：浏览器用按需加载的 Sucrase 把源码编译成 ES 模块，组件直接挂载在页面上，不用 iframe，不隔离样式。React 与 `myo:*` 模块是同一组 ES 模块文件，共用一个 React；宿主页面的 import map 把裸 `react` 指向它，esm.sh 上带 `?external=react` 的库因此共用同一个 React。后台、公开站点、分享页用同一个运行时脚本，只在页面含组件时加载。运行时向服务端取源码时，服务端按 `TSX_MODE` 决定给哪个版本。
     Why：代码可信时，iframe 只带来高度同步、样式割裂等拧巴；样式隔离会挡住在 `document.head` 注入样式的第三方库。
 11. 编辑：TSX 页面的编辑区是带语法高亮的源码编辑器，旁边是实时预览。空白页面可选「创建 React 组件」；Markdown 编辑器的 `/component` 在当前页下新建 TSX 子页面并在光标处插入 `::include`，`/include` 选择页面插入 `::include`。
+    Markdown 编辑器把 `include` 指令的开头（`::include{…}`、`:include[…]{…}`、`:::include{…}` 那一行）显示成小块：被嵌入页面的图标、标题和已写的参数；找不到时显示为红色。点小块打开参数面板，可改参数、换页面、删除，保存时改写指令原文。参数从被嵌入的页面读出：
+    - Markdown 页面：正文语法树中的 `:prop[名字]{default="…"}`，有 `::slot` 时可传正文。
+    - TSX 页面：源码中的 `interface Props` 或 `type Props = {…}`。属性名为参数名，`?` 为可选，字符串字面量联合（`'a' | 'b'`）为下拉选项，属性前的注释为说明；`children` 表示可传正文，不作参数。
+    - 指令里写了、页面没声明的参数照样显示并可编辑。
+    Why：嵌入的源码难读不在 ID 本身，而在没有可视化；同 MediaWiki 可视化编辑器读 TemplateData，这里模板本身就是声明，不必另写。
 
 ### TSX_MODE 与审核
 12. `TSX_MODE` 取 `off`、`review`、`dangerously-full-access`，缺省 `off`。环境变量给出默认值，实例 owner 可在实例设置中覆盖，数据库中的值优先。修改它要求服务端看到 5 分钟内重新验证过身份的会话。

@@ -1,16 +1,15 @@
 import { expect, test } from 'bun:test'
-import { composes, expandTree, MAX_DEPTH, type ContentModel } from '../src/shared/include'
+import { composes, expandTree, formatInclude, MAX_DEPTH, parseInclude, type ContentModel } from '../src/shared/include'
 import { parseMd, renderHtml } from '../src/shared/markdown'
 
 const resolver = { page: () => null, file: (id: string) => id }
 
-/** A page by the name an include uses; `id` when that name is a slug. */
-type Page = { model: ContentModel, body: string, id?: string }
+type Page = { model: ContentModel, body: string }
 
 async function render(md: string, pages: Record<string, Page>, placeholders = false) {
   const tree = await expandTree(parseMd(md), {
     root: 'root', placeholders,
-    load: async ref => pages[ref] ? { id: ref, ...pages[ref] } : { error: '页面不可用' },
+    load: async id => pages[id] ?? { error: '页面不可用' },
   })
   return renderHtml(tree, resolver)
 }
@@ -108,11 +107,13 @@ test('an inline TSX include is a span holding its label', async () => {
   expect(html).toMatch(/<p>我是<span class="myo-component" data-myo-component="icon" data-props="[^"]*warrior[^"]*">战士<\/span>。<\/p>/)
 })
 
-test('an include by slug runs as the page it names', async () => {
-  const html = await render(':include{#job-badge job="mage"}', { 'job-badge': { model: 'tsx', body: '', id: 'BADGE' } })
-  expect(html).toContain('data-myo-component="BADGE"')
-  // `#` reads dots as classes; a slug keeps them.
-  expect(await render(':include{#widget:jobs.tsx}', { 'widget:jobs.tsx': { model: 'tsx', body: '', id: 'JOBS' } })).toContain('data-myo-component="JOBS"')
-  // The root page reached through its slug is still a cycle.
-  expect(await render('::include{#me}', { me: { model: 'markdown', body: '再来一次', id: 'root' } })).toContain('循环嵌入')
+test('an include head reads and writes back the same', () => {
+  for (const text of [':include{#job job="warrior"}', '::include{#B}', ':::include{#C t=\'say "hi"\'}', ':include[神射手]{#job job="archer"}']) {
+    const parts = parseInclude(text)!
+    expect(parts).not.toBeNull()
+    expect(parseInclude(formatInclude(parts))).toEqual(parts)
+  }
+  expect(parseInclude('::include{#a v="x"}')).toEqual({ colons: '::', ref: 'a', props: { v: 'x' }, label: null })
+  expect(formatInclude({ colons: ':', ref: 'a', props: { v: '他说"好"\'吧\'' }, label: null })).toBe(':include{#a v="他说&quot;好&quot;\'吧\'"}')
+  expect(parseInclude(formatInclude({ colons: ':', ref: 'a', props: { v: '他说"好"\'吧\'' }, label: null }))!.props.v).toBe('他说"好"\'吧\'')
 })

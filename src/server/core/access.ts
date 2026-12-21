@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { TOKEN_CAPS, isPageId, normalizeSlug, type MemberRole, type TokenCap } from '@/shared/model'
+import { TOKEN_CAPS, type MemberRole, type TokenCap } from '@/shared/model'
 
 // Who may do what (spec: 2026-12-01-workspaces). A person's access to a page is the highest of:
 // - the page's member default access, if they are an owner or member of its workspace;
@@ -107,28 +107,6 @@ export async function pageLevel(db: DB, r: Reader, pageId: string): Promise<numb
 export async function workspaceOf(db: DB, pageId: string): Promise<string | null> {
   const [p] = await db.select({ workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, pageId))
   return p?.workspaceId ?? null
-}
-
-/**
- * Page ids for references written in bodies (`::include{#…}`, `myo:page/…`). A ULID is taken as the page id
- * as is, without a query (callers check the page itself); anything else is a slug or slug alias of the workspace.
- * Unresolved slugs are absent: a slug renamed away breaks its references, which then show as not found.
- */
-export async function resolvePageRefs(db: DB, workspaceId: string, refs: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>()
-  const all = [...new Set(refs)]
-  for (const r of all) if (isPageId(r)) out.set(r, r)
-  const bySlug = new Map(all.filter(r => !out.has(r)).map(r => [normalizeSlug(r), r]))
-  // Slug rows of trashed pages are removed, so no deletedAt check here.
-  for (const c of chunk([...bySlug.keys()], 1)) {
-    const rows = await db.select({ slug: t.pageSlug.slug, pageId: t.pageSlug.pageId }).from(t.pageSlug).where(and(eq(t.pageSlug.workspaceId, workspaceId), inArray(t.pageSlug.slug, c)))
-    for (const r of rows) out.set(bySlug.get(r.slug)!, r.pageId)
-  }
-  return out
-}
-
-export async function resolvePageRef(db: DB, workspaceId: string, ref: string): Promise<string | null> {
-  return (await resolvePageRefs(db, workspaceId, [ref])).get(ref) ?? null
 }
 
 /**

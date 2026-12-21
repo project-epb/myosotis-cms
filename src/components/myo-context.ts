@@ -7,7 +7,7 @@ export const site = live(() => context().site)
 /** The page the reader is looking at, also inside an embedded component. */
 export const currentPage = live(() => context().page)
 
-/** Where a link to a page (id or slug) goes from here: the admin, the public site or a share page. */
-export function href(ref: string) {
-  return context().pageHref + encodeURIComponent(ref)
+/** Where a link to page `id` goes from here: the admin, the public site or a share page. */
+export function href(id: string) {
+  return context().pageHref + encodeURIComponent(id)
 }

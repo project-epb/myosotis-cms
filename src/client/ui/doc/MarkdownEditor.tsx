@@ -9,9 +9,10 @@ import { tags } from '@lezer/highlight'
 import type * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
-import { requestNodes, titleOf, useTreeVersion, wsApi } from '../../store'
+import { nodeOf, requestNodes, titleOf, useTreeVersion, wsApi } from '../../store'
 import { api } from '../../api'
 import { MENTION_RE, escapeLabel, unescapeLabel } from '@/shared/mentions'
+import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
 
 export interface MarkdownEditorHandle {
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
@@ -32,6 +33,8 @@ export interface MarkdownEditorHandle {
    * to `:page{#id}` (the live title), `null` deletes it. Does nothing if the mention is no longer there.
    */
   editMention: (m: MentionClick, next: { id?: string, label?: string } | null) => void
+  /** Rewrite a clicked include head as `next`; null deletes it. Does nothing if it is no longer there. */
+  editInclude: (m: IncludeClick, next: IncludeParts | null) => void
 }
 
 /** A mention chip the writer clicked. Its range follows later edits (local or remote) until the next click. */
@@ -40,6 +43,13 @@ export interface MentionClick {
   /** The written text, unescaped; null when the chip shows the live title. */
   label: string | null
   /** Where the chip is on screen now (it moves with scrolling and edits); null when it is not rendered. */
+  rect: () => { left: number, top: number, bottom: number } | null
+  range: { from: number, to: number }
+}
+
+/** An include chip the writer clicked: the head as written. Its range follows later edits like a mention's. */
+export interface IncludeClick {
+  parts: IncludeParts
   rect: () => { left: number, top: number, bottom: number } | null
   range: { from: number, to: number }
 }
@@ -89,6 +99,41 @@ class MentionWidget extends WidgetType {
   ignoreEvent() { return false }
 }
 
+const svg = (paths: string[]) => `<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths.map(d => `<path d="${d}"/>`).join('')}</svg>`
+// lucide puzzle and file-text, as in the sidebar.
+const PUZZLE = svg(['M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z'])
+const FILE_TEXT = svg(['M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z', 'M14 2v5a1 1 0 0 0 1 1h5', 'M10 9H8', 'M16 13H8', 'M16 17H8'])
+
+/** An include head (`::include{#job lv="3"}`) as a chip: the page's icon and title, then the props written. */
+class IncludeWidget extends WidgetType {
+  constructor(readonly parts: IncludeParts) { super() }
+  eq(other: IncludeWidget) { return JSON.stringify(other.parts) === JSON.stringify(this.parts) }
+  toDOM() {
+    const { ref, props, label } = this.parts
+    const node = nodeOf(ref)
+    const title = titleOf(ref)
+    if (title === undefined) requestNodes([ref])
+    const el = document.createElement('span')
+    el.className = title === null ? 'cm-include cm-include-red' : 'cm-include'
+    const icon = document.createElement('span')
+    icon.className = 'cm-include-icon'
+    if (node?.icon && !/^(file:|https?:)/.test(node.icon)) icon.textContent = node.icon
+    else icon.innerHTML = node?.contentModel === 'tsx' ? PUZZLE : FILE_TEXT
+    el.appendChild(icon)
+    el.appendChild(document.createTextNode(title === null ? `找不到「${ref}」` : title === undefined ? '…' : title || '未命名'))
+    const extra = [...(label !== null ? [`[${label}]`] : []), ...Object.entries(props).map(([k, v]) => `${k}=${v}`)]
+    if (extra.length) {
+      const span = document.createElement('span')
+      span.className = 'cm-include-props'
+      span.textContent = extra.join('  ')
+      el.appendChild(span)
+    }
+    el.title = title === null ? `页面不存在（${ref}）` : `嵌入：${ref}`
+    return el
+  }
+  ignoreEvent() { return false }
+}
+
 class ImageWidget extends WidgetType {
   constructor(readonly id: string) { super() }
   eq(other: ImageWidget) { return other.id === this.id }
@@ -114,14 +159,27 @@ function buildDecorations(state: EditorState): { inline: DecorationSet, blocks: 
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n)
     if (DIRECTIVE_LINE_RE.test(line.text)) inline.add(line.from, line.from, Decoration.line({ class: 'cm-directive-line' }))
-    // Both spellings, in document order (RangeSetBuilder needs sorted ranges).
-    const mentions = [...line.text.matchAll(MENTION_RE), ...line.text.matchAll(PAGE_LINK_RE)].sort((a, b) => a.index - b.index)
+    // Mentions in both spellings and include heads, in document order (RangeSetBuilder needs sorted ranges).
+    const chips = [
+      ...[...line.text.matchAll(MENTION_RE), ...line.text.matchAll(PAGE_LINK_RE)].map(m => ({ m, include: false })),
+      ...[...line.text.matchAll(INCLUDE_HEAD_RE)].map(m => ({ m, include: true })),
+    ].sort((a, b) => a.m.index - b.m.index)
     let lastEnd = -1
-    for (const m of mentions) {
+    for (const { m, include } of chips) {
       if (m.index < lastEnd) continue
       const from = line.from + m.index
-      const label = m[1] ? (m[0].startsWith(':page') ? unescapeLabel(m[1]) : m[1]) : null
-      inline.add(from, from + m[0].length, Decoration.replace({ widget: new MentionWidget(m[2], label) }))
+      let widget: WidgetType
+      if (include) {
+        // Leaf and container heads only count at the start of a line, as the parser reads them.
+        if (m[1].length > 1 && line.text.slice(0, m.index).trim()) continue
+        const parts = parseInclude(m[0])
+        if (!parts) continue
+        widget = new IncludeWidget(parts)
+      } else {
+        const label = m[1] ? (m[0].startsWith(':page') ? unescapeLabel(m[1]) : m[1]) : null
+        widget = new MentionWidget(m[2], label)
+      }
+      inline.add(from, from + m[0].length, Decoration.replace({ widget }))
       lastEnd = m.index + m[0].length
     }
     const images = [...line.text.matchAll(FILE_IMAGE_RE)]
@@ -257,16 +315,18 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   onFiles: (files: File[]) => void
   /** A mention chip was clicked (or tapped); the chip's text is not selected or edited. */
   onMention?: (m: MentionClick) => void
+  /** An include chip was clicked. */
+  onInclude?: (m: IncludeClick) => void
   placeholder?: string
   slash?: SlashCommand[]
-}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, placeholder, slash }, ref) {
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, placeholder, slash }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
-  const cb = useRef({ onFiles, onMention, slash })
-  cb.current = { onFiles, onMention, slash }
-  // The last clicked mention; its range is mapped through every change so a menu action edits the right text.
-  const clicked = useRef<MentionClick | null>(null)
+  const cb = useRef({ onFiles, onMention, onInclude, slash })
+  cb.current = { onFiles, onMention, onInclude, slash }
+  // The last clicked chip; its range is mapped through every change so a menu action edits the right text.
+  const clicked = useRef<{ range: { from: number, to: number } } | null>(null)
   const pages = useTreeVersion()
 
   useEffect(() => {
@@ -289,8 +349,24 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       }),
       EditorView.domEventHandlers({
         // Mousedown is swallowed so the click neither moves the cursor nor (on phones) raises the keyboard.
-        mousedown: e => !!(e.target as HTMLElement).closest?.('.cm-mention') && (e.preventDefault(), true),
+        mousedown: e => !!(e.target as HTMLElement).closest?.('.cm-mention, .cm-include') && (e.preventDefault(), true),
         click: (e, v) => {
+          const include = (e.target as HTMLElement).closest?.('.cm-include')
+          if (include && cb.current.onInclude) {
+            const pos = v.posAtDOM(include)
+            let hit = null as IncludeClick | null
+            v.state.field(decorationField).inline.between(pos, pos + 1, (from, to, deco) => {
+              if (!(deco.spec.widget instanceof IncludeWidget)) return
+              const m: IncludeClick = { parts: deco.spec.widget.parts, range: { from, to }, rect: () => v.coordsAtPos(m.range.from, 1) }
+              hit = m
+              return false
+            })
+            if (!hit) return false
+            e.preventDefault()
+            clicked.current = hit
+            cb.current.onInclude(hit)
+            return true
+          }
           const chip = (e.target as HTMLElement).closest?.('.cm-mention')
           if (!chip || !cb.current.onMention) return false
           const pos = v.posAtDOM(chip)
@@ -332,7 +408,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, awareness, userId, readOnly])
 
-  // Titles live in the page cache; re-render mention chips when it changes.
+  // Titles live in the page cache; re-render chips when it changes.
   useEffect(() => { view.current?.dispatch({ effects: refreshTitles.of(null) }) }, [pages])
 
   useImperativeHandle(ref, () => ({
@@ -391,6 +467,16 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       const id = next?.id ?? cur.id
       const label = next && 'label' in next ? next.label?.trim() || null : cur.label
       const insert = next ? (label ? `:page[${escapeLabel(label)}]{#${id}}` : `:page{#${id}}`) : ''
+      v.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: next ? 'input' : 'delete' })
+      v.focus()
+    },
+    editInclude(m, next) {
+      const v = view.current
+      if (!v) return
+      const { from, to } = m.range
+      const cur = to > from ? parseInclude(v.state.sliceDoc(from, to)) : null
+      if (!cur || cur.ref !== m.parts.ref) return
+      const insert = next ? formatInclude(next) : ''
       v.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: next ? 'input' : 'delete' })
       v.focus()
     },

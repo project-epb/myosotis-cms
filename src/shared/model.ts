@@ -79,9 +79,9 @@ export const SYS = {
 export type ContentModel = 'markdown' | 'tsx'
 export const contentModelOf = (props: Props | undefined): ContentModel => props?.[SYS.contentModel] === 'tsx' ? 'tsx' : 'markdown'
 
-/** Pages a TSX source imports (`myo:page/<id or slug>`), as written. */
+/** Pages a TSX source imports (`myo:page/<id>`). */
 export function tsxImports(source: string): string[] {
-  return [...new Set([...source.matchAll(/['"]myo:page\/([^'"/\\#?%\s]{1,128})['"]/g)].map(m => m[1]))]
+  return [...new Set([...source.matchAll(/['"]myo:page\/([0-9A-HJKMNP-TV-Z]{26})['"]/g)].map(m => m[1]))]
 }
 
 /** Gallery cover taken from the page's own cover (sys.cover). */
@@ -186,7 +186,7 @@ export function aliasProblem(alias: string): string | null {
   return null
 }
 
-/** A page id is a ULID; anything else a body names a page by is a slug. */
+/** A page id is a ULID. */
 export const isPageId = (s: string) => /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s)
 
 export const normalizeSlug = (raw: string) => raw.normalize('NFC').trim()

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { EditorView, keymap, lineNumbers } from '@codemirror/view'
+import { createRoot } from 'react-dom/client'
+import { useNavigate } from 'react-router'
+import { EditorView, hoverTooltip, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { javascript } from '@codemirror/lang-javascript'
 import { closeBrackets } from '@codemirror/autocomplete'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
-import { Check, Copy, FilePlus2, Play, ShieldAlert, Square } from 'lucide-react'
+import { ArrowUpRight, Check, Copy, ExternalLink, FilePlus2, Play, ShieldAlert, Square } from 'lucide-react'
 import { api } from '../../api'
 import type { PageRoom } from '../../room'
 import { loadRuntime, setComponentPage } from '../../components'
@@ -15,6 +17,8 @@ import type { Draft } from '../PageRoute'
 import { PagePicker } from '../PagePicker'
 import { Button, Modal } from '../primitives'
 import { useMe } from '../settings/nav'
+import { nodeOf, requestNodes, useTreeVersion } from '../../store'
+import { NodeIcon } from './PageMedia'
 import { relabelOwn } from './MarkdownEditor'
 
 /** server/core/code.ts CodeStatus, plus whether the reader may approve. */
@@ -37,10 +41,54 @@ const TSX_HIGHLIGHT = HighlightStyle.define([
   { tag: tags.attributeName, color: '#c08a2e' },
 ])
 
+/** The page behind a `myo:page/<id>` import, shown on hover like an editor's go-to-definition card. */
+function ImportCard({ id, onOpen }: { id: string, onOpen: (id: string) => void }) {
+  useTreeVersion()
+  const node = nodeOf(id)
+  useEffect(() => { if (node === undefined) requestNodes([id]) }, [id, node])
+  if (node === null) return <div className="px-3 py-2 text-[13px] text-danger">页面不存在或无权查看（{id}）</div>
+  return (
+    <div className="flex items-center gap-2 px-3 py-2 text-[13px] font-sans max-w-80">
+      {node ? <NodeIcon node={node} /> : null}
+      <div className="min-w-0">
+        <div className="truncate text-ink">{node ? node.title || '未命名' : '…'}</div>
+        {node && <div className="text-xs text-muted">{node.contentModel === 'tsx' ? 'React 组件' : node.kind === 'collection' ? '集合' : 'Markdown 页面'}</div>}
+      </div>
+      <button type="button" title="打开页面" onClick={() => onOpen(id)} className="ml-2 text-muted hover:text-ink"><ArrowUpRight size={15} /></button>
+      <a href={`/p/${id}`} target="_blank" rel="noreferrer" title="在新标签页打开" className="text-muted hover:text-ink"><ExternalLink size={14} /></a>
+    </div>
+  )
+}
+
+const PAGE_IMPORT = /(['"])myo:page\/([0-9A-HJKMNP-TV-Z]{26})\1/g
+
+function importHover(open: () => (id: string) => void) {
+  return hoverTooltip((view, pos) => {
+    const line = view.state.doc.lineAt(pos)
+    for (const m of line.text.matchAll(PAGE_IMPORT)) {
+      const from = line.from + m.index, to = from + m[0].length
+      if (pos < from || pos > to) continue
+      return {
+        pos: from, end: to, above: true,
+        create: () => {
+          const dom = document.createElement('div')
+          const root = createRoot(dom)
+          root.render(<ImportCard id={m[2]} onOpen={id => open()(id)} />)
+          return { dom, destroy: () => queueMicrotask(() => root.unmount()) }
+        },
+      }
+    }
+    return null
+  })
+}
+
 function Source({ room }: { room: PageRoom }) {
   const host = useRef<HTMLDivElement>(null)
   const userId = useMe()?.id ?? ''
   const { text, awareness } = room
+  const navigate = useNavigate()
+  const go = useRef(navigate)
+  go.current = navigate
   useEffect(() => {
     const view = new EditorView({
       parent: host.current!,
@@ -51,6 +99,7 @@ function Source({ room }: { room: PageRoom }) {
         javascript({ jsx: true, typescript: true }),
         lineNumbers(), bracketMatching(), closeBrackets(),
         syntaxHighlighting(TSX_HIGHLIGHT),
+        importHover(() => id => go.current(`/p/${id}`)),
         EditorView.lineWrapping,
         EditorView.editable.of(room.canWrite),
         EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'TSX 源码' }),
@@ -60,6 +109,7 @@ function Source({ room }: { room: PageRoom }) {
           '.cm-gutters': { border: 'none', background: 'transparent', color: 'var(--muted)' },
           '.cm-content': { padding: '12px 4px' },
           '&.cm-focused': { outline: 'none' },
+          '.cm-tooltip': { border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: '8px', boxShadow: '0 8px 24px rgb(0 0 0 / 0.08)' },
         }),
       ],
     })

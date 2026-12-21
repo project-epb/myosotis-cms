@@ -16,7 +16,7 @@ import {
 } from './core/pages'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 import { SYS, TOKEN_CAPS, contentModelOf, isPageId, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
-import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, resolvePageRef, workspaceOf, type Actor, type Reader } from './core/access'
+import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings,
@@ -115,11 +115,7 @@ async function runtimeReader(c: C, pageId: string) {
   return readerFor(c.var.db, { kind: 'anon' }, ws)
 }
 app.get('/api/code/:id', async c => {
-  // Components import pages by id or slug (myo:page/…); `from`, the page the reader is on, names the workspace.
-  const ref = c.req.param('id')
-  const ws = await workspaceOf(c.var.db, c.req.query('from') || ref)
-  const id = ws ? await resolvePageRef(c.var.db, ws, ref) : null
-  if (!id) throw new HttpError(404, `找不到引用的页面「${ref}」`)
+  const id = c.req.param('id')
   const reader = await runtimeReader(c, id)
   const token = c.req.query('share')
   const share = token ? (await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)))[0] : undefined
@@ -466,13 +462,6 @@ async function levelForSave(db: DB, id: string, slots: SlotsPayload) {
   return EDIT
 }
 
-// A page named by id or slug in a body (::include), for the admin's preview: its id, if the caller may read it.
-api.get('/workspaces/:ws/resolve/:ref', async c => {
-  const id = await resolvePageRef(c.var.db, c.req.param('ws'), c.req.param('ref'))
-  if (!id) throw new HttpError(404, '页面不存在')
-  await requirePage(c, id, VIEW)
-  return c.json({ id })
-})
 api.put('/pages/:id', async c => {
   const body = await c.req.json<{ base: Record<string, string>, slots: SlotsPayload, comment?: string, seal?: boolean }>()
   await requirePage(c, c.req.param('id'), await levelForSave(c.var.db, c.req.param('id'), body.slots))

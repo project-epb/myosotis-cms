@@ -123,6 +123,7 @@ flowchart LR
 | `:include{#<页面ID> 参数="值"}`、`:include[文字]{#<页面ID>}` | 在一行文字中间嵌入：Markdown 页面只能有一段文字，嵌入的是这段文字；React 组件页面以方括号里的文字为 children |
 | `:prop[参数名]` | 模板中：传入的参数，按文字显示；没传时为空 |
 | `:prop[参数名]{default="…"}` | 没传时用默认值 |
+| `:prop[参数名]{type="number" options="a\|b" description="…"}` | 只给编辑器的参数面板看：数字输入框、下拉选项、说明；不影响渲染。写在任意一处即可 |
 | `::slot` | 模板中（独占一行）：传入的正文 |
 
 ```markdown
@@ -133,7 +134,7 @@ flowchart LR
 ::slot
 ```
 
-`#` 后面写页面 ID 或它的 slug（含别名），如 `::include{#job}`、`:include{#widget:jobs.tsx}`；26 位的页面 ID 形状一律当 ID。slug 里有空格、`=`、引号或 `}` 时写成 `::include{id="我的 slug"}`。slug 改掉之后，用旧 slug 的地方会显示「找不到引用的页面」，除非把旧 slug 留作别名。
+嵌入只认页面 ID。编辑器把嵌入显示成带页面标题的小块，点开可以改参数、换页面。
 
 嵌入的页面按读者自己的权限读取：**公开页面要嵌入模板或组件，模板本身也必须公开**，否则访客在那一处只看到「不存在或无权查看」的提示（自己登录后看不出问题）。读不到的、循环嵌入的、超过 6 层或一页展开超过 32 次的，只在那一处显示提示。代码块和行内代码里的这些写法原样显示。
 
@@ -155,7 +156,7 @@ export default function Latest({ title = '最新文章' }: { title?: string }) {
 | 可导入 | 内容 |
 |---|---|
 | `react`、`react-dom`、`react-dom/client` | 所有组件共用的同一个 React |
-| `myo:context` | 组件运行的环境：`site` 是站点 `{ name, url }`；`currentPage` 是读者正在看的页面 `{ id, title, slug }`，嵌入时指外层页面；`href(页面ID或slug)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
+| `myo:context` | 组件运行的环境：`site` 是站点 `{ name, url }`；`currentPage` 是读者正在看的页面 `{ id, title, slug }`，嵌入时指外层页面；`href(页面ID)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
 | `myo:query` | `query(集合ID)` 构造查询：`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`；`await` 得到 `{ total, rows }`，`useQuery(q)` 得到 `{ data, error, loading }`。运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还可用 `title`，排序另可用 `created`、`updated` |
-| `myo:page/<页面ID或slug>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:prop` 取 props，`::slot` 放 children |
+| `myo:page/<页面ID>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:prop` 取 props，`::slot` 放 children |
 | `https://…` | 任意 ES 模块地址，如 esm.sh。React 组件库请加 `?external=react,react-dom`，以共用同一个 React |

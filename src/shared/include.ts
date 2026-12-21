@@ -1,4 +1,4 @@
-import { includeRef, parseMd } from './markdown'
+import { parseMd } from './markdown'
 
 // Page composition on the parsed tree (see docs/specs/2026-12-21-page-components.md):
 //   ::include{#id a="x"}  /  :::include{#id a="x"} … :::   embed a page, passing props (and a slot)
@@ -13,9 +13,8 @@ export type { Node } from './markdown'
 import type { Node } from './markdown'
 
 export type ContentModel = 'markdown' | 'tsx'
-/** `id` is the page's id, also when the include named it by slug. */
-export type IncludeTarget = { id: string, model: ContentModel, body: string } | { error: string }
-/** Reads a page, named by id or slug, for the current reader; an error is shown in place of the include. */
+export type IncludeTarget = { model: ContentModel, body: string } | { error: string }
+/** Reads a page for the current reader; an error is shown in place of the include. */
 export type IncludeLoader = (id: string) => Promise<IncludeTarget>
 
 export interface ExpandOptions {
@@ -141,7 +140,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
   async function include(node: Node, ctx: Ctx): Promise<Node[]> {
     const inline = node.type === 'textDirective'
     const problem = (message: string) => [inline ? inlineProblem(message) : includeProblem(message)]
-    const id = includeRef(node)
+    const id = attrsOf(node).id
     if (!id) return problem(inline ? '嵌入缺少页面 ID：写成 :include{#页面ID}' : '嵌入缺少页面 ID：写成 ::include{#页面ID}')
     if (ctx.path.includes(id)) return problem('循环嵌入：页面嵌入了自己')
     if (ctx.path.length > MAX_DEPTH) return problem(`嵌入超过 ${MAX_DEPTH} 层`)
@@ -151,9 +150,8 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
     const slot = await nodes(inline ? node.children ?? [] : slotChildren(node), ctx)
     const target = await load(id)
     if ('error' in target) return problem(target.error)
-    if (target.id !== id && ctx.path.includes(target.id)) return problem('循环嵌入：页面嵌入了自己')
     if (target.model === 'tsx') {
-      return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id: target.id, props: JSON.stringify(props) }, children: slot }]
+      return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot }]
     }
     let body = parseMd(target.body).children ?? []
     if (inline) {
@@ -162,7 +160,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       body = body[0].children ?? []
     }
     if (!fits(body)) return problem('嵌入内容过多，后面的部分没有展开')
-    return nodes(body, { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, target.id], placeholders: false, markers: false })
+    return nodes(body, { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false, markers: false })
   }
 
   const root = structuredClone(tree)
@@ -176,4 +174,39 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
 export function composes(md: string) {
   // remark reads a directive right after a word too ("A:prop[x]"), so no boundary before the colon.
   return /:(include|prop|slot)\b/.test(md)
+}
+
+/** An include as written, for the editor: its colons, the page it names, its props and its `[label]`. */
+export interface IncludeParts {
+  colons: ':' | '::' | ':::'
+  /** The page id. */
+  ref: string
+  props: Record<string, string>
+  /** `:include[label]`: the inline content passed, as written. */
+  label: string | null
+}
+
+/** Matches the head of an include written in a line (inline, leaf or a container's opening). */
+export const INCLUDE_HEAD_RE = /(?<![:\w])(:{1,3})include(?:\[([^\]\n]*)\])?\{[^}\n]*\}/g
+
+/** The parts of one include head (`::include{#a b="c"}`), parsed as the renderer parses it. */
+export function parseInclude(text: string): IncludeParts | null {
+  const head = /^(:{1,3})include(?:\[([^\]\n]*)\])?\{/.exec(text)
+  if (!head) return null
+  let found: Node | undefined
+  const visit = (n: Node) => { if (!found && n.name === 'include' && n.type.endsWith('Directive')) found = n; else n.children?.forEach(visit) }
+  visit(parseMd(text))
+  const ref = found && attrsOf(found).id
+  if (!found || !ref) return null
+  return { colons: head[1] as IncludeParts['colons'], ref, props: includeProps(found), label: head[2] ?? null }
+}
+
+function quote(v: string) {
+  return v.includes('"') && !v.includes("'") ? `'${v}'` : `"${v.replace(/"/g, '&quot;')}"`
+}
+
+/** An include head written back; props with empty values are left out. */
+export function formatInclude(p: IncludeParts): string {
+  const attrs = [`#${p.ref}`, ...Object.entries(p.props).filter(([, v]) => v !== '').map(([k, v]) => `${k}=${quote(v)}`)]
+  return `${p.colons}include${p.label !== null ? `[${p.label}]` : ''}{${attrs.join(' ')}}`
 }

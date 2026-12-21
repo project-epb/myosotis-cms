@@ -1,0 +1,36 @@
+import { expect, test } from 'bun:test'
+import { markdownParams, tsxParams } from '../src/shared/params'
+
+test('a Markdown template declares its props and slot', () => {
+  const r = markdownParams('## :prop[title]\n\n来自 :prop[who]{default="匿名"}，:prop[title] 再用一次\n\n`:prop[code]`\n\n::slot')
+  expect(r.params).toEqual([{ name: 'title', optional: true }, { name: 'who', optional: true, default: '匿名' }])
+  expect(r.children).toBe(true)
+  expect(markdownParams('只有 :prop[x]').children).toBe(false)
+  expect(markdownParams(':prop[lv]{type="number"} :prop[job]{options="warrior | mage" description="职业"} :prop[lv]{type="text"}').params).toEqual([
+    { name: 'lv', optional: true, type: 'number' },
+    { name: 'job', optional: true, options: ['warrior', 'mage'], description: '职业' },
+  ])
+})
+
+test('a TSX page declares its params with interface Props', () => {
+  const r = tsxParams(`import x from 'react'
+export interface Props {
+  /** 职业代码 */
+  job: 'warrior' | 'mage' | "archer"
+  // 显示名
+  name?: string
+  lv?: number | string
+  children?: React.ReactNode
+}
+export default function Job(p: Props) { return <b>{p.job}</b> }`)
+  expect(r).toEqual({
+    children: true,
+    params: [
+      { name: 'job', optional: false, description: '职业代码', options: ['warrior', 'mage', 'archer'] },
+      { name: 'name', optional: true, description: '显示名', type: 'string' },
+      { name: 'lv', optional: true, type: 'number | string' },
+    ],
+  })
+  expect(tsxParams('type Props = { a: string }\nexport default () => null')?.params).toEqual([{ name: 'a', optional: false, type: 'string' }])
+  expect(tsxParams('export default function A() { return null }')).toBeNull()
+})
