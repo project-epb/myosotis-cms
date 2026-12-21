@@ -40,6 +40,7 @@ Concepts
 Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
 - Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
+- Embed a page (a template or React component) by id or slug: ::include{#<id or slug> param="value"}, or inline :include{…}. It is read with each reader's own access: a public page embedding a template shows visitors a warning instead unless the template is public too. Make templates used on public pages public.
 
 Working rules
 - Search before creating; the page may exist under another title.
