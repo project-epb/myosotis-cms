@@ -417,6 +417,8 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const raw = [searchable, ...textValues].join('\n')
   const mentioned = await pageTitles(db, [...raw.matchAll(/:page\{#([^}\s]+)\}/g)].map(m => m[1]))
   const searchBody = raw
+    // A labelled mention or a page link reads as its label; a bare `{#…}` left behind looks like a broken link.
+    .replace(/:page\[([^\]\n]*)\]\{#[^}\s]*\}/g, '$1').replace(/(?<!!)\[([^\]\n]*)\]\(page:[^)\s]*\)/g, '$1')
     .replace(/:page\{#([^}\s]+)\}/g, (_, id: string) => mentioned[id]?.title ?? '')
     .replace(/\{#[^}\s]*\}/g, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\(file:[^)\s]*\)/g, '$1')
 
