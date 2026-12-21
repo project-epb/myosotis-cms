@@ -409,9 +409,12 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const refs = contentModelOf(slots.props) === 'tsx' ? { pages: tsxImports(body), includes: [] } : extractRefs(body)
   const links = [...new Set([...refs.pages, ...refs.includes])].map(to => ({ fromPage: pageId, toPage: to }))
   // Search text: the body and text-like property values, with bare mentions spelled out as the target's
-  // current title (readers search for the name they see), directive ids and file targets dropped.
+  // current title (readers search for the name they see), directive ids and file targets dropped. A React
+  // component page's body is source code: it stays out, and its description stands in, so searches find the
+  // component by what it is, never by matching its code.
   const textValues = values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => v.valueText as string)
-  const raw = [slots.main ?? '', ...textValues].join('\n')
+  const searchable = contentModelOf(props) === 'tsx' ? String(props[SYS.description] ?? '') : slots.main ?? ''
+  const raw = [searchable, ...textValues].join('\n')
   const mentioned = await pageTitles(db, [...raw.matchAll(/:page\{#([^}\s]+)\}/g)].map(m => m[1]))
   const searchBody = raw
     .replace(/:page\{#([^}\s]+)\}/g, (_, id: string) => mentioned[id]?.title ?? '')
