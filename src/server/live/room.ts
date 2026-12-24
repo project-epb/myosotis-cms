@@ -9,6 +9,8 @@ import { getDb, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, loadPage, savePage, sha1, type SaveResult } from '../core/pages'
 import { applyEdits, applyTextDiff } from '../core/body'
+import { AGENT_COLOR } from '@/shared/log'
+import { anchorRanges, type TextRange } from '@/shared/changeRanges'
 import { withLive } from './notify'
 import type { RoomWrite } from './rooms'
 
@@ -34,8 +36,7 @@ const SYNC_D1 = Symbol('sync-d1')
 
 const IDLE_MS = 2000
 const MAX_WAIT_MS = 10_000
-const AGENT_CURSOR_MS = 5000
-const AGENT_COLOR = '#8b5cf6'
+const AGENT_CURSOR_MS = 10_000
 /** A collaborator whose presence was not renewed for this long is gone (clients renew every 15 seconds). */
 const PRESENCE_TIMEOUT_MS = 35_000
 /** Close code telling a client its local copy belongs to an older incarnation of this room. */
@@ -188,8 +189,8 @@ export class PageRoom extends YServer<RoomEnv> {
       next = w.markdown
     }
     const author = { userId: w.userId, source: w.source }
-    let last: number | null = null
-    this.document.transact(() => { last = applyTextDiff(this.text, next) }, new ServerWrite(author))
+    let changed: TextRange[] = []
+    this.document.transact(() => { changed = applyTextDiff(this.text, next) }, new ServerWrite(author))
     // Saved at once, not after the idle wait: the caller gets the new base back.
     this.pending = null
     if (this.timer) { clearTimeout(this.timer); this.timer = null }
@@ -197,15 +198,15 @@ export class PageRoom extends YServer<RoomEnv> {
     const done = this.flushing.then(() => this.save(author, next, { slots: w.slots, base: w.base, forceNew: w.forceNew, comment: w.comment, seal: w.seal }))
     this.flushing = done.catch(() => {})
     const res = await done
-    if (last !== null && w.cursorName) this.showAgentCursor(w.cursorName, last)
+    if (changed.length && w.cursorName) this.showAgentChanges(w.cursorName, changed)
     return res
   }
 
-  /** The agent's cursor rests after its last change for a few seconds; it has no connection of its own. */
-  private showAgentCursor(name: string, index: number) {
+  /** Everything the agent just changed stays selected for a few seconds; it has no connection of its own. */
+  private showAgentChanges(name: string, changed: TextRange[]) {
     const aw = this.document.awareness
-    const pos = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(this.text, index))
-    aw.setLocalState({ user: { name, color: AGENT_COLOR, agent: true }, cursor: { anchor: pos, head: pos } })
+    const changes = anchorRanges(this.text, changed)
+    aw.setLocalState({ user: { name, color: AGENT_COLOR, agent: true }, changes })
     this.broadcastAwareness()
     if (this.cursorTimer) clearTimeout(this.cursorTimer)
     this.cursorTimer = setTimeout(() => { aw.setLocalState(null); this.broadcastAwareness() }, AGENT_CURSOR_MS)

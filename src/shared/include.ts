@@ -35,6 +35,11 @@ export interface ExpandOptions {
    * into TSX): `<span data-myo-prop="name" data-default="…">` and `<div data-myo-slot>` holding the default content.
    */
   markers?: boolean
+  /**
+   * Record where content comes from, for marking it on screen: what a template expands to is tagged with its instance
+   * (`<page id>.<n>`), and only the root page's own nodes keep their source positions.
+   */
+  track?: boolean
 }
 
 export const MAX_DEPTH = 6
@@ -46,6 +51,10 @@ function countNodes(list: Node[]): number {
   let n = 0
   for (const node of list) n += 1 + (node.children ? countNodes(node.children) : 0)
   return n
+}
+
+function dropPositions(list: Node[]) {
+  for (const node of list) { delete node.position; if (node.children) dropPositions(node.children) }
 }
 
 const attrsOf = (node: Node) => (node.attributes ?? {}) as Record<string, string | null | undefined>
@@ -106,6 +115,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
   /** Spend room for `list`; false when it does not fit. */
   const fits = (list: Node[]) => (room -= countNodes(list)) >= 0
   const cache = new Map<string, Promise<IncludeTarget>>()
+  const instances = new Map<string, number>()
   const load = (id: string) => {
     if (!cache.has(id)) cache.set(id, opts.load(id).catch(() => ({ error: '页面加载失败' })))
     return cache.get(id)!
@@ -165,7 +175,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       return []
     }
     if (target.model === 'tsx') {
-      return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot }]
+      return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot, ...(opts.track ? { position: node.position } : {}) }]
     }
     let body = parseMd(target.body).children ?? []
     if (inline) {
@@ -174,7 +184,11 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       body = body[0].children ?? []
     }
     if (!fits(body)) return problem('嵌入内容过多，后面的部分没有展开')
-    return nodes(body, { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false, markers: false })
+    if (opts.track) dropPositions(body)
+    const n = (instances.get(id) ?? 0) + 1
+    instances.set(id, n)
+    const out = await nodes(body, { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false, markers: false })
+    return opts.track ? out.map(x => ({ ...x, from: [...(x.from as string[] | undefined ?? []), `${id}.${n}`] })) : out
   }
 
   const root = structuredClone(tree)

@@ -13,6 +13,8 @@ export function applyMe(next: Me) {
   listeners.forEach(l => l())
 }
 
+export const meNow = () => me
+
 export function useMe(): Me | null {
   useEffect(() => { if (!me) boot().catch(() => {}) }, [])
   return useSyncExternalStore(subscribe, () => me)

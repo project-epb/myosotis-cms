@@ -213,13 +213,13 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
       <SyntaxHelp open={help} onClose={() => setHelp(false)} />
 
       {mode === 'read' && (value.trim()
-        ? <div onDoubleClick={() => setMode('write')}><Markdown md={value} toc pageId={pageId} /></div>
+        ? <div onDoubleClick={() => setMode('write')}><Markdown md={value} toc pageId={pageId} live={room?.ready ? room : undefined} /></div>
         : <button onClick={() => setMode('write')} className="text-muted/70 font-body text-[1.0625rem]">空白页面，点击开始写作</button>)}
       {(mode === 'write' || (mode === 'split' && narrow)) && textarea}
       {mode === 'split' && !narrow && (
         <div className="grid grid-cols-2 gap-8">
           <div className="border-r border-line pr-8">{textarea}</div>
-          <div><Markdown md={value} toc pageId={pageId} /></div>
+          <div><Markdown md={value} toc pageId={pageId} live={room?.ready ? room : undefined} /></div>
         </div>
       )}
 

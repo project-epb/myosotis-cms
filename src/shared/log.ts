@@ -28,6 +28,9 @@ export interface LogRow {
   path: string[]
 }
 
+/** Agents' cursors, selections and marks. */
+export const AGENT_COLOR = '#8b5cf6'
+
 /**
  * The name of the token or connected app a change came through; null for changes made in the app itself. The stored
  * prefix says `agent`, but a token does not tell an AI from a script: the interface calls both a bot (自动程序), as MediaWiki does, never an AI.

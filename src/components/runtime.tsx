@@ -259,17 +259,18 @@ function failed(el: Element, id: string, e: unknown) {
 
 /**
  * Pages changed (null: any may have): mounted components that read one of them are made again, state and all, if
- * what they are made from is really different. The new one is ready before the old one goes.
+ * what they are made from is really different. The new one is ready before the old one goes. `onRemount` hears of
+ * each, with the pages that differ.
  */
-export function refresh(ids: string[] | null) {
+export function refresh(ids: string[] | null, onRemount?: (el: Element, changed: string[]) => void) {
   if (safeMode()) return
   for (const el of [...roots.keys()]) {
     const m = mounts.get(el)
-    if (m && el.isConnected && (!ids || ids.some(id => m.loader.sources.has(id)))) void remount(el as HTMLElement, m)
+    if (m && el.isConnected && (!ids || ids.some(id => m.loader.sources.has(id)))) void remount(el as HTMLElement, m, onRemount)
   }
 }
 
-async function remount(el: HTMLElement, m: Mount) {
+async function remount(el: HTMLElement, m: Mount, onRemount?: (el: Element, changed: string[]) => void) {
   const turn = ++m.turn
   const loader = new Loader()
   const next = await loader.page(m.id).then(viewOf).then(View => ({ View }), (error: unknown) => ({ error }))
@@ -283,6 +284,7 @@ async function remount(el: HTMLElement, m: Mount) {
   mounts.set(el, { ...m, loader, turn: 0 })
   if ('error' in next) failed(el, m.id, next.error)
   else render(el, next.View, m.props, m.children)
+  onRemount?.(el, [...loader.sources].filter(([id, s]) => m.loader.sources.get(id) !== s).map(([id]) => id))
 }
 
 /** Mounts every component container in `container` not nested in another one still to be mounted. */

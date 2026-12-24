@@ -1,5 +1,6 @@
 import { diffChars } from 'diff'
 import type * as Y from 'yjs'
+import { joinRanges, type TextRange } from '@/shared/changeRanges'
 import { HttpError } from './pages'
 
 export interface BodyEdit { old_text: string, new_text: string, replace_all?: boolean }
@@ -20,11 +21,11 @@ export function applyEdits(body: string, edits: BodyEdit[]) {
 /**
  * Turn `text` into `next` with the smallest inserts and deletes, inside the caller's transaction. Replacing the
  * whole Y.Text instead would wipe out every concurrent edit and every collaborator's cursor anchor.
- * Returns the index just after the last change, or null when nothing changed.
+ * Returns the places changed, as ranges of `next` (empty ones where text was only removed).
  */
-export function applyTextDiff(text: Y.Text, next: string): number | null {
+export function applyTextDiff(text: Y.Text, next: string): TextRange[] {
   const current = text.toString()
-  if (current === next) return null
+  if (current === next) return []
   // Common prefix and suffix are cut first: a typical edit touches one spot, and the diff is O(N·D).
   let start = 0
   while (start < current.length && start < next.length && current[start] === next[start]) start++
@@ -34,11 +35,11 @@ export function applyTextDiff(text: Y.Text, next: string): number | null {
   // A rewrite too large to diff quickly replaces the changed middle as one block.
   const parts = diffChars(from, to, { timeout: 200 }) ?? [{ value: from, removed: true, added: false }, { value: to, added: true, removed: false }]
   let index = start
-  let last = start
+  const changed: TextRange[] = []
   for (const part of parts) {
-    if (part.added) { text.insert(index, part.value); index += part.value.length; last = index }
-    else if (part.removed) { text.delete(index, part.value.length); last = index }
+    if (part.added) { text.insert(index, part.value); changed.push({ from: index, to: index + part.value.length }); index += part.value.length }
+    else if (part.removed) { text.delete(index, part.value.length); changed.push({ from: index, to: index }) }
     else index += part.value.length
   }
-  return last
+  return joinRanges(changed)
 }

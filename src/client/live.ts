@@ -7,6 +7,8 @@ import { noticeServerBuild } from './build'
 export interface LiveMessage {
   /** `code`: a component's source was approved; the page itself is unchanged. */
   type: 'page' | 'tree' | 'code' | 'reconnect', pageId?: string, parentId?: string | null, revId?: string | null, shas?: Record<string, string>, source?: string
+  /** Whose change it was, also when an agent made it with their token. */
+  userId?: string
   /** `page` only: the saved page's tree entry; absent when the whole tree must be refetched. */
   node?: TreeNode
   /** `page` only, for a collection member: its row as the collection's rows endpoint lists it. */

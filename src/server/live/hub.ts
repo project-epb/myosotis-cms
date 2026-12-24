@@ -16,6 +16,8 @@ export interface ChangeMessage {
   /** Content hash per slot after the change; revisions coalesce, so the revId alone may not move. */
   shas?: Record<string, string>
   source?: string
+  /** Whose change it was. */
+  userId?: string
   /**
    * `page` messages: the page's sidebar tree entry after the save, so clients patch their tree instead of
    * refetching all of it (a full read of the page table). Absent when other entries changed too (an access

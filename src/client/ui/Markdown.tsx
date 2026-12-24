@@ -12,6 +12,7 @@ import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
 import { Toc } from './doc/Toc'
+import { ChangeMarks, type LiveBody } from './ChangeMarks'
 import { IncludedStyles } from './UserStyles'
 
 function useImageSizes(md: string) {
@@ -38,7 +39,7 @@ function useExpanded(md: string, pageId: string | undefined, pages: number): { s
     let live = true
     const timer = setTimeout(() => {
       const styles = new Map<string, string>()
-      void expandTree(parseMd(md), { root: pageId!, placeholders: true, load: adminIncludeLoader, styles })
+      void expandTree(parseMd(md), { root: pageId!, placeholders: true, load: adminIncludeLoader, styles, track: true })
         .then(source => { if (live) setDone({ source, styles }) })
     }, 120)
     return () => { live = false; clearTimeout(timer) }
@@ -47,7 +48,7 @@ function useExpanded(md: string, pageId: string | undefined, pages: number): { s
 }
 
 /** Rendered body. Mentions resolve against the page cache, so renames show up immediately. */
-export function Markdown({ md, className, toc, pageId }: { md: string, className?: string, toc?: boolean, pageId?: string }) {
+export function Markdown({ md, className, toc, pageId, live }: { md: string, className?: string, toc?: boolean, pageId?: string, /** The room `md` comes from, to show what agents change in it. */ live?: LiveBody }) {
   const mentioned = useMemo(() => mentionedIds(md), [md])
   useNodes(mentioned)
   const pages = useTreeVersion()
@@ -69,8 +70,9 @@ export function Markdown({ md, className, toc, pageId }: { md: string, className
       },
       file: (id, w) => fileUrl(id, w),
       image: id => imageSize(id),
+      track: !!pageId,
     })
-  }, [source, pages, sizesVersion, mentionIcons])
+  }, [source, pages, sizesVersion, mentionIcons, pageId])
 
   useEffect(() => {
     const root = ref.current
@@ -102,6 +104,7 @@ export function Markdown({ md, className, toc, pageId }: { md: string, className
       {styles.size > 0 && <IncludedStyles styles={styles} />}
       <div ref={ref} data-myo-css={styles.size ? [...styles.keys()].join(' ') : undefined} onClick={onClick} className={`prose prose-myo admin-prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
       {mounts.map((m, i) => createPortal(<EmbeddedView viewId={m.viewId} />, m.el, `${m.viewId}-${i}`))}
+      {pageId && <ChangeMarks root={ref} html={html} live={live} />}
       {toc && <Toc root={ref} html={html} />}
       {zoom && <Lightbox {...zoom} onClose={() => setZoom(null)} />}
     </>

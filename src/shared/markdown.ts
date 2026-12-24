@@ -102,6 +102,8 @@ export interface RenderResolver {
   file(id: string, w?: ThumbWidth): string
   /** The stored size of an image file, when known. With it body images get a srcset and their real size. */
   image?(id: string): { width: number, height: number, mime: string } | null
+  /** Say on the elements where they come from (`data-myo-at`, `data-myo-from`), for marking changes on screen. */
+  track?: boolean
 }
 
 // Body column width (prose max-w-3xl); srcset picks 800 or 1600 for it by screen density.
@@ -114,7 +116,7 @@ const schema = {
   tagNames: [...(defaultSchema.tagNames ?? []), 'ruby', 'rt', 'rp', 'details', 'summary', 'kbd', 'sup', 'sub', 'aside', 'mark', 'u', 'video', 'audio', 'section'],
   attributes: {
     ...defaultSchema.attributes,
-    '*': [...(defaultSchema.attributes?.['*'] ?? []), 'className'],
+    '*': [...(defaultSchema.attributes?.['*'] ?? []), 'className', 'dataMyoFrom', 'dataMyoAt'],
     // The default schema pins a's className to footnote values; replace it so mention classes survive.
     a: [...(defaultSchema.attributes?.a ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), 'className', 'dataPageId'],
     div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId', 'dataMyoComponent', 'dataProps', 'dataMyoSlot'],
@@ -138,6 +140,19 @@ function directiveAttrsText(attrs: Record<string, string>) {
 
 /** Classes an author wrote on a directive (`{.card .wide}`), for style pages to select. */
 const ownClasses = (node: Node) => String(((node.attributes ?? {}) as Record<string, string>).class ?? '').split(/\s+/).filter(Boolean)
+
+const BLOCKS = new Set(['paragraph', 'heading', 'blockquote', 'list', 'listItem', 'code', 'table', 'tableRow', 'containerDirective', 'leafDirective'])
+
+/** Puts a block's place in the source, and the template instances a node came from (shared/include.ts), on its element. */
+function trackNode(node: Node) {
+  const from = node.from as string[] | undefined
+  const { start, end } = (node.position ?? {}) as { start?: { offset?: number }, end?: { offset?: number } }
+  const at = BLOCKS.has(node.type) && start?.offset !== undefined ? `${start.offset}-${end?.offset}` : undefined
+  if (!from && !at) return
+  const data = (node.data ?? {}) as { hName?: string, hProperties?: object }
+  node.data = { ...data, ...(node.type === 'text' && !data.hName ? { hName: 'span' } : {}),
+    hProperties: { ...data.hProperties, ...(from ? { dataMyoFrom: from.join(' ') } : {}), ...(at ? { dataMyoAt: at } : {}) } }
+}
 
 function directivesToHast(resolver: RenderResolver) {
   return (tree: Node) => {
@@ -307,6 +322,7 @@ function directivesToHast(resolver: RenderResolver) {
         node.data = { hName: 'div', hProperties: { className: ['directive-unknown'], title: name } }
       }
     })
+    if (resolver.track) walk(tree, trackNode)
   }
 }
 

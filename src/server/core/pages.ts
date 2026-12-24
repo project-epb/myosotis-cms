@@ -222,7 +222,7 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   const { node, cascaded, row } = await materialize(db, id)
   if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id)
   if (input.seal) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, revId))
-  notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source, ...(cascaded ? {} : { node }), ...(row ? { row } : {}) })
+  notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source, userId: input.userId, ...(cascaded ? {} : { node }), ...(row ? { row } : {}) })
   return { revId, shas, merged: !!canMerge }
 }
 

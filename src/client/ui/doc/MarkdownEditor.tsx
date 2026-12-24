@@ -9,6 +9,7 @@ import { autocompletion, type CompletionContext, type CompletionResult } from '@
 import { tags } from '@lezer/highlight'
 import type * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
+import type { ChangeAnchor } from '@/shared/changeRanges'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { nodeOf, requestNodes, titleOf, useTreeVersion, wsApi } from '../../store'
 import { api } from '../../api'
@@ -296,13 +297,16 @@ const MUTED_CARET = '#a3a3a3'
 
 /**
  * The awareness as the editor's remote cursors see it: the user's own other tabs and devices read 「你*」 in a
- * muted colour instead of their own name, since the person typing knows who that is.
+ * muted colour instead of their own name, since the person typing knows who that is. An agent's changes become one
+ * selection each: the editor draws one per client, so they pass as clients of their own.
  */
 export function relabelOwn(awareness: Awareness, userId: string): Awareness {
   const getStates = () => {
     const out = new Map<number, Record<string, unknown>>()
     for (const [id, st] of awareness.getStates()) {
       const user = st.user as { id?: string } | undefined
+      const changes = st.changes as ChangeAnchor[] | undefined
+      if (changes) { changes.forEach((cursor, i) => out.set(-(id * 100 + i + 1), { user, cursor })); continue }
       out.set(id, user?.id === userId ? { ...st, user: { ...user, name: '你*', color: MUTED_CARET, colorLight: MUTED_CARET + '33' } } : st)
     }
     return out

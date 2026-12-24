@@ -17,6 +17,12 @@ export function enhanceCodeBlocks(root: HTMLElement) {
   }
 }
 
+/** Where the block comes from (shared/markdown.ts, trackNode), kept on what replaces it. */
+function keepPlace(pre: HTMLElement, by: HTMLElement) {
+  const code = pre.querySelector<HTMLElement>('code')
+  for (const k of ['myoAt', 'myoFrom']) { const v = code?.dataset[k]; if (v) by.dataset[k] = v }
+}
+
 async function diagram(pre: HTMLElement, source: string, title?: string) {
   try {
     pele ??= import('pele/lazy')
@@ -26,6 +32,7 @@ async function diagram(pre: HTMLElement, source: string, title?: string) {
     const canvas = document.createElement('div')
     box.appendChild(canvas)
     if (title) { const cap = document.createElement('figcaption'); cap.textContent = title; box.appendChild(cap) }
+    keepPlace(pre, box)
     pre.replaceWith(box)
     try {
       await mountAsync(canvas, source)
@@ -55,6 +62,7 @@ async function highlight(pre: HTMLElement, source: string, lang: string, title?:
     if (!out) return
     out.dataset.enhanced = '1'
     if (title) out.dataset.title = title
+    keepPlace(pre, out)
     pre.replaceWith(out)
   } catch { /* unknown language or load failure: keep the plain block */ }
 }

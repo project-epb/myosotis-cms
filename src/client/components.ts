@@ -1,5 +1,6 @@
 import { instanceNow } from './instance'
 import { onLive } from './live'
+import { componentRemounted } from './changes'
 import { currentWorkspaceInfo, nodeOf } from './store'
 
 // The component runtime (src/components/runtime.tsx) is a separate ES module in public/; it is loaded only by a
@@ -7,7 +8,7 @@ import { currentWorkspaceInfo, nodeOf } from './store'
 interface Runtime {
   mountAll(container: Element): void
   unmountAll(container: Element): void
-  refresh(ids: string[] | null): void
+  refresh(ids: string[] | null, onRemount?: (el: Element, changed: string[]) => void): void
   preview(el: HTMLElement, source: string): Promise<() => void>
 }
 
@@ -29,7 +30,7 @@ onLive(m => {
   timer = setTimeout(() => {
     const ids = changed && [...changed]
     changed = new Set()
-    void runtime?.then(r => r.refresh(ids), () => {})
+    void runtime?.then(r => r.refresh(ids, componentRemounted), () => {})
   }, 300)
 })
 
