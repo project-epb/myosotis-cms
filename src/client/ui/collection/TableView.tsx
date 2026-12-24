@@ -57,7 +57,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
     const movable = !!onViewChange && prop !== SYS.title && !coarse
     return (
     <th className={cx('text-left font-normal text-muted text-[13px] px-2.5 h-9 border-b border-line whitespace-nowrap', movable && 'cursor-grab active:cursor-grabbing', cls,
-        overCol?.id === prop && (overCol.side === 'before' ? 'shadow-[inset_2px_0_0_var(--accent)]' : 'shadow-[inset_-2px_0_0_var(--accent)]'))}
+        overCol?.id === prop && (overCol.side === 'before' ? 'shadow-[inset_2px_0_0_var(--myo-accent)]' : 'shadow-[inset_-2px_0_0_var(--myo-accent)]'))}
       draggable={movable}
       onDragStart={movable ? e => startDrag(e, COLUMN_KIND, prop, e.currentTarget) : undefined}
       onDragEnd={movable ? () => { endDrag(); setOverCol(null) } : undefined}
@@ -103,7 +103,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
               data-drop-kind={DRAG_KIND} data-drop-id={r.id}
               {...(onMove && coarse ? touchDragProps(DRAG_KIND, r.id) : {})}
               className={cx('group hover:bg-sunken/50', onMove && coarse && 'select-none',
-                over?.id === r.id && (over.side === 'before' ? '[&>td]:shadow-[inset_0_2px_0_var(--accent)]' : '[&>td]:shadow-[inset_0_-2px_0_var(--accent)]'))}
+                over?.id === r.id && (over.side === 'before' ? '[&>td]:shadow-[inset_0_2px_0_var(--myo-accent)]' : '[&>td]:shadow-[inset_0_-2px_0_var(--myo-accent)]'))}
               onDragOver={onMove && (e => {
                 const dragged = draggedId(DRAG_KIND)
                 if (!dragged || dragged === r.id) return
@@ -298,7 +298,7 @@ function Cell({ def, row, collectionId, onSaved, canEditSchema }: { def: Propert
   if (def.type === 'checkbox') {
     return (
       <div className="px-2.5 h-9 flex items-center">
-        <input type="checkbox" checked={row.props[def.id] === true} onChange={e => void commit(e.target.checked)} className="accent-[var(--accent)]" />
+        <input type="checkbox" checked={row.props[def.id] === true} onChange={e => void commit(e.target.checked)} className="accent-[var(--myo-accent)]" />
       </div>
     )
   }

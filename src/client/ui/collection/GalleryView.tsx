@@ -59,7 +59,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
               setOver(null)
             })}
             className={cx('flex flex-col text-left rounded-lg border border-line bg-surface overflow-hidden hover:border-line-strong hover:shadow-sm transition',
-              over?.id === r.id && (over.side === 'before' ? 'shadow-[-3px_0_0_var(--accent)]' : 'shadow-[3px_0_0_var(--accent)]'))}>
+              over?.id === r.id && (over.side === 'before' ? 'shadow-[-3px_0_0_var(--myo-accent)]' : 'shadow-[3px_0_0_var(--myo-accent)]'))}>
             <div className="aspect-[4/5] bg-sunken flex items-center justify-center overflow-hidden">
               {coverUrl
                 ? <img src={coverUrl} alt="" draggable={false} className="w-full h-full object-cover object-top" loading="lazy" />

@@ -20,7 +20,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
     return <span className="text-muted/60">{compact ? '' : '空'}</span>
   }
   switch (def.type) {
-    case 'checkbox': return <input type="checkbox" checked={value === true} readOnly className="accent-[var(--accent)] pointer-events-none" />
+    case 'checkbox': return <input type="checkbox" checked={value === true} readOnly className="accent-[var(--myo-accent)] pointer-events-none" />
     case 'select': {
       const o = def.options?.find(o => o.id === value)
       // An option deleted from the schema leaves the value empty (see the options editor).
@@ -99,7 +99,7 @@ export function PropEditor(props: EditorProps) {
       </div>
     )
     case 'number': return <NumberInput value={value as number | null} onChange={onChange} />
-    case 'checkbox': return <input type="checkbox" checked={value === true} onChange={e => onChange(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+    case 'checkbox': return <input type="checkbox" checked={value === true} onChange={e => onChange(e.target.checked)} className="size-4 accent-[var(--myo-accent)]" />
     case 'date': return <DateInput value={value as DateValue | null} onChange={onChange} />
     case 'select': case 'multi_select': return <SelectEditor {...props} />
     case 'relation': return <RelationEditor {...props} />

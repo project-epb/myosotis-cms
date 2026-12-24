@@ -9,17 +9,17 @@
   /* Page body and title: the reader picks it (src/client/prefs.ts sets --body-font). */
   --font-body: var(--body-font, var(--font-serif));
 
-  --color-paper: var(--paper);
-  --color-surface: var(--surface);
-  --color-sunken: var(--sunken);
-  --color-ink: var(--ink);
-  --color-ink-soft: var(--ink-soft);
-  --color-muted: var(--muted);
-  --color-line: var(--line);
-  --color-line-strong: var(--line-strong);
-  --color-accent: var(--accent);
-  --color-accent-soft: var(--accent-soft);
-  --color-danger: var(--danger);
+  --color-paper: var(--myo-paper);
+  --color-surface: var(--myo-surface);
+  --color-sunken: var(--myo-sunken);
+  --color-ink: var(--myo-ink);
+  --color-ink-soft: var(--myo-ink-soft);
+  --color-muted: var(--myo-muted);
+  --color-line: var(--myo-line);
+  --color-line-strong: var(--myo-line-strong);
+  --color-accent: var(--myo-accent);
+  --color-accent-soft: var(--myo-accent-soft);
+  --color-danger: var(--myo-danger);
 
   /* Short and small. Exits are a bit faster than entrances and hold their end state (forwards) until the element
      unmounts; layers keep themselves mounted for that with usePresence (ui/primitives.tsx).
@@ -41,67 +41,67 @@
 }
 
 :root {
-  --paper: #f6f3ec;
-  --surface: #fdfbf7;
-  --sunken: #efebe2;
-  --ink: #2c2a26;
-  --ink-soft: #4a4740;
-  --muted: #8c867a;
-  --line: #e6e0d4;
-  --line-strong: #d6cebf;
-  --accent: #4f6f8f;
-  --accent-soft: #e3e9ef;
-  --danger: #b04a3c;
+  --myo-paper: #f6f3ec;
+  --myo-surface: #fdfbf7;
+  --myo-sunken: #efebe2;
+  --myo-ink: #2c2a26;
+  --myo-ink-soft: #4a4740;
+  --myo-muted: #8c867a;
+  --myo-line: #e6e0d4;
+  --myo-line-strong: #d6cebf;
+  --myo-accent: #4f6f8f;
+  --myo-accent-soft: #e3e9ef;
+  --myo-danger: #b04a3c;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #1c1c1e;
-    --surface: #232325;
-    --sunken: #18181a;
-    --ink: #e7e3db;
-    --ink-soft: #c9c4ba;
-    --muted: #8d887f;
-    --line: #333336;
-    --line-strong: #444448;
-    --accent: #8fb0cf;
-    --accent-soft: #2a3440;
-    --danger: #e08070;
+    --myo-paper: #1c1c1e;
+    --myo-surface: #232325;
+    --myo-sunken: #18181a;
+    --myo-ink: #e7e3db;
+    --myo-ink-soft: #c9c4ba;
+    --myo-muted: #8d887f;
+    --myo-line: #333336;
+    --myo-line-strong: #444448;
+    --myo-accent: #8fb0cf;
+    --myo-accent-soft: #2a3440;
+    --myo-danger: #e08070;
     color-scheme: dark;
   }
 }
 
 html, body, #root { height: 100%; }
 body {
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--myo-paper);
+  color: var(--myo-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+::selection { background: color-mix(in srgb, var(--myo-accent) 25%, transparent); }
 
 /* Rendered page body */
 .prose-myo {
   font-family: var(--font-body);
   font-size: 1.0625rem;
   line-height: 1.9;
-  color: var(--ink);
+  color: var(--myo-ink);
   max-width: none;
-  --tw-prose-body: var(--ink);
-  --tw-prose-headings: var(--ink);
-  --tw-prose-links: var(--accent);
-  --tw-prose-bold: var(--ink);
-  --tw-prose-quotes: var(--ink-soft);
-  --tw-prose-quote-borders: var(--line-strong);
-  --tw-prose-code: var(--ink);
-  --tw-prose-hr: var(--line);
-  --tw-prose-th-borders: var(--line-strong);
-  --tw-prose-td-borders: var(--line);
-  --tw-prose-bullets: var(--muted);
-  --tw-prose-counters: var(--muted);
-  --tw-prose-captions: var(--muted);
+  --tw-prose-body: var(--myo-ink);
+  --tw-prose-headings: var(--myo-ink);
+  --tw-prose-links: var(--myo-accent);
+  --tw-prose-bold: var(--myo-ink);
+  --tw-prose-quotes: var(--myo-ink-soft);
+  --tw-prose-quote-borders: var(--myo-line-strong);
+  --tw-prose-code: var(--myo-ink);
+  --tw-prose-hr: var(--myo-line);
+  --tw-prose-th-borders: var(--myo-line-strong);
+  --tw-prose-td-borders: var(--myo-line);
+  --tw-prose-bullets: var(--myo-muted);
+  --tw-prose-counters: var(--myo-muted);
+  --tw-prose-captions: var(--myo-muted);
 }
 /* Body headings are styled by their written level (md-h<n>), not their tag: the tag may be one level down (see shared/markdown). */
 .prose-myo :where(.md-h1, .md-h2, .md-h3, .md-h4, .md-h5, .md-h6) { font-family: var(--font-body); font-weight: 600; letter-spacing: 0.01em; color: var(--tw-prose-headings); }
@@ -113,7 +113,7 @@ body {
 .prose-myo :where(blockquote p::before, blockquote p::after) { content: none; }
 .prose-myo :where(code)::before, .prose-myo :where(code)::after { content: none; }
 /* GFM footnotes (shared/markdown renders them); the label heading is for screen readers only. */
-.prose-myo :where(section.footnotes) { margin-top: 2.5em; padding-top: 0.75em; border-top: 1px solid var(--line); font-size: 0.875em; color: var(--ink-soft); }
+.prose-myo :where(section.footnotes) { margin-top: 2.5em; padding-top: 0.75em; border-top: 1px solid var(--myo-line); font-size: 0.875em; color: var(--myo-ink-soft); }
 .prose-myo :where(section.footnotes > h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .prose-myo :where(section.footnotes li) { margin: 0.2em 0; }
 .prose-myo :where(section.footnotes li p) { margin: 0; }
@@ -122,65 +122,65 @@ body {
 .prose-myo :where([data-footnote-ref])::after { content: ']'; }
 .prose-myo :where([data-footnote-backref]) { text-decoration: none; margin-left: 0.25em; }
 :where(.prose-myo [id^='user-content-fn']) { scroll-margin-top: 5rem; }
-.prose-myo :where(code) { background: var(--sunken); padding: 0.1em 0.35em; border-radius: 4px; font-weight: 400; font-size: 0.88em; }
-.prose-myo :where(pre) { background: var(--sunken); color: var(--ink); border: 1px solid var(--line); }
+.prose-myo :where(code) { background: var(--myo-sunken); padding: 0.1em 0.35em; border-radius: 4px; font-weight: 400; font-size: 0.88em; }
+.prose-myo :where(pre) { background: var(--myo-sunken); color: var(--myo-ink); border: 1px solid var(--myo-line); }
 .prose-myo :where(pre code) { background: transparent; padding: 0; }
 .prose-myo :where(img) { border-radius: 6px; max-height: 38rem; width: auto; margin-left: auto; margin-right: auto; }
 .prose-myo :where(table) { font-family: var(--font-sans); font-size: 0.9em; }
-.prose-myo details { border: 1px solid var(--line); border-radius: 6px; padding: 0.25rem 0.9rem; margin: 1em 0; }
+.prose-myo details { border: 1px solid var(--myo-line); border-radius: 6px; padding: 0.25rem 0.9rem; margin: 1em 0; }
 .prose-myo summary { cursor: pointer; font-weight: 500; }
-.prose-myo rt { font-size: 0.6em; color: var(--muted); }
+.prose-myo rt { font-size: 0.6em; color: var(--myo-muted); }
 
 .prose-myo .page-mention {
   text-decoration: none;
-  color: var(--accent);
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--myo-accent);
+  border-bottom: 1px solid color-mix(in srgb, var(--myo-accent) 35%, transparent);
   padding: 0 0.1em;
 }
-.prose-myo .page-mention:hover { background: var(--accent-soft); border-radius: 3px; }
-.prose-myo .page-mention.red-link { color: var(--danger); border-bottom-style: dashed; border-color: var(--danger); }
+.prose-myo .page-mention:hover { background: var(--myo-accent-soft); border-radius: 3px; }
+.prose-myo .page-mention.red-link { color: var(--myo-danger); border-bottom-style: dashed; border-color: var(--myo-danger); }
 
 .prose-myo .callout {
-  background: var(--sunken);
-  border-left: 3px solid var(--accent);
+  background: var(--myo-sunken);
+  border-left: 3px solid var(--myo-accent);
   border-radius: 6px;
   padding: 0.4rem 1rem;
   margin: 1.2em 0;
 }
 .prose-myo .callout-warning { border-left-color: #c58a3a; }
-.prose-myo div.directive-unknown { outline: 1px dashed var(--line-strong); border-radius: 3px; }
+.prose-myo div.directive-unknown { outline: 1px dashed var(--myo-line-strong); border-radius: 3px; }
 /* A template's prop or slot with no value, shown on the template page itself (shared/include.ts). */
 .prose-myo .prop-placeholder {
-  font-family: var(--font-sans); font-size: 0.8em; color: var(--muted);
-  background: var(--sunken); border: 1px dashed var(--line-strong); border-radius: 4px; padding: 0 0.35em;
+  font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted);
+  background: var(--myo-sunken); border: 1px dashed var(--myo-line-strong); border-radius: 4px; padding: 0 0.35em;
 }
 .prose-myo .myo-component { margin: 1.2em 0; }
 .prose-myo .view-embed { font-family: var(--font-sans); margin: 1.5em 0; }
 
 /* Writing surface (CodeMirror) */
 .cm-mention {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--myo-accent);
+  background: var(--myo-accent-soft);
   border-radius: 4px;
   padding: 0.05em 0.3em;
   font-family: var(--font-sans);
   font-size: 0.92em;
 }
 .cm-mention::before { content: "↗ "; opacity: 0.6; }
-.cm-mention-red { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.cm-mention-red { color: var(--myo-danger); background: color-mix(in srgb, var(--myo-danger) 10%, transparent); }
 .cm-include {
   display: inline-flex; align-items: center; gap: 0.3em; cursor: pointer;
-  color: var(--ink); background: var(--sunken); border: 1px solid var(--line); border-radius: 6px;
+  color: var(--myo-ink); background: var(--myo-sunken); border: 1px solid var(--myo-line); border-radius: 6px;
   padding: 0 0.4em; font-family: var(--font-sans); font-size: 0.9em; line-height: 1.6;
 }
-.cm-include-icon { display: inline-flex; color: var(--muted); }
-.cm-include-props { color: var(--muted); font-family: var(--font-mono); font-size: 0.88em; margin-left: 0.3em; }
-.cm-include-red { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.cm-include-icon { display: inline-flex; color: var(--myo-muted); }
+.cm-include-props { color: var(--myo-muted); font-family: var(--font-mono); font-size: 0.88em; margin-left: 0.3em; }
+.cm-include-red { color: var(--myo-danger); background: color-mix(in srgb, var(--myo-danger) 10%, transparent); }
 .cm-image-preview { padding: 0.3rem 0 0.6rem; }
-.cm-image-preview img { max-height: 16rem; max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
-.cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; color: var(--muted); }
+.cm-image-preview img { max-height: 16rem; max-width: 100%; border-radius: 6px; border: 1px solid var(--myo-line); }
+.cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; color: var(--myo-muted); }
 
-.scroll-thin { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.scroll-thin { scrollbar-width: thin; scrollbar-color: var(--myo-line-strong) transparent; }
 
 /* select option colors */
 .opt-gray { background: color-mix(in srgb, #8c867a 18%, transparent); }
@@ -272,25 +272,25 @@ body {
 .prose-myo .column.fr-19 { flex-grow: 19; }
 .prose-myo .column.fr-20 { flex-grow: 20; }
 
-.prose-myo .tabs { border: 1px solid var(--line); border-radius: 8px; margin: 1em 0; }
+.prose-myo .tabs { border: 1px solid var(--myo-line); border-radius: 8px; margin: 1em 0; }
 .prose-myo .tab { padding: 0.2em 1em 0.6em; }
-.prose-myo .tab + .tab { border-top: 1px solid var(--line); }
-.prose-myo .tab-title { font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); margin: 0.6em 0 0; }
+.prose-myo .tab + .tab { border-top: 1px solid var(--myo-line); }
+.prose-myo .tab-title { font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); margin: 0.6em 0 0; }
 
-.prose-myo a.bookmark { display: flex; flex-direction: column; gap: 0.15em; text-decoration: none; border: 1px solid var(--line); border-radius: 8px; padding: 0.7em 1em; margin: 1em 0; font-family: var(--font-sans); }
-.prose-myo a.bookmark:hover { background: var(--sunken); }
-.prose-myo .bookmark-title { color: var(--ink); font-size: 0.95em; }
-.prose-myo .bookmark-desc { color: var(--ink-soft); font-size: 0.82em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.prose-myo .bookmark-host { color: var(--muted); font-size: 0.75em; word-break: break-all; }
+.prose-myo a.bookmark { display: flex; flex-direction: column; gap: 0.15em; text-decoration: none; border: 1px solid var(--myo-line); border-radius: 8px; padding: 0.7em 1em; margin: 1em 0; font-family: var(--font-sans); }
+.prose-myo a.bookmark:hover { background: var(--myo-sunken); }
+.prose-myo .bookmark-title { color: var(--myo-ink); font-size: 0.95em; }
+.prose-myo .bookmark-desc { color: var(--myo-ink-soft); font-size: 0.82em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.prose-myo .bookmark-host { color: var(--myo-muted); font-size: 0.75em; word-break: break-all; }
 .prose-myo video { max-width: 100%; border-radius: 6px; }
-.prose-myo .unsupported { font-family: var(--font-sans); font-size: 0.85em; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: 6px; padding: 0.5em 0.9em; margin: 1em 0; }
-.prose-myo .table-wrap.row-header td:first-child { font-weight: 600; background: var(--sunken); }
-.prose-myo code[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); margin-bottom: 0.5em; }
+.prose-myo .unsupported { font-family: var(--font-sans); font-size: 0.85em; color: var(--myo-muted); border: 1px dashed var(--myo-line-strong); border-radius: 6px; padding: 0.5em 0.9em; margin: 1em 0; }
+.prose-myo .table-wrap.row-header td:first-child { font-weight: 600; background: var(--myo-sunken); }
+.prose-myo code[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); margin-bottom: 0.5em; }
 
 .prose-myo img[data-full] { cursor: zoom-in; }
 .prose-myo a img[data-full] { cursor: pointer; }
 .prose-myo img.emoji { display: inline; height: 1.25em; width: auto; margin: 0 0.05em; vertical-align: -0.25em; border: 0; border-radius: 0; }
-.prose-myo .unsupported-inline { color: var(--muted); border-bottom: 1px dashed var(--line-strong); cursor: help; }
+.prose-myo .unsupported-inline { color: var(--myo-muted); border-bottom: 1px dashed var(--myo-line-strong); cursor: help; }
 
 /* shiki: both themes arrive as CSS variables; pick by colour scheme */
 .prose-myo pre.shiki { background: var(--shiki-light-bg) !important; color: var(--shiki-light); }
@@ -299,35 +299,35 @@ body {
   .prose-myo pre.shiki { background: var(--shiki-dark-bg) !important; color: var(--shiki-dark); }
   .prose-myo pre.shiki span { color: var(--shiki-dark); }
 }
-.prose-myo pre[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); margin-bottom: 0.6em; }
+.prose-myo pre[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); margin-bottom: 0.6em; }
 /* pele diagrams follow the paper palette */
-.prose-myo figure.diagram { margin: 1.5em 0; overflow-x: auto; --pele-bg: transparent; --pele-fg: var(--ink); --pele-muted: var(--muted); --pele-line: var(--ink-soft); --pele-surface: var(--surface); --pele-surface-alt: var(--sunken); --pele-border: var(--line-strong); --pele-accent: var(--accent); --pele-font: var(--font-sans); }
-.prose-myo figure.diagram figcaption { text-align: center; font-family: var(--font-sans); font-size: 0.8em; color: var(--muted); }
-.prose-myo pre.diagram-error::after { content: "流程图无法渲染：" attr(data-error); display: block; margin-top: 0.6em; font-family: var(--font-sans); font-size: 0.8em; color: var(--danger); white-space: normal; }
+.prose-myo figure.diagram { margin: 1.5em 0; overflow-x: auto; --pele-bg: transparent; --pele-fg: var(--myo-ink); --pele-muted: var(--myo-muted); --pele-line: var(--myo-ink-soft); --pele-surface: var(--myo-surface); --pele-surface-alt: var(--myo-sunken); --pele-border: var(--myo-line-strong); --pele-accent: var(--myo-accent); --pele-font: var(--font-sans); }
+.prose-myo figure.diagram figcaption { text-align: center; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); }
+.prose-myo pre.diagram-error::after { content: "流程图无法渲染：" attr(data-error); display: block; margin-top: 0.6em; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-danger); white-space: normal; }
 .prose-myo img.callout-icon-img { width: 1.4em; height: 1.4em; object-fit: contain; margin: 0.65em 0 0; border: 0; border-radius: 0; }
 .prose-myo .tabs-live .tab + .tab { border-top: 0; }
-.prose-myo .tab-bar { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--line); padding: 0 0.5rem; overflow-x: auto; font-family: var(--font-sans); }
-.prose-myo .tab-bar button { padding: 0.55em 0.8em; font-size: 0.85em; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
-.prose-myo .tab-bar button:hover { color: var(--ink); }
-.prose-myo .tab-bar button.active { color: var(--ink); border-bottom-color: var(--ink); }
+.prose-myo .tab-bar { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--myo-line); padding: 0 0.5rem; overflow-x: auto; font-family: var(--font-sans); }
+.prose-myo .tab-bar button { padding: 0.55em 0.8em; font-size: 0.85em; color: var(--myo-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.prose-myo .tab-bar button:hover { color: var(--myo-ink); }
+.prose-myo .tab-bar button.active { color: var(--myo-ink); border-bottom-color: var(--myo-ink); }
 .prose-myo .tabs-live .tab { padding-top: 0.6em; }
 .prose-myo pre { line-height: 1.55; }
 .prose-myo pre code { font-size: 0.85em; }
-.prose-myo .page-mention-hidden { color: var(--muted); }
+.prose-myo .page-mention-hidden { color: var(--myo-muted); }
 .prose-myo audio { width: 100%; margin: 1em 0; }
 
 /* Table of contents rail (src/client/ui/doc/Toc.tsx): one tick per heading at the right edge. */
 .toc-rail { width: 37px; padding: 8px 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
 .toc-rail::-webkit-scrollbar { display: none; }
 .toc-tick { display: flex; align-items: center; justify-content: flex-end; flex-shrink: 0; width: 37px; height: 10px; padding-right: 10px; cursor: pointer; }
-.toc-tick:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-.toc-tick span { width: 12px; height: 2px; border-radius: 1px; transform-origin: right; transform: scaleX(calc(1 + 1.6 * var(--swell, 0))); background: color-mix(in srgb, var(--ink) 22%, transparent); transition: transform 140ms ease-out, background 140ms ease-out; pointer-events: none; }
+.toc-tick:focus-visible { outline: 1px solid var(--myo-accent); outline-offset: -1px; }
+.toc-tick span { width: 12px; height: 2px; border-radius: 1px; transform-origin: right; transform: scaleX(calc(1 + 1.6 * var(--swell, 0))); background: color-mix(in srgb, var(--myo-ink) 22%, transparent); transition: transform 140ms ease-out, background 140ms ease-out; pointer-events: none; }
 .toc-tick[data-level="2"] span { width: 9px; }
 .toc-tick[data-level="3"] span { width: 6px; }
-.toc-rail:not([data-tracking]) .toc-tick[aria-current] span { background: color-mix(in srgb, var(--ink) 85%, transparent); }
+.toc-rail:not([data-tracking]) .toc-tick[aria-current] span { background: color-mix(in srgb, var(--myo-ink) 85%, transparent); }
 .toc-rail[data-tracking] .toc-tick span { transition: transform 100ms ease-out; }
-.toc-rail[data-tracking] .toc-tick[data-hovered] span { background: var(--ink); }
-.toc-preview { position: fixed; right: 43px; z-index: 50; max-width: min(320px, calc(100vw - 58px)); padding: 6px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 28px #0002; font-size: 13px; line-height: 20px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: 0; transform: translateX(3px); transition: opacity 90ms, transform 90ms; }
+.toc-rail[data-tracking] .toc-tick[data-hovered] span { background: var(--myo-ink); }
+.toc-preview { position: fixed; right: 43px; z-index: 50; max-width: min(320px, calc(100vw - 58px)); padding: 6px 11px; border-radius: 10px; background: var(--myo-surface); border: 1px solid var(--myo-line); box-shadow: 0 8px 28px #0002; font-size: 13px; line-height: 20px; color: var(--myo-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: 0; transform: translateX(3px); transition: opacity 90ms, transform 90ms; }
 .toc-preview.toc-preview-open { opacity: 1; transform: translateX(0); }
 @media (prefers-reduced-motion: reduce) { .toc-tick span, .toc-preview { transition: none; } }
 

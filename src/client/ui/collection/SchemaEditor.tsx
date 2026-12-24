@@ -40,7 +40,7 @@ export function SchemaEditor({ open, onClose, host, view, onViewChange }: {
           const shown = view?.columns.includes(p.id)
           return (
             <div key={p.id}
-              className={cx('group flex items-center gap-1.5 px-1 rounded hover:bg-sunken', over?.id === p.id && (over.side === 'before' ? 'shadow-[inset_0_2px_0_var(--accent)]' : 'shadow-[inset_0_-2px_0_var(--accent)]'))}
+              className={cx('group flex items-center gap-1.5 px-1 rounded hover:bg-sunken', over?.id === p.id && (over.side === 'before' ? 'shadow-[inset_0_2px_0_var(--myo-accent)]' : 'shadow-[inset_0_-2px_0_var(--myo-accent)]'))}
               onDragOver={edit ? e => {
                 const dragged = draggedId(DRAG_KIND)
                 if (!dragged || dragged === p.id) return

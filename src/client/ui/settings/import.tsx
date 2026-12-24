@@ -199,7 +199,7 @@ export function ImportTab() {
             onPick={id => { setPicking(false); setParentId(id) }} />
         </div>
         <label className="flex items-start gap-1.5">
-          <input type="checkbox" disabled={busy} checked={keepIds} onChange={e => setKeepIds(e.target.checked)} className="accent-[var(--accent)] mt-1" />
+          <input type="checkbox" disabled={busy} checked={keepIds} onChange={e => setKeepIds(e.target.checked)} className="accent-[var(--myo-accent)] mt-1" />
           <span>
             沿用 {sourceLabel} 的 id，更新之前导入过的页面
             <span className="block text-xs text-muted leading-5">

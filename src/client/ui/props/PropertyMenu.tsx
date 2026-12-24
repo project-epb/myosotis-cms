@@ -294,7 +294,7 @@ function OptionsEditor({ def, onChange }: { def: PropertyDef, onChange: (options
     <div className="space-y-0.5">
       {options.map(o => (
         <div key={o.id}
-          className={cx('flex items-center gap-1 px-1 rounded', over?.id === o.id && (over.side === 'before' ? 'shadow-[inset_0_2px_0_var(--accent)]' : 'shadow-[inset_0_-2px_0_var(--accent)]'))}
+          className={cx('flex items-center gap-1 px-1 rounded', over?.id === o.id && (over.side === 'before' ? 'shadow-[inset_0_2px_0_var(--myo-accent)]' : 'shadow-[inset_0_-2px_0_var(--myo-accent)]'))}
           onDragOver={e => {
             const dragged = draggedId('option')
             if (!dragged || dragged === o.id) return
@@ -363,7 +363,7 @@ function RelationSettings({ def, collectionId, onChange }: { def: PropertyDef, c
         <option value="">选择目标集合…</option>
         {collections.map(c => <option key={c.id} value={c.id}>{c.title || '未命名'}{c.id === collectionId ? '（本集合）' : ''}</option>)}
       </select>
-      <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!def.multiple} onChange={e => onChange({ multiple: e.target.checked })} className="accent-[var(--accent)]" /> 允许多个</label>
+      <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!def.multiple} onChange={e => onChange({ multiple: e.target.checked })} className="accent-[var(--myo-accent)]" /> 允许多个</label>
     </div>
   )
 }

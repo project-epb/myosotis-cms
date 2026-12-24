@@ -44,7 +44,7 @@ export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetai
             ))}
           </div>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" disabled={!editable} checked={ws.mentionIcons} onChange={e => void save({ mentionIcons: e.target.checked })} className="accent-[var(--accent)]" />
+            <input type="checkbox" disabled={!editable} checked={ws.mentionIcons} onChange={e => void save({ mentionIcons: e.target.checked })} className="accent-[var(--myo-accent)]" />
             页面链接前显示目标页面的图标
           </label>
         </div>
@@ -106,7 +106,7 @@ export function PublicSite({ ws, onSaved }: { ws: WorkspaceDetail, onSaved: () =
       </p>
       <div className="rounded-lg border border-line p-3 text-sm space-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-1.5 mr-auto"><input type="checkbox" checked={!!site.index} onChange={e => void save({ ...site, index: e.target.checked })} className="accent-[var(--accent)]" /> 允许搜索引擎收录</label>
+          <label className="inline-flex items-center gap-1.5 mr-auto"><input type="checkbox" checked={!!site.index} onChange={e => void save({ ...site, index: e.target.checked })} className="accent-[var(--myo-accent)]" /> 允许搜索引擎收录</label>
           {saving && <Spinner />}
         </div>
         <div className="flex flex-wrap items-center gap-2">

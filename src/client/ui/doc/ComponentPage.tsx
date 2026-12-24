@@ -104,12 +104,12 @@ function Source({ room }: { room: PageRoom }) {
         EditorView.editable.of(room.canWrite),
         EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'TSX 源码' }),
         EditorView.theme({
-          '&': { minHeight: '24rem', fontSize: '13.5px', background: 'var(--sunken)', borderRadius: '8px' },
+          '&': { minHeight: '24rem', fontSize: '13.5px', background: 'var(--myo-sunken)', borderRadius: '8px' },
           '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
-          '.cm-gutters': { border: 'none', background: 'transparent', color: 'var(--muted)' },
+          '.cm-gutters': { border: 'none', background: 'transparent', color: 'var(--myo-muted)' },
           '.cm-content': { padding: '12px 4px' },
           '&.cm-focused': { outline: 'none' },
-          '.cm-tooltip': { border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: '8px', boxShadow: '0 8px 24px rgb(0 0 0 / 0.08)' },
+          '.cm-tooltip': { border: '1px solid var(--myo-line)', background: 'var(--myo-surface)', borderRadius: '8px', boxShadow: '0 8px 24px rgb(0 0 0 / 0.08)' },
         }),
       ],
     })

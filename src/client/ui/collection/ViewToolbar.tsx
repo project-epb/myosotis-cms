@@ -91,7 +91,7 @@ export function ViewToolbar({ view, schema, onChange, panel, onPanel }: { view: 
             const on = view.columns.includes(p.id)
             return (
               <label key={p.id} className="flex items-center gap-2 px-2 py-1 rounded hover:bg-sunken text-sm cursor-pointer">
-                <input type="checkbox" checked={on} className="accent-[var(--accent)]"
+                <input type="checkbox" checked={on} className="accent-[var(--myo-accent)]"
                   onChange={() => onChange({ ...view, columns: on ? view.columns.filter(c => c !== p.id) : [...view.columns, p.id] })} />
                 <span className="truncate">{p.name}</span>
               </label>

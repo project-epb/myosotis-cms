@@ -73,7 +73,7 @@ export function PropertyPanel({ draft, collection }: { draft: Draft, collection:
       {defs.map(def => (
         <div key={def.id} className="contents">
           <div className={cx('group/prop relative flex items-start gap-1 py-1 text-muted min-w-0 rounded',
-              over?.id === def.id && (over.side === 'before' ? 'shadow-[inset_0_2px_0_var(--accent)]' : 'shadow-[inset_0_-2px_0_var(--accent)]'))}
+              over?.id === def.id && (over.side === 'before' ? 'shadow-[inset_0_2px_0_var(--myo-accent)]' : 'shadow-[inset_0_-2px_0_var(--myo-accent)]'))}
             title={`${def.name} · ${PROP_TYPE_LABEL[def.type]}${def.internal ? ' · 内部' : ''}`}
             onDragOver={e => {
               const dragged = draggedId(DRAG_KIND)
