@@ -48,11 +48,14 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
   const inTitle = sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\')`), sql` + `)
   // Occurrences in the body by how much shorter it gets without the term; lower() for ASCII case.
   const often = sql.join(terms.map(t => sql`min(${MAX_COUNT}, (length(f.body) - length(replace(lower(f.body), ${t.toLowerCase()}, ''))) / ${t.length})`), sql` + `)
-  const [{ n }] = await db.all<{ n: number }>(sql`select count(*) as n from page_fts f join page p on p.id = f.page_id where ${where}`)
+  // Join by rowid, pages first (CROSS JOIN fixes the order in SQLite). page_fts.page_id is unindexed: joining on
+  // it scans the whole index once per page, enough to stall D1 for every other request.
+  const joined = sql`page p cross join page_fts f on f.rowid = p.fts_rowid`
+  const [{ n }] = await db.all<{ n: number }>(sql`select count(*) as n from ${joined} where ${where}`)
   const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: number, contentModel: 'markdown' | 'tsx', updatedAt: number, body: string, inTitle: number }>(sql`
     select p.id as id, p.title as title, p.slug as slug, p.kind as kind, p.parent_id as parentId, p.icon as icon, p.is_public as isPublic, p.content_model as contentModel, p.updated_at as updatedAt,
       f.body as body, (${inTitle}) as inTitle
-    from page_fts f join page p on p.id = f.page_id
+    from ${joined}
     where ${where}
     order by lower(p.title) = lower(${q}) desc, inTitle desc, p.title like ${pat(terms[0]).slice(1)} escape '\\' desc, (${often}) desc, p.updated_at desc
     limit ${opts.limit ?? 30} offset ${opts.offset ?? 0}`)
