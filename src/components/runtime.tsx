@@ -106,13 +106,14 @@ function pageHref(href: string) {
 
 /**
  * A Markdown page imported into TSX. Its own props and slot arrive as markers (shared/include.ts): props fill the
- * `data-myo-prop` spans, children go into the `data-myo-slot`.
+ * `data-myo-prop` spans, children replace the default content of the `data-myo-slot`.
  */
 export function markdownPage(html: string) {
   return function MarkdownPage({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) {
     const ref = useRef<HTMLDivElement>(null)
     const [slot, setSlot] = useState<Element | null>(null)
     const values = JSON.stringify(props)
+    const filled = children !== undefined && children !== null && children !== false
     useLayoutEffect(() => {
       const el = ref.current!
       el.innerHTML = html
@@ -122,11 +123,14 @@ export function markdownPage(html: string) {
         const v = p[span.dataset.myoProp!]
         span.textContent = v === undefined || v === null ? span.dataset.default ?? '' : String(v)
       }
-      setSlot(el.querySelector('[data-myo-slot]'))
+      const target = el.querySelector('[data-myo-slot]')
+      // Before mounting, so components in the unused default never run.
+      if (filled) target?.replaceChildren()
+      setSlot(target)
       mountAll(el)
       return () => unmountAll(el)
-    }, [values])
-    return <><div ref={ref} className="prose prose-myo max-w-none" />{slot && children !== undefined ? createPortal(children, slot) : null}</>
+    }, [values, filled])
+    return <><div ref={ref} className="prose prose-myo max-w-none" />{slot && filled ? createPortal(children, slot) : null}</>
   }
 }
 

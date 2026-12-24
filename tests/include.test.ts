@@ -23,6 +23,18 @@ test('props, defaults and the slot fill a Markdown template', async () => {
   expect(html).toContain('<strong>正文</strong>')
 })
 
+test('default slot content shows only when nothing is passed', async () => {
+  const pages: Record<string, Page> = { t: { model: 'markdown', body: '前\n\n:::slot\n默认 :prop[who]\n:::\n\n后' } }
+  for (const md of ['::include{#t who="甲"}', ':::include{#t who="甲"}\n:::']) expect(await render(md, pages)).toContain('默认 甲')
+  const html = await render(':::include{#t who="甲"}\n传入\n:::', pages)
+  expect(html).toContain('传入')
+  expect(html).not.toContain('默认')
+  expect(html).not.toContain('directive-unknown')
+  expect(await render(pages.t.body, pages, true)).toContain('默认')
+  const marked = await expandTree(parseMd(pages.t.body), { root: 't', markers: true, load: async () => ({ error: '' }) })
+  expect(renderHtml(marked, resolver)).toMatch(/<div data-myo-slot(="")?><p>默认/)
+})
+
 test('a missing prop is empty when included and a placeholder on the template itself', async () => {
   const pages = { t: { model: 'markdown' as const, body: 'A:prop[x]B' } }
   expect(await render('::include{#t}', pages)).toContain('<p>AB</p>')

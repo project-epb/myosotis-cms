@@ -5,7 +5,7 @@ import { parseMd } from './markdown'
 //   :include{#id a="x"}  /  :include[label]{#id}           embed a page inline: a one-paragraph Markdown page's
 //                                                          text, or a TSX page whose children are the label
 //   :prop[name]{default="…"}                              a prop of the page being rendered
-//   ::slot                                                 the content passed to the page
+//   ::slot  /  :::slot … :::                               the content passed to the page, or the default inside
 // Expansion only substitutes: no conditions, loops or expressions. A Markdown page is spliced in place; a TSX
 // page becomes a `component` container directive (attributes id, props as JSON) whose children are the slot.
 
@@ -29,7 +29,7 @@ export interface ExpandOptions {
   placeholders?: boolean
   /**
    * Leave the root page's props and slot as markers for the component runtime to fill (a Markdown page imported
-   * into TSX): `<span data-myo-prop="name" data-default="…">` and `<div data-myo-slot>`.
+   * into TSX): `<span data-myo-prop="name" data-default="…">` and `<div data-myo-slot>` holding the default content.
    */
   markers?: boolean
 }
@@ -75,7 +75,7 @@ export function includeProps(node: Node): Record<string, string> {
   return out
 }
 
-/** Children of `:::include`, without a `[label]` paragraph remark-directive may have put first. */
+/** Children of `:::include` or `:::slot`, without a `[label]` paragraph remark-directive may have put first. */
 function slotChildren(node: Node) {
   if (node.type !== 'containerDirective') return []
   const kids = node.children ?? []
@@ -125,8 +125,12 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       if (typeof value === 'string') return [text(value)]
       return ctx.placeholders ? [placeholder(name, false)] : []
     }
-    if (node.type === 'leafDirective' && node.name === 'slot') {
-      if (ctx.markers) return [{ type: 'paragraph', children: [], data: { hName: 'div', hProperties: { dataMyoSlot: '' } } }]
+    if ((node.type === 'leafDirective' || node.type === 'containerDirective') && node.name === 'slot') {
+      // `:::slot` holds the default content, which belongs to the template: its props and includes resolve here.
+      const fallback = slotChildren(node)
+      if (ctx.markers) return [{ type: 'paragraph', children: await nodes(fallback, ctx), data: { hName: 'div', hProperties: { dataMyoSlot: '' } } }]
+      // An include wrapped around nothing passes nothing. The default is expanded only when it is shown.
+      if (!ctx.slot?.length && fallback.length) return nodes(fallback, ctx)
       if (ctx.slot) return fits(ctx.slot) ? structuredClone(ctx.slot) : [includeProblem('嵌入内容过多，后面的部分没有展开')]
       return ctx.placeholders ? [placeholder('slot', true)] : []
     }

@@ -6,6 +6,7 @@ test('a Markdown template declares its props and slot', () => {
   expect(r.params).toEqual([{ name: 'title', optional: true }, { name: 'who', optional: true, default: '匿名' }])
   expect(r.children).toBe(true)
   expect(markdownParams('只有 :prop[x]').children).toBe(false)
+  expect(markdownParams(':::slot\n默认 :prop[y]\n:::')).toEqual({ params: [{ name: 'y', optional: true }], children: true })
   expect(markdownParams(':prop[lv]{type="number"} :prop[job]{options="warrior | mage" description="职业"} :prop[lv]{type="text"}').params).toEqual([
     { name: 'lv', optional: true, type: 'number' },
     { name: 'job', optional: true, options: ['warrior', 'mage'], description: '职业' },

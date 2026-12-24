@@ -125,13 +125,16 @@ flowchart LR
 | `:prop[参数名]{default="…"}` | 没传时用默认值 |
 | `:prop[参数名]{type="number" options="a\|b" description="…"}` | 只给编辑器的参数面板看：数字输入框、下拉选项、说明；不影响渲染。写在任意一处即可 |
 | `::slot` | 模板中（独占一行）：传入的正文 |
+| `:::slot` … `:::` | 同上，没传正文时显示包住的默认内容 |
 
 ```markdown
 ## :prop[title]
 
 来自 :prop[who]{default="匿名"}
 
-::slot
+:::slot
+还没有内容。
+:::
 ```
 
 嵌入只认页面 ID。编辑器把嵌入显示成带页面标题的小块，点开可以改参数、换页面。

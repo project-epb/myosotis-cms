@@ -20,7 +20,7 @@ export interface Param {
 
 export interface Params {
   params: Param[]
-  /** Takes content (`:::include`, `:include[…]`): a Markdown `::slot`, a TSX `children` property. */
+  /** Takes content (`:::include`, `:include[…]`): a Markdown `::slot` or `:::slot`, a TSX `children` property. */
   children: boolean
 }
 
@@ -39,7 +39,7 @@ export function markdownParams(body: string): Params {
   const params = new Map<string, Param>()
   let children = false
   walk(parseMd(body), n => {
-    if (n.type === 'leafDirective' && n.name === 'slot') children = true
+    if ((n.type === 'leafDirective' || n.type === 'containerDirective') && n.name === 'slot') children = true
     if (n.type !== 'textDirective' || n.name !== 'prop') return
     const name = (n.children ?? []).map(c => typeof c.value === 'string' ? c.value : '').join('').trim()
     if (!name) return
