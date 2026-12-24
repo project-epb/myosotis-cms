@@ -79,7 +79,7 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
   const declared = params?.params ?? []
   const extra: Param[] = Object.keys(values).filter(k => !declared.some(p => p.name === k)).map(name => ({ name, optional: true, description: '页面没有声明这个参数' }))
   const fields = [...declared, ...extra]
-  const hint = (p: Param) => p.default !== undefined ? `默认：${p.default}` : p.optional ? '可不填' : ''
+  const hint = (p: Param) => p.default !== undefined ? `默认：${p.default}` : p.optional ? '选填' : ''
   const save = () => onSave(include, { ...parts, props: Object.fromEntries(fields.map(p => [p.name, values[p.name] ?? '']).filter(([, v]) => v !== '')) })
 
   return createPortal(
@@ -106,7 +106,7 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
               {p.options
                 ? (
                   <select autoFocus={include.fresh && p === fields[0]} disabled={!canWrite} value={values[p.name] ?? ''} onChange={e => setValues(v => ({ ...v, [p.name]: e.target.value }))} className={field}>
-                    <option value="">{p.default !== undefined ? `默认：${p.default}` : '（不填）'}</option>
+                    <option value="">{p.default !== undefined ? `默认：${p.default}` : '选填'}</option>
                     {[...new Set([...p.options, ...(values[p.name] && !p.options.includes(values[p.name]) ? [values[p.name]] : [])])].map(o => <option key={o} value={o}>{o}</option>)}
                   </select>
                 )

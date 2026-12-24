@@ -6,7 +6,7 @@ export const COMPONENT_TEMPLATE = `import { useState } from 'react'
 import { viewingPage } from 'myo:context'
 
 // 组件的参数。嵌入到别的页面后，点一下嵌入块，就能按这里的声明填表：
-// 注释是说明，@default 是默认值提示，? 表示可不填，'a' | 'b' 会变成下拉选项，
+// 注释是说明，@default 是默认值提示，? 表示选填，'a' | 'b' 会变成下拉选项，
 // @role textarea 会变成多行文本框。
 export interface Props {
   /**
