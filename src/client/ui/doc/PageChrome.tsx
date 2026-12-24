@@ -1,7 +1,10 @@
 import { ModelSuffix } from './PageMedia'
 import { StyleChip, StyleDialog } from './PageStyle'
-import { useEffect, useReducer, useState, type ReactNode } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { StatusIcon, WARN } from '../StatusIcon'
+import { useLoading } from '../skeletons'
+import type { Staleness } from '../collection/StaleNote'
 import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import, Paintbrush } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { nodeOf, refreshTree, setLocalTitle, useNode, useTreeVersion, useWorkspaces } from '../../store'
@@ -15,7 +18,7 @@ import { PagePicker } from '../PagePicker'
 import { useInPeek } from '../peek'
 import { PEEK_MODE_LABEL, savePrefs, type Prefs } from '../../prefs'
 
-export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null }) {
+export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | null, /** A collection's rows not known to be current: locked until they are. */ rows?: Staleness }) {
   const page = draft.data!.page
   // From the page payload; the cache carries renames made since.
   useTreeVersion()
@@ -71,7 +74,7 @@ export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null })
         <span className="min-w-0 flex"><span className="truncate max-w-56 text-ink-soft">{(draft.draft.props?.[SYS.title] as string) || '未命名'}</span><ModelSuffix node={{ title: (draft.draft.props?.[SYS.title] as string) ?? '', contentModel: contentModelOf(draft.draft.props) }} /></span>
       </div>
       <div className="ml-auto flex items-center gap-1">
-        <StatusDot draft={draft} room={room} />
+        <StatusDot draft={draft} room={room} rows={rows} />
         <Button size="sm" variant="ghost" onClick={() => void draft.save()} disabled={draft.status === 'saving'} title="立即保存 (⌘S)" className="max-sm:hidden">保存</Button>
         <Link to={`/p/${page.id}/history`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[13px] text-ink-soft hover:bg-sunken" title="历史"><History size={14} /><span className="hidden sm:inline">历史</span></Link>
         <div className="relative">
@@ -102,14 +105,15 @@ export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null })
   )
 }
 
-const OK = '#5a9a62', WARN = '#c58a3a'
+const OK = '#5a9a62'
 const dot = (color: string, extra?: string) => <span className={cx('size-2 rounded-full', extra)} style={{ background: color }} />
 
 /**
  * One dot for the page and the network: the fields' autosave (draft) and the body's room together. Quiet states
  * are a plain dot; work in progress moves; anything needing attention is an icon. Hover lists who is here.
  */
-function StatusDot({ draft, room }: { draft: Draft, room: PageRoom | null }) {
+function StatusDot({ draft, room, rows }: { draft: Draft, room: PageRoom | null, rows?: Staleness }) {
+  const { skeleton: checkingRows } = useLoading(rows === 'checking', 300)
   const peers = usePeers(room)
   const s = draft.status
   const [icon, label] =
@@ -117,22 +121,13 @@ function StatusDot({ draft, room }: { draft: Draft, room: PageRoom | null }) {
     : s === 'error' ? [<AlertTriangle size={14} className="text-danger" />, draft.error || '保存失败']
     : s === 'loading' ? [<Spinner />, '正在获取最新版本：现在显示的是之前读取的内容，改动会在确认后保存']
     : s === 'offline' || room?.status === 'offline' ? [<CloudOff size={14} style={{ color: WARN }} />, '离线：改动先存在这台设备上，联网后自动同步']
+    : rows === 'failed' ? [<CloudOff size={14} style={{ color: WARN }} />, '没能取到最新内容：表格显示的是上次读取的，暂时不能改']
+    : checkingRows ? [<Spinner />, '正在获取最新内容：表格显示的是上次读取的，确认后才能改']
     : s === 'saving' ? [<Spinner />, '正在保存']
     : room?.status === 'connecting' ? [dot(WARN, 'motion-safe:animate-pulse'), '正在连接']
     : s === 'dirty' ? [<span className="size-2 rounded-full border-[1.5px] border-muted" />, '有改动等待保存']
     : [dot(OK), room ? '已同步' : '已保存']
-  // A card rather than a native title: that one shows late, never on touch, and cannot say what the colour means.
-  // Focusable so a tap opens it on phones.
-  return (
-    <span className="group relative shrink-0">
-      <span role="status" aria-label={label} tabIndex={0}
-        className="inline-flex items-center justify-center size-7 rounded cursor-default outline-none hover:bg-sunken focus-visible:bg-sunken">{icon}</span>
-      <span className="pointer-events-none absolute right-0 top-full mt-1 z-30 w-max max-w-64 rounded-lg border border-line bg-surface px-3 py-2 text-xs leading-5 text-ink-soft shadow-lg shadow-black/5 opacity-0 translate-y-[-2px] transition duration-100 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0">
-        <span className="block text-ink">{label}</span>
-        {peers && <span className="block mt-1 pt-1 border-t border-line">{peers.title}<span className="block text-muted">{peers.names}</span></span>}
-      </span>
-    </span>
-  )
+  return <StatusIcon icon={icon} label={label} more={peers && <span className="block mt-1 pt-1 border-t border-line">{peers.title}<span className="block text-muted">{peers.names}</span></span>} />
 }
 
 /** Who has the body open, from the room's awareness: this tab, the user's other tabs and devices, others, agents. */
@@ -183,7 +178,7 @@ export function ConflictBanner({ draft }: { draft: Draft }) {
 }
 
 /** Big serif title bound to sys.title. */
-export function TitleInput({ draft, placeholder, after }: { draft: Draft, placeholder?: string, /** Shown right after the title's text. */ after?: ReactNode }) {
+export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?: string }) {
   const props = draft.draft.props ?? {}
   const title = (props[SYS.title] as string) ?? ''
   const suffix = modelSuffix({ title, contentModel: contentModelOf(props) })
@@ -207,7 +202,7 @@ export function TitleInput({ draft, placeholder, after }: { draft: Draft, placeh
   return (
     <div className="grid *:[grid-area:1/1]">
       <div aria-hidden className={cx('pointer-events-none whitespace-pre-wrap wrap-break-word', type)}>
-        <span className="invisible">{title || (placeholder ?? '未命名')}</span>{suffix && <span className="inline-block font-normal text-muted/50">{suffix}</span>}{after && <> {after}</>}
+        <span className="invisible">{title || (placeholder ?? '未命名')}</span>{suffix && <span className="inline-block font-normal text-muted/50">{suffix}</span>}
       </div>
       {input}
     </div>

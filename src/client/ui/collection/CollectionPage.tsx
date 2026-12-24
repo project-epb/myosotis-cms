@@ -20,7 +20,7 @@ import type { CollectionHost } from '../props/PropertyMenu'
 import { SchemaEditor } from './SchemaEditor'
 import { onLive } from '../../live'
 import { keepRows, rowsFromCopy } from '../../viewCache'
-import { StaleNote, type Staleness } from './StaleNote'
+import type { Staleness } from './StaleNote'
 
 /** Rows per request; the end of the list coming into view loads the next page. */
 const PAGE = 100
@@ -174,13 +174,13 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   return (
     <div className="min-h-full" data-myo-tree={colId}>
       <PageStyles draft={draft} />
-      <TopBar draft={draft} room={room} />
+      <TopBar draft={draft} rows={stale} room={room} />
       <ConflictBanner draft={draft} />
       <PageCover draft={draft} />
       <div className="max-w-[min(100%,90rem)] mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32">
         <div className="max-w-3xl">
           <PageIconAndActions draft={draft} />
-          <TitleInput draft={draft} placeholder="未命名集合" after={<StaleNote state={stale} />} />
+          <TitleInput draft={draft} placeholder="未命名集合" />
           <div className="mt-2 mb-4 flex items-center gap-3">
             <PublishRow draft={draft} />
             {!showDesc && <button onClick={() => setShowDesc(true)} className="text-[13px] text-muted hover:text-ink">+ 描述</button>}
