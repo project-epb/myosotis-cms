@@ -56,11 +56,30 @@ function compile(source: string): Promise<string> {
  */
 class Loader {
   private modules = new Map<string, Promise<string>>()
+  /** Every page asked for, with what it is made from; for one that could not be read, why. */
+  readonly sources = new Map<string, string>()
+
+  same(other: Loader) {
+    return this.sources.size === other.sources.size && [...this.sources].every(([id, s]) => other.sources.get(id) === s)
+  }
+
+  private async read(id: string): Promise<Loaded> {
+    this.sources.set(id, '')
+    try {
+      const page = await fetchPage(id)
+      // Not the title: renaming a component leaves it as it is.
+      this.sources.set(id, page.model === 'tsx' ? page.source : JSON.stringify([page.html, page.css, page.cssPages]))
+      return page
+    } catch (e) {
+      this.sources.set(id, `error: ${(e as Error).message}`)
+      throw e
+    }
+  }
 
   /** A blob URL for page `id` as an ES module. `stack` is the import chain, to report cycles. */
   page(id: string, stack: string[] = []): Promise<string> {
     if (stack.includes(id)) return Promise.reject(new Error('组件循环导入了自己'))
-    if (!this.modules.has(id)) this.modules.set(id, fetchPage(id).then(p => p.model === 'tsx'
+    if (!this.modules.has(id)) this.modules.set(id, this.read(id).then(p => p.model === 'tsx'
       ? this.module(p.source, [...stack, id])
       : blob(`import { markdownPage } from ${JSON.stringify(BASE + 'runtime.js')}\nexport default markdownPage(${JSON.stringify(p.html)}, ${JSON.stringify(p.css ?? '')}, ${JSON.stringify(p.cssPages ?? '')})`)))
     return this.modules.get(id)!
@@ -190,11 +209,16 @@ function enclosing(el: Element): string[] {
   return ids
 }
 
-/** Mounts the default export of a compiled module into `el`. */
-async function render(el: HTMLElement, url: string, props: Record<string, unknown>, children: string) {
+type View = (props: Record<string, unknown>) => ReactNode
+
+/** The component a compiled module exports. */
+async function viewOf(url: string): Promise<View> {
   const mod = await import(/* @vite-ignore */ url)
-  const View = mod.default
-  if (typeof View !== 'function') throw new Error('请默认导出一个 React 组件：export default function …')
+  if (typeof mod.default !== 'function') throw new Error('请默认导出一个 React 组件：export default function …')
+  return mod.default
+}
+
+function render(el: HTMLElement, View: View, props: Record<string, unknown>, children: string) {
   // Unmounted while loading (the host replaced its HTML): mount nothing.
   if (!el.isConnected || roots.get(el) !== null) return
   const root = createRoot(el)
@@ -202,6 +226,10 @@ async function render(el: HTMLElement, url: string, props: Record<string, unknow
   const inline = isInline(el)
   root.render(<Boundary inline={inline}><View {...props}>{children.trim() ? <Slot html={children} inline={inline} /> : undefined}</View></Boundary>)
 }
+
+/** What a mounted container was made from, to make it again when a page it read changes. */
+interface Mount { id: string, props: Record<string, unknown>, children: string, loader: Loader, /** Refreshes started: only the newest may replace it. */ turn: number }
+const mounts = new WeakMap<Element, Mount>()
 
 async function mount(el: HTMLElement) {
   const id = el.dataset.myoComponent ?? ''
@@ -215,12 +243,46 @@ async function mount(el: HTMLElement) {
   let props: Record<string, unknown> = {}
   try { props = JSON.parse(el.dataset.props || '{}') } catch { /* keep none */ }
   const children = el.innerHTML
+  const loader = new Loader()
+  mounts.set(el, { id, props, children, loader, turn: 0 })
   try {
-    await render(el, await new Loader().page(id), props, children)
+    render(el, await viewOf(await loader.page(id)), props, children)
   } catch (e) {
-    console.error(`[myo] component ${id}:`, e)
-    if (el.isConnected) problemBefore(el, (e as Error).message)
+    failed(el, id, e)
   }
+}
+
+function failed(el: Element, id: string, e: unknown) {
+  console.error(`[myo] component ${id}:`, e)
+  if (el.isConnected) problemBefore(el, (e as Error).message)
+}
+
+/**
+ * Pages changed (null: any may have): mounted components that read one of them are made again, state and all, if
+ * what they are made from is really different. The new one is ready before the old one goes.
+ */
+export function refresh(ids: string[] | null) {
+  if (safeMode()) return
+  for (const el of [...roots.keys()]) {
+    const m = mounts.get(el)
+    if (m && el.isConnected && (!ids || ids.some(id => m.loader.sources.has(id)))) void remount(el as HTMLElement, m)
+  }
+}
+
+async function remount(el: HTMLElement, m: Mount) {
+  const turn = ++m.turn
+  const loader = new Loader()
+  const next = await loader.page(m.id).then(viewOf).then(View => ({ View }), (error: unknown) => ({ error }))
+  if (m.turn !== turn || mounts.get(el) !== m || !roots.has(el) || !el.isConnected || loader.same(m.loader)) return
+  unmountAll(el)
+  // unmountAll() unmounts in a microtask; React must take its nodes out before they are replaced.
+  await Promise.resolve()
+  if (!el.isConnected || roots.has(el)) return
+  el.innerHTML = m.children
+  roots.set(el, null)
+  mounts.set(el, { ...m, loader, turn: 0 })
+  if ('error' in next) failed(el, m.id, next.error)
+  else render(el, next.View, m.props, m.children)
 }
 
 /** Mounts every component container in `container` not nested in another one still to be mounted. */
@@ -257,7 +319,7 @@ export async function preview(el: HTMLElement, source: string): Promise<() => vo
   el.appendChild(target)
   roots.set(target, null)
   try {
-    await render(target, await new Loader().module(source, [context().page.id]), {}, '')
+    render(target, await viewOf(await new Loader().module(source, [context().page.id])), {}, '')
   } catch (e) {
     el.replaceChildren()
     problemBefore(el, (e as Error).message)

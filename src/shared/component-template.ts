@@ -30,6 +30,7 @@ const COLORS = { 灰: '#ddd', 蓝: '#6b9bd1', 绿: '#7fb685' }
 // 这样传入的参数都是文字，要当数字用时先转换：Number(count)
 export default function Counter({ title = '计数器', color = '灰', children }: Props) {
   const [n, setN] = useState(0)
+  // 定时器、事件监听要放进 useEffect，并返回清理函数：组件更新或离开页面时才能停下来。
   return (
     <div style={{ padding: 16, border: \`1px solid \${COLORS[color]}\`, borderRadius: 12 }}>
       <strong>{title}</strong>（在「{viewingPage.title}」里）

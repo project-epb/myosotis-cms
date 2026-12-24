@@ -45,7 +45,7 @@ Concepts
 Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
 - Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
-- React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_page takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved.
+- React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_page takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved. Follow the rules for components in read_syntax; above all, timers, listeners and subscriptions go in useEffect with a cleanup, never at the top level of the module.
 - Style pages (content_model "css"): the body is plain CSS. ::include{#<id>} adds it to the body it is written in (or to every page embedding that template); its selectors reach only that body. Give content classes with :::div{.card} … ::: or :span[…]{.x}, and use the --myo-* variables (see read_syntax), which follow the light and dark theme.
 - Embed a page (a template or React component) by id: ::include{#<id> param="value"}, or inline :include{…}. It is read with each reader's own access: a public page embedding a template shows visitors a warning instead unless the template is public too. Make templates used on public pages public.
 
@@ -550,7 +550,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_syntax', {
-    description: 'The markdown dialect for page bodies (links, directives, callouts, columns, views, media). Read it before writing a body.',
+    description: 'The markdown dialect for page bodies (links, directives, callouts, columns, views, media), and how to write React component and style pages. Read it before writing a body.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, () => run(async () => syntaxDoc))

@@ -8,7 +8,8 @@ import { BUILD } from '@/shared/build'
 // carry titles, so this must change before a second person can sign in (spec: 2026-12-01-workspaces, Out).
 
 export interface ChangeMessage {
-  type: 'page' | 'tree'
+  /** `code`: a component's source was approved, so another one may run now; the page itself is unchanged. */
+  type: 'page' | 'tree' | 'code'
   pageId?: string
   parentId?: string | null
   revId?: string | null

@@ -86,7 +86,7 @@ export function Layout() {
     startLive()
     let timer: ReturnType<typeof setTimeout> | null = null
     return onLive(m => {
-      if (m.type === 'page' && m.node && patchTreeNode(m.node)) return
+      if (m.type === 'code' || (m.type === 'page' && m.node && patchTreeNode(m.node))) return
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => void refreshTree().catch(() => {}), 300)
     })

@@ -216,3 +216,25 @@ export default function Latest({ title = '最新文章' }: Props) {
 | `myo:query` | `query(集合ID)` 构造查询：`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`；`await` 得到 `{ total, rows }`，`useQuery(q)` 得到 `{ data, error, loading }`。运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还可用 `title`，排序另可用 `created`、`updated` |
 | `myo:page/<页面ID>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:prop` 取 props，`::slot` 放 children |
 | `https://…` | 任意 ES 模块地址，如 esm.sh。React 组件库请加 `?external=react,react-dom`，以共用同一个 React |
+
+**写组件的规矩**
+
+- **副作用放进 `useEffect`，并返回清理函数**：定时器、事件监听、订阅、请求都是。模块顶层（组件外面）只放常量、类型和函数，不做事：组件随时会被卸载重挂，顶层的 `setInterval`、`addEventListener` 没人能停下来。
+- **只管自己那一块**：不改组件以外的 DOM，不给 `body` 或全局标签写样式。需要碰某个元素时用 `ref`，不用 `document.querySelector`。
+- **数据不写死**：集合里有的就用 `useQuery` 查，并处理 `loading` 和 `error`，查询失败时不能整块空白。
+- **颜色用 `--myo-*` 变量**（见样式页一节），亮色和暗色主题下才都看得清。
+- **页面链接用 `href(页面ID)`**，不自己拼地址。
+- **外部模块写明版本号**，如 `https://esm.sh/dayjs@1.11.13`，免得哪天自己变了。
+- **源码是公开的**：能看到组件的人就能看到源码，不写密钥。
+
+```tsx
+useEffect(() => {
+  const timer = setInterval(tick, 1000)
+  const abort = new AbortController()
+  window.addEventListener('resize', measure, { signal: abort.signal })
+  fetch(url, { signal: abort.signal }).then(r => r.json()).then(setData).catch(e => { if (!abort.signal.aborted) setError(e) })
+  return () => { clearInterval(timer); abort.abort() }
+}, [url])
+```
+
+后台开着的页面会在组件保存（审核模式下是通过审核）后换上新版本，组件的状态随之重置；公开站点刷新后更新。

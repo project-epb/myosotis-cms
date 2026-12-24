@@ -36,7 +36,7 @@ import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { openPreview, previewCovers } from './core/preview'
 import { renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
-import { withLive } from './live/notify'
+import { notifyChange, withLive } from './live/notify'
 import { roomStub } from './live/rooms'
 import { BUILD, BUILD_HEADER } from '@/shared/build'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
@@ -542,6 +542,7 @@ api.post('/pages/:id/approve', async c => {
   if (contentModelOf(slots.props) !== 'tsx') throw new HttpError(400, '不是 TSX 页面')
   if (!sha || sha !== shas.main) throw new HttpError(409, '代码已经变了，请刷新后再审核')
   await approve(c.var.db, c.req.param('id'), sha, c.var.userId)
+  notifyChange({ type: 'code', pageId: c.req.param('id') })
   return c.json(await codeStatus(c.var.db, c.env, c.req.param('id'), shas.main ?? null))
 })
 api.post('/pages/:id/convert', async c => {

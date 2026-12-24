@@ -1,4 +1,5 @@
 import { instanceNow } from './instance'
+import { onLive } from './live'
 import { currentWorkspaceInfo, nodeOf } from './store'
 
 // The component runtime (src/components/runtime.tsx) is a separate ES module in public/; it is loaded only by a
@@ -6,6 +7,7 @@ import { currentWorkspaceInfo, nodeOf } from './store'
 interface Runtime {
   mountAll(container: Element): void
   unmountAll(container: Element): void
+  refresh(ids: string[] | null): void
   preview(el: HTMLElement, source: string): Promise<() => void>
 }
 
@@ -15,6 +17,21 @@ export function loadRuntime(): Promise<Runtime> {
   // A full URL: Vite's dev server rewrites a path-only dynamic import (adds ?import), which public/ files refuse.
   return runtime ??= (import(/* @vite-ignore */ new URL(RUNTIME_URL, location.origin).href) as Promise<Runtime>).catch(e => { runtime = undefined; throw e })
 }
+
+// Components on screen follow their sources (spec: 2026-12-24-component-live-reload). A burst of saves counts as one.
+let changed: Set<string> | null = new Set()
+let timer: ReturnType<typeof setTimeout> | undefined
+onLive(m => {
+  if (!runtime || (m.type !== 'reconnect' && m.type !== 'code' && m.type !== 'page')) return
+  if (m.type === 'reconnect') changed = null
+  else if (m.pageId) changed?.add(m.pageId)
+  clearTimeout(timer)
+  timer = setTimeout(() => {
+    const ids = changed && [...changed]
+    changed = new Set()
+    void runtime?.then(r => r.refresh(ids), () => {})
+  }, 300)
+})
 
 /** Tell the runtime which page the reader is on (myo:context) before mounting anything. */
 export function setComponentPage(pageId: string) {
