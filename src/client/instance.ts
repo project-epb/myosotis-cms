@@ -15,7 +15,7 @@ export const DEFAULT_ICON = '/icon.svg'
 /** The instance icon as an image URL (uploaded files are served from /files). */
 export const iconUrl = (icon: string | null) => icon && isImageRef(icon) ? refUrl(icon, id => `/files/${id}?w=320`) : DEFAULT_ICON
 
-function apply(next: InstanceInfo) {
+export function applyInstance(next: InstanceInfo) {
   info = next
   document.title = next.name
   let link = document.querySelector<HTMLLinkElement>('link[rel=icon]')
@@ -28,12 +28,12 @@ function apply(next: InstanceInfo) {
   listeners.forEach(l => l())
 }
 
-export const loadInstance = () => api<InstanceInfo>('/api/instance').then(apply)
+export const loadInstance = () => api<InstanceInfo>('/api/instance').then(applyInstance)
 export const saveInstance = (patch: { name?: string | null, icon?: string | null }) =>
-  api<Omit<InstanceInfo, 'code' | 'css'>>('/api/instance', { method: 'PUT', body: patch }).then(next => apply({ ...info, ...next }))
+  api<Omit<InstanceInfo, 'code' | 'css'>>('/api/instance', { method: 'PUT', body: patch }).then(next => applyInstance({ ...info, ...next }))
 /** Needs a fresh sign-in (the server answers SESSION_NOT_FRESH otherwise). Null returns to the environment's value. */
 export const saveTsxMode = (mode: TsxMode | null) =>
-  api<CodePolicy>('/api/instance/tsx-mode', { method: 'PUT', body: { mode } }).then(code => apply({ ...info, code }))
+  api<CodePolicy>('/api/instance/tsx-mode', { method: 'PUT', body: { mode } }).then(code => applyInstance({ ...info, code }))
 export const instanceNow = () => info
 
 export function useInstance(): InstanceInfo {

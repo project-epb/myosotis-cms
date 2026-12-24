@@ -16,7 +16,7 @@ import { createPageOptimistic, useNode, wsApi } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
 import { useInPeek } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
-import { useMe } from '../settings/nav'
+import { useMe } from '../../me'
 import { level } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 

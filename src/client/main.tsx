@@ -10,6 +10,7 @@ import { HistoryPage } from './ui/HistoryPage'
 import { SettingsPage } from './ui/settings/SettingsPage'
 import { FilesPage } from './ui/FilesPage'
 import { RecentChangesPage } from './ui/RecentChangesPage'
+import { boot } from './boot'
 import { loadInstance } from './instance'
 import { TRASH_PATH } from './ui/settings/nav'
 import { UpdateModal } from './ui/UpdateModal'
@@ -18,7 +19,9 @@ import { ReauthModal } from './ui/Reauth'
 import { applySafeModeParam } from '@/shared/safe-mode'
 
 applySafeModeParam(location.search)
-void loadInstance()
+// Before React renders, so it goes out together with the page's own request.
+if (location.pathname === '/login') void loadInstance()
+else boot().catch(() => {})
 
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },

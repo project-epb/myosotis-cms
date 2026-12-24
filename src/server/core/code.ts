@@ -27,7 +27,9 @@ export interface CodePolicy {
 }
 
 export async function codePolicy(db: DB, env: CodeEnv): Promise<CodePolicy> {
-  const setting = await readSetting<string>(db, 'tsxMode')
+  return codePolicyFrom(await readSetting<string>(db, 'tsxMode'), env)
+}
+export function codePolicyFrom(setting: string | undefined, env: CodeEnv): CodePolicy {
   const safe = env.SAFE_MODE === 'true'
   if (isMode(setting)) return { mode: setting, from: 'setting', safe }
   if (isMode(env.TSX_MODE)) return { mode: env.TSX_MODE, from: 'env', safe }

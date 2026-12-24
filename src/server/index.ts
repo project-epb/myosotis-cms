@@ -11,22 +11,23 @@ import { canRegister, instanceInfo, updateInstance } from './core/instance'
 import { approve, codePolicy, codeStatus, instanceOwnerId, runnable, setTsxMode, stylesOn } from './core/code'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
-  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
-  loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
+  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, listRevisions, loadPage,
+  loadRevision, movePage, rollback, savePage, sealLatest,
 } from './core/pages'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 import { CSS_TEMPLATE } from '@/shared/css-template'
 import { SYS, TOKEN_CAPS, contentModelOf, isPageId, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
-import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
+import { EDIT, FULL, VIEW, memberRole, pageLevel, pageReader, permitted, personReader, readerFor, workspaceOf, type Actor } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings, workspaceCss } from './core/workspaces'
-import { findViewCollection, queryView } from './core/collections'
-import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, workspaceFile, type FileQuery } from './core/files'
+import { findViewCollection, queryView, queryViews } from './core/collections'
+import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
 import { logAction, recentChanges } from './core/log'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
+import { boot, openPage, pageExtra } from './core/open'
 import { importUrl, receiveUpload } from './core/ingest'
 import { CMS_MAX, CMS_PAGE, type ExtraCriteria, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
@@ -312,27 +313,24 @@ api.use('*', async (c, next) => {
   await next()
 })
 
-const me = (c: C): Actor => ({ kind: 'user', userId: c.var.userId })
-
 /** The signed-in person in a workspace they belong to; 404 for anyone else. */
 async function wsReader(c: C, wsId: string, roles: MemberRole[] = ['owner', 'member', 'guest']) {
-  await assertRole(c.var.db, wsId, c.var.userId, roles)
-  return readerFor(c.var.db, me(c), wsId)
+  return personReader(wsId, c.var.userId, await assertRole(c.var.db, wsId, c.var.userId, roles))
 }
 /** The signed-in person's reader for a page's workspace, after checking they have at least `need` on it. */
 async function requirePage(c: C, pageId: string, need: number) {
-  const ws = await workspaceOf(c.var.db, pageId)
-  if (!ws) throw new HttpError(404, '页面不存在')
-  const r = await readerFor(c.var.db, me(c), ws)
-  const level = await pageLevel(c.var.db, r, pageId)
-  if (level < VIEW) throw new HttpError(404, '页面不存在')
-  if (level < need) throw new HttpError(403, need >= FULL ? '需要完全访问权限' : '没有编辑权限')
-  return { reader: r, level }
+  const found = await pageReader(c.var.db, c.var.userId, pageId)
+  if (!found || found.level < VIEW) throw new HttpError(404, '页面不存在')
+  if (found.level < need) throw new HttpError(403, need >= FULL ? '需要完全访问权限' : '没有编辑权限')
+  return found
 }
 /** The first account runs the instance: its name, icon and maintenance. */
 async function requireInstanceOwner(c: C) {
   if (await instanceOwnerId(c.var.db) !== c.var.userId) throw new HttpError(403, '只有实例所有者可以修改')
 }
+
+/** Everything the admin shell needs to start, in one answer (spec: 2026-12-24-page-load). */
+api.get('/boot', async c => c.json(await boot(c.var.db, c.env, c.var.userId, { ws: c.req.query('ws'), page: c.req.query('page') }, !!github(c.env))))
 
 api.get('/me', async c => {
   const [u] = await c.var.db.select().from(t.user).where(eq(t.user.id, c.var.userId))
@@ -453,24 +451,22 @@ api.post('/pages', async c => {
   return c.json({ id })
 })
 
-async function pagePayload(c: C, id: string, level: number, reader: Reader) {
+async function pagePayload(c: C, id: string) {
   const db = c.var.db
-  const loaded = await loadPage(db, id)
-  // Breadcrumbs, and the sidebar unfolding to this page.
-  const ancestors = (await ancestorChains(db, reader, [id])).get(id) ?? []
-  const col = await parentCollection(db, loaded.page)
-  const schema = col ? await getCollectionSchema(db, col.id) : null
+  const { reader, level, loaded, ancestors, collection } = await openPage(db, c.var.userId, id)
   // Asked only of an empty page someone may restructure: most pages have a body and skip the history lookup.
   const convertible = level >= FULL && loaded.page.kind === 'page' && !loaded.slots.main && !(await blockedFromCollection(db, loaded.page))
   const code = contentModelOf(loaded.slots.props) === 'tsx'
     ? { ...await codeStatus(db, c.env, id, loaded.shas.main ?? null), canApprove: c.var.userId === await instanceOwnerId(db) }
     : null
-  return { ...loaded, access: level, ancestors, collection: col ? { id: col.id, title: col.title, schema } : null, convertible, code }
+  return { reader, payload: { ...loaded, access: level, ancestors, collection, convertible, code } }
 }
 
+// `open`: for showing the page, so what its content names comes along (spec: 2026-12-24-page-load).
 api.get('/pages/:id', async c => {
-  const { level, reader } = await requirePage(c, c.req.param('id'), VIEW)
-  return c.json(await pagePayload(c, c.req.param('id'), level, reader))
+  const { reader, payload } = await pagePayload(c, c.req.param('id'))
+  const { open, kids, chain } = c.req.query()
+  return c.json(open ? { ...payload, extra: await pageExtra(c.var.db, reader, payload, { kids: !!kids, chain: !!chain }) } : payload)
 })
 
 /** `after` is `before` with options appended to select and multi-select properties, and nothing else changed. */
@@ -634,6 +630,12 @@ api.post('/collections/:id/properties/:prop/convert-values', async c => {
   const { from, ids } = await c.req.json<{ from: PropertyDef, ids: string[] }>()
   return c.json(await convertValues(c.var.db, reader, c.var.userId, c.req.param('id'), c.req.param('prop'), from, ids))
 })
+/** The first rows of several embedded views at once. */
+api.post('/views', async c => {
+  const { views } = await c.req.json<{ views: { id: string, limit?: number }[] }>()
+  if (!Array.isArray(views) || !views.length || views.length > 50) throw new HttpError(400, '视图数量不对')
+  return c.json({ views: await queryViews(c.var.db, c.var.userId, views.map(v => ({ id: String(v.id), limit: rowLimit(v.limit, 50) }))) })
+})
 api.get('/views/:id', async c => {
   const colId = await findViewCollection(c.var.db, c.req.param('id'))
   if (!colId) throw new HttpError(404, 'view 不存在')
@@ -658,9 +660,7 @@ api.post('/workspaces/:ws/files/import', async c => {
 api.post('/workspaces/:ws/files/info', async c => {
   await wsReader(c, c.req.param('ws'))
   const { ids } = await c.req.json<{ ids: string[] }>()
-  const out: Record<string, unknown> = {}
-  for (const id of new Set(ids)) out[id] = await workspaceFile(c.var.db, c.req.param('ws'), id).catch(() => undefined)
-  return c.json(Object.fromEntries(Object.entries(out).filter(([, v]) => v)))
+  return c.json(await filesInfo(c.var.db, c.req.param('ws'), ids))
 })
 api.get('/workspaces/:ws/files', async c => {
   await wsReader(c, c.req.param('ws'), ['owner', 'member'])

@@ -1,6 +1,7 @@
 import type { CollectionSchema, Props, SlotRole, SlotsPayload, ViewDef } from '@/shared/model'
-import { wsApi } from './store'
+import { wsApi, type ListAnswer } from './store'
 import { noticeResponse } from './build'
+import type { IncludeTarget } from '@/shared/include'
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly body: any) { super(message) }
@@ -52,6 +53,13 @@ export interface PageData {
   collection: { id: string, title: string, schema: CollectionSchema | null } | null
   /** An untouched page (never a body, no children) the reader may turn into a collection. */
   convertible?: boolean
+}
+
+/** What showing an opened page needs besides the page (server/core/open.ts PageExtra). */
+export interface PageExtra {
+  lists: ListAnswer[], nodes: TreeNode[], missing: string[]
+  includes: Record<string, IncludeTarget>
+  files: Record<string, { width: number | null, height: number | null, mime: string }>
 }
 
 export interface TreeNode {

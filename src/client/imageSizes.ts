@@ -1,0 +1,30 @@
+import { api } from './api'
+import { wsApi } from './store'
+
+export type ImageSize = { width: number, height: number, mime: string }
+type Info = Record<string, { width: number | null, height: number | null, mime: string }>
+
+// Stored image size and type, read once per file. Body images need them for their URLs and srcset (see RenderResolver.image).
+const sizes = new Map<string, ImageSize | null>()
+const requested = new Set<string>()
+const listeners = new Set<() => void>()
+
+export const imageSize = (id: string) => sizes.get(id) ?? null
+export const onImageSizes = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }
+
+/** `quiet`: known before anything shows them (an opened page brings them along). */
+export function applyImageSizes(ids: string[], info: Info, quiet = false) {
+  for (const id of ids) {
+    const f = info[id]
+    requested.add(id)
+    sizes.set(id, f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime } : null)
+  }
+  if (!quiet) listeners.forEach(l => l())
+}
+
+export function requestImageSizes(wanted: string[]) {
+  const ids = wanted.filter(id => !requested.has(id))
+  if (!ids.length) return
+  ids.forEach(id => requested.add(id))
+  void api<Info>(wsApi('/files/info'), { body: { ids } }).then(info => applyImageSizes(ids, info)).catch(() => ids.forEach(id => requested.delete(id)))
+}

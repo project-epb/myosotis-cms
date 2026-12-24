@@ -203,6 +203,10 @@ export interface IncludeParts {
 /** Matches the head of an include written in a line (inline, leaf or a container's opening). */
 export const INCLUDE_HEAD_RE = /(?<![:\w])(:{1,3})include(?:\[([^\]\n]*)\])?\{[^}\n]*\}/g
 
+/** Page ids the includes of a body name, wherever they are written. Reads heads only, so it may name one inside a code block. */
+export const includedIds = (md: string) =>
+  [...new Set([...md.matchAll(INCLUDE_HEAD_RE)].flatMap(m => /[{\s]#([^\s}]+)/.exec(m[0])?.[1] ?? []))]
+
 /** The parts of one include head (`::include{#a b="c"}`), parsed as the renderer parses it. */
 export function parseInclude(text: string): IncludeParts | null {
   const head = /^(:{1,3})include(?:\[([^\]\n]*)\])?\{/.exec(text)

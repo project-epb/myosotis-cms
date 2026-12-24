@@ -178,6 +178,13 @@ export async function workspaceFile(db: DB, workspaceId: string, id: string) {
   return row
 }
 
+/** Pixel size and type of a workspace's files, by id; unknown ids are left out. */
+export async function filesInfo(db: DB, workspaceId: string, ids: string[]) {
+  const rows = (await Promise.all(chunk([...new Set(ids)], 1).map(c =>
+    db.select({ id: t.file.id, width: t.file.width, height: t.file.height, mime: t.file.mime }).from(t.file).where(and(inArray(t.file.id, c), ownedBy(workspaceId)))))).flat()
+  return Object.fromEntries(rows.map(({ id, ...f }) => [id, f]))
+}
+
 /** Where a file is used in a workspace: pages whose current revision has it, and whether older revisions also do. */
 export async function fileUsage(db: DB, workspaceId: string, id: string) {
   const row = await workspaceFile(db, workspaceId, id)

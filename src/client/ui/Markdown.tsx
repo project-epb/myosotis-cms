@@ -6,41 +6,23 @@ import { composes, expandTree } from '@/shared/include'
 import { adminIncludeLoader } from '../compose'
 import { loadRuntime, setComponentPage } from '../components'
 import { fileUrl } from '@/shared/model'
-import { api } from '../api'
-import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion, wsApi } from '../store'
+import { imageIds, mentionedIds } from '@/shared/refs'
+import { imageSize, onImageSizes, requestImageSizes } from '../imageSizes'
+import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
 import { Toc } from './doc/Toc'
 import { IncludedStyles } from './UserStyles'
 
-type Size = { width: number, height: number, mime: string }
-// Stored image size and type, fetched once per file. Body images need them for their URLs and srcset (see RenderResolver.image).
-const imageSizes = new Map<string, Size | null>()
-const requested = new Set<string>()
-const listeners = new Set<() => void>()
-
 function useImageSizes(md: string) {
   const [version, setVersion] = useState(0)
   useEffect(() => {
-    const bump = () => setVersion(v => v + 1)
-    listeners.add(bump)
-    const ids = [...new Set([...md.matchAll(/!\[[^\]]*\]\(file:([0-9A-Z]+)/g)].map(m => m[1]))].filter(id => !requested.has(id))
-    if (ids.length) {
-      ids.forEach(id => requested.add(id))
-      void api<Record<string, { width: number | null, height: number | null, mime: string }>>(wsApi('/files/info'), { body: { ids } })
-        .then(rows => {
-          for (const id of ids) { const r = rows[id]; imageSizes.set(id, r ? { width: r.width ?? 0, height: r.height ?? 0, mime: r.mime } : null) }
-          listeners.forEach(l => l())
-        })
-        .catch(() => ids.forEach(id => requested.delete(id)))
-    }
-    return () => { listeners.delete(bump) }
+    const off = onImageSizes(() => setVersion(v => v + 1))
+    requestImageSizes(imageIds(md))
+    return off
   }, [md])
   return version
 }
-
-/** Page ids a body mentions: `:page{#id}`, `:page[text]{#id}` and `[text](page:id)`. */
-const MENTION_RE = /:page(?:\[[^\]\n]*\])?\{#([^}\s]+)\}|\]\(page:([^)\s]+)\)/g
 
 const NO_STYLES = new Map<string, string>()
 
@@ -66,7 +48,7 @@ function useExpanded(md: string, pageId: string | undefined, pages: number): { s
 
 /** Rendered body. Mentions resolve against the page cache, so renames show up immediately. */
 export function Markdown({ md, className, toc, pageId }: { md: string, className?: string, toc?: boolean, pageId?: string }) {
-  const mentioned = useMemo(() => [...md.matchAll(MENTION_RE)].map(m => m[1] ?? m[2]), [md])
+  const mentioned = useMemo(() => mentionedIds(md), [md])
   useNodes(mentioned)
   const pages = useTreeVersion()
   const { source, styles } = useExpanded(md, pageId, pages)
@@ -86,7 +68,7 @@ export function Markdown({ md, className, toc, pageId }: { md: string, className
         return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, id => fileUrl(id, 320)) : undefined } : null
       },
       file: (id, w) => fileUrl(id, w),
-      image: id => imageSizes.get(id) ?? null,
+      image: id => imageSize(id),
     })
   }, [source, pages, sizesVersion, mentionIcons])
 

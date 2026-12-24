@@ -54,6 +54,35 @@ export async function loadWorkspaces() {
   emit()
 }
 
+export const savedWorkspace = () => localStorage.getItem(WS_KEY)
+/** The global CSS as of its page's `updatedAt`. */
+let globalCss: { pageId: string, updatedAt: number, css: string | null } | null = null
+/** The global CSS read at start, while its page is still the one it was read from. */
+export const bootCss = (pageId: string, updatedAt: number | undefined) =>
+  globalCss && globalCss.pageId === pageId && globalCss.updatedAt === updatedAt ? globalCss : null
+
+/** What the tab starts with (boot.ts). */
+export function applyBoot(b: { workspaces: WorkspaceInfo[], current: string, tree: ListAnswer, nodes: TreeNode[], css: string | null }) {
+  workspaces = b.workspaces
+  // Opening a page of another workspace moves there for good, as following a link to it does.
+  if (b.current !== savedWorkspace()) localStorage.setItem(WS_KEY, b.current)
+  current = b.current
+  remember(b.nodes)
+  const page = workspaces.find(w => w.id === current)?.cssPageId
+  const node = page ? nodes.get(page) : undefined
+  globalCss = node ? { pageId: node.id, updatedAt: node.updatedAt, css: b.css } : null
+  bringLists([b.tree])
+  emit()
+}
+/** Lists that came along with something else. A list already held stays: it may have more pages, or local changes. */
+function bringLists(got: ListAnswer[]) {
+  for (const l of got) {
+    remember(l.nodes)
+    const key = keyOf(l.parent)
+    if (!lists.has(key)) lists.set(key, { ids: l.nodes.map(n => n.id), next: l.next, limit: l.parent && nodes.get(l.parent)?.kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE })
+  }
+}
+
 /** `/api/workspaces/<current><path>`; only valid once the workspaces are loaded. */
 export function wsApi(path: string) {
   if (!current) throw new Error('工作区还没有加载')
@@ -79,7 +108,7 @@ function remember(found: TreeNode[]) {
   for (const n of found) { nodes.set(n.id, { ...n, access: n.access ?? nodes.get(n.id)?.access }); missing.delete(n.id) }
 }
 
-interface ListAnswer { parent: string | null, nodes: TreeNode[], next: string | null }
+export interface ListAnswer { parent: string | null, nodes: TreeNode[], next: string | null }
 
 /**
  * Load lists (each from its start unless `after` is given); `append` adds to what a list already holds. A list
@@ -183,9 +212,14 @@ export function titleOf(id: string): string | null | undefined {
   const n = nodeOf(id)
   return n === undefined || n === null ? n : n.title
 }
-/** Entries the payload of an opened page brought along (its ancestors), and where it sits. */
-export function rememberPage(id: string, ancestors: TreeNode[]) {
+/** What the payload of an opened page brought along, and where the page sits. */
+export function rememberPage(id: string, ancestors: TreeNode[], extra?: { nodes: TreeNode[], missing: string[], lists: ListAnswer[] }) {
   remember(ancestors)
+  if (extra) {
+    remember(extra.nodes)
+    for (const m of extra.missing) if (!nodes.has(m)) missing.add(m)
+    bringLists(extra.lists)
+  }
   chains.set(id, ancestors.map(a => a.id))
   emit()
 }

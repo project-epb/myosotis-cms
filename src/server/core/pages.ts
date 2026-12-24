@@ -54,19 +54,32 @@ export async function readSlots(db: DB, shas: SlotShas): Promise<SlotsPayload> {
   return out as SlotsPayload
 }
 
-export async function loadPage(db: DB, id: string): Promise<LoadedPage> {
-  const [page] = await db.select().from(t.page).where(eq(t.page.id, id))
+/** A page and its current slots, for a batch; assemblePage puts the two answers together. */
+export const pageQueries = (db: DB, id: string) => [
+  db.select().from(t.page).where(eq(t.page.id, id)),
+  db.select({ role: t.slot.role, sha: t.slot.contentSha1, body: t.content.body }).from(t.page)
+    .innerJoin(t.slot, eq(t.slot.revId, t.page.latestRevId))
+    .leftJoin(t.content, eq(t.content.sha1, t.slot.contentSha1))
+    .where(eq(t.page.id, id)),
+] as const
+export function assemblePage([page]: (typeof t.page.$inferSelect)[], rows: { role: string, sha: string, body: string | null }[]): LoadedPage {
   if (!page) throw new HttpError(404, '页面不存在')
-  const shas = page.latestRevId ? await getSlotShas(db, page.latestRevId) : {}
-  return { page, revId: page.latestRevId, shas, slots: await readSlots(db, shas) }
+  const slots: Record<string, unknown> = {}
+  for (const r of rows) if (r.body !== null) slots[r.role] = decodeSlot(r.role as SlotRole, r.body)
+  return { page, revId: page.latestRevId, shas: Object.fromEntries(rows.map(r => [r.role, r.sha])), slots: slots as SlotsPayload }
+}
+export async function loadPage(db: DB, id: string): Promise<LoadedPage> {
+  const [page, slots] = await db.batch(pageQueries(db, id))
+  return assemblePage(page, slots)
 }
 
 export async function getCollectionSchema(db: DB, collectionId: string): Promise<CollectionSchema | null> {
-  const [col] = await db.select().from(t.page).where(eq(t.page.id, collectionId))
-  if (!col || col.kind !== 'collection' || !col.latestRevId) return null
-  const shas = await getSlotShas(db, col.latestRevId)
-  const slots = await readSlots(db, { schema: shas.schema })
-  return slots.schema ?? { properties: [] }
+  const [col] = await db.select({ kind: t.page.kind, rev: t.page.latestRevId, body: t.content.body }).from(t.page)
+    .leftJoin(t.slot, and(eq(t.slot.revId, t.page.latestRevId), eq(t.slot.role, 'schema')))
+    .leftJoin(t.content, eq(t.content.sha1, t.slot.contentSha1))
+    .where(eq(t.page.id, collectionId))
+  if (!col || col.kind !== 'collection' || !col.rev) return null
+  return col.body === null ? { properties: [] } : decodeSlot('schema', col.body) as CollectionSchema
 }
 
 /** The collection a page belongs to: its parent, when the parent is a collection. */

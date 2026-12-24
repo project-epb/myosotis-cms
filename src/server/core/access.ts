@@ -62,8 +62,7 @@ export async function readerFor(db: DB, actor: Actor, workspaceId: string): Prom
     const role = await memberRole(db, workspaceId, actor.userId)
     return { ...scoped, userId: actor.userId, role, cap: TOKEN_CAPS.indexOf(actor.cap), personal: actor.cap === 'full' || !!actor.pageId, publicOnly: false }
   }
-  const role = await memberRole(db, workspaceId, actor.userId)
-  return { workspaceId, userId: actor.userId, role, cap: FULL, personal: true, publicOnly: false, scopePageId: null }
+  return personReader(workspaceId, actor.userId, await memberRole(db, workspaceId, actor.userId))
 }
 
 const isMember = (r: Reader) => r.role === 'owner' || r.role === 'member'
@@ -102,6 +101,25 @@ export async function pageLevel(db: DB, r: Reader, pageId: string): Promise<numb
   }
   return levelOf(r, p, personal)
 }
+
+/** A signed-in person's reader for a page's workspace and their level on the page, in one query; null for a missing page. */
+export async function pageReader(db: DB, userId: string, pageId: string): Promise<{ reader: Reader, level: number } | null> {
+  const [p] = await pageReaderQuery(db, userId, pageId)
+  return p ? resolvePageReader(userId, p) : null
+}
+/** pageReader's query, for a batch; resolvePageReader turns its row into the answer. */
+export const pageReaderQuery = (db: DB, userId: string, pageId: string) =>
+  db.select({ workspaceId: t.page.workspaceId, memberAccess: t.page.memberAccess, isPublic: t.page.isPublic, role: t.workspaceMember.role, personal: t.pageAccess.level })
+    .from(t.page)
+    .leftJoin(t.workspaceMember, and(eq(t.workspaceMember.workspaceId, t.page.workspaceId), eq(t.workspaceMember.userId, userId)))
+    .leftJoin(t.pageAccess, and(eq(t.pageAccess.pageId, t.page.id), eq(t.pageAccess.userId, userId)))
+    .where(eq(t.page.id, pageId))
+export function resolvePageReader(userId: string, p: Awaited<ReturnType<typeof pageReaderQuery>>[number]) {
+  const reader = personReader(p.workspaceId, userId, p.role)
+  return { reader, level: levelOf(reader, p, p.personal ?? NONE) }
+}
+export const personReader = (workspaceId: string, userId: string, role: MemberRole | null): Reader =>
+  ({ workspaceId, userId, role, cap: FULL, personal: true, publicOnly: false, scopePageId: null })
 
 /** The workspace a page lives in, or null when it does not exist. */
 export async function workspaceOf(db: DB, pageId: string): Promise<string | null> {

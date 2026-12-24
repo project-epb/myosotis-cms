@@ -1,9 +1,9 @@
 import { and, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError, getCollectionSchema, loadPage, pageTitles } from './pages'
+import { HttpError, assemblePage, getCollectionSchema, loadPage, pageQueries, pageTitles, type LoadedPage } from './pages'
 import { SYS, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
-import { VIEW, accessWhere, permitted, type Reader } from './access'
+import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type Reader } from './access'
 
 export type { Row } from '@/shared/view'
 import type { Row } from '@/shared/view'
@@ -143,19 +143,22 @@ export interface ViewQuery { viewId?: string, filters?: ViewFilter[], sorts?: Vi
  * One page of a collection as a view shows it, limited to what the reader may see: the named view's filters and
  * sorts, or the given ones (a view being edited). `all` counts the members without filters.
  */
-export async function queryView(db: DB, reader: Reader, collectionId: string, q: ViewQuery) {
-  const col = await loadPage(db, collectionId)
+export async function queryView(db: DB, reader: Reader, collectionId: string, q: ViewQuery, loaded?: LoadedPage) {
+  const col = loaded ?? await loadPage(db, collectionId)
   if (col.page.kind !== 'collection' || col.page.deletedAt) throw new HttpError(404, '集合不存在')
   const schema = col.slots.schema ?? { properties: [] }
   const views = col.slots.views ?? []
   const view = q.viewId ? views.find(v => v.id === q.viewId) : views[0]
   if (q.viewId && !view) throw new HttpError(404, 'view 不存在')
   const filters = q.filters ?? view?.filters ?? [], sorts = q.sorts ?? view?.sorts ?? []
-  const { rows, total } = await queryRows(db, collectionId, schema, { reader, filters, sorts, limit: q.limit, offset: q.offset })
-  const all = filters.length ? await countMembers(db, collectionId, reader) : total
+  const [{ rows, total }, members] = await Promise.all([
+    queryRows(db, collectionId, schema, { reader, filters, sorts, limit: q.limit, offset: q.offset }),
+    filters.length ? countMembers(db, collectionId, reader) : null,
+  ])
+  const all = members ?? total
   const relIds = schema.properties.filter(p => p.type === 'relation').flatMap(p => rows.flatMap(r => (r.props[p.id] as string[] | undefined) ?? []))
-  const seen = await permitted(db, reader, relIds)
-  const titles = Object.fromEntries(Object.entries(await pageTitles(db, relIds)).filter(([id]) => seen.has(id)))
+  const [seen, found] = await Promise.all([permitted(db, reader, relIds), pageTitles(db, relIds)])
+  const titles = Object.fromEntries(Object.entries(found).filter(([id]) => seen.has(id)))
   return { collection: { id: col.page.id, title: col.page.title }, schema, views, view, rows, total, all, titles }
 }
 
@@ -165,6 +168,29 @@ export async function findViewCollection(db: DB, viewId: string): Promise<string
     .innerJoin(t.page, eq(t.page.id, t.viewOwner.collectionId))
     .where(and(eq(t.viewOwner.viewId, viewId), isNull(t.page.deletedAt)))
   return row?.id ?? null
+}
+
+export interface ViewRequest { id: string, limit: number }
+/** The first rows of several views for one signed-in person; each collection's access and definition is read once. */
+export async function queryViews(db: DB, userId: string, reqs: ViewRequest[]) {
+  const owners = new Map((await db.select({ viewId: t.viewOwner.viewId, colId: t.viewOwner.collectionId }).from(t.viewOwner)
+    .innerJoin(t.page, eq(t.page.id, t.viewOwner.collectionId))
+    .where(and(inArray(t.viewOwner.viewId, reqs.map(r => r.id)), isNull(t.page.deletedAt)))).map(o => [o.viewId, o.colId]))
+  const cols = new Map([...new Set(owners.values())].map(id => [id, (async () => {
+    const [who, page, slots] = await db.batch([pageReaderQuery(db, userId, id), ...pageQueries(db, id)])
+    return { ...resolvePageReader(userId, who[0]), loaded: assemblePage(page, slots) }
+  })()]))
+  // One view failing leaves the others.
+  return Promise.all(reqs.map(async r => {
+    try {
+      const col = await cols.get(owners.get(r.id) ?? '')
+      if (!col || col.level < VIEW) return { id: r.id, status: 404 }
+      return { id: r.id, status: 200, data: await queryView(db, col.reader, col.loaded.page.id, { viewId: r.id, limit: r.limit }, col.loaded) }
+    } catch (e) {
+      if (!(e instanceof HttpError)) console.error(e)
+      return { id: r.id, status: e instanceof HttpError ? e.status : 500 }
+    }
+  }))
 }
 
 export { getCollectionSchema }

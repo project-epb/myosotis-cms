@@ -10,7 +10,7 @@ export interface Prefs {
 
 export const PEEK_MODE_LABEL: Record<Prefs['peekMode'], string> = { side: '侧边预览', center: '居中预览', page: '整页' }
 
-// Defaults match the server's, so the first paint before /api/prefs answers looks the same in the common case.
+// Defaults match the server's, so the first paint before the server answers looks the same in the common case.
 let prefs: Prefs = { treeFollow: true, peekMode: 'side' }
 // Body font: this browser's custom font, else the current workspace's. The custom one depends on the fonts
 // installed on this machine, so it never leaves the browser.
@@ -25,17 +25,15 @@ function applyFont() {
   document.documentElement.style.setProperty('--body-font', css)
 }
 
-function set(next: Prefs) {
+export function applyPrefs(next: Prefs) {
   prefs = next
   listeners.forEach(l => l())
 }
 
-export const loadPrefs = () => api<Prefs>('/api/prefs').then(set)
-
 export async function savePrefs(patch: Partial<Prefs>) {
   const before = prefs
-  set({ ...prefs, ...patch })
-  try { set(await api<Prefs>('/api/prefs', { method: 'PUT', body: patch })) } catch (e) { set(before); throw e }
+  applyPrefs({ ...prefs, ...patch })
+  try { applyPrefs(await api<Prefs>('/api/prefs', { method: 'PUT', body: patch })) } catch (e) { applyPrefs(before); throw e }
 }
 
 export function setCustomFont(value: string) {

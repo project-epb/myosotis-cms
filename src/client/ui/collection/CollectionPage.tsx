@@ -12,6 +12,7 @@ import { PageCover, PageIconAndActions } from '../doc/PageMedia'
 import { Button, Spinner, cx, useOnce } from '../primitives'
 import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
+import { NEAR, scrollRoot } from '../lazy'
 import { GallerySkeleton, RowsSkeleton, useLoading } from '../skeletons'
 import { ViewToolbar, type ToolbarPanel } from './ViewToolbar'
 import type { CollectionHost } from '../props/PropertyMenu'
@@ -78,10 +79,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   useEffect(() => {
     const el = sentinel.current
     if (!el) return
-    // In a peek the page scrolls inside the panel, which clips the target before the viewport's margin applies: observe in it.
-    let root: HTMLElement | null = el.parentElement
-    while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement
-    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) void loadMore() }, { root, rootMargin: '400px' })
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) void loadMore() }, { root: scrollRoot(el), rootMargin: NEAR })
     io.observe(el)
     return () => io.disconnect()
   }, [loadMore])

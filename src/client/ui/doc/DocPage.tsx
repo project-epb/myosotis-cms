@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Code2, Paintbrush, Plus, Table2 } from 'lucide-react'
 import { api } from '../../api'
@@ -9,6 +9,7 @@ import { PageBody, useDraftRoom } from './BodyEditor'
 import type { PageRoom } from '../../room'
 import { NodeIcon, PageCover, PageIconAndActions, ModelSuffix } from './PageMedia'
 import { useOnce } from '../primitives'
+import { useNear } from '../lazy'
 import { PropertyPanel } from './PropertyPanel'
 import { ComponentWorkbench } from './ComponentPage'
 import { StyleWorkbench } from './StylePage'
@@ -130,8 +131,12 @@ interface BacklinkData {
 
 function Backlinks({ pageId }: { pageId: string }) {
   const [data, setData] = useState<BacklinkData | null>(null)
-  useEffect(() => { api<BacklinkData>(`/api/pages/${pageId}/backlinks`).then(setData).catch(() => {}) }, [pageId])
-  if (!data || (!data.links.length && !data.relations.length)) return null
+  // Below everything else on the page: read once the reader gets near it. The body needs a moment to take its height first.
+  const end = useRef<HTMLDivElement>(null)
+  const near = useNear(end, 500)
+  useEffect(() => { if (near) api<BacklinkData>(`/api/pages/${pageId}/backlinks`).then(setData).catch(() => {}) }, [near, pageId])
+  if (!data) return <div ref={end} />
+  if (!data.links.length && !data.relations.length) return null
   return (
     <section className="mt-12 border-t border-line pt-6 space-y-5">
       {data.relations.map(r => (

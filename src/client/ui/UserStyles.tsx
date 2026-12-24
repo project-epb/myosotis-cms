@@ -4,7 +4,7 @@ import type { CssTarget } from '@/shared/css'
 import { inSafeMode } from '@/shared/safe-mode'
 import { api } from '../api'
 import { useInstance } from '../instance'
-import { useCurrentWorkspace, useNode } from '../store'
+import { bootCss, useCurrentWorkspace, useNode } from '../store'
 
 // Style pages in the admin (spec: 2026-12-24-css-pages). The compiler loads with the first one.
 
@@ -47,6 +47,8 @@ export function WorkspaceStyle() {
   const [css, setCss] = useState<string | null>(null)
   useEffect(() => {
     if (!on || !ws || !pageId) { setCss(null); return }
+    const known = bootCss(pageId, updatedAt)
+    if (known) { setCss(known.css); return }
     let live = true
     void api<{ css: string | null }>(`/api/workspaces/${ws.id}/css`).then(r => { if (live) setCss(r.css) }, () => {})
     return () => { live = false }

@@ -3,7 +3,7 @@ import { Fingerprint } from 'lucide-react'
 import { authClient } from '../auth'
 import { ApiError } from '../api'
 import { Button, Modal } from './primitives'
-import { useMe } from './settings/nav'
+import { useMe } from '../me'
 
 // Re-authentication before sensitive actions, as MediaWiki does. better-auth refuses some actions (adding a passkey,
 // unlinking an account) unless the session was signed in within the last day, while sessions last 30 days; signing

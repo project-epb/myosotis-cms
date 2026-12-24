@@ -1,29 +1,8 @@
-import { useEffect, useSyncExternalStore } from 'react'
 import { NavLink } from 'react-router'
 import { AppWindow, Globe, Import, Trash2, Info, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
-import { api } from '../../api'
+import { useMe } from '../../me'
 import { useCurrentWorkspace, useWorkspaces, type WorkspaceInfo } from '../../store'
 import { cx } from '../primitives'
-
-export interface Me { id: string, name: string, email: string, instanceOwner: boolean }
-
-// /api/me is read once per tab: the sidebar and the settings page both need it.
-let me: Me | null = null
-let meRequest: Promise<void> | null = null
-const listeners = new Set<() => void>()
-const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
-
-export function useMe(): Me | null {
-  useEffect(() => {
-    meRequest ??= api<Me>('/api/me').then(m => { me = m; listeners.forEach(l => l()) }).catch(() => { meRequest = null })
-  }, [])
-  return useSyncExternalStore(subscribe, () => me)
-}
-
-/** After the person changes their own name. */
-export function reloadMe() {
-  meRequest = api<Me>('/api/me').then(m => { me = m; listeners.forEach(l => l()) }).catch(() => { meRequest = null })
-}
 
 export type SettingsGroup = 'workspace' | 'me' | 'admin' | 'about'
 /** An empty label: the group shows no heading. */

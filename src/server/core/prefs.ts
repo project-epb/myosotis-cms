@@ -12,10 +12,10 @@ export interface Prefs {
 
 export const DEFAULT_PREFS: Prefs = { treeFollow: true, peekMode: 'side' }
 const PEEK_MODES: Prefs['peekMode'][] = ['side', 'center', 'page']
-const key = (userId: string) => `prefs:${userId}`
+export const prefsKey = (userId: string) => `prefs:${userId}`
 
 export async function readPrefs(db: DB, userId: string): Promise<Prefs> {
-  return { ...DEFAULT_PREFS, ...(await readSetting<Partial<Prefs>>(db, key(userId))) }
+  return { ...DEFAULT_PREFS, ...(await readSetting<Partial<Prefs>>(db, prefsKey(userId))) }
 }
 
 export async function updatePrefs(db: DB, userId: string, patch: Partial<Prefs>) {
@@ -25,6 +25,6 @@ export async function updatePrefs(db: DB, userId: string, patch: Partial<Prefs>)
     if (!PEEK_MODES.includes(patch.peekMode)) throw new HttpError(400, '未知的打开方式')
     next.peekMode = patch.peekMode
   }
-  await writeSetting(db, key(userId), next)
+  await writeSetting(db, prefsKey(userId), next)
   return next
 }

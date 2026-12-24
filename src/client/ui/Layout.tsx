@@ -4,9 +4,10 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { WorkspaceStyle } from './UserStyles'
 import { ArrowLeft, ChevronDown, ChevronRight, FileText, Paintbrush, Plus, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, Images, History, Table2 } from 'lucide-react'
-import { api, movePage, type TreeNode } from '../api'
+import { movePage, type TreeNode } from '../api'
+import { boot } from '../boot'
 import { CHILD_PAGE, MEMBER_PAGE, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, nodeOf, patchTreeNode, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
-import { loadPrefs, setWorkspaceFont, usePrefs } from '../prefs'
+import { setWorkspaceFont, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Popover, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
@@ -72,7 +73,7 @@ export function Layout() {
 
   // The tree waits for the preferences before settling which rows start expanded (see Tree).
   const [prefsReady, setPrefsReady] = useState(false)
-  useEffect(() => { loadTree([]).catch(() => {}); loadPrefs().catch(() => {}).finally(() => setPrefsReady(true)) }, [])
+  useEffect(() => { boot().catch(() => {}).finally(() => setPrefsReady(true)) }, [])
   useEffect(() => installHoverPrefetch(), [])
   const wsFont = useCurrentWorkspace()?.font
   useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])
