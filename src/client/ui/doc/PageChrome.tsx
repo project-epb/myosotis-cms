@@ -117,10 +117,10 @@ function StatusDot({ draft, room, rows }: { draft: Draft, room: PageRoom | null,
   const peers = usePeers(room)
   const s = draft.status
   const [icon, label] =
-    s === 'conflict' ? [<AlertTriangle size={14} className="text-danger" />, '有冲突：这页的字段在别处被改过，见上方提示']
-    : s === 'error' ? [<AlertTriangle size={14} className="text-danger" />, draft.error || '保存失败']
-    : s === 'loading' ? [<Spinner />, '正在获取最新版本：现在显示的是之前读取的内容，改动会在确认后保存']
-    : s === 'offline' || room?.status === 'offline' ? [<CloudOff size={14} style={{ color: WARN }} />, '离线：改动先存在这台设备上，联网后自动同步']
+    s === 'conflict' ? [<AlertTriangle size={14} className="text-danger" />, '内容已在别处更新：直接保存会覆盖对方的改动，需要您选择保留哪一份']
+    : s === 'error' ? [<AlertTriangle size={14} className="text-danger" />, draft.error || '保存失败：您的改动尚未同步']
+    : s === 'loading' ? [<Spinner />, '正在获取最新内容……期间的改动会在完成后保存']
+    : s === 'offline' || room?.status === 'offline' ? [<CloudOff size={14} style={{ color: WARN }} />, '当前离线：您的改动已保存在本机，联网后自动同步']
     : rows === 'failed' ? [<CloudOff size={14} style={{ color: WARN }} />, '未能加载最新内容：您看到的是上次访问的缓存，在此基础上修改可能会覆盖较新的内容']
     : checkingRows ? [<Spinner />, '正在获取最新内容……']
     : s === 'saving' ? [<Spinner />, '正在保存']
