@@ -22,7 +22,7 @@ English · [简体中文](README.zh-CN.md)
 - **Markdown-first.** Callouts, toggles, columns, tabs, page mentions, code highlighting and diagrams, all in plain text with a toolbar and live preview. Paste or drop files to upload them.
 - **Fully versioned.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it. Give a page several slugs and the old ones redirect.
 - **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Notion-style page access (private, members, published to the web) is inherited down the tree, workspaces keep unrelated projects apart, and responses revalidate with ETags.
-- **AI-native.** An MCP server and a matching HTTP API let agents search, read and edit with find-and-replace instead of rewriting whole pages. Their edits are labelled in the history, and they appear live in any editor that has the page open.
+- **AI-native.** An MCP server and a matching HTTP API let agents search, read and edit with find-and-replace instead of rewriting whole pages. Edits made with a token are labelled in the history, and they appear live in any editor that has the page open.
 - **Share without a website.** Public pages get a server-rendered site of their own, and any page can have a private share link.
 - **Runs on Cloudflare's free plan.** One Worker with D1, R2 and Durable Objects, on your own account.
 - **Comes from Notion easily.** A migration script brings over published pages, databases, views and files.

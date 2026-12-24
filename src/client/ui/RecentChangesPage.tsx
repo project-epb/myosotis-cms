@@ -4,13 +4,13 @@ import { ChevronRight } from 'lucide-react'
 import { api } from '../api'
 import { useCurrentWorkspace, wsApi } from '../store'
 import { ACCESS_LABEL, type Access } from '@/shared/model'
-import type { LogAction, LogRow } from '@/shared/log'
+import { tokenNameOf, type LogAction, type LogRow } from '@/shared/log'
 import { NodeIcon } from './doc/PageMedia'
-import { Button, cx, formatTime } from './primitives'
+import { Button, TokenBadge, cx, formatTime } from './primitives'
 import { Bone, useLoading } from './skeletons'
 
 const ACTION_LABEL: Record<LogAction, string> = { create: '新建', edit: '编辑', rollback: '回滚', move: '移动', delete: '删除', restore: '恢复', purge: '彻底删除', access: '改权限' }
-const FILTERS = [['', '全部'], ['agent', '只看 agent'], ['human', '隐藏 agent']] as const
+const FILTERS = [['', '全部'], ['token', '只看 Token'], ['other', '隐藏 Token']] as const
 
 /** One page's changes on one day, newest first. */
 interface Group { key: string, rows: LogRow[] }
@@ -121,7 +121,7 @@ function GroupRow({ group: { rows } }: { group: Group }) {
             <span className="tabular-nums">{[...new Set([clock(rows.at(-1)!.at), clock(first.at)])].join('–')}</span>
             <span>{rows.length} 次更改</span>
             <Delta n={rows.reduce((sum, r) => sum + (r.delta ?? 0), 0)} />
-            <span>{[...new Set(rows.map(author))].join('、')}</span>
+            {[...new Map(rows.map(r => [tokenNameOf(r.source) ?? `user:${r.user}`, r])).values()].map(r => <Author key={r.id} row={r} />)}
           </button>
           {open && <ul className="mt-1 ml-[7px] pl-3 border-l border-line space-y-1">{rows.map(r => <li key={r.id}><Change row={r} /></li>)}</ul>}
         </>
@@ -137,7 +137,7 @@ function Change({ row }: { row: LogRow }) {
       <span className="tabular-nums">{clock(row.at)}</span>
       <span className="text-ink-soft">{ACTION_LABEL[row.action]}</span>
       <Delta n={row.delta ?? 0} />
-      <span className={cx(row.source.startsWith('agent:') && 'px-1 rounded bg-accent-soft text-accent')}>{author(row)}</span>
+      <Author row={row} />
       {note && <span className="min-w-0 break-words">{note}</span>}
       {row.revId && row.action !== 'create' && row.state === 'live' && <Link to={`/p/${row.pageId}/history?rev=${row.revId}`} className="text-accent hover:underline">看差异</Link>}
     </div>
@@ -150,7 +150,11 @@ function Delta({ n }: { n: number }) {
 }
 
 const clock = (ms: number) => formatTime(ms).slice(11)
-const author = (r: LogRow) => r.source.startsWith('agent:') ? `AI · ${r.source.slice(6)}` : r.user ?? '已注销的用户'
+
+function Author({ row }: { row: LogRow }) {
+  const token = tokenNameOf(row.source)
+  return token !== null ? <TokenBadge name={token} /> : <span>{row.user ?? '已注销的用户'}</span>
+}
 
 function describe(r: LogRow): string {
   const d = r.detail

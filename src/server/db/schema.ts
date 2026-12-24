@@ -420,7 +420,7 @@ export const revision = sqliteTable('revision', {
   parentRevId: text('parent_rev_id'),
   userId: text('user_id').notNull(),
   comment: text().notNull().default(''),
-  /** Who wrote it: `web` for the editor, `agent:<token name>` for MCP. Only same-source edits coalesce. */
+  /** Who wrote it: `web` for the editor, `agent:<token name>` for anything using a token or a connected app, AI or not. Only same-source edits coalesce. */
   source: text().notNull().default('web'),
   /** Closed when the editor left the page; later edits start a new revision instead of merging. */
   sealed: integer({ mode: 'boolean' }).notNull().default(false),

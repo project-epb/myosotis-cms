@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
+import { KeyRound, X } from 'lucide-react'
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ')
@@ -248,6 +248,15 @@ export function useOnce<A extends unknown[]>(fn: (...args: A) => Promise<unknown
     try { await fn(...args) } finally { lock.current = false; setBusy(false) }
   }
   return [run, busy] as const
+}
+
+/** Marks a change that came through a token or a connected app. */
+export function TokenBadge({ name, className }: { name: string, className?: string }) {
+  return (
+    <span title="通过 Token 或连接的应用修改" className={cx('inline-flex items-center gap-1 px-1 rounded bg-accent-soft text-accent', className)}>
+      <KeyRound size={10} className="shrink-0" aria-label="Token" />{name || '未命名'}
+    </span>
+  )
 }
 
 export function Spinner() {

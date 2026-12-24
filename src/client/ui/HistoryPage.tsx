@@ -5,7 +5,8 @@ import { ArrowLeft, RotateCcw } from 'lucide-react'
 import { api, type PageData } from '../api'
 import { refreshTree } from '../store'
 import { PROP_TYPE_LABEL, SYS, type CollectionSchema, type Props, type SlotRole, type SlotsPayload } from '@/shared/model'
-import { Button, Modal, formatTime, cx } from './primitives'
+import { tokenNameOf } from '@/shared/log'
+import { Button, Modal, TokenBadge, formatTime, cx } from './primitives'
 
 interface Rev { id: string, parentRevId: string | null, userId: string, comment: string, source: string, createdAt: number, updatedAt: number }
 interface RevData { rev: Rev, shas: Record<string, string>, slots: SlotsPayload }
@@ -54,14 +55,17 @@ export function HistoryPage() {
       </div>
       <div className="flex max-md:flex-col gap-4 md:gap-8 max-w-6xl mx-auto px-4 sm:px-10 pt-4 sm:pt-8 pb-24">
         <ul className="md:w-64 shrink-0 space-y-0.5 max-md:max-h-[35dvh] max-md:overflow-y-auto max-md:border-b max-md:border-line max-md:pb-2">
-          {revs?.map((r, i) => (
+          {revs?.map((r, i) => {
+            const token = tokenNameOf(r.source)
+            return (
             <li key={r.id}>
               <button onClick={() => setSelected(r.id)} className={cx('w-full text-left rounded-md px-3 py-2', selected === r.id ? 'bg-accent-soft' : 'hover:bg-sunken')}>
                 <div className="text-[13px] tabular-nums">{formatTime(r.updatedAt)}{i === 0 && <span className="ml-2 text-[11px] text-accent">当前</span>}</div>
-                <div className="text-xs text-muted truncate">{r.source?.startsWith('agent:') && <span className="mr-1 px-1 rounded bg-accent-soft text-accent">AI · {r.source.slice(6)}</span>}{r.comment || '编辑'}{r.updatedAt - r.createdAt > 60000 ? ` · 合并了 ${Math.round((r.updatedAt - r.createdAt) / 60000)} 分钟内的编辑` : ''}</div>
+                <div className="text-xs text-muted truncate">{token !== null && <TokenBadge name={token} className="mr-1" />}{r.comment || '编辑'}{r.updatedAt - r.createdAt > 60000 ? ` · 合并了 ${Math.round((r.updatedAt - r.createdAt) / 60000)} 分钟内的编辑` : ''}</div>
               </button>
             </li>
-          ))}
+            )
+          })}
         </ul>
         <div className="flex-1 min-w-0">
           {b && (

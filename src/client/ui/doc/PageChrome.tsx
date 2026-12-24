@@ -4,6 +4,7 @@ import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTri
 import { api, movePage } from '../../api'
 import { nodeOf, refreshTree, setLocalTitle, useNode, useTreeVersion, useWorkspaces } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props } from '@/shared/model'
+import { tokenNameOf } from '@/shared/log'
 import type { Draft } from '../PageRoute'
 import type { PageRoom } from '../../room'
 import { Button, Modal, Popover, Spinner, cx, formatTime, useOnce } from '../primitives'
@@ -151,7 +152,8 @@ function usePeers(room: PageRoom | null): { title: string, names: string } | nul
 
 export function ConflictBanner({ draft }: { draft: Draft }) {
   if (!draft.conflict && draft.remote) {
-    const who = draft.remote.startsWith('agent:') ? `AI · ${draft.remote.slice(6)}` : '另一个窗口'
+    const token = tokenNameOf(draft.remote)
+    const who = token !== null ? `「${token || '未命名'}」（Token）` : '另一个窗口'
     return (
       <div className="mx-auto max-w-3xl mt-4 rounded-lg border border-accent/40 bg-accent-soft px-4 py-2.5 text-sm flex flex-wrap items-center gap-3">
         <span className="flex-1">这页刚被 {who} 修改了。你有未保存的内容，保存时会提示合并。</span>

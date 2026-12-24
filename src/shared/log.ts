@@ -27,3 +27,9 @@ export interface LogRow {
   parents: Record<string, string>
   path: string[]
 }
+
+/**
+ * The name of the token or connected app a change came through; null for changes made in the app itself. The stored
+ * prefix says `agent`, but a token does not tell an AI from a script: never present these changes as made by an AI.
+ */
+export const tokenNameOf = (source: string | null | undefined): string | null => source?.startsWith('agent:') ? source.slice(6) : null

@@ -415,7 +415,7 @@ api.get('/workspaces/:ws/recent', async c => {
 api.get('/workspaces/:ws/changes', async c => {
   const r = await wsReader(c, c.req.param('ws'))
   const who = c.req.query('who')
-  const { rows, next } = await recentChanges(c.var.db, r, { who: who === 'agent' || who === 'human' ? who : undefined, before: c.req.query('before') })
+  const { rows, next } = await recentChanges(c.var.db, r, { who: who === 'token' || who === 'other' ? who : undefined, before: c.req.query('before') })
   const chains = await ancestorChains(c.var.db, r, [...new Set(rows.filter(e => e.state === 'live').map(e => e.pageId))])
   return c.json({ rows: rows.map(e => ({ ...e, path: (chains.get(e.pageId) ?? []).map(a => a.title) })), next })
 })
