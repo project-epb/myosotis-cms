@@ -326,9 +326,9 @@ function Cell({ def, row, collectionId, onSaved, canEditSchema }: { def: Propert
       )}
       {clash && (
         <CellLayer anchor={cell} layer={layer} className="min-w-64 text-sm space-y-2">
-          <div className="text-xs text-muted">你编辑的时候，这一格被改过了。要留哪个？</div>
+          <div className="text-xs text-muted">内容已在别处更新，要保留哪一个？</div>
           <div className="flex gap-2"><span className="shrink-0 text-muted">现在</span><PropValueView def={def} value={row.props[def.id]} /></div>
-          <div className="flex gap-2"><span className="shrink-0 text-muted">你的</span><PropValueView def={def} value={clash.mine} /></div>
+          <div className="flex gap-2"><span className="shrink-0 text-muted">您的</span><PropValueView def={def} value={clash.mine} /></div>
           <div className="flex justify-end gap-1">
             <Button size="sm" onClick={() => setClash(null)}>保留现在的</Button>
             <Button size="sm" variant="solid" onClick={() => { const { mine } = clash; setClash(null); void commit(mine, row.props[def.id]) }}>用我的</Button>
