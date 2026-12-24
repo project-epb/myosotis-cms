@@ -147,11 +147,21 @@ import { useState } from 'react'
 import { query, useQuery } from 'myo:query'
 import Card from 'myo:page/<模板页ID>'
 
-export default function Latest({ title = '最新文章' }: { title?: string }) {
+export interface Props {
+  /**
+   * 小标题
+   * @default 最新文章
+   */
+  title?: string
+}
+
+export default function Latest({ title = '最新文章' }: Props) {
   const { data } = useQuery(query('<集合ID>').where('状态', 'is', '已发布').sort('日期', 'desc').limit(5))
   return <section><h2>{title}</h2>{data?.rows.map(r => <Card key={r.id} title={r.title} />)}</section>
 }
 ```
+
+用 `interface Props` 声明参数，编辑器里点嵌入块就能按它填表：属性前的注释是说明，`@default` 是默认值提示（实际默认值仍写在解构里），`?` 表示可不填，`'a' | 'b'` 是下拉选项。通过指令传入的参数都是文字，当数字用时先 `Number(…)`。
 
 | 可导入 | 内容 |
 |---|---|

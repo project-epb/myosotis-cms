@@ -33,4 +33,16 @@ export default function Job(p: Props) { return <b>{p.job}</b> }`)
   })
   expect(tsxParams('type Props = { a: string }\nexport default () => null')?.params).toEqual([{ name: 'a', optional: false, type: 'string' }])
   expect(tsxParams('export default function A() { return null }')).toBeNull()
+  expect(tsxParams(`interface Props {
+  /**
+   * 标题
+   * @default '计数器'
+   */
+  title?: string
+  /** @default 3 */
+  n?: number
+}`)?.params).toEqual([
+    { name: 'title', optional: true, description: '标题', default: '计数器', type: 'string' },
+    { name: 'n', optional: true, default: '3', type: 'number' },
+  ])
 })

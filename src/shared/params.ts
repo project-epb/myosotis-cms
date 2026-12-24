@@ -14,7 +14,7 @@ export interface Param {
   options?: string[]
   /** The TSX property's type as written, when it is not a literal union. */
   type?: string
-  /** The comment before a TSX property. */
+  /** The comment before a TSX property, without its `@default`. */
   description?: string
 }
 
@@ -56,9 +56,14 @@ export function markdownParams(body: string): Params {
 
 const tsParser = jsParser.configure({ dialect: 'ts jsx' })
 
-function commentText(raw: string) {
-  return raw.startsWith('//') ? raw.slice(2).trim()
-    : raw.replace(/^\/\*\*?|\*\/$/g, '').split('\n').map(l => l.replace(/^\s*\*\s?/, '').trim()).filter(Boolean).join(' ')
+/** A comment's text, and the value of a JSDoc `@default` line in it (quotes around a string are dropped). */
+function readComment(raw: string): Pick<Param, 'description' | 'default'> {
+  const lines = raw.startsWith('//') ? [raw.slice(2).trim()]
+    : raw.replace(/^\/\*\*?|\*\/$/g, '').split('\n').map(l => l.replace(/^\s*\*\s?/, '').trim()).filter(Boolean)
+  const tag = /^@default(?:\s+|$)/
+  const value = lines.find(l => tag.test(l))?.replace(tag, '').trim().replace(/^(['"`])(.*)\1$/, '$2')
+  const description = lines.filter(l => !tag.test(l)).join(' ')
+  return { ...(description ? { description } : {}), ...(value ? { default: value } : {}) }
 }
 
 /** The object type of `interface Props { … }` or `type Props = { … }`. */
@@ -79,20 +84,19 @@ export function tsxParams(source: string): Params | null {
   if (!obj) return null
   const params: Param[] = []
   let children = false
-  let comment: string | undefined
+  let comment: ReturnType<typeof readComment> | undefined
   for (let n = obj.firstChild; n; n = n.nextSibling) {
-    if (n.name === 'BlockComment' || n.name === 'LineComment') { comment = commentText(source.slice(n.from, n.to)); continue }
+    if (n.name === 'BlockComment' || n.name === 'LineComment') { comment = readComment(source.slice(n.from, n.to)); continue }
     if (n.name !== 'PropertyType') { if (n.name !== '{' && n.name !== '}' && n.name !== ';' && n.name !== ',') comment = undefined; continue }
     const key = n.getChild('PropertyDefinition')
     const name = key ? source.slice(key.from, key.to).replace(/^['"]|['"]$/g, '') : ''
     const annotation = n.getChild('TypeAnnotation')
     const type = annotation?.lastChild
-    const description = comment
+    const hints = comment
     comment = undefined
     if (!name) continue
     if (name === 'children') { children = true; continue }
-    const p: Param = { name, optional: !!n.getChild('Optional') }
-    if (description) p.description = description
+    const p: Param = { name, optional: !!n.getChild('Optional'), ...hints }
     if (type) {
       // A union of string literals is a choice; anything else keeps its written type as a hint.
       const members: SyntaxNode[] = []
