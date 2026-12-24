@@ -9,6 +9,7 @@ import { PageRoute } from './ui/PageRoute'
 import { HistoryPage } from './ui/HistoryPage'
 import { SettingsPage } from './ui/settings/SettingsPage'
 import { FilesPage } from './ui/FilesPage'
+import { RecentChangesPage } from './ui/RecentChangesPage'
 import { loadInstance } from './instance'
 import { TRASH_PATH } from './ui/settings/nav'
 import { UpdateModal } from './ui/UpdateModal'
@@ -32,6 +33,7 @@ const router = createBrowserRouter([
       // Old address; the trash is a settings tab now.
       { path: 'trash', element: <Navigate to={TRASH_PATH} replace /> },
       { path: 'files', element: <FilesPage /> },
+      { path: 'recent', element: <RecentChangesPage /> },
       // OAuth consent: inside the app, so choosing a page to share can search the tree.
       { path: 'oauth/consent', element: <ConsentPage /> },
     ],

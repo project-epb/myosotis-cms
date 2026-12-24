@@ -3,6 +3,7 @@ import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, materialize, reconcileSlugs } from './pages'
 import { rebuildPersonalAccess } from './access'
+import { logAction, type By } from './log'
 import { bumpEpoch } from '../cache'
 import { notifyChange } from '../live/notify'
 
@@ -48,11 +49,11 @@ async function trashRoot(db: DB, id: string) {
   const byId = new Map(all.map(p => [p.id, p]))
   const root = byId.get(id)
   if (!root || !isRoot(byId, root)) throw new HttpError(404, '回收站里没有这个页面')
-  return { root, ids: batchOf(all, root) }
+  return { root: { ...root, workspaceId: self.workspaceId }, ids: batchOf(all, root) }
 }
 
 /** Restore a trash entry with everything deleted along with it; it goes back to its parent, or to the top level. */
-export async function restorePage(db: DB, id: string, userId: string) {
+export async function restorePage(db: DB, id: string, by: By) {
   const { root, ids } = await trashRoot(db, id)
   const [parent] = root.parentId
     ? await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.id, root.parentId), isNull(t.page.deletedAt)))
@@ -61,10 +62,11 @@ export async function restorePage(db: DB, id: string, userId: string) {
   await db.update(t.page).set({ parentId }).where(eq(t.page.id, id))
   for (const c of chunk(ids, 1)) await db.update(t.page).set({ deletedAt: null }).where(inArray(t.page.id, c))
   // Slugs were released on delete; take back whichever are still free in the (possibly new) workspace.
-  await reconcileSlugs(db, ids, userId, '从回收站恢复')
+  await reconcileSlugs(db, ids, by.userId, '从回收站恢复')
   // The restored page may sit under a new parent (or at the top), which changes what it inherits.
   await rebuildPersonalAccess(db, id)
   await materialize(db, id)
+  await logAction(db, 'restore', root, by, { pages: ids.length })
   notifyChange({ type: 'tree', pageId: id })
   return { restored: ids, parentId }
 }
@@ -73,8 +75,8 @@ export async function restorePage(db: DB, id: string, userId: string) {
  * Permanently remove a trash entry. Content bodies and file references are left for the sweep, which
  * drops content no slot points at and then marks unreferenced files as orphans.
  */
-export async function purgePage(db: DB, id: string) {
-  const { ids } = await trashRoot(db, id)
+export async function purgePage(db: DB, id: string, by: By) {
+  const { root, ids } = await trashRoot(db, id)
   for (const c of chunk(ids, 1)) {
     const revs = (await db.select({ id: t.revision.id }).from(t.revision).where(inArray(t.revision.pageId, c))).map(r => r.id)
     for (const r of chunk(revs, 1)) await db.delete(t.slot).where(inArray(t.slot.revId, r))
@@ -92,6 +94,7 @@ export async function purgePage(db: DB, id: string) {
       db.delete(t.page).where(inArray(t.page.id, c)),
     ])
   }
+  await logAction(db, 'purge', root, by, { pages: ids.length })
   await bumpEpoch(db)
   notifyChange({ type: 'tree', pageId: id })
   return { purged: ids }

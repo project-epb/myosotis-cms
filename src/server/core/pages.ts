@@ -16,6 +16,7 @@ import {
 } from '@/shared/model'
 import { rebuildPersonalAccess } from './access'
 import { noteCodeWrite } from './code'
+import { logAction, logRevision, type By } from './log'
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly body?: unknown) { super(message) }
@@ -184,20 +185,21 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   const canMerge = !input.forceNew && !deletes && latest && !latest.sealed && latest.userId === input.userId && latest.source === source && now - latest.updatedAt < COALESCE_MS
   const shas = { ...current.shas, ...newShas }
 
-  let revId: string
+  const revId = canMerge ? latest.id : ulid()
+  const logged = logRevision(db, { revId, page: current.page, first: !current.revId, before: current.slots, after: input.slots, changed, userId: input.userId, source, comment: input.comment ?? '', at: now })
   if (canMerge) {
-    revId = latest.id
     await db.batch([
       db.update(t.revision).set({ updatedAt: now, ...(input.comment ? { comment: input.comment } : {}) }).where(eq(t.revision.id, revId)),
       ...changed.map(role => db.insert(t.slot).values({ revId, role, contentSha1: newShas[role]! })
         .onConflictDoUpdate({ target: [t.slot.revId, t.slot.role], set: { contentSha1: newShas[role]! } })),
+      ...logged,
     ])
   } else {
-    revId = ulid()
     await db.batch([
       db.insert(t.revision).values({ id: revId, pageId: id, parentRevId: current.revId, userId: input.userId, comment: input.comment ?? '', source, createdAt: now, updatedAt: now }),
       db.insert(t.slot).values(Object.entries(shas).map(([role, sha]) => ({ revId, role, contentSha1: sha! }))),
       db.update(t.page).set({ latestRevId: revId }).where(eq(t.page.id, id)),
+      ...logged,
     ])
   }
   await db.update(t.page).set({ updatedAt: now }).where(eq(t.page.id, id))
@@ -586,14 +588,15 @@ async function subtreeIds(db: DB, id: string, workspaceId: string) {
   return out
 }
 
-export async function deletePage(db: DB, id: string) {
-  const [self] = await db.select({ workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, id))
+export async function deletePage(db: DB, id: string, by: By) {
+  const [self] = await db.select({ id: t.page.id, workspaceId: t.page.workspaceId, title: t.page.title }).from(t.page).where(eq(t.page.id, id))
   if (!self) throw new HttpError(404, '页面不存在')
   const doomed = await subtreeIds(db, id, self.workspaceId)
   const at = Date.now()
   for (const c of chunk(doomed, 1)) await db.update(t.page).set({ deletedAt: at }).where(inArray(t.page.id, c))
   // Trashed pages give their addresses back; restoring re-claims whichever are still free.
   for (const c of chunk(doomed, 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
+  await logAction(db, 'delete', self, by, { pages: doomed.length })
   await bumpEpoch(db)
   notifyChange({ type: 'tree', pageId: id })
   return doomed
@@ -625,7 +628,7 @@ export interface MoveTo {
  * drop position (either may be absent); the new key is placed strictly between their keys, so only this row
  * is written.
  */
-export async function movePage(db: DB, id: string, to: MoveTo, userId: string) {
+export async function movePage(db: DB, id: string, to: MoveTo, by: By) {
   const [self] = await db.select().from(t.page).where(eq(t.page.id, id))
   if (!self || self.deletedAt) throw new HttpError(404, '页面不存在')
   let workspaceId = to.workspaceId ?? self.workspaceId
@@ -662,7 +665,11 @@ export async function movePage(db: DB, id: string, to: MoveTo, userId: string) {
     // brings its files.
     for (const c of chunk(subtree, 1)) await db.update(t.page).set({ workspaceId }).where(inArray(t.page.id, c))
     await shareFiles(db, subtree, workspaceId)
-    await reconcileSlugs(db, subtree, userId, '移到其他工作区')
+    await reconcileSlugs(db, subtree, by.userId, '移到其他工作区')
+    await logAction(db, 'move', self, by, { workspace: 'out' })
+    await logAction(db, 'move', { ...self, workspaceId }, by, { workspace: 'in' })
+  } else if (self.parentId !== to.parentId) {
+    await logAction(db, 'move', self, by, { from: self.parentId, to: to.parentId })
   }
   if (self.parentId !== to.parentId || workspaceId !== self.workspaceId) {
     await rebuildPersonalAccess(db, id)

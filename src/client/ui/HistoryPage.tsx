@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { diffLines } from 'diff'
 import { ArrowLeft, RotateCcw } from 'lucide-react'
 import { api, type PageData } from '../api'
@@ -14,6 +14,8 @@ const ROLE_LABEL: Record<SlotRole, string> = { main: '正文', props: '属性', 
 
 export function HistoryPage() {
   const { id } = useParams()
+  // A link from the recent changes opens on its revision.
+  const wanted = useSearchParams()[0].get('rev')
   const navigate = useNavigate()
   const [revs, setRevs] = useState<Rev[] | null>(null)
   const [page, setPage] = useState<PageData | null>(null)
@@ -23,9 +25,9 @@ export function HistoryPage() {
   const [confirm, setConfirm] = useState(false)
 
   useEffect(() => {
-    void api<Rev[]>(`/api/pages/${id}/revisions`).then(r => { setRevs(r); setSelected(r[0]?.id ?? null) })
+    void api<Rev[]>(`/api/pages/${id}/revisions`).then(r => { setRevs(r); setSelected((r.find(x => x.id === wanted) ?? r[0])?.id ?? null) })
     void api<PageData>(`/api/pages/${id}`).then(setPage)
-  }, [id])
+  }, [id, wanted])
 
   useEffect(() => {
     if (!selected || !revs) return

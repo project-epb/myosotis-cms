@@ -23,6 +23,7 @@ import {
 } from './core/workspaces'
 import { findViewCollection, queryView } from './core/collections'
 import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, workspaceFile, type FileQuery } from './core/files'
+import { logAction, recentChanges } from './core/log'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
@@ -410,6 +411,14 @@ api.get('/workspaces/:ws/recent', async c => {
   const chains = await ancestorChains(c.var.db, r, recent.map(e => e.id))
   return c.json(recent.map(e => ({ ...e, path: (chains.get(e.id) ?? []).map(a => a.title) })))
 })
+/** The change log, newest first; `before` is the previous page's `next`. */
+api.get('/workspaces/:ws/changes', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const who = c.req.query('who')
+  const { rows, next } = await recentChanges(c.var.db, r, { who: who === 'agent' || who === 'human' ? who : undefined, before: c.req.query('before') })
+  const chains = await ancestorChains(c.var.db, r, [...new Set(rows.filter(e => e.state === 'live').map(e => e.pageId))])
+  return c.json({ rows: rows.map(e => ({ ...e, path: (chains.get(e.pageId) ?? []).map(a => a.title) })), next })
+})
 api.get('/workspaces/:ws/collections', async c => c.json(await collectionEntries(c.var.db, await wsReader(c, c.req.param('ws')))))
 api.get('/workspaces/:ws/search', async c => {
   const r = await wsReader(c, c.req.param('ws'))
@@ -521,11 +530,15 @@ api.post('/pages/:id/move', async c => {
   await requirePage(c, c.req.param('id'), FULL)
   if (body.parentId) await requirePage(c, body.parentId, EDIT)
   else if (body.workspaceId) await assertRole(c.var.db, body.workspaceId, c.var.userId, ['owner', 'member'])
-  return c.json(await movePage(c.var.db, c.req.param('id'), body, c.var.userId))
+  return c.json(await movePage(c.var.db, c.req.param('id'), body, { userId: c.var.userId }))
 })
 
-api.delete('/pages/:id', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json({ deleted: await deletePage(c.var.db, c.req.param('id')) }) })
+api.delete('/pages/:id', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json({ deleted: await deletePage(c.var.db, c.req.param('id'), { userId: c.var.userId }) }) })
 
+async function logShare(c: C, pageId: string, share: 'create' | 'revoke') {
+  const [page] = await c.var.db.select({ id: t.page.id, workspaceId: t.page.workspaceId, title: t.page.title }).from(t.page).where(eq(t.page.id, pageId))
+  if (page) await logAction(c.var.db, 'access', page, { userId: c.var.userId }, { share })
+}
 api.get('/pages/:id/shares', async c => {
   await requirePage(c, c.req.param('id'), FULL)
   return c.json(await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, c.req.param('id'))).orderBy(desc(t.shareLink.createdAt)))
@@ -536,6 +549,7 @@ api.post('/pages/:id/shares', async c => {
   crypto.getRandomValues(raw)
   const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_')
   await c.var.db.insert(t.shareLink).values({ token, pageId: c.req.param('id'), createdAt: Date.now() })
+  await logShare(c, c.req.param('id'), 'create')
   await bumpEpoch(c.var.db)
   return c.json({ token })
 })
@@ -544,6 +558,7 @@ api.delete('/shares/:token', async c => {
   if (!share) throw new HttpError(404, 'Not found')
   await requirePage(c, share.pageId, FULL)
   await c.var.db.delete(t.shareLink).where(eq(t.shareLink.token, share.token))
+  await logShare(c, share.pageId, 'revoke')
   await bumpEpoch(c.var.db)
   return c.json({ ok: true })
 })
@@ -564,8 +579,8 @@ api.get('/workspaces/:ws/trash', async c => {
   }
   return c.json(await listTrash(c.var.db, r.workspaceId, keep))
 })
-api.post('/trash/:id/restore', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json(await restorePage(c.var.db, c.req.param('id'), c.var.userId)) })
-api.delete('/trash/:id', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json(await purgePage(c.var.db, c.req.param('id'))) })
+api.post('/trash/:id/restore', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json(await restorePage(c.var.db, c.req.param('id'), { userId: c.var.userId })) })
+api.delete('/trash/:id', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json(await purgePage(c.var.db, c.req.param('id'), { userId: c.var.userId })) })
 
 api.get('/pages/:id/backlinks', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), VIEW)

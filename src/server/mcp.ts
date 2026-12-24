@@ -1038,7 +1038,7 @@ function buildOps(ctx: Ctx): Op[] {
       prevId = after_id
       nextId = list[at + 1] ?? null
     }
-    await movePage(db, page_id, { parentId: parent_id, workspaceId: target?.workspaceId, prevId, nextId }, ctx.userId)
+    await movePage(db, page_id, { parentId: parent_id, workspaceId: target?.workspaceId, prevId, nextId }, ctx)
     return { moved: page_id, parent_id, path: await path(db, await pageReader(ctx, page_id), page_id) }
   }))
 
@@ -1048,7 +1048,7 @@ function buildOps(ctx: Ctx): Op[] {
     annotations: { destructiveHint: true },
   }, ({ page_id }) => run(async () => {
     await assertLevel(ctx, page_id, FULL, 'Moving pages to the trash')
-    return { trashed: await deletePage(db, page_id) }
+    return { trashed: await deletePage(db, page_id, ctx) }
   }))
 
   // ---- import (scripts/notion/upload.ts): the admin's import, for a full token ----

@@ -2,7 +2,7 @@ import { inSafeMode, leaveSafeMode } from '@/shared/safe-mode'
 import { useInstance } from '../instance'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ChevronRight, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images, History } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { CHILD_PAGE, MEMBER_PAGE, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, nodeOf, patchTreeNode, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
 import { loadPrefs, setWorkspaceFont, usePrefs } from '../prefs'
@@ -179,7 +179,10 @@ export function Layout() {
         ) : (
         <div className="border-t border-line p-2 flex items-center gap-1 shrink-0">
           <NewTopLevel />
-          <NavLink to="/files" title="文件" className={({ isActive }) => cx('ml-auto inline-flex items-center h-7 px-2 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
+          <NavLink to="/recent" title="最近更改" className={({ isActive }) => cx('ml-auto inline-flex items-center h-7 px-2 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
+            <History size={14} />
+          </NavLink>
+          <NavLink to="/files" title="文件" className={({ isActive }) => cx('inline-flex items-center h-7 px-2 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
             <Images size={14} />
           </NavLink>
           <NavLink to="/settings" className={({ isActive }) => cx('inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>

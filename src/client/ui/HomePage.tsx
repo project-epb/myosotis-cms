@@ -35,7 +35,7 @@ export function HomePage() {
         </button>
       </div>
       <RecentList label="最近访问" hits={recent.visited} />
-      <RecentList label="最近更新" hits={recent.updated} />
+      <RecentList label="最近更新" hits={recent.updated} more={<Link to="/recent" className="ml-auto hover:text-ink">全部更改</Link>} />
       {roots.length > 0 && <div className="px-3 pb-2 text-[11px] text-muted">顶层页面</div>}
       <div className="grid grid-cols-2 gap-3">
         {roots.map(n => (
@@ -52,11 +52,11 @@ export function HomePage() {
 }
 
 /** A group of the search palette's empty-query list, rows as links. */
-function RecentList({ label, hits }: { label: string, hits: Hit[] }) {
+function RecentList({ label, hits, more }: { label: string, hits: Hit[], more?: React.ReactNode }) {
   if (!hits.length) return null
   return (
     <section className="mb-6">
-      <div className="px-3 pb-1 text-[11px] text-muted">{label}</div>
+      <div className="flex px-3 pb-1 text-[11px] text-muted">{label}{more}</div>
       <ul>
         {hits.slice(0, RECENT_SHOWN).map(n => (
           <li key={n.id}>

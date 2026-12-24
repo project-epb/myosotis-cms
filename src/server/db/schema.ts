@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+// Relative: drizzle-kit does not resolve the @/ alias.
+import { LOG_ACTIONS, type LogDetail } from '../../shared/log'
 
 const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
 
@@ -426,6 +428,26 @@ export const revision = sqliteTable('revision', {
   // Last write inside the coalescing window; equals createdAt for a revision written once.
   updatedAt: integer('updated_at').notNull(),
 }, t => [index('revision_page_idx').on(t.pageId, t.createdAt)])
+
+/** What was done to pages, newest first on /recent (core/log.ts). Outlives the page: rows stay after a purge. */
+export const log = sqliteTable('log', {
+  /** The revision's id for a content change, so edits merged into that revision update one row. */
+  id: text().primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  pageId: text('page_id').notNull(),
+  /** The page's title at the time. */
+  title: text().notNull(),
+  action: text({ enum: LOG_ACTIONS }).notNull(),
+  userId: text('user_id').notNull(),
+  /** As in `revision.source`. */
+  source: text().notNull().default('web'),
+  revId: text('rev_id'),
+  /** Change of the body's length; null when the action does not touch the body. */
+  delta: integer(),
+  comment: text().notNull().default(''),
+  detail: text({ mode: 'json' }).$type<LogDetail>(),
+  at: integer().notNull(),
+}, t => [index('log_recent_idx').on(t.workspaceId, t.at, t.id)])
 
 export const slot = sqliteTable('slot', {
   revId: text('rev_id').notNull(),
