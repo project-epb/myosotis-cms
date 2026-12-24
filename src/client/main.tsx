@@ -12,6 +12,7 @@ import { FilesPage } from './ui/FilesPage'
 import { RecentChangesPage } from './ui/RecentChangesPage'
 import { boot } from './boot'
 import { loadInstance } from './instance'
+import { startFromCopy } from './pageCache'
 import { TRASH_PATH } from './ui/settings/nav'
 import { UpdateModal } from './ui/UpdateModal'
 import { ConsentPage } from './ui/ConsentPage'
@@ -22,6 +23,9 @@ applySafeModeParam(location.search)
 // Before React renders, so it goes out together with the page's own request.
 if (location.pathname === '/login') void loadInstance()
 else boot().catch(() => {})
+const opened = /^\/p\/([0-9A-Z]{26})$/.exec(location.pathname)?.[1]
+// Renders without waiting for the server: this takes a few ms, and is cut short when it does not.
+if (opened) await startFromCopy(opened)
 
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },

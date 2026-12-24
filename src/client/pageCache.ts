@@ -1,20 +1,24 @@
-import { api, type PageData, type PageExtra } from './api'
-import { boot } from './boot'
+import { api, ApiError, type PageData, type PageExtra } from './api'
+import { boot, bootFromCopy } from './boot'
 import { applyIncludes } from './compose'
 import { applyImageSizes } from './imageSizes'
+import { dropCopy, readCopies, writeCopy } from './localCopy'
 import { onLive } from './live'
-import { childrenOf, currentWorkspace, nodeOf, rememberPage } from './store'
+import { currentWorkspace, listRead, nodeOf, rememberPage } from './store'
 
-// Pages read this session, so opening one again (or one just hovered) renders at once. In memory only: a reload
-// starts empty, which spares per-user isolation and cleanup. A cached page is "fresh" for a short while after it
+// Pages read this session, so opening one again (or one just hovered) renders at once. A cached page is "fresh" for a short while after it
 // was read, unless a live message says it changed; a fresh page is used as is, any other is shown and then
-// revalidated (see usePageDraft).
+// revalidated (see usePageDraft). The page a tab starts on comes from this browser's copy the same way.
 
 const MAX_ENTRIES = 100
 const FRESH_MS = 30_000
 const HOVER_MS = 100
 
 interface Entry { data: PageData, at: number, fresh: boolean }
+interface Copy { data: PageData, extra: PageExtra }
+const copyKey = (id: string) => `page:${id}`
+/** What each page brought along, for its copy: a save changes the page only. */
+const extras = new Map<string, PageExtra>()
 const entries = new Map<string, Entry>()
 const inflight = new Map<string, Promise<PageData>>()
 /** Bumped when a page changes elsewhere: a read that started before it must not count as fresh. */
@@ -23,7 +27,7 @@ const changes = new Map<string, number>()
 function put(id: string, data: PageData, fresh: boolean) {
   entries.delete(id)
   entries.set(id, { data, at: Date.now(), fresh })
-  if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value!)
+  if (entries.size > MAX_ENTRIES) { const oldest = entries.keys().next().value!; entries.delete(oldest); extras.delete(oldest) }
 }
 
 export function cachedPage(id: string): { data: PageData, fresh: boolean } | null {
@@ -37,13 +41,36 @@ export function cachedPage(id: string): { data: PageData, fresh: boolean } | nul
 /** Asks for the sidebar lists this tab does not hold yet: the page's children, and those of its ancestors. */
 function openQuery(id: string) {
   const node = nodeOf(id)
-  const placed = node && (node.parentId === null || childrenOf(node.parentId))
-  return `?open=1${childrenOf(id) ? '' : '&kids=1'}${placed ? '' : '&chain=1'}`
+  const placed = node && (node.parentId === null || listRead(node.parentId))
+  return `?open=1${listRead(id) ? '' : '&kids=1'}${placed ? '' : '&chain=1'}`
 }
 async function readPage(id: string): Promise<{ data: PageData, extra: PageExtra }> {
   // The workspace must be known before the page shows (its links, files and includes belong to one).
   const [{ extra, ...data }] = await Promise.all([api<PageData & { extra: PageExtra }>(`/api/pages/${id}${openQuery(id)}`), boot().catch(() => {})])
   return { data, extra }
+}
+
+function bring(id: string, data: PageData, extra: PageExtra, here: boolean, copy: boolean) {
+  if (here) {
+    applyIncludes(extra.includes, [...extra.nodes, ...data.ancestors, ...extra.lists.flatMap(l => l.nodes)])
+    applyImageSizes(Object.keys(extra.files), extra.files, true)
+  }
+  rememberPage(id, data.ancestors, here ? extra : undefined, copy)
+}
+
+/**
+ * Before the first render: put this browser's copy of the page in the address, and of its workspace's shell, in
+ * place, so they show at once. The requests for both are already out and replace it.
+ */
+export async function startFromCopy(id: string) {
+  let answered = false
+  fetchPage(id).then(() => { answered = true }, () => {})
+  const [copy] = await readCopies([copyKey(id)]) as [Copy | undefined]
+  if (!copy || answered || !await bootFromCopy(copy.data.page.workspaceId) || answered) return
+  if (copy.data.page.workspaceId !== currentWorkspace()) return
+  extras.set(id, copy.extra)
+  bring(id, copy.data, copy.extra, true, true)
+  put(id, copy.data, false)
 }
 
 /** Every read of a page goes through here: it fills the cache, and concurrent reads of one page share a request. */
@@ -55,11 +82,12 @@ export function fetchPage(id: string): Promise<PageData> {
       .then(({ data, extra }) => {
         put(id, data, (changes.get(id) ?? 0) === mark)
         // A page of another workspace is about to switch to it, which drops all of this.
-        const here = data.page.workspaceId === currentWorkspace()
-        rememberPage(id, data.ancestors, here ? extra : undefined)
-        if (here) { applyIncludes(extra.includes); applyImageSizes(Object.keys(extra.files), extra.files, true) }
+        bring(id, data, extra, data.page.workspaceId === currentWorkspace(), false)
+        extras.set(id, extra)
+        void writeCopy(copyKey(id), { data, extra } satisfies Copy)
         return data
       })
+      .catch(e => { if (e instanceof ApiError && (e.status === 404 || e.status === 403)) void dropCopy(copyKey(id)); throw e })
       .finally(() => { if (inflight.get(id) === req) inflight.delete(id) })
     inflight.set(id, req)
   }
@@ -69,6 +97,8 @@ export function fetchPage(id: string): Promise<PageData> {
 /** What this tab just saved is the page's current state. */
 export function storeSaved(id: string, data: PageData) {
   put(id, data, true)
+  const extra = extras.get(id)
+  if (extra) void writeCopy(copyKey(id), { data, extra } satisfies Copy)
 }
 
 function changed(id: string) {

@@ -23,9 +23,10 @@ async function fetchTarget(id: string): Promise<IncludeTarget> {
 }
 
 const keyOf = (id: string) => `${id}:${nodeOf(id)?.updatedAt ?? ''}`
-/** Included pages an opened page brought along; their tree entries must be known already. */
-export function applyIncludes(found: Record<string, IncludeTarget>) {
-  for (const [id, target] of Object.entries(found)) cache.set(keyOf(id), Promise.resolve(target))
+/** Included pages an opened page brought along with their entries; keyed by those, so an older copy never stands in for a newer page. */
+export function applyIncludes(found: Record<string, IncludeTarget>, entries: { id: string, updatedAt: number }[]) {
+  const at = new Map(entries.map(e => [e.id, e.updatedAt]))
+  for (const [id, target] of Object.entries(found)) cache.set(`${id}:${at.get(id) ?? ''}`, Promise.resolve(target))
 }
 
 export const adminIncludeLoader: IncludeLoader = id => {

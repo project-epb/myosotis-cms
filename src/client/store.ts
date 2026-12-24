@@ -42,6 +42,8 @@ let chains = new Map<string, string[]>()
 /** The workspace's collections (embed and relation pickers); null until asked for, and after a reread. */
 let collections: TreeNode[] | null = null
 const loading = new Set<string>()
+/** Lists and entries that came from this browser's copy (localCopy.ts) and the server has not confirmed yet. */
+let staleLists = new Set<string>(), staleNodes = new Set<string>()
 let version = 0
 const listeners = new Set<() => void>()
 const emit = () => { version++; listeners.forEach(l => l()) }
@@ -61,25 +63,32 @@ let globalCss: { pageId: string, updatedAt: number, css: string | null } | null 
 export const bootCss = (pageId: string, updatedAt: number | undefined) =>
   globalCss && globalCss.pageId === pageId && globalCss.updatedAt === updatedAt ? globalCss : null
 
-/** What the tab starts with (boot.ts). */
-export function applyBoot(b: { workspaces: WorkspaceInfo[], current: string, tree: ListAnswer, nodes: TreeNode[], css: string | null }) {
+/** What the tab starts with (boot.ts); `copy` when it comes from this browser and the server's is on its way. */
+export function applyBoot(b: { workspaces: WorkspaceInfo[], current: string, tree: ListAnswer, nodes: TreeNode[], css: string | null }, copy: boolean) {
   workspaces = b.workspaces
+  // Switched to another workspace before the server answered: its lists are not this one's.
+  if (current && current !== b.current && workspaces.some(w => w.id === current)) { emit(); return }
   // Opening a page of another workspace moves there for good, as following a link to it does.
   if (b.current !== savedWorkspace()) localStorage.setItem(WS_KEY, b.current)
   current = b.current
-  remember(b.nodes)
+  if (copy) rememberCopy(b.nodes)
+  else remember(b.nodes)
   const page = workspaces.find(w => w.id === current)?.cssPageId
   const node = page ? nodes.get(page) : undefined
   globalCss = node ? { pageId: node.id, updatedAt: node.updatedAt, css: b.css } : null
-  bringLists([b.tree])
+  bringLists([b.tree], copy)
   emit()
 }
-/** Lists that came along with something else. A list already held stays: it may have more pages, or local changes. */
-function bringLists(got: ListAnswer[]) {
+/** Lists that came along with something else. A list already held stays, unless it is from the local copy: it may have more pages, or local changes. */
+function bringLists(got: ListAnswer[], copy: boolean) {
   for (const l of got) {
-    remember(l.nodes)
+    if (copy) rememberCopy(l.nodes)
+    else remember(l.nodes)
     const key = keyOf(l.parent)
-    if (!lists.has(key)) lists.set(key, { ids: l.nodes.map(n => n.id), next: l.next, limit: l.parent && nodes.get(l.parent)?.kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE })
+    if (lists.has(key) && (copy || !staleLists.has(key))) continue
+    if (copy) staleLists.add(key)
+    else staleLists.delete(key)
+    lists.set(key, { ids: l.nodes.map(n => n.id), next: l.next, limit: l.parent && nodes.get(l.parent)?.kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE })
   }
 }
 
@@ -95,7 +104,7 @@ export async function switchWorkspace(id: string) {
   if (id === current) return
   current = id
   localStorage.setItem(WS_KEY, id)
-  nodes = new Map(); lists = new Map(); missing = new Set(); chains = new Map(); collections = null; loading.clear()
+  nodes = new Map(); lists = new Map(); missing = new Set(); chains = new Map(); collections = null; loading.clear(); staleLists = new Set(); staleNodes = new Set()
   emit()
   await refreshTree()
 }
@@ -105,7 +114,11 @@ const bySortKey = (a: string, b: string) => {
   return ka < kb ? -1 : ka > kb ? 1 : 0
 }
 function remember(found: TreeNode[]) {
-  for (const n of found) { nodes.set(n.id, { ...n, access: n.access ?? nodes.get(n.id)?.access }); missing.delete(n.id) }
+  for (const n of found) { nodes.set(n.id, { ...n, access: n.access ?? nodes.get(n.id)?.access }); missing.delete(n.id); staleNodes.delete(n.id) }
+}
+/** Entries from the local copy fill gaps only. */
+function rememberCopy(found: TreeNode[]) {
+  for (const n of found) if (!nodes.has(n.id)) { nodes.set(n.id, n); staleNodes.add(n.id) }
 }
 
 export interface ListAnswer { parent: string | null, nodes: TreeNode[], next: string | null }
@@ -130,6 +143,7 @@ async function loadLists(all: { parent: string | null, after?: string | null, li
     const before = lists.get(key)
     const ids = append && before ? [...before.ids, ...l.nodes.map(n => n.id).filter(id => !before.ids.includes(id))] : l.nodes.map(n => n.id)
     lists.set(key, { ids, next: l.next, limit: before?.limit ?? reqs[i].limit })
+    staleLists.delete(key)
   })
   emit()
 }
@@ -213,12 +227,16 @@ export function titleOf(id: string): string | null | undefined {
   return n === undefined || n === null ? n : n.title
 }
 /** What the payload of an opened page brought along, and where the page sits. */
-export function rememberPage(id: string, ancestors: TreeNode[], extra?: { nodes: TreeNode[], missing: string[], lists: ListAnswer[] }) {
-  remember(ancestors)
+export function rememberPage(id: string, ancestors: TreeNode[], extra?: { nodes: TreeNode[], missing: string[], lists: ListAnswer[] }, copy = false) {
+  const keep = copy ? rememberCopy : remember
+  keep(ancestors)
   if (extra) {
-    remember(extra.nodes)
-    for (const m of extra.missing) if (!nodes.has(m)) missing.add(m)
-    bringLists(extra.lists)
+    keep(extra.nodes)
+    for (const m of extra.missing) {
+      if (staleNodes.delete(m) && !copy) nodes.delete(m)
+      if (!nodes.has(m)) missing.add(m)
+    }
+    bringLists(extra.lists, copy)
   }
   chains.set(id, ancestors.map(a => a.id))
   emit()
@@ -245,6 +263,9 @@ export function useNodes(ids: string[]) {
   const key = ids.join(',')
   useEffect(() => { requestNodes(ids) }, [key])
 }
+
+/** Whether a parent's children were read from the server by this tab. */
+export const listRead = (parentId: string | null) => lists.has(keyOf(parentId)) && !staleLists.has(keyOf(parentId))
 
 /** A parent's children loaded so far; `limit` sets the page size the first time the list loads. */
 export function childrenOf(parentId: string | null): (ChildList & { nodes: TreeNode[] }) | null {

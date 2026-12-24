@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { Fingerprint } from 'lucide-react'
 import { iconUrl, loadInstance, useInstance } from '../instance'
 import { authClient, inOAuthFlow } from '../auth'
+import { clearCopies } from '../localCopy'
 import { Button } from './primitives'
 
 type AuthResult = { data: unknown, error: { status?: number, code?: string, message?: string } | null }
@@ -22,6 +23,8 @@ function githubError(error: string | null) {
  */
 export function LoginPage() {
   const instance = useInstance()
+  // Being here means signed out: whoever signs in next must not start from the last person's pages.
+  useEffect(() => { void clearCopies(true) }, [])
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')

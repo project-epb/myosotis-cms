@@ -5,6 +5,7 @@ import { Button, cx } from '../primitives'
 import { PEEK_MODE_LABEL, savePrefs, setCustomFont, useCustomFont, usePrefs, type Prefs } from '../../prefs'
 import { reloadMe, type Me } from '../../me'
 import { clearBodyCopies } from '../../room'
+import { clearCopies } from '../../localCopy'
 import { Tokens } from './tokens'
 import { SignInMethods } from './signin'
 import { Connections } from './connections'
@@ -62,7 +63,7 @@ export function Account({ me }: { me: Me }) {
         <Connections />
       </div>
       <div>
-        <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); await clearBodyCopies(); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
+        <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); await Promise.all([clearBodyCopies(), clearCopies()]); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
       </div>
     </section>
   )
