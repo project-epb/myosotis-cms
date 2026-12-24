@@ -10,6 +10,7 @@ import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDrag
 import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
 import { PeekPanel } from './PeekPanel'
+import { usePageScroll } from './pageScroll'
 import { PEEK_QUERY, usePeekId } from './peek'
 import { installHoverPrefetch } from '../pageCache'
 import { NodeIcon } from './doc/PageMedia'
@@ -49,6 +50,7 @@ export function Layout() {
   const [drawer, setDrawer] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
+  usePageScroll()
   useEffect(() => { setDrawer(false) }, [location.pathname])
   // In the settings the sidebar is the settings nav; its back button returns to where the reader came from.
   // /trash is the trash tab's old address and redirects there; it must not become the way back.
@@ -135,9 +137,10 @@ export function Layout() {
   return (
     <SearchContext.Provider value={openSearch.current}>
     <SafeModeBanner />
-    <div className="flex h-full">
+    {/* The window scrolls the page, not an inner box: browsers restore it and iOS returns to the top on a status bar tap. */}
+    <div className="flex min-h-full">
       {!mobile && folded && !peek && <div className="fixed inset-y-0 left-0 w-3 z-40" onMouseEnter={peekIn} />}
-      {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25 motion-safe:animate-fade-in" onClick={() => setDrawer(false)} />}
+      {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25 touch-none motion-safe:animate-fade-in" onClick={() => setDrawer(false)} />}
       {/* Desktop: the aside is always fixed and only slides (transform), both ways. This spacer is what the page
           flows around; it alone animates width, so the page moves on dock/undock and never on an edge peek. */}
       {!mobile && <div className={cx('shrink-0', !resizing && 'transition-[width] duration-200 ease-out')} style={{ width: folded ? 0 : width }} />}
@@ -160,7 +163,7 @@ export function Layout() {
             ? <IconButton title="固定侧边栏 (⌘\)" onClick={show}><PanelLeftOpen size={15} /></IconButton>
             : <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>}
         </div>
-        <nav className="group/tree flex-1 overflow-y-auto scroll-thin px-2 pb-4">
+        <nav className="group/tree flex-1 overflow-y-auto overscroll-contain scroll-thin px-2 pb-4">
           {inSettings ? <SettingsNav /> : loaded ? <div className={cx('min-h-full flex flex-col', treeLoad.reveal)}><Tree prefsReady={prefsReady} /></div> : treeLoad.skeleton && <TreeSkeleton />}
         </nav>
         {inSettings && (
@@ -189,7 +192,7 @@ export function Layout() {
             className={cx('absolute inset-y-0 right-0 w-1.5 cursor-col-resize hover:bg-accent/30', resizing && 'bg-accent/40')} />
         )}
       </aside>
-      <main className="flex-1 min-w-0 overflow-y-auto scroll-thin relative">
+      <main className="flex-1 min-w-0 overflow-x-clip relative">
         {hidden && !peeking && (
           // Hovering the button slides the sidebar out too, as the window's edge does; a click docks it.
           <IconButton className="fixed top-2 left-2.5 z-30 size-8 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={show} onMouseEnter={mobile ? undefined : peekIn}>

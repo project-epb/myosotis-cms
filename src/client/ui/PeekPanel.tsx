@@ -28,7 +28,7 @@ export function PeekPanel() {
   if (active && mode === 'side') {
     return (
       <PeekContext.Provider value={{ mode, close, expand }}>
-        <aside className="peek-panel relative shrink-0 w-[min(52rem,50vw)] border-l border-line bg-paper overflow-y-auto scroll-thin motion-safe:animate-fade-in">
+        <aside className="peek-panel sticky top-0 h-dvh shrink-0 w-[min(52rem,50vw)] border-l border-line bg-paper overflow-y-auto overscroll-contain scroll-thin motion-safe:animate-fade-in">
           <PageView key={id} id={id!} />
         </aside>
       </PeekContext.Provider>
@@ -40,7 +40,7 @@ export function PeekPanel() {
       <div data-peek onClick={e => { if (e.target === e.currentTarget) close() }}
         className={cx('fixed inset-0 z-50 bg-black/20 dark:bg-black/50 flex justify-center items-start pt-[4vh]',
           centre.closing ? 'pointer-events-none motion-safe:animate-fade-out' : 'motion-safe:animate-fade-in')}>
-        <div className={cx('peek-panel w-[min(62rem,calc(100vw-4rem))] h-[92vh] rounded-xl border border-line bg-paper shadow-2xl overflow-y-auto scroll-thin',
+        <div className={cx('peek-panel w-[min(62rem,calc(100vw-4rem))] h-[92vh] rounded-xl border border-line bg-paper shadow-2xl overflow-y-auto overscroll-contain scroll-thin',
           centre.closing ? 'motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in')}>
           <PageView key={last.current} id={last.current} />
         </div>

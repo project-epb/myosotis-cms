@@ -78,7 +78,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   useEffect(() => {
     const el = sentinel.current
     if (!el) return
-    // The page scrolls inside a container, which clips the target before the viewport's margin applies: observe in it.
+    // In a peek the page scrolls inside the panel, which clips the target before the viewport's margin applies: observe in it.
     let root: HTMLElement | null = el.parentElement
     while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement
     const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) void loadMore() }, { root, rootMargin: '400px' })

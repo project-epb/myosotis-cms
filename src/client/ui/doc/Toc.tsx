@@ -10,7 +10,7 @@ interface Heading { el: HTMLElement, level: number, text: string }
 const PAD = 8
 const TICK = 10
 const REACH = 38
-// The heading counts as "current" once its top passes this far below the top of the scroller (under the sticky bar).
+// The heading counts as "current" once its top passes this far below the top of the window (under the sticky bar).
 const ACTIVE_OFFSET = 72
 
 /**
@@ -33,22 +33,20 @@ export function Toc({ root, html }: { root: React.RefObject<HTMLElement | null>,
   }, [root, html])
 
   useEffect(() => {
-    const scroller = root.current?.closest('main')
-    if (!scroller || headings.length < 2) return
+    if (headings.length < 2) return
     let frame = 0
     const update = () => {
       frame = 0
-      const top = scroller.getBoundingClientRect().top + ACTIVE_OFFSET
       let i = -1
-      for (const [n, h] of headings.entries()) { if (h.el.getBoundingClientRect().top <= top) i = n; else break }
+      for (const [n, h] of headings.entries()) { if (h.el.getBoundingClientRect().top <= ACTIVE_OFFSET) i = n; else break }
       setActive(i < 0 ? 0 : i)
     }
     const queue = () => { if (!frame) frame = requestAnimationFrame(update) }
     update()
-    scroller.addEventListener('scroll', queue, { passive: true })
+    window.addEventListener('scroll', queue, { passive: true })
     window.addEventListener('resize', queue)
-    return () => { cancelAnimationFrame(frame); scroller.removeEventListener('scroll', queue); window.removeEventListener('resize', queue) }
-  }, [root, headings])
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', queue); window.removeEventListener('resize', queue) }
+  }, [headings])
 
   if (headings.length < 2 || hidden) return null
   const jump = (i: number) => headings[i]?.el.scrollIntoView({ behavior: 'smooth', block: 'start' })
