@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { composes, expandTree, formatInclude, MAX_DEPTH, parseInclude, type ContentModel } from '../src/shared/include'
+import { composes, expandTree, formatInclude, INCLUDE_HEAD_RE, MAX_DEPTH, parseInclude, type ContentModel } from '../src/shared/include'
 import { parseMd, renderHtml } from '../src/shared/markdown'
 
 const resolver = { page: () => null, file: (id: string) => id }
@@ -128,4 +128,13 @@ test('an include head reads and writes back the same', () => {
   expect(parseInclude('::include{#a v="x"}')).toEqual({ colons: '::', ref: 'a', props: { v: 'x' }, label: null })
   expect(formatInclude({ colons: ':', ref: 'a', props: { v: '他说"好"\'吧\'' }, label: null })).toBe(':include{#a v="他说&quot;好&quot;\'吧\'"}')
   expect(parseInclude(formatInclude({ colons: ':', ref: 'a', props: { v: '他说"好"\'吧\'' }, label: null }))!.props.v).toBe('他说"好"\'吧\'')
+})
+
+test('a value with line breaks, braces or entities stays one line and comes back whole', async () => {
+  const v = '一\n二 {x} &lt; "引" \'号\''
+  const head = formatInclude({ colons: '::', ref: 't', props: { v }, label: null })
+  expect(head).not.toContain('\n')
+  expect([...head.matchAll(INCLUDE_HEAD_RE)][0][0]).toBe(head)
+  expect(parseInclude(head)!.props.v).toBe(v)
+  expect(await render('::include{#t v="一&#10;二"}', { t: { model: 'markdown', body: ':prop[v]' } })).toMatch(/一<br>\s*二/)
 })

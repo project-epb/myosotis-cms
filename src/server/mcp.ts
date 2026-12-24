@@ -82,7 +82,7 @@ function embedOut(id: string, model: 'markdown' | 'tsx', body: string) {
     props: (declared?.params ?? []).map(p => ({
       name: p.name, required: !p.optional,
       ...(p.default !== undefined ? { default: p.default } : {}), ...(p.options ? { options: p.options } : {}),
-      ...(p.type ? { type: p.type } : {}), ...(p.description ? { description: p.description } : {}),
+      ...(p.type ? { type: p.type } : {}), ...(p.role ? { role: p.role } : {}), ...(p.description ? { description: p.description } : {}),
     })),
     takes_content: declared?.children ?? false,
     ...(model === 'tsx' && !declared ? { note: 'The source declares no Props interface; read it for the props it uses.' } : {}),

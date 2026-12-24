@@ -47,6 +47,8 @@ function countNodes(list: Node[]): number {
 
 const attrsOf = (node: Node) => (node.attributes ?? {}) as Record<string, string | null | undefined>
 const text = (value: string): Node => ({ type: 'text', value })
+/** A prop's value: plain text, its line breaks kept. */
+const lines = (value: string): Node[] => value.split(/\r?\n/).flatMap((l, i) => i ? [{ type: 'break' }, text(l)] : [text(l)])
 
 /** A warning in place of an include that cannot be expanded; a plain callout, so any renderer shows it. */
 export function includeProblem(message: string): Node {
@@ -122,7 +124,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
         return [{ type: 'text', value: fallback ?? '', data: { hName: 'span', hProperties: { dataMyoProp: name, ...(typeof fallback === 'string' ? { dataDefault: fallback } : {}) } } }]
       }
       const value = ctx.props[name] ?? attrsOf(node).default
-      if (typeof value === 'string') return [text(value)]
+      if (typeof value === 'string') return lines(value)
       return ctx.placeholders ? [placeholder(name, false)] : []
     }
     if ((node.type === 'leafDirective' || node.type === 'containerDirective') && node.name === 'slot') {
@@ -205,7 +207,9 @@ export function parseInclude(text: string): IncludeParts | null {
   return { colons: head[1] as IncludeParts['colons'], ref, props: includeProps(found), label: head[2] ?? null }
 }
 
-function quote(v: string) {
+/** An attribute value as written: a directive's head is one line and ends at the first `}`, so both are character references. */
+function quote(value: string) {
+  const v = value.replace(/&(?=#?\w+;)/g, '&amp;').replace(/\r?\n/g, '&#10;').replace(/\}/g, '&#125;')
   return v.includes('"') && !v.includes("'") ? `'${v}'` : `"${v.replace(/"/g, '&quot;')}"`
 }
 

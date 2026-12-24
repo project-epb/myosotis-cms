@@ -9,9 +9,11 @@ import { Button, cx } from '../primitives'
 import { NodeIcon } from './PageMedia'
 import type { IncludeClick } from './MarkdownEditor'
 
-const field = 'w-full h-8 rounded-md border border-line bg-surface px-2.5 text-sm outline-none focus:border-accent'
+const area = 'w-full rounded-md border border-line bg-surface px-2.5 text-sm outline-none focus:border-accent'
+const field = `${area} h-8`
 
-function paramsOf(t: IncludeTarget): Params | null {
+/** The parameters an included page declares; null when it cannot be read. */
+export function paramsOf(t: IncludeTarget): Params | null {
   if ('error' in t) return null
   return t.model === 'tsx' ? tsxParams(t.body) ?? { params: [], children: false } : markdownParams(t.body)
 }
@@ -77,6 +79,7 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
   const declared = params?.params ?? []
   const extra: Param[] = Object.keys(values).filter(k => !declared.some(p => p.name === k)).map(name => ({ name, optional: true, description: '页面没有声明这个参数' }))
   const fields = [...declared, ...extra]
+  const hint = (p: Param) => p.default !== undefined ? `默认：${p.default}` : p.optional ? '可不填' : ''
   const save = () => onSave(include, { ...parts, props: Object.fromEntries(fields.map(p => [p.name, values[p.name] ?? '']).filter(([, v]) => v !== '')) })
 
   return createPortal(
@@ -102,12 +105,18 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
               </span>
               {p.options
                 ? (
-                  <select disabled={!canWrite} value={values[p.name] ?? ''} onChange={e => setValues(v => ({ ...v, [p.name]: e.target.value }))} className={field}>
+                  <select autoFocus={include.fresh && p === fields[0]} disabled={!canWrite} value={values[p.name] ?? ''} onChange={e => setValues(v => ({ ...v, [p.name]: e.target.value }))} className={field}>
                     <option value="">{p.default !== undefined ? `默认：${p.default}` : '（不填）'}</option>
                     {[...new Set([...p.options, ...(values[p.name] && !p.options.includes(values[p.name]) ? [values[p.name]] : [])])].map(o => <option key={o} value={o}>{o}</option>)}
                   </select>
                 )
-                : <input disabled={!canWrite} type={p.type === 'number' ? 'number' : 'text'} value={values[p.name] ?? ''} placeholder={p.default !== undefined ? `默认：${p.default}` : p.optional ? '可不填' : ''}
+                : p.role === 'textarea' || values[p.name]?.includes('\n')
+                  // Also for a value that already has line breaks: a one-line input would drop them.
+                  ? <textarea rows={3} autoFocus={include.fresh && p === fields[0]} disabled={!canWrite} value={values[p.name] ?? ''} placeholder={hint(p)}
+                      onChange={e => setValues(v => ({ ...v, [p.name]: e.target.value }))}
+                      onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
+                      className={`${area} py-1.5 block resize-y`} />
+                  : <input autoFocus={include.fresh && p === fields[0]} disabled={!canWrite} type={p.type === 'number' ? 'number' : 'text'} value={values[p.name] ?? ''} placeholder={hint(p)}
                   onChange={e => setValues(v => ({ ...v, [p.name]: e.target.value }))} className={field} />}
               {p.description && <span className="block text-xs text-muted">{p.description}</span>}
             </label>

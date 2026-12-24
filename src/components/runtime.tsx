@@ -121,6 +121,7 @@ export function markdownPage(html: string) {
       const p = JSON.parse(values) as Record<string, unknown>
       for (const span of el.querySelectorAll<HTMLElement>('[data-myo-prop]')) {
         const v = p[span.dataset.myoProp!]
+        span.style.whiteSpace = 'pre-line' // A value's line breaks show.
         span.textContent = v === undefined || v === null ? span.dataset.default ?? '' : String(v)
       }
       const target = el.querySelector('[data-myo-slot]')

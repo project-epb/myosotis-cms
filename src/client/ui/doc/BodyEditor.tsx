@@ -8,7 +8,8 @@ import { FilePicker, fileMarkdown } from '../FileBrowser'
 import { ViewPicker } from '../collection/ViewPicker'
 import { Button, Modal, cx, useMediaQuery } from '../primitives'
 import { MarkdownEditor, type IncludeClick, type MarkdownEditorHandle, type MentionClick, type SlashCommand } from './MarkdownEditor'
-import { IncludePanel } from './IncludePanel'
+import { IncludePanel, paramsOf } from './IncludePanel'
+import { adminIncludeLoader } from '../../compose'
 import { MentionMenu } from './MentionMenu'
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
 import { createPageOptimistic, useNode, wsApi } from '../../store'
@@ -257,7 +258,11 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
         onPick={id => {
           setIncluding(false)
           if (repointingInclude) { editor.current?.editInclude(repointingInclude, { ...repointingInclude.parts, ref: id }); setRepointingInclude(null) }
-          else insert(`\n::include{#${id}}\n`)
+          else {
+            const m = editor.current?.insertInclude(id)
+            // Its parameters are asked for right away; a page without any is just inserted.
+            if (m) void adminIncludeLoader(id).then(t => { if (paramsOf(t)?.params.length) setInclude(open => open ?? m) }, () => {})
+          }
         }} />
       <IncludePanel
         include={include}

@@ -44,8 +44,11 @@
 11. 编辑：TSX 页面的编辑区是带语法高亮的源码编辑器，旁边是实时预览。空白页面可选「创建 React 组件」；Markdown 编辑器的 `/component` 在当前页下新建 TSX 子页面并在光标处插入 `::include`，`/include` 选择页面插入 `::include`。
     Markdown 编辑器把 `include` 指令的开头（`::include{…}`、`:include[…]{…}`、`:::include{…}` 那一行）显示成小块：被嵌入页面的图标、标题和已写的参数；找不到时显示为红色。点小块打开参数面板，可改参数、换页面、删除，保存时改写指令原文。参数从被嵌入的页面读出：
     - Markdown 页面：正文语法树中的 `:prop[名字]{default="…"}`，有 `::slot` 时可传正文。
-    - TSX 页面：源码中的 `interface Props` 或 `type Props = {…}`。属性名为参数名，`?` 为可选，字符串字面量联合（`'a' | 'b'`）为下拉选项，属性前的注释为说明，其中 JSDoc 的 `@default` 为默认值提示；`children` 表示可传正文，不作参数。
+    - TSX 页面：源码中的 `interface Props` 或 `type Props = {…}`。属性名为参数名，`?` 为可选，字符串字面量联合（`'a' | 'b'`）为下拉选项，属性前的注释为说明，其中 JSDoc 的 `@default` 为默认值提示，`@role textarea` 用多行文本框（Markdown 模板写 `:prop[名字]{role="textarea"}`）；`children` 表示可传正文，不作参数。
     - 新建组件的示例源码用 `interface Props` 声明参数，把这些写法各示范一次。
+    - `/include` 选完页面后，页面声明了参数就直接打开面板。
+    - 参数值里的换行存为 `&#10;`，`}` 存为 `&#125;`，指令始终是一行；`:prop` 显示时保留换行。
+      Rejected：`"""` 多行语法——要改解析器，不再是通用的 directive 写法，也会引人往参数里塞大段内容。
     - 指令里写了、页面没声明的参数照样显示并可编辑。
     Why：嵌入的源码难读不在 ID 本身，而在没有可视化；同 MediaWiki 可视化编辑器读 TemplateData，这里模板本身就是声明，不必另写。
 

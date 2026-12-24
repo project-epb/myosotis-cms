@@ -42,8 +42,14 @@ export default function Job(p: Props) { return <b>{p.job}</b> }`)
   title?: string
   /** @default 3 */
   n?: number
+  /**
+   * 诗句
+   * @role textarea
+   */
+  poem?: string
 }`)?.params).toEqual([
     { name: 'title', optional: true, description: '标题', default: '计数器', type: 'string' },
     { name: 'n', optional: true, default: '3', type: 'number' },
+    { name: 'poem', optional: true, description: '诗句', role: 'textarea', type: 'string' },
   ])
 })

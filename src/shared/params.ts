@@ -14,8 +14,10 @@ export interface Param {
   options?: string[]
   /** The TSX property's type as written, when it is not a literal union. */
   type?: string
-  /** The comment before a TSX property, without its `@default`. */
+  /** The comment before a TSX property, without its `@default` and `@role`. */
   description?: string
+  /** The input the form uses: `textarea` for several lines; others are ignored. JSDoc `@role`, or `role` on a `:prop`. */
+  role?: string
 }
 
 export interface Params {
@@ -32,7 +34,7 @@ function walk(node: Node, visit: (n: Node) => void) {
 
 /**
  * Every `:prop[name]` of a Markdown body, in order of first use. Hints for the include form may ride on any use
- * (`default`, `type="number"`, `options="a|b"`, `description`); the first use giving one wins. Rendering ignores
+ * (`default`, `type="number"`, `role="textarea"`, `options="a|b"`, `description`); the first use giving one wins. Rendering ignores
  * all but `default`.
  */
 export function markdownParams(body: string): Params {
@@ -48,6 +50,7 @@ export function markdownParams(body: string): Params {
     params.set(name, p)
     if (p.default === undefined && typeof a.default === 'string') p.default = a.default
     if (p.type === undefined && a.type) p.type = a.type
+    if (p.role === undefined && a.role) p.role = a.role
     if (p.options === undefined && a.options) p.options = a.options.split('|').map(o => o.trim()).filter(Boolean)
     if (p.description === undefined && a.description) p.description = a.description
   })
@@ -56,14 +59,15 @@ export function markdownParams(body: string): Params {
 
 const tsParser = jsParser.configure({ dialect: 'ts jsx' })
 
-/** A comment's text, and the value of a JSDoc `@default` line in it (quotes around a string are dropped). */
-function readComment(raw: string): Pick<Param, 'description' | 'default'> {
+/** A comment's text, and its JSDoc `@default` (quotes around a string are dropped) and `@role` lines. */
+function readComment(raw: string): Pick<Param, 'description' | 'default' | 'role'> {
   const lines = raw.startsWith('//') ? [raw.slice(2).trim()]
     : raw.replace(/^\/\*\*?|\*\/$/g, '').split('\n').map(l => l.replace(/^\s*\*\s?/, '').trim()).filter(Boolean)
-  const tag = /^@default(?:\s+|$)/
-  const value = lines.find(l => tag.test(l))?.replace(tag, '').trim().replace(/^(['"`])(.*)\1$/, '$2')
-  const description = lines.filter(l => !tag.test(l)).join(' ')
-  return { ...(description ? { description } : {}), ...(value ? { default: value } : {}) }
+  const TAG = /^@(default|role)(?:\s+|$)/
+  const tag = (name: string) => lines.find(l => TAG.exec(l)?.[1] === name)?.replace(TAG, '').trim()
+  const value = tag('default')?.replace(/^(['"`])(.*)\1$/, '$2'), role = tag('role')
+  const description = lines.filter(l => !TAG.test(l)).join(' ')
+  return { ...(description ? { description } : {}), ...(value ? { default: value } : {}), ...(role ? { role } : {}) }
 }
 
 /** The object type of `interface Props { … }` or `type Props = { … }`. */

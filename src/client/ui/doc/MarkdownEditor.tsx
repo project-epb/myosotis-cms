@@ -17,6 +17,8 @@ import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from 
 export interface MarkdownEditorHandle {
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
   insert: (text: string, replaceBefore?: number) => void
+  /** Insert `::include{#ref}` on its own line; the result opens its panel as a clicked chip would. */
+  insertInclude: (ref: string) => IncludeClick | null
   /** Wrap the selection; with nothing selected, insert `placeholder` wrapped and select it. */
   wrap: (before: string, after: string, placeholder: string) => void
   /** Replace every occurrence of each key with its value in one undoable change. */
@@ -50,6 +52,8 @@ export interface MentionClick {
 /** An include chip the writer clicked: the head as written. Its range follows later edits like a mention's. */
 export interface IncludeClick {
   parts: IncludeParts
+  /** Just inserted, not clicked: the panel puts the cursor in its first field. */
+  fresh?: boolean
   rect: () => { left: number, top: number, bottom: number } | null
   range: { from: number, to: number }
 }
@@ -427,6 +431,18 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       const start = Math.max(0, from - replaceBefore)
       v.dispatch({ changes: { from: start, to, insert: text }, selection: { anchor: start + text.length }, scrollIntoView: true })
       v.focus()
+    },
+    insertInclude(ref) {
+      const v = view.current
+      if (!v) return null
+      const parts: IncludeParts = { colons: '::', ref, props: {}, label: null }
+      const head = formatInclude(parts)
+      const { from, to } = v.state.selection.main
+      v.dispatch({ changes: { from, to, insert: `\n${head}\n` }, selection: { anchor: from + head.length + 2 }, scrollIntoView: true })
+      v.focus()
+      const m: IncludeClick = { parts, fresh: true, range: { from: from + 1, to: from + 1 + head.length }, rect: () => v.coordsAtPos(m.range.from, 1) }
+      clicked.current = m
+      return m
     },
     wrap(before, after, placeholder) {
       const v = view.current
