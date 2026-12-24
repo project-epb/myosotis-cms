@@ -11,6 +11,11 @@ export type CssTarget =
   | 'bodies'
   /** The workspace's global CSS on its public site: the whole document, unconfined. */
   | 'document'
+  /**
+   * The `n`th of the styles set on page `tree` or its ancestors, later ones winning whatever their selectors' weights:
+   * confined to that page's body, or to nothing on its public page (`document`).
+   */
+  | { tree: string, n: number, document?: boolean }
 
 export type CompiledCss = { css: string } | { error: string, line: number }
 
@@ -78,7 +83,10 @@ export function compileCss(source: string, target: CssTarget): CompiledCss {
     return { error: PROBLEM[Object.keys(PROBLEM).find(k => reason.startsWith(k)) ?? ''] ?? reason, line: err.line ?? 1 }
   }
   root.walkAtRules(r => { if (DROPPED.has(r.name.toLowerCase())) r.remove() })
-  if (target === 'document') return { css: `@layer myo-workspace{${root.toString()}}` }
+  const tree = typeof target === 'object' && 'tree' in target ? target : null
+  // Named after the page: two pages open side by side must not share an order.
+  const treeLayer = tree && `myo-tree.p${tree.tree}-${tree.n}`
+  if (target === 'document' || tree?.document) return { css: `@layer ${treeLayer ?? 'myo-workspace'}{${root.toString()}}` }
 
   root.walkDecls(d => {
     // An escaped name (`p\6fsition`) would hide from the check below; no real sheet writes one.
@@ -89,7 +97,9 @@ export function compileCss(source: string, target: CssTarget): CompiledCss {
   const hoisted: ChildNode[] = []
   root.each(n => { if (n.type === 'atrule' && HOISTED.has((n as AtRule).name.toLowerCase())) { hoisted.push(n) } })
   hoisted.forEach(n => n.remove())
-  const [layer, scope] = target === 'bodies' ? ['myo-workspace', '.prose-myo'] : ['myo-page', `[data-myo-css~="${target.page}"]`]
+  const [layer, scope] = target === 'bodies' ? ['myo-workspace', '.prose-myo']
+    : tree ? [treeLayer!, `[data-myo-tree="${tree.tree}"] .prose-myo`]
+    : ['myo-page', `[data-myo-css~="${(target as { page: string }).page}"]`]
   return { css: `@layer ${layer}{${hoisted.map(String).join('\n')}@scope (${scope}){${root.toString()}}}` }
 }
 

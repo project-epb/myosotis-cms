@@ -1,3 +1,4 @@
+import { pageStylesQuery } from './styles'
 import { mentionedIds } from '@/shared/mentions'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from '../db'
@@ -190,6 +191,12 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     const colSchema = col.slots.schema ?? { properties: [] }
     viewRefs[viewId] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
   }
+  // Markers: this body goes into a component, and only what it includes itself goes along.
+  const set = opts.noStyles || opts.markers ? [] : await pageStylesQuery(db, id)
+  const sheets = opts.noStyles ? [] : [
+    ...set.map(s => ({ id: s.id, css: s.css, via: s.from === id ? 'page' as const : 'inherited' as const })),
+    ...[...styles].map(([sid, css]) => ({ id: sid, css, via: 'include' as const })),
+  ]
   // The first slice of children; `pages/:id/children` pages through the rest.
   const kids = await cmsChildren(db, r, id, { limit: CMS_PAGE, offset: 0 })
   const back = await backlinks(db, id)
@@ -202,8 +209,8 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     contentModel: model,
     markdown: body,
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
-    // Style pages the body includes, as written: how to apply them is up to the site.
-    ...(styles.size && !opts.noStyles ? { styles: [...styles].map(([id, css]) => ({ id, css })) } : {}),
+    // Style pages in effect, as written, later ones winning: how to apply them is up to the site.
+    ...(sheets.length ? { styles: sheets } : {}),
     ...(html !== undefined ? { html } : {}),
     ...(opts.ast ? { ast: stripPositions(tree) } : {}),
     children: kids.children, childrenTotal: kids.total,

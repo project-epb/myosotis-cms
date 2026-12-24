@@ -1,11 +1,13 @@
 import { ModelSuffix } from './PageMedia'
+import { StyleChip, StyleDialog } from './PageStyle'
 import { useEffect, useReducer, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import, Paintbrush } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { nodeOf, refreshTree, setLocalTitle, useNode, useTreeVersion, useWorkspaces } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props, contentModelOf, modelSuffix } from '@/shared/model'
 import { botNameOf } from '@/shared/log'
+import { staleAll } from '../../pageCache'
 import type { Draft } from '../PageRoute'
 import type { PageRoom } from '../../room'
 import { Button, Modal, Popover, Spinner, cx, formatTime, useOnce } from '../primitives'
@@ -21,6 +23,7 @@ export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null })
   const [menu, setMenu] = useState(false)
   const [moving, setMoving] = useState(false)
   const [sharing, setSharing] = useState(false)
+  const [styling, setStyling] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   // The import tab is for the workspace's members and owners.
   const canImport = useWorkspaces().some(w => w.id === page.workspaceId && w.role !== 'guest')
@@ -42,6 +45,8 @@ export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null })
     setMoving(false)
     await movePage(page.id, { parentId })
     await refreshTree()
+    // Its ancestors, and what it inherits from them, are others now.
+    staleAll()
     await draft.reload()
   }
 
@@ -76,6 +81,7 @@ export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null })
               {copied ? <Check size={14} className="text-accent" /> : <Copy size={14} />} {copied ? '已复制' : '复制链接'}
             </button>
             <button onClick={() => { setMenu(false); setSharing(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Link2 size={14} /> 分享链接…</button>
+            <button onClick={() => { setMenu(false); setStyling(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Paintbrush size={14} /> 样式…</button>
             <button onClick={() => { setMenu(false); setMoving(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><FolderInput size={14} /> 移动到…</button>
             {canImport && <button onClick={() => { setMenu(false); navigate(`/settings/workspace/import?parent=${page.id}`) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Import size={14} /> 导入…</button>}
             <button onClick={() => { setMenu(false); setConfirmDelete(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left text-danger"><Trash2 size={14} /> 删除</button>
@@ -83,6 +89,7 @@ export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null })
         </div>
       </div>
       <ShareDialog open={sharing} pageId={page.id} workspaceId={page.workspaceId} slug={page.slug} onClose={() => setSharing(false)} />
+      <StyleDialog draft={draft} open={styling} onClose={() => setStyling(false)} pageId={page.id} />
       <PagePicker open={moving} onClose={() => setMoving(false)} onPick={id => void move(id)} title="移动到…" placeholder="搜索目标页面…" filter={n => n.id !== page.id} />
       <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title="删除这个页面？">
         <div className="px-5 pb-4 text-sm text-ink-soft">子页面会一起删除。引用它的地方会显示为红链。</div>
@@ -264,6 +271,7 @@ export function PublishRow({ draft }: { draft: Draft }) {
           <div className="px-2.5 pt-1.5 pb-1 text-[11px] text-muted border-t border-line mt-1">子页面默认继承这里的设置。</div>
         </Popover>
       </div>
+      <StyleChip draft={draft} />
       <div className="inline-flex flex-wrap items-center gap-1">
         <span className="mr-0.5">slug</span>
         {slugs.map((s, i) => (

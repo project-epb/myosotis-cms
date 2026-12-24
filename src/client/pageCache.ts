@@ -109,8 +109,11 @@ function changed(id: string) {
   if (e) e.fresh = false
 }
 
+/** Something every page may inherit changed: each cached one is read again when it is next opened. */
+export const staleAll = () => { for (const id of entries.keys()) changed(id) }
+
 onLive(m => {
-  if (m.type === 'reconnect') { for (const id of entries.keys()) changed(id); return }
+  if (m.type === 'reconnect') { staleAll(); return }
   if (m.type !== 'page' || !m.pageId) return
   // Our own save announcing itself: the cache already holds exactly that.
   const e = entries.get(m.pageId)

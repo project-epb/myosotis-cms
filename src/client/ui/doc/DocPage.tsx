@@ -10,6 +10,7 @@ import type { PageRoom } from '../../room'
 import { NodeIcon, PageCover, PageIconAndActions, ModelSuffix } from './PageMedia'
 import { useOnce } from '../primitives'
 import { useNear } from '../lazy'
+import { PageStyles } from '../UserStyles'
 import { PropertyPanel } from './PropertyPanel'
 import { ComponentWorkbench } from './ComponentPage'
 import { StyleWorkbench } from './StylePage'
@@ -24,7 +25,8 @@ export function DocPage({ draft }: { draft: Draft }) {
   const model = contentModelOf(draft.draft.props ?? data.slots.props)
   const tsx = model === 'tsx'
   return (
-    <div className="min-h-full">
+    <div className="min-h-full" data-myo-tree={data.page.id}>
+      <PageStyles draft={draft} />
       <TopBar draft={draft} room={room} />
       <ConflictBanner draft={draft} />
       <PageCover draft={draft} />

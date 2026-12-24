@@ -46,3 +46,9 @@ describe('compileCss', () => {
     expect(compileCss('@import "x";body{position:fixed}', 'document')).toEqual({ css: '@layer myo-workspace{body{position:fixed}}' })
   })
 })
+
+test('styles set on pages keep their order by layer, apart from other pages', () => {
+  const at = (n: number, document?: boolean) => { const r = compileCss('#a .b{color:red}', { tree: 'P1', n, document }); return 'css' in r ? r.css : '' }
+  expect(at(0)).toBe('@layer myo-tree.pP1-0{@scope ([data-myo-tree="P1"] .prose-myo){#a .b{color:red}}}')
+  expect(at(1, true)).toBe('@layer myo-tree.pP1-1{#a .b{color:red}}')
+})

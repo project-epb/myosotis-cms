@@ -16,8 +16,8 @@ import {
 } from './core/pages'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 import { CSS_TEMPLATE } from '@/shared/css-template'
-import { SYS, TOKEN_CAPS, contentModelOf, isPageId, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
-import { EDIT, FULL, VIEW, memberRole, pageLevel, pageReader, permitted, personReader, readerFor, workspaceOf, type Actor } from './core/access'
+import { SYS, TOKEN_CAPS, contentModelOf, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { EDIT, FULL, VIEW, memberRole, pageLevel, pageReader, permitted, personReader, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings, workspaceCss } from './core/workspaces'
@@ -452,13 +452,13 @@ api.post('/pages', async c => {
 
 async function pagePayload(c: C, id: string) {
   const db = c.var.db
-  const { reader, level, loaded, ancestors, collection } = await openPage(db, c.var.userId, id)
+  const { reader, level, loaded, ancestors, collection, styles } = await openPage(db, c.var.userId, id)
   // Asked only of an empty page someone may restructure: most pages have a body and skip the history lookup.
   const convertible = level >= FULL && loaded.page.kind === 'page' && !loaded.slots.main && !(await blockedFromCollection(db, loaded.page))
   const code = contentModelOf(loaded.slots.props) === 'tsx'
     ? { ...await codeStatus(db, c.env, id, loaded.shas.main ?? null), canApprove: c.var.userId === await instanceOwnerId(db) }
     : null
-  return { reader, payload: { ...loaded, access: level, ancestors, collection, convertible, code } }
+  return { reader, payload: { ...loaded, access: level, ancestors, collection, convertible, code, styles: stylesOn(c.env) ? styles : [] } }
 }
 
 // `open`: for showing the page, so what its content names comes along (spec: 2026-12-24-page-load).
@@ -490,13 +490,23 @@ async function levelForSave(db: DB, id: string, slots: SlotsPayload) {
   if (slots.props) {
     const before = cur.slots.props ?? {}, after = slots.props
     if (ownAccess(before) !== ownAccess(after) || ownPublic(before) !== ownPublic(after)) return FULL
+    if (JSON.stringify(ownStyle(before)) !== JSON.stringify(ownStyle(after))) return FULL
   }
   return EDIT
 }
 
+/** A newly chosen style page is published with this page: whoever chooses it must be able to read it. */
+async function checkStyle(db: DB, r: Reader, id: string, props: Props | undefined) {
+  const style = ownStyle(props)?.id
+  if (!style || style === ownStyle((await loadPage(db, id)).slots.props)?.id) return
+  const [entry] = await treeEntries(db, r, [style])
+  if (entry?.contentModel !== 'css') throw new HttpError(400, '样式要选这个工作区里你能看到的样式页')
+}
+
 api.put('/pages/:id', async c => {
   const body = await c.req.json<{ base: Record<string, string>, slots: SlotsPayload, comment?: string, seal?: boolean }>()
-  await requirePage(c, c.req.param('id'), await levelForSave(c.var.db, c.req.param('id'), body.slots))
+  const { reader } = await requirePage(c, c.req.param('id'), await levelForSave(c.var.db, c.req.param('id'), body.slots))
+  await checkStyle(c.var.db, reader, c.req.param('id'), body.slots.props)
   return c.json(await savePage(c.var.db, c.req.param('id'), { userId: c.var.userId, base: body.base, slots: body.slots, comment: body.comment, seal: body.seal }))
 })
 // The page's live body: a WebSocket to its room. The room trusts these headers, so they are always set here.

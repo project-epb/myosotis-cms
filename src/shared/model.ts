@@ -74,6 +74,10 @@ export const SYS = {
   description: 'sys.description',
   /** How the main slot is read: `markdown` (absent), `tsx`, a React component's source, or `css`, a style page's. */
   contentModel: 'sys.contentModel',
+  /** A style page (id) applied to this page and, unless the scope says otherwise, everything below it. */
+  style: 'sys.style',
+  /** `page`: the style stops at this page. Absent: it reaches the subtree. */
+  styleScope: 'sys.styleScope',
 } as const
 
 export type ContentModel = 'markdown' | 'tsx' | 'css'
@@ -86,6 +90,12 @@ export const modelSuffix = (p: { title: string, contentModel?: string }) => {
   return s && !p.title.toLowerCase().endsWith(s) ? s : ''
 }
 export const contentModelOf = (props: Props | undefined): ContentModel => { const m = props?.[SYS.contentModel]; return m === 'tsx' || m === 'css' ? m : 'markdown' }
+
+/** The page's own style setting. */
+export const ownStyle = (props: Props | undefined): { id: string, pageOnly: boolean } | null => {
+  const id = props?.[SYS.style]
+  return typeof id === 'string' && id ? { id, pageOnly: props![SYS.styleScope] === 'page' } : null
+}
 
 /** Pages a TSX source imports (`myo:page/<id>`). */
 export function tsxImports(source: string): string[] {

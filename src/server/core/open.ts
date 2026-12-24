@@ -10,6 +10,7 @@ import { filesInfo } from './files'
 import { DEFAULT_NAME } from './instance'
 import { HttpError, assemblePage, pageQueries, type LoadedPage } from './pages'
 import { DEFAULT_PREFS, prefsKey, type Prefs } from './prefs'
+import { pageStylesQuery, type PageStyle } from './styles'
 import { chainAbove, entryFor, isAncestorOf, treeEntries, treeList, withAccess, type TreeEntry, type TreeList } from './tree'
 import { listWorkspaces, workspaceCss } from './workspaces'
 
@@ -50,7 +51,7 @@ export async function boot(db: DB, env: CodeEnv, userId: string, at: { ws?: stri
 
 /** A page with the reader's level on it, its ancestors and the collection it belongs to, in one round trip. */
 export async function openPage(db: DB, userId: string, id: string) {
-  const [who, page, slots, above, parents] = await db.batch([
+  const [who, page, slots, above, parents, styles] = await db.batch([
     pageReaderQuery(db, userId, id),
     ...pageQueries(db, id),
     db.select(entryFor({ userId, personal: true })).from(t.page).where(and(isAncestorOf([id]), isNull(t.page.deletedAt))),
@@ -58,6 +59,7 @@ export async function openPage(db: DB, userId: string, id: string) {
       .leftJoin(t.slot, and(eq(t.slot.revId, t.page.latestRevId), eq(t.slot.role, 'schema')))
       .leftJoin(t.content, eq(t.content.sha1, t.slot.contentSha1))
       .where(and(sql`"page"."id" = (select c.parent_id from page c where c.id = ${id})`, eq(t.page.kind, 'collection'))),
+    pageStylesQuery(db, id),
   ])
   const { reader, level } = who[0] ? resolvePageReader(userId, who[0]) : { reader: null, level: NONE }
   if (!reader || level < VIEW) throw new HttpError(404, '页面不存在')
@@ -65,7 +67,7 @@ export async function openPage(db: DB, userId: string, id: string) {
   const ancestors = chainAbove(loaded.page.parentId, new Map(withAccess(reader, above).map(e => [e.id, e])))
   const col = parents[0]
   const schema: CollectionSchema | null = !col?.rev ? null : col.schema === null ? { properties: [] } : JSON.parse(col.schema)
-  return { reader, level, loaded, ancestors, collection: col ? { id: col.id, title: col.title, schema } : null }
+  return { reader, level, loaded, ancestors, collection: col ? { id: col.id, title: col.title, schema } : null, styles }
 }
 
 export interface PageExtra {
@@ -81,7 +83,7 @@ export interface PageExtra {
 }
 
 /** What showing an opened page needs besides the page: only its content says which, so the client would have to wait to ask. */
-export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: TreeEntry[] }, want: { kids: boolean, chain: boolean }): Promise<PageExtra> {
+export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: TreeEntry[], styles: PageStyle[] }, want: { kids: boolean, chain: boolean }): Promise<PageExtra> {
   const body = contentModelOf(p.slots.props) === 'markdown' ? p.slots.main ?? '' : ''
   const parents = new Map<string, number>()
   const limitOf = (kind: string) => kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE
@@ -95,7 +97,7 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
   ])
   const have = new Set([...p.ancestors, ...lists.flatMap(l => l.nodes)].map(n => n.id))
   const bodies = [body, ...Object.values(includes).flatMap(i => 'body' in i && i.model === 'markdown' ? [i.body] : [])]
-  const ids = [...new Set([p.page.id, ...Object.keys(includes), ...relatedIds(p.slots.props), ...bodies.flatMap(mentionedIds)])]
+  const ids = [...new Set([p.page.id, ...Object.keys(includes), ...relatedIds(p.slots.props), ...p.styles.map(s => s.id), ...bodies.flatMap(mentionedIds)])]
     .filter(id => isPageId(id) && !have.has(id)).slice(0, MAX_NODES)
   const nodes = await treeEntries(db, r, ids)
   const found = new Set(nodes.map(n => n.id))

@@ -13,6 +13,7 @@ import { Button, Spinner, cx, useOnce } from '../primitives'
 import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
 import { NEAR, scrollRoot } from '../lazy'
+import { PageStyles } from '../UserStyles'
 import { GallerySkeleton, RowsSkeleton, useLoading } from '../skeletons'
 import { ViewToolbar, type ToolbarPanel } from './ViewToolbar'
 import type { CollectionHost } from '../props/PropertyMenu'
@@ -150,7 +151,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   })
 
   return (
-    <div className="min-h-full">
+    <div className="min-h-full" data-myo-tree={colId}>
+      <PageStyles draft={draft} />
       <TopBar draft={draft} room={room} />
       <ConflictBanner draft={draft} />
       <PageCover draft={draft} />

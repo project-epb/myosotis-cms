@@ -11,7 +11,7 @@ import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import {
-  COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
+  COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
 } from '@/shared/model'
 import { rebuildPersonalAccess } from './access'
@@ -423,7 +423,8 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const body = slots.main ?? ''
   const model = contentModelOf(slots.props)
   const refs = model === 'tsx' ? { pages: tsxImports(body), includes: [] } : model === 'css' ? { pages: [], includes: [] } : extractRefs(body)
-  const links = [...new Set([...refs.pages, ...refs.includes])].map(to => ({ fromPage: pageId, toPage: to }))
+  const style = ownStyle(props)?.id
+  const links = [...new Set([...refs.pages, ...refs.includes, ...(style ? [style] : [])])].map(to => ({ fromPage: pageId, toPage: to }))
   // Search text: the body and text-like property values, with bare mentions spelled out as the target's
   // current title (readers search for the name they see), directive ids and file targets dropped. A React
   // component or style page's body is source code: it stays out, and its description stands in, so searches find the

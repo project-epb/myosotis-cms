@@ -53,6 +53,8 @@ export interface PageData {
   collection: { id: string, title: string, schema: CollectionSchema | null } | null
   /** An untouched page (never a body, no children) the reader may turn into a collection. */
   convertible?: boolean
+  /** Style pages set on this page (`from` is its id) and on its ancestors, farthest first. */
+  styles: { id: string, from: string, updatedAt: number, css: string }[]
 }
 
 /** What showing an opened page needs besides the page (server/core/open.ts PageExtra). */

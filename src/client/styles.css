@@ -1,7 +1,7 @@
 /* Our own look sits in layer `myo`, under the workspace's global CSS and the style pages a body includes
    (shared/css.ts): theirs win whatever the selector. Rules for page content and theme variables belong in it;
    rules that must beat CodeMirror's injected, unlayered styles stay outside. */
-@layer theme, base, components, utilities, myo, myo-workspace, myo-page;
+@layer theme, base, components, utilities, myo, myo-workspace, myo-tree, myo-page;
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 

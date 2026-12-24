@@ -287,10 +287,10 @@ interface RenderMode {
   css: { workspace: string | null } | null
 }
 
-/** The workspace's global CSS, then the style pages the body includes. A reader in safe mode (this browser only) drops them. */
-function userStyles(css: RenderMode['css'], included: { id: string, css: string }[]) {
+/** The workspace's global CSS, the styles set on the page and its ancestors, then those the body includes. A reader in safe mode (this browser only) drops them. */
+function userStyles(css: RenderMode['css'], pageId: string, styles: { id: string, css: string, via: string }[]) {
   if (!css) return ''
-  const sheets = [...(css.workspace ? [compileCss(css.workspace, 'document')] : []), ...included.map(s => compileCss(s.css, { page: s.id }))]
+  const sheets = [...(css.workspace ? [compileCss(css.workspace, 'document')] : []), ...styles.map((s, n) => compileCss(s.css, s.via === 'include' ? { page: s.id } : { tree: pageId, n, document: true }))]
   const out = sheets.map(s => 'css' in s ? `<style data-myo-user-css>${styleText(s.css)}</style>` : '').join('')
   return out && `${out}<script>try{if(/[?&]safemode=1(&|$)/.test(location.search)||localStorage.getItem('${SAFE_MODE_KEY}')==='1')document.querySelectorAll('style[data-myo-user-css]').forEach(e=>e.remove())}catch{}</script>`
 }
@@ -326,7 +326,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
   const description = page.contentModel !== 'markdown' ? (page.description ?? '') : page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
-  const included = page.styles ?? []
+  const included = (page.styles ?? []).filter(s => s.via === 'include')
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
   const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${mode.font})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -335,7 +335,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
-<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style>${userStyles(mode.css, included)}
+<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
 ${body.includes('data-myo-component') ? componentScripts(mode.components, { id: pageId, title: page.title, slug: page.slug }) : ''}</head><body>
 ${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
 <main class="site">
