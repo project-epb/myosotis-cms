@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { diffLines } from 'diff'
-import { ArrowLeft, RotateCcw } from 'lucide-react'
+import { ArrowLeft, RotateCcw, UnfoldVertical } from 'lucide-react'
 import { api, type PageData } from '../api'
 import { refreshTree } from '../store'
 import { PROP_TYPE_LABEL, SYS, type CollectionSchema, type Props, type SlotRole, type SlotsPayload } from '@/shared/model'
@@ -75,7 +75,7 @@ export function HistoryPage() {
                 {revs && selected !== revs[0]?.id && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConfirm(true)}><RotateCcw size={13} /> 回滚到这个版本</Button>}
               </div>
               {(['props', 'main', 'schema', 'views'] as SlotRole[]).filter(role => b.slots[role] !== undefined).map(role => (
-                <SlotDiff key={role} role={role} before={a?.slots[role]} after={b.slots[role]} schema={role === 'props' ? schema : null} same={a?.shas[role] === b.shas[role]} />
+                <SlotDiff key={`${role}:${a?.rev.id}:${b.rev.id}`} role={role} before={a?.slots[role]} after={b.slots[role]} schema={role === 'props' ? schema : null} same={a?.shas[role] === b.shas[role]} />
               ))}
             </>
           )}
@@ -105,21 +105,48 @@ function propsToText(props: Props | undefined, schema: CollectionSchema | null):
   return Object.keys(props).sort().map(k => `${name(k)}${schema?.properties.find(p => p.id === k) ? `（${PROP_TYPE_LABEL[schema!.properties.find(p => p.id === k)!.type]}）` : ''}: ${fmt(k, props[k])}`).join('\n') + '\n'
 }
 
+// Unchanged lines kept around each change, as in git diff.
+const CONTEXT = 3
+
 function SlotDiff({ role, before, after, schema, same }: { role: SlotRole, before: unknown, after: unknown, schema: CollectionSchema | null, same: boolean }) {
   const toText = (v: unknown) => v === undefined ? '' : role === 'main' ? String(v) : role === 'props' ? propsToText(v as Props, schema) : JSON.stringify(v, null, 2)
-  const parts = useMemo(() => diffLines(toText(before), toText(after)), [before, after])
+  const [shown, setShown] = useState<ReadonlySet<number>>(new Set())
+  // Without its line break the last line would count as changed whenever something is added after it.
+  const closed = (text: string) => !text || text.endsWith('\n') ? text : text + '\n'
+  const parts = useMemo(() => diffLines(closed(toText(before)), closed(toText(after))), [before, after])
   return (
     <section className="mb-6">
       <div className="text-xs text-muted mb-1.5">{ROLE_LABEL[role]}{same && before !== undefined ? ' · 无变化' : ''}</div>
       {!(same && before !== undefined) && (
         <pre className="rounded-lg border border-line bg-surface text-[13px] leading-6 font-mono whitespace-pre-wrap break-words overflow-hidden">
-          {parts.map((p, i) => (
-            <div key={i} className={cx('px-3', p.added && 'bg-[#5f9361]/15', p.removed && 'bg-[#c25a4a]/15 line-through decoration-[#c25a4a]/40')}>
-              {p.value.replace(/\n$/, '').split('\n').map((line, j) => <div key={j}><span className="select-none text-muted mr-2">{p.added ? '+' : p.removed ? '−' : ' '}</span>{line || ' '}</div>)}
-            </div>
-          ))}
+          {parts.map((p, i) => {
+            const lines = p.value.replace(/\n$/, '').split('\n')
+            if (p.added || p.removed) return <Lines key={i} lines={lines} mark={p.added ? '+' : '−'} />
+            // Context is kept only next to a change: none before the first one, none after the last.
+            const head = i === 0 ? 0 : CONTEXT, tail = i === parts.length - 1 ? 0 : CONTEXT
+            const hidden = lines.length - head - tail
+            // One hidden line would take as much room as the fold's own row.
+            if (hidden < 2 || shown.has(i)) return <Lines key={i} lines={lines} />
+            return (
+              <Fragment key={i}>
+                <Lines lines={lines.slice(0, head)} />
+                <button onClick={() => setShown(new Set([...shown, i]))} className="w-full flex items-center gap-1.5 px-3 py-0.5 bg-sunken font-sans text-xs text-muted hover:text-ink text-left">
+                  <UnfoldVertical size={12} className="shrink-0" /> 展开 {hidden} 行未改动的内容
+                </button>
+                <Lines lines={lines.slice(lines.length - tail)} />
+              </Fragment>
+            )
+          })}
         </pre>
       )}
     </section>
+  )
+}
+
+function Lines({ lines, mark }: { lines: string[], mark?: '+' | '−' }) {
+  return (
+    <div className={cx('px-3', mark === '+' && 'bg-[#5f9361]/15', mark === '−' && 'bg-[#c25a4a]/15 line-through decoration-[#c25a4a]/40')}>
+      {lines.map((line, i) => <div key={i}><span className="select-none text-muted mr-2">{mark ?? ' '}</span>{line || ' '}</div>)}
+    </div>
   )
 }
