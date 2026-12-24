@@ -326,7 +326,7 @@ function Cell({ def, row, collectionId, onSaved, canEditSchema }: { def: Propert
       )}
       {clash && (
         <CellLayer anchor={cell} layer={layer} className="min-w-64 text-sm space-y-2">
-          <div className="text-xs text-muted">这一格刚被别处改过，你的修改没有保存。</div>
+          <div className="text-xs text-muted">你编辑的时候，这一格被改过了。要留哪个？</div>
           <div className="flex gap-2"><span className="shrink-0 text-muted">现在</span><PropValueView def={def} value={row.props[def.id]} /></div>
           <div className="flex gap-2"><span className="shrink-0 text-muted">你的</span><PropValueView def={def} value={clash.mine} /></div>
           <div className="flex justify-end gap-1">
