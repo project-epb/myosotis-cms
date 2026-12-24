@@ -1,11 +1,11 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
 import { MAX_EXPANSIONS, includedIds, type IncludeTarget } from '@/shared/include'
 import { imageIds, mentionedIds } from '@/shared/refs'
 import type { DB } from '../db'
 import * as t from '../db/schema'
 import { NONE, VIEW, accessWhere, pageReaderQuery, personReader, resolvePageReader, type Reader } from './access'
-import { codePolicyFrom, stylesOn, type CodeEnv } from './code'
+import { codePolicyFrom, instanceOwnerQuery, stylesOn, type CodeEnv } from './code'
 import { filesInfo } from './files'
 import { DEFAULT_NAME } from './instance'
 import { HttpError, assemblePage, pageQueries, type LoadedPage } from './pages'
@@ -26,7 +26,7 @@ export async function boot(db: DB, env: CodeEnv, userId: string, at: { ws?: stri
   const [settings, [user], [first], pages] = await db.batch([
     db.select().from(t.setting).where(inArray(t.setting.key, Object.values(keys))),
     db.select({ id: t.user.id, name: t.user.name, email: t.user.email }).from(t.user).where(eq(t.user.id, userId)),
-    db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1),
+    instanceOwnerQuery(db),
     db.select({ workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, at.page ?? '')),
   ])
   const setting = <T>(key: string) => { const row = settings.find(s => s.key === key); return row ? JSON.parse(row.value) as T : undefined }

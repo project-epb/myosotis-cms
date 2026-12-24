@@ -45,9 +45,10 @@ export async function setTsxMode(db: DB, mode: string | null) {
   await writeSetting(db, 'tsxMode', mode)
 }
 
-/** The first account runs the instance. */
+/** The first account runs the instance. scripts/reset-admin.ts takes over the same one: keep its order in step. */
+export const instanceOwnerQuery = (db: DB) => db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt), asc(t.user.id)).limit(1)
 export async function instanceOwnerId(db: DB): Promise<string | null> {
-  const [first] = await db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
+  const [first] = await instanceOwnerQuery(db)
   return first?.id ?? null
 }
 

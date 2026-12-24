@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import { and, desc, eq, asc } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { getDb, type DB } from './db'
 import * as t from './db/schema'
@@ -334,8 +334,7 @@ api.get('/boot', async c => c.json(await boot(c.var.db, c.env, c.var.userId, { w
 
 api.get('/me', async c => {
   const [u] = await c.var.db.select().from(t.user).where(eq(t.user.id, c.var.userId))
-  const [first] = await c.var.db.select({ id: t.user.id }).from(t.user).orderBy(asc(t.user.createdAt)).limit(1)
-  return c.json({ id: u.id, name: u.name, email: u.email, instanceOwner: first?.id === u.id })
+  return c.json({ id: u.id, name: u.name, email: u.email, instanceOwner: await instanceOwnerId(c.var.db) === u.id })
 })
 
 api.put('/instance', async c => {
