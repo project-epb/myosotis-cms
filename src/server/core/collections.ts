@@ -8,7 +8,7 @@ import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type 
 export type { Row } from '@/shared/view'
 import type { Row } from '@/shared/view'
 
-const readable = (r: Reader | undefined): SQL[] => r ? [accessWhere(r, VIEW)] : []
+const readable = (r: Reader | undefined): SQL[] => r ? [accessWhere(r, VIEW, 'page', true)] : []
 
 export interface RowQuery {
   reader?: Reader

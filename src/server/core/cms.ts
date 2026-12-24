@@ -333,7 +333,7 @@ export async function cmsPages(db: DB, r: Reader, paging: Paging) {
 /** A page's children the reader may see, in sort order, one slice at a time. */
 export async function cmsChildren(db: DB, r: Reader, id: string, paging: Paging) {
   if (!(await permitted(db, r, [id])).has(id)) throw new HttpError(404, 'Not found')
-  const where = and(eq(t.page.parentId, id), isNull(t.page.deletedAt), accessWhere(r, VIEW))
+  const where = and(eq(t.page.parentId, id), isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', true))
   const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
     .from(t.page).where(where).orderBy(t.page.sortKey).limit(paging.limit).offset(paging.offset)
   const total = children.length < paging.limit && (children.length || !paging.offset) ? paging.offset + children.length

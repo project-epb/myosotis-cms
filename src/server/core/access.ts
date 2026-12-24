@@ -130,8 +130,12 @@ export async function workspaceOf(db: DB, pageId: string): Promise<string | null
 /**
  * SQL condition: the page row aliased `alias` is in the reader's workspace (and scope) and the reader has at
  * least `need` on it. Callers add their own `deleted_at` condition.
+ *
+ * `narrowed`: the query already picks a few rows another way (a parent's children, a person's grants). SQLite has
+ * no statistics here and otherwise prefers a workspace index, reading every page of the workspace; the unary plus
+ * keeps the workspace condition out of its choice.
  */
-export function accessWhere(r: Reader, need: number, alias = 'page'): SQL {
+export function accessWhere(r: Reader, need: number, alias = 'page', narrowed = false): SQL {
   const a = sql.raw(`"${alias}"`)
   const parts: SQL[] = []
   if (need <= VIEW) parts.push(sql`${a}.is_public = 1`)
@@ -143,7 +147,7 @@ export function accessWhere(r: Reader, need: number, alias = 'page'): SQL {
   const scope = r.scopePageId
     ? sql` and ${a}.id in (with recursive sub(id) as (select ${r.scopePageId} union all select c.id from page c join sub on c.parent_id = sub.id) select id from sub)`
     : sql``
-  return sql`(${a}.workspace_id = ${r.workspaceId} and (${reach})${scope})`
+  return sql`(${sql.raw(narrowed ? '+' : '')}${a}.workspace_id = ${r.workspaceId} and (${reach})${scope})`
 }
 
 /** Which of `ids` the reader has at least `need` on (live pages only). */

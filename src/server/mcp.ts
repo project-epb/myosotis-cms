@@ -626,7 +626,7 @@ function buildOps(ctx: Ctx): Op[] {
       const next: Row[] = []
       for (const c of chunk(parents, 1)) {
         next.push(...await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, kind: t.page.kind }).from(t.page)
-          .where(and(inArray(t.page.parentId, c), isNull(t.page.deletedAt), accessWhere(reader, VIEW))).orderBy(asc(t.page.sortKey)))
+          .where(and(inArray(t.page.parentId, c), isNull(t.page.deletedAt), accessWhere(reader, VIEW, 'page', true))).orderBy(asc(t.page.sortKey)))
       }
       for (const r of next.slice(budget)) cut.add(r.parentId!)
       rows.push(next.slice(0, budget))

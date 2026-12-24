@@ -47,7 +47,7 @@ const TREE_MAX = 500
  * the pages shared with the reader whose parent they cannot see (few, and outside the cursor's order).
  */
 export async function treeList(db: DB, r: Reader, req: TreeListRequest): Promise<TreeList> {
-  const live = and(isNull(t.page.deletedAt), eq(t.page.workspaceId, r.workspaceId), accessWhere(r, VIEW))
+  const live = and(isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', req.parent !== null), req.parent === null ? eq(t.page.workspaceId, r.workspaceId) : undefined)
   const limit = Math.min(TREE_MAX, Math.max(1, req.limit ?? TREE_PAGE))
   if (req.parent === null) {
     const top$ = db.select(entryFor(r)).from(t.page)
@@ -55,7 +55,7 @@ export async function treeList(db: DB, r: Reader, req: TreeListRequest): Promise
       .orderBy(t.page.sortKey).limit(limit + 1)
     const shared$ = !req.after && r.userId && r.personal ? db.select(entryFor(r)).from(t.page)
       .innerJoin(t.pageGrant, eq(t.pageGrant.pageId, t.page.id))
-      .where(and(eq(t.pageGrant.userId, r.userId), sql`${t.page.parentId} is not null`, live,
+      .where(and(eq(t.pageGrant.userId, r.userId), sql`${t.page.parentId} is not null`, isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', true),
         sql`not exists (select 1 from page pp where pp.id = "page"."parent_id" and pp.deleted_at is null and ${accessWhere(r, VIEW, 'pp')})`)) : null
     const [rows, shared] = shared$ ? await db.batch([top$, shared$]) : [await top$, []]
     const top = rows.slice(0, limit)
