@@ -408,14 +408,15 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   })
   // Mentions, includes and TSX imports all count as links: a template lists the pages that use it.
   const body = slots.main ?? ''
-  const refs = contentModelOf(slots.props) === 'tsx' ? { pages: tsxImports(body), includes: [] } : extractRefs(body)
+  const model = contentModelOf(slots.props)
+  const refs = model === 'tsx' ? { pages: tsxImports(body), includes: [] } : model === 'css' ? { pages: [], includes: [] } : extractRefs(body)
   const links = [...new Set([...refs.pages, ...refs.includes])].map(to => ({ fromPage: pageId, toPage: to }))
   // Search text: the body and text-like property values, with bare mentions spelled out as the target's
   // current title (readers search for the name they see), directive ids and file targets dropped. A React
-  // component page's body is source code: it stays out, and its description stands in, so searches find the
-  // component by what it is, never by matching its code.
+  // component or style page's body is source code: it stays out, and its description stands in, so searches find the
+  // page by what it is, never by matching its code.
   const textValues = values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => v.valueText as string)
-  const searchable = contentModelOf(props) === 'tsx' ? String(props[SYS.description] ?? '') : slots.main ?? ''
+  const searchable = model !== 'markdown' ? String(props[SYS.description] ?? '') : slots.main ?? ''
   const raw = [searchable, ...textValues].join('\n')
   const mentioned = await pageTitles(db, [...raw.matchAll(/:page\{#([^}\s]+)\}/g)].map(m => m[1]))
   const searchBody = raw
@@ -428,8 +429,8 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const title = String(props[SYS.title] ?? '')
   const icon = typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null
   const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
-  const contentModel = contentModelOf(props)
-  const coverFile = firstImageFile(slots.main ?? '')
+  const contentModel = model
+  const coverFile = model === 'markdown' ? firstImageFile(slots.main ?? '') : null
   const slugRows = slugs.map((s, i) => ({ workspaceId: page.workspaceId, slug: s, pageId, position: i }))
   const viewRows = page.kind === 'collection' ? (slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })) : []
 

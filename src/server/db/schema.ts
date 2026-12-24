@@ -324,6 +324,8 @@ export const workspace = sqliteTable('workspace', {
   font: text({ enum: ['serif', 'sans', 'mono'] }).notNull().default('serif'),
   /** Show the target page's icon before page mentions (admin, public and shared pages; never in CMS output). */
   mentionIcons: integer('mention_icons', { mode: 'boolean' }).notNull().default(true),
+  /** The style page applied to every body in the admin and to the whole public site (spec: 2026-12-24-css-pages). */
+  cssPageId: text('css_page_id'),
   createdAt: integer('created_at').notNull(),
 }, t => [uniqueIndex('workspace_alias_unique').on(t.alias)])
 
@@ -389,7 +391,7 @@ export const page = sqliteTable('page', {
   /** UTF-8 bytes of the latest body, ignoring surrounding whitespace; 0 marks an empty page. */
   bodyLen: integer('body_len').notNull().default(0),
   /** Mirror of sys.contentModel, so the tree can show a component page as one. */
-  contentModel: text('content_model', { enum: ['markdown', 'tsx'] }).notNull().default('markdown'),
+  contentModel: text('content_model', { enum: ['markdown', 'tsx', 'css'] }).notNull().default('markdown'),
   /**
    * This page's rowid in page_fts, assigned once from meta.fts_seq. FTS5 finds a row by rowid directly but
    * scans the whole index for a column match (`where page_id = ?`), so writes and deletes go by this.

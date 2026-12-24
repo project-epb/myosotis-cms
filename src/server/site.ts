@@ -3,10 +3,12 @@ import type { DB } from './db'
 import * as t from './db/schema'
 import { HttpError, loadPage, pageTitles } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
-import { resolveWorkspace, siteOf, getWorkspace, type SiteSettings } from './core/workspaces'
+import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
 import { cmsCollection, cmsPage } from './core/cms'
 import { findViewCollection, queryRows } from './core/collections'
 import type { BodyFont } from '@/shared/model'
+import { compileCss, styleText } from '@/shared/css'
+import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions } from '@/shared/mentions'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
@@ -28,7 +30,7 @@ async function stylesheetHref(assets: Fetcher, origin: string) {
   return href ?? '/src/client/styles.css?direct'
 }
 
-interface Space { workspaceId: string, homeId: string | null, seg: string, title: string, settings: SiteSettings, reader: Reader, font: BodyFont, mentionIcons: boolean }
+interface Space { workspaceId: string, homeId: string | null, seg: string, title: string, settings: SiteSettings, reader: Reader, font: BodyFont, mentionIcons: boolean, css: string | null }
 
 async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   // The workspace segment is its alias, or its id for workspaces without one.
@@ -45,7 +47,7 @@ async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   }
   // The site is named after its home page when that is public, else after the workspace.
   const [home] = homeId ? await db.select({ title: t.page.title, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, homeId)) : []
-  return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader, font: ws.font, mentionIcons: ws.mentionIcons }
+  return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader, font: ws.font, mentionIcons: ws.mentionIcons, css: await workspaceCss(db, ws) }
 }
 
 async function pageHref(db: DB, space: Space, pageId: string) {
@@ -202,7 +204,8 @@ document.addEventListener('click', e => {
 if (rest.length) import('https://esm.sh/shiki@4').then(async ({ codeToHtml, bundledLanguages }) => { for (const c of rest) { const lang = /language-([\\w+#-]+)/.exec(c.className)?.[1]; if (!lang || !(lang in bundledLanguages)) continue; const tpl = document.createElement('template'); tpl.innerHTML = await codeToHtml(c.textContent, { lang, themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false }); const out = tpl.content.firstElementChild; if (c.dataset.title) out.dataset.title = c.dataset.title; c.parentElement.replaceWith(out) } }).catch(() => {})
 </script>`
 
-const SITE_CSS = `body{background:var(--myo-paper);color:var(--myo-ink);margin:0}
+// In the app's layer, below style pages (shared/css.ts).
+const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-ink);margin:0}
 .lightbox{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;animation:lightbox-in .15s ease-out}.lightbox img{max-width:96vw;max-height:96vh;object-fit:contain}@keyframes lightbox-in{from{opacity:0}}@media (prefers-reduced-motion:reduce){.lightbox{animation:none}}
 .site{max-width:46rem;margin:0 auto;padding:1.5rem 1.25rem 5rem}
 .site-crumbs{font:13px var(--font-sans);color:var(--myo-muted);margin-bottom:2rem}.site-crumbs a{color:inherit;text-decoration:none}.site-crumbs a:hover{color:var(--myo-ink)}
@@ -217,9 +220,9 @@ const SITE_CSS = `body{background:var(--myo-paper);color:var(--myo-ink);margin:0
 .site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--myo-line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--myo-ink);background:var(--myo-surface)}.site-card-cover{aspect-ratio:4/5;background:var(--myo-sunken)}.site-card-cover img{width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500;color:inherit;text-decoration:none}a.site-card-title::after{content:'';position:absolute;inset:0}.site-card-prop a{position:relative;z-index:1}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--myo-ink-soft)}
 .safe-mode-bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:60;background:#7a4a12;color:#fff;font:13px var(--font-sans);padding:6px 16px;border-radius:999px}.safe-mode-bar button{color:inherit;background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--myo-muted)}
-.site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--myo-ink);text-decoration:underline}`
+.site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--myo-ink);text-decoration:underline}}`
 
-export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg: string, pageSeg: string | undefined, safe = false): Promise<Response> {
+export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg: string, pageSeg: string | undefined, safe = false, styles = true): Promise<Response> {
   const space = await resolveSpace(db, spaceSeg)
   if (!space) throw new HttpError(404, 'Not found')
   // Page segment: a slug in this workspace (aliases redirect to the canonical one) or a page id.
@@ -236,14 +239,14 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, safe },
     // Links reach public pages of this workspace only.
     hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
-    siteTitle: space.title, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons,
+    siteTitle: space.title, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
     index: !!space.settings.index,
     canonical: space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null,
   })
 }
 
 /** A shared page: readable by anyone holding the token, whatever its access. Never indexed. */
-export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token: string, safe = false): Promise<Response> {
+export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token: string, safe = false, styles = true): Promise<Response> {
   const [share] = await db.select().from(t.shareLink).where(eq(t.shareLink.token, token))
   const [meta] = share ? await db.select({ deletedAt: t.page.deletedAt, workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, share.pageId)) : []
   if (!share || !meta || meta.deletedAt) throw new HttpError(404, 'Not found')
@@ -254,7 +257,7 @@ export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token:
   return renderPage(db, assets, url, share.pageId, space.reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, share: token, safe },
     hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
-    siteTitle: space.title, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons,
+    siteTitle: space.title, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
   })
 }
 
@@ -280,6 +283,16 @@ interface RenderMode {
   hrefOf: HrefOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
   /** The workspace's typography settings. */
   font: BodyFont, mentionIcons: boolean
+  /** The workspace's global CSS; null when style pages are switched off. */
+  css: { workspace: string | null } | null
+}
+
+/** The workspace's global CSS, then the style pages the body includes. A reader in safe mode (this browser only) drops them. */
+function userStyles(css: RenderMode['css'], included: { id: string, css: string }[]) {
+  if (!css) return ''
+  const sheets = [...(css.workspace ? [compileCss(css.workspace, 'document')] : []), ...included.map(s => compileCss(s.css, { page: s.id }))]
+  const out = sheets.map(s => 'css' in s ? `<style data-myo-user-css>${styleText(s.css)}</style>` : '').join('')
+  return out && `${out}<script>try{if(/[?&]safemode=1(&|$)/.test(location.search)||localStorage.getItem('${SAFE_MODE_KEY}')==='1')document.querySelectorAll('style[data-myo-user-css]').forEach(e=>e.remove())}catch{}</script>`
 }
 
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
@@ -312,7 +325,8 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const propMentions = await mentionTargets(db, mode.hrefOf, propsHtml.map(([, v]) => v))
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
-  const description = page.contentModel === 'tsx' ? (page.description ?? '') : page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+  const description = page.contentModel !== 'markdown' ? (page.description ?? '') : page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+  const included = page.styles ?? []
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
   const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${mode.font})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -321,14 +335,14 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
-<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style>
+<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style>${userStyles(mode.css, included)}
 ${body.includes('data-myo-component') ? componentScripts(mode.components, { id: pageId, title: page.title, slug: page.slug }) : ''}</head><body>
 ${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
 <main class="site">
 <nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>
 ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${cell(v, relLinks, propMentions)}</dd>`).join('')}</dl>` : ''}
-<article class="prose prose-myo max-w-none">${body}</article>
+<article class="prose prose-myo max-w-none"${included.length ? ` data-myo-css="${included.map(s => esc(s.id)).join(' ')}"` : ''}>${body}</article>
 ${childLinks.length ? `<section class="site-section">子页面<ul>${childLinks.join('')}</ul></section>` : ''}
 ${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
 <footer class="site-foot">${esc(mode.siteTitle)}<span class="site-powered"> · <a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener">Powered by Myosotis</a></span></footer>

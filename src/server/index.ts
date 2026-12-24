@@ -8,19 +8,19 @@ import { requireMcpAuth } from '@better-auth/mcp'
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider'
 import { grantActor, jsonList, listConnections, revokeApp, saveGrant } from './oauth'
 import { canRegister, instanceInfo, updateInstance } from './core/instance'
-import { approve, codePolicy, codeStatus, instanceOwnerId, runnable, setTsxMode } from './core/code'
+import { approve, codePolicy, codeStatus, instanceOwnerId, runnable, setTsxMode, stylesOn } from './core/code'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, pageTitles, parentCollection, rollback, savePage, sealLatest,
 } from './core/pages'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
+import { CSS_TEMPLATE } from '@/shared/css-template'
 import { SYS, TOKEN_CAPS, contentModelOf, isPageId, ownAccess, ownPublic, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, permitted, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
-  updateSite, updateWorkspace, type SiteSettings,
-} from './core/workspaces'
+  updateSite, updateWorkspace, type SiteSettings, workspaceCss } from './core/workspaces'
 import { findViewCollection, queryView } from './core/collections'
 import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, workspaceFile, type FileQuery } from './core/files'
 import { logAction, recentChanges } from './core/log'
@@ -61,6 +61,7 @@ interface Env {
   TSX_MODE?: string
   /** "true" runs no user code anywhere; nothing overrides it. */
   SAFE_MODE?: string
+  ENABLE_CSS_PAGES?: string
 }
 
 type Vars = { db: DB, userId: string }
@@ -120,7 +121,7 @@ app.on(['GET', 'POST', 'PATCH', 'DELETE'], '/api/auth/*', async c => {
 })
 // OAuth and MCP discovery documents sit at the root, outside /api/auth; the provider plugins answer them in the handler.
 app.on(['GET', 'HEAD'], '/.well-known/*', c => authFor(c).handler(c.req.raw))
-app.get('/api/instance', async c => c.json({ ...await instanceInfo(c.var.db, c.env.ALLOW_REGISTER, !!github(c.env)), code: await codePolicy(c.var.db, c.env) }))
+app.get('/api/instance', async c => c.json({ ...await instanceInfo(c.var.db, c.env.ALLOW_REGISTER, !!github(c.env)), code: await codePolicy(c.var.db, c.env), css: stylesOn(c.env) }))
 
 // What the component runtime may execute (core/code.ts), for whoever asks: the signed-in reader of the page's
 // workspace, else an anonymous one. `share` is a share link's token, covering only its own root page.
@@ -213,7 +214,7 @@ const cmsCached = (c: { var: { db: DB, readerKey: string }, req: { url: string, 
 }
 cms.get('/pages/:id', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
-  return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', expand: c.req.query('expand') !== '0' }))
+  return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', expand: c.req.query('expand') !== '0', noStyles: !stylesOn(c.env) }))
 }))
 /** Every CMS list comes a slice at a time: `limit` 1–CMS_MAX (default CMS_PAGE), `offset`. */
 const pagingOf = (c: { req: { query(n: string): string | undefined } }) => ({
@@ -273,10 +274,10 @@ async function withOps(c: OpsC, run: (req: Request, ctx: OpsCtx) => Promise<Resp
 app.all('/mcp', c => withOps(c, handleMcp))
 // ---- public site ----
 // Revoking a share link bumps the epoch, so a cached share page dies with it.
-app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true')))
+app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true', stylesOn(c.env))))
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
 // A collection page's own view pages with ?page=N; any other query string is ignored and shares the cache entry.
-app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined, c.env.SAFE_MODE === 'true')))
+app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined, c.env.SAFE_MODE === 'true', stylesOn(c.env))))
 
 // Signed upload links from the create_upload tool; the ticket is the credential.
 app.put('/api/uploads/:ticket', async c => {
@@ -367,11 +368,17 @@ api.post('/workspaces', async c => c.json({ id: await createWorkspace(c.var.db, 
 api.get('/workspaces/:ws', async c => {
   const role = await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner', 'member', 'guest'])
   const ws = (await getWorkspace(c.var.db, c.req.param('ws')))!
-  return c.json({ id: ws.id, name: ws.name, icon: ws.icon, alias: ws.alias, font: ws.font, mentionIcons: ws.mentionIcons, site: siteOf(ws), role })
+  return c.json({ id: ws.id, name: ws.name, icon: ws.icon, alias: ws.alias, font: ws.font, mentionIcons: ws.mentionIcons, cssPageId: ws.cssPageId, site: siteOf(ws), role })
+})
+// Readable by every member whatever the style page's own access: choosing it as the global CSS publishes it.
+api.get('/workspaces/:ws/css', async c => {
+  await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner', 'member', 'guest'])
+  const ws = (await getWorkspace(c.var.db, c.req.param('ws')))!
+  return c.json({ css: stylesOn(c.env) ? await workspaceCss(c.var.db, ws) : null })
 })
 api.patch('/workspaces/:ws', async c => {
   await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
-  return c.json(await updateWorkspace(c.var.db, c.req.param('ws'), await c.req.json<{ name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean }>()))
+  return c.json(await updateWorkspace(c.var.db, c.req.param('ws'), await c.req.json<{ name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null }>()))
 })
 api.put('/workspaces/:ws/site', async c => {
   await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
@@ -430,7 +437,7 @@ api.get('/workspaces/:ws/search', async c => {
 // ---- pages ----
 
 api.post('/pages', async c => {
-  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, component?: boolean }>()
+  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, model?: 'tsx' | 'css' }>()
   // Clients may pick the id (ULID) so a new page can open before the server answers.
   if (body.id !== undefined) {
     if (!isPageId(body.id)) throw new HttpError(400, '页面 id 格式不对')
@@ -439,9 +446,10 @@ api.post('/pages', async c => {
   }
   if (body.parentId) await requirePage(c, body.parentId, EDIT)
   else await assertRole(c.var.db, body.workspaceId ?? '', c.var.userId, ['owner', 'member'])
-  // A React component page starts from a template (written with its model, so the owner's own new page is approved).
-  const component = body.component && body.kind === 'page' ? { main: COMPONENT_TEMPLATE, props: { [SYS.contentModel]: 'tsx' } } : {}
-  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', ...component })
+  // Component and style pages start from a template (a component's is written with its model, so the owner's own new page is approved).
+  const main = body.kind !== 'page' ? undefined : body.model === 'tsx' ? COMPONENT_TEMPLATE : body.model === 'css' ? CSS_TEMPLATE : undefined
+  const special = main ? { main, props: { [SYS.contentModel]: body.model! } } : {}
+  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', ...special })
   return c.json({ id })
 })
 

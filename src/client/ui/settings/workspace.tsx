@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { Search } from 'lucide-react'
+import { useInstance } from '../../instance'
 import { api } from '../../api'
 import { Button, Spinner, cx } from '../primitives'
 import { BODY_FONTS, BODY_FONT_LABEL, MEMBER_ROLE_LABEL, aliasProblem, type BodyFont, type MemberRole } from '@/shared/model'
@@ -8,14 +10,14 @@ import { PagePicker } from '../PagePicker'
 import { MediaPopover, PageIcon } from '../doc/PageMedia'
 
 export interface SiteSettings { home?: string, index?: boolean, canonical?: string }
-export interface WorkspaceDetail { id: string, name: string, icon: string | null, alias: string | null, font: BodyFont, mentionIcons: boolean, site: SiteSettings, role: MemberRole }
+export interface WorkspaceDetail { id: string, name: string, icon: string | null, alias: string | null, font: BodyFont, mentionIcons: boolean, cssPageId: string | null, site: SiteSettings, role: MemberRole }
 
 /** The workspace's name and icon (shown in the switcher) and the typography of its pages. */
 export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetail, editable: boolean, onSaved: () => void }) {
   const [name, setName] = useState(ws.name)
   const [error, setError] = useState('')
   useEffect(() => { setName(ws.name) }, [ws.name])
-  const save = async (patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean }) => {
+  const save = async (patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null }) => {
     setError('')
     try { await api(`/api/workspaces/${ws.id}`, { method: 'PATCH', body: patch }); await loadWorkspaces(); onSaved() } catch (e) { setError(e instanceof Error ? e.message : '保存失败') }
   }
@@ -49,8 +51,32 @@ export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetai
           </label>
         </div>
       </div>
+      <GlobalCss pageId={ws.cssPageId} editable={editable} onChange={id => void save({ cssPageId: id })} />
       {error && <div className="text-xs text-danger">{error}</div>}
     </section>
+  )
+}
+
+/** The style page applied to the whole workspace (spec: 2026-12-24-css-pages). */
+function GlobalCss({ pageId, editable, onChange }: { pageId: string | null, editable: boolean, onChange: (id: string | null) => void }) {
+  const [picking, setPicking] = useState(false)
+  const page = useNode(pageId)
+  const { css } = useInstance()
+  return (
+    <div>
+      <h2 className="text-[15px] font-medium mb-1">全局 CSS</h2>
+      <p className="text-[13px] text-muted mb-3">
+        选一个样式页，作用于整个公开站点和分享页；在后台只作用于正文。选中的样式会随公开页面发给访客，即使样式页本身没有公开。能编辑这个样式页的人，就能改变整个站点的外观。
+      </p>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Button size="sm" variant="outline" disabled={!editable} onClick={() => setPicking(true)}><Search size={13} /> {pageId ? (page === null ? '找不到这个页面' : page?.title || '未命名') : '不使用'}</Button>
+        {pageId && page && <Link to={`/p/${pageId}`} className="text-[13px] text-accent hover:underline">打开</Link>}
+        {pageId && editable && <Button size="sm" onClick={() => onChange(null)}>不使用</Button>}
+        {!css && <span className="text-xs text-muted">此实例关闭了样式页，选了也不会生效</span>}
+      </div>
+      <PagePicker open={picking} onClose={() => setPicking(false)} title="选择全局 CSS" placeholder="搜索这个工作区的样式页…"
+        filter={n => n.contentModel === 'css'} onPick={id => { setPicking(false); onChange(id) }} />
+    </div>
   )
 }
 

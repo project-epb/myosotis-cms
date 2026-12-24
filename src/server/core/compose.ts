@@ -22,8 +22,8 @@ export function includeLoader(db: DB, reader: Reader): IncludeLoader {
 }
 
 /** A Markdown body parsed, with its includes expanded unless `expand` is false. */
-export async function composedTree(db: DB, reader: Reader, pageId: string, body: string, expand = true, markers = false): Promise<Node> {
+export async function composedTree(db: DB, reader: Reader, pageId: string, body: string, expand = true, markers = false, styles?: Map<string, string>): Promise<Node> {
   const tree = parseMd(body)
   if (!expand || !composes(body)) return tree
-  return expandTree(tree, { root: pageId, load: includeLoader(db, reader), markers })
+  return expandTree(tree, { root: pageId, load: includeLoader(db, reader), markers, styles })
 }

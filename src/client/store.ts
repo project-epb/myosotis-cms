@@ -12,6 +12,8 @@ export interface WorkspaceInfo {
   id: string, name: string, icon: string | null, alias: string | null, role: 'owner' | 'member' | 'guest'
   /** Typography of this workspace's pages, in the admin as on its public site. */
   font: BodyFont, mentionIcons: boolean
+  /** The style page used as global CSS. */
+  cssPageId: string | null
 }
 
 export interface ChildList {
@@ -315,18 +317,18 @@ export function setLocalPosition(id: string, parentId: string | null, sortKey: s
 // pendingCreate before loading. A failed create takes the page back out of the tree.
 const pending = new Map<string, Promise<unknown>>()
 export function pendingCreate(id: string) { return pending.get(id) }
-/** `component`: a React component page (TSX) starting from the template. */
-export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = '', component = false): string {
+/** `model`: a React component or style page, starting from its template. */
+export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = '', model?: 'tsx' | 'css'): string {
   const id = ulid()
   const parent = parentId ? nodes.get(parentId) : undefined
   const workspaceId = current!
-  nodes.set(id, { id, parentId, workspaceId, kind, title, sortKey: ulid(), memberAccess: parent?.memberAccess ?? 0, isPublic: parent?.isPublic ?? false, access: 3, icon: null, bodyLen: 0, contentModel: component ? 'tsx' : 'markdown', updatedAt: Date.now(), children: 0 })
+  nodes.set(id, { id, parentId, workspaceId, kind, title, sortKey: ulid(), memberAccess: parent?.memberAccess ?? 0, isPublic: parent?.isPublic ?? false, access: 3, icon: null, bodyLen: 0, contentModel: model ?? 'markdown', updatedAt: Date.now(), children: 0 })
   bumpChildren(parentId, 1)
   // New pages go last among their siblings.
   const l = lists.get(keyOf(parentId))
   if (l && !l.next) lists.set(keyOf(parentId), { ...l, ids: [...l.ids, id] })
   emit()
-  const req = api('/api/pages', { body: { id, parentId, workspaceId, kind, title, ...(component ? { component: true } : {}) } })
+  const req = api('/api/pages', { body: { id, parentId, workspaceId, kind, title, model } })
     .catch(e => { nodes.delete(id); unplace(id, parentId); bumpChildren(parentId, -1); emit(); throw e })
     .finally(() => { pending.delete(id); void refreshTree() })
   pending.set(id, req)

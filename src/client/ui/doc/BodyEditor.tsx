@@ -250,7 +250,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
         <NewChild kind={creating} onClose={() => setCreating(null)}
           onCreate={(kind, title) => {
             setCreating(null)
-            if (kind === 'component') insert(`\n::include{#${createPageOptimistic(pageId, 'page', title || '新组件', true)}}\n`)
+            if (kind === 'component') insert(`\n::include{#${createPageOptimistic(pageId, 'page', title || '新组件', 'tsx')}}\n`)
             else insert(`:page{#${createPageOptimistic(pageId, kind, title)}}`)
           }} />
       )}

@@ -26,7 +26,7 @@ const BUILTIN: Record<string, string> = {
 /** The import map a host page puts in its <head>, so packages importing bare `react` share this React. */
 export const IMPORT_MAP = { imports: Object.fromEntries(Object.entries(BUILTIN).filter(([k]) => !k.startsWith('myo:')).map(([k, v]) => [k, BASE + v])) }
 
-type Loaded = { id: string, title: string } & ({ model: 'tsx', source: string } | { model: 'markdown', html: string })
+type Loaded = { id: string, title: string } & ({ model: 'tsx', source: string } | { model: 'markdown', html: string, css?: string, cssPages?: string })
 
 async function fetchPage(id: string): Promise<Loaded> {
   const share = context().share
@@ -63,7 +63,7 @@ class Loader {
     if (stack.includes(id)) return Promise.reject(new Error('组件循环导入了自己'))
     if (!this.modules.has(id)) this.modules.set(id, fetchPage(id).then(p => p.model === 'tsx'
       ? this.module(p.source, [...stack, id])
-      : blob(`import { markdownPage } from ${JSON.stringify(BASE + 'runtime.js')}\nexport default markdownPage(${JSON.stringify(p.html)})`)))
+      : blob(`import { markdownPage } from ${JSON.stringify(BASE + 'runtime.js')}\nexport default markdownPage(${JSON.stringify(p.html)}, ${JSON.stringify(p.css ?? '')}, ${JSON.stringify(p.cssPages ?? '')})`)))
     return this.modules.get(id)!
   }
 
@@ -106,9 +106,9 @@ function pageHref(href: string) {
 
 /**
  * A Markdown page imported into TSX. Its own props and slot arrive as markers (shared/include.ts): props fill the
- * `data-myo-prop` spans, children replace the default content of the `data-myo-slot`.
+ * `data-myo-prop` spans, children replace the default content of the `data-myo-slot`. `css` holds the style pages it includes, `cssPages` their ids.
  */
-export function markdownPage(html: string) {
+export function markdownPage(html: string, css = '', cssPages = '') {
   return function MarkdownPage({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) {
     const ref = useRef<HTMLDivElement>(null)
     const [slot, setSlot] = useState<Element | null>(null)
@@ -131,7 +131,7 @@ export function markdownPage(html: string) {
       mountAll(el)
       return () => unmountAll(el)
     }, [values, filled])
-    return <><div ref={ref} className="prose prose-myo max-w-none" />{slot && filled ? createPortal(children, slot) : null}</>
+    return <>{css && <style>{css}</style>}<div ref={ref} data-myo-css={cssPages || undefined} className="prose prose-myo max-w-none" />{slot && filled ? createPortal(children, slot) : null}</>
   }
 }
 

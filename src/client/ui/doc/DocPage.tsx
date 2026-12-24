@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Code2, Plus, Table2 } from 'lucide-react'
+import { Code2, Paintbrush, Plus, Table2 } from 'lucide-react'
 import { api } from '../../api'
 import { refreshTree, useChildren, loadMore, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
@@ -11,13 +11,17 @@ import { NodeIcon, PageCover, PageIconAndActions } from './PageMedia'
 import { useOnce } from '../primitives'
 import { PropertyPanel } from './PropertyPanel'
 import { ComponentWorkbench } from './ComponentPage'
+import { StyleWorkbench } from './StylePage'
+import { CSS_TEMPLATE } from '@/shared/css-template'
+import { useInstance } from '../../instance'
 import { contentModelOf, SYS } from '@/shared/model'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 
 export function DocPage({ draft }: { draft: Draft }) {
   const data = draft.data!
   const room = useDraftRoom(draft)
-  const tsx = contentModelOf(draft.draft.props ?? data.slots.props) === 'tsx'
+  const model = contentModelOf(draft.draft.props ?? data.slots.props)
+  const tsx = model === 'tsx'
   return (
     <div className="min-h-full">
       <TopBar draft={draft} room={room} />
@@ -28,8 +32,8 @@ export function DocPage({ draft }: { draft: Draft }) {
         <TitleInput draft={draft} />
         <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
         {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
-        {tsx ? <ComponentWorkbench draft={draft} room={room} /> : <PageBody draft={draft} room={room} />}
-        {!tsx && <StartAs draft={draft} room={room} body={room?.ready ? room.value : data.slots.main ?? ''} />}
+        {tsx ? <ComponentWorkbench draft={draft} room={room} /> : model === 'css' ? <StyleWorkbench draft={draft} room={room} /> : <PageBody draft={draft} room={room} />}
+        {model === 'markdown' && <StartAs draft={draft} room={room} body={room?.ready ? room.value : data.slots.main ?? ''} />}
         <ChildPages pageId={data.page.id} />
         <Backlinks pageId={data.page.id} />
       </article>
@@ -45,6 +49,7 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
   const data = draft.data!
   const hasKids = (useChildren(data.page.id)?.ids.length ?? 0) > 0
   const [error, setError] = useState('')
+  const { css } = useInstance()
   const [convert, busy] = useOnce(async () => {
     try {
       await api(`/api/pages/${data.page.id}/convert`, { body: {} })
@@ -52,11 +57,11 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   })
   // The model is saved before the template goes into the body: the owner's body write then counts as approved.
-  const [toComponent, busyTsx] = useOnce(async () => {
+  const [become, busyModel] = useOnce(async (model: 'tsx' | 'css') => {
     try {
-      draft.update('props', { ...(draft.draft.props ?? data.slots.props ?? {}), [SYS.contentModel]: 'tsx' })
+      draft.update('props', { ...(draft.draft.props ?? data.slots.props ?? {}), [SYS.contentModel]: model })
       await draft.save()
-      if (room?.ready && !room.value.trim()) room.text.insert(0, COMPONENT_TEMPLATE)
+      if (room?.ready && !room.value.trim()) room.text.insert(0, model === 'tsx' ? COMPONENT_TEMPLATE : CSS_TEMPLATE)
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   })
   const editable = data.access >= 2 && data.page.kind === 'page'
@@ -71,9 +76,15 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
         </button>
       )}
       {editable && room?.ready && (
-        <button disabled={busyTsx} onClick={() => void toComponent()}
+        <button disabled={busyModel} onClick={() => void become('tsx')}
           className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
           <Code2 size={13} /> 创建 React 组件
+        </button>
+      )}
+      {editable && room?.ready && css && (
+        <button disabled={busyModel} onClick={() => void become('css')}
+          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
+          <Paintbrush size={13} /> 创建样式页
         </button>
       )}
       {error && <span className="text-danger">{error}</span>}

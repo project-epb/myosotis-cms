@@ -11,6 +11,7 @@ import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion, wsApi } from '..
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
 import { Toc } from './doc/Toc'
+import { IncludedStyles } from './UserStyles'
 
 type Size = { width: number, height: number, mime: string }
 // Stored image size and type, fetched once per file. Body images need them for their URLs and srcset (see RenderResolver.image).
@@ -41,23 +42,26 @@ function useImageSizes(md: string) {
 /** Page ids a body mentions: `:page{#id}`, `:page[text]{#id}` and `[text](page:id)`. */
 const MENTION_RE = /:page(?:\[[^\]\n]*\])?\{#([^}\s]+)\}|\]\(page:([^)\s]+)\)/g
 
+const NO_STYLES = new Map<string, string>()
+
 /**
  * The body with its includes expanded (shared/include.ts), for page `pageId`. Until the first expansion
  * arrives, and while a newer one is on its way, the last result stands in so the preview does not flicker.
  */
-function useExpanded(md: string, pageId: string | undefined, pages: number): string | Node {
-  const [done, setDone] = useState<Node | null>(null)
+function useExpanded(md: string, pageId: string | undefined, pages: number): { source: string | Node, styles: Map<string, string> } {
+  const [done, setDone] = useState<{ source: Node, styles: Map<string, string> } | null>(null)
   const active = !!pageId && composes(md)
   useEffect(() => {
     if (!active) return
     let live = true
     const timer = setTimeout(() => {
-      void expandTree(parseMd(md), { root: pageId!, placeholders: true, load: adminIncludeLoader })
-        .then(tree => { if (live) setDone(tree) })
+      const styles = new Map<string, string>()
+      void expandTree(parseMd(md), { root: pageId!, placeholders: true, load: adminIncludeLoader, styles })
+        .then(source => { if (live) setDone({ source, styles }) })
     }, 120)
     return () => { live = false; clearTimeout(timer) }
   }, [md, pageId, active, pages])
-  return active ? done ?? md : md
+  return active && done ? done : { source: md, styles: NO_STYLES }
 }
 
 /** Rendered body. Mentions resolve against the page cache, so renames show up immediately. */
@@ -65,7 +69,7 @@ export function Markdown({ md, className, toc, pageId }: { md: string, className
   const mentioned = useMemo(() => [...md.matchAll(MENTION_RE)].map(m => m[1] ?? m[2]), [md])
   useNodes(mentioned)
   const pages = useTreeVersion()
-  const source = useExpanded(md, pageId, pages)
+  const { source, styles } = useExpanded(md, pageId, pages)
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
@@ -113,7 +117,8 @@ export function Markdown({ md, className, toc, pageId }: { md: string, className
 
   return (
     <>
-      <div ref={ref} onClick={onClick} className={`prose prose-myo admin-prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
+      {styles.size > 0 && <IncludedStyles styles={styles} />}
+      <div ref={ref} data-myo-css={styles.size ? [...styles.keys()].join(' ') : undefined} onClick={onClick} className={`prose prose-myo admin-prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
       {mounts.map((m, i) => createPortal(<EmbeddedView viewId={m.viewId} />, m.el, `${m.viewId}-${i}`))}
       {toc && <Toc root={ref} html={html} />}
       {zoom && <Lightbox {...zoom} onClose={() => setZoom(null)} />}

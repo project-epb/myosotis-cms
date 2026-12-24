@@ -2,7 +2,8 @@ import { inSafeMode, leaveSafeMode } from '@/shared/safe-mode'
 import { useInstance } from '../instance'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ChevronDown, ChevronRight, FileText, Plus, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, Images, History, Table2 } from 'lucide-react'
+import { WorkspaceStyle } from './UserStyles'
+import { ArrowLeft, ChevronDown, ChevronRight, FileText, Paintbrush, Plus, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, Images, History, Table2 } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { CHILD_PAGE, MEMBER_PAGE, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, nodeOf, patchTreeNode, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
 import { loadPrefs, setWorkspaceFont, usePrefs } from '../prefs'
@@ -137,6 +138,7 @@ export function Layout() {
   return (
     <SearchContext.Provider value={openSearch.current}>
     <SafeModeBanner />
+    <WorkspaceStyle />
     {/* The window scrolls the page, not an inner box: browsers restore it and iOS returns to the top on a status bar tap. */}
     <div className="flex min-h-full">
       {!mobile && folded && !peek && <div className="fixed inset-y-0 left-0 w-3 z-40" onMouseEnter={peekIn} />}
@@ -232,13 +234,13 @@ function Places() {
   )
 }
 
-type NewKind = 'page' | 'collection' | 'component'
+type NewKind = 'page' | 'collection' | 'component' | 'style'
 
-/** Creates a top-level page, collection or React component page in the current workspace and opens it. */
+/** Creates a top-level page, collection, React component or style page in the current workspace and opens it. */
 export function useNewTopLevel() {
   const navigate = useNavigate()
   return useOnce(async (kind: NewKind) => {
-    navigate(`/p/${createPageOptimistic(null, kind === 'collection' ? 'collection' : 'page', '', kind === 'component')}`)
+    navigate(`/p/${createPageOptimistic(null, kind === 'collection' ? 'collection' : 'page', '', kind === 'component' ? 'tsx' : kind === 'style' ? 'css' : undefined)}`)
   })
 }
 
@@ -246,14 +248,15 @@ const NEW_KINDS = [
   { kind: 'page', label: '页面', hint: '用 Markdown 写作', icon: FileText },
   { kind: 'collection', label: '集合', hint: '带属性和视图的一组页面', icon: Table2 },
   { kind: 'component', label: 'React 组件', hint: '用 TSX 写，可嵌入页面', icon: Puzzle },
+  { kind: 'style', label: '样式', hint: '用 CSS 写，给页面和模板引入', icon: Paintbrush },
 ] as const
 
 function NewTopLevel() {
   const [create, busy] = useNewTopLevel()
   const [open, setOpen] = useState(false)
-  const { code } = useInstance()
-  // Where TSX is off a component would never run, so it is not offered.
-  const kinds = NEW_KINDS.filter(k => k.kind !== 'component' || code.mode !== 'off')
+  const { code, css } = useInstance()
+  // Where TSX or style pages are off they would do nothing, so they are not offered.
+  const kinds = NEW_KINDS.filter(k => k.kind === 'component' ? code.mode !== 'off' : k.kind !== 'style' || css)
   const part = 'inline-flex items-center h-7 pointer-coarse:h-9 text-[13px] text-muted hover:bg-sunken hover:text-ink disabled:opacity-60'
   return (
     <div className="flex items-center">

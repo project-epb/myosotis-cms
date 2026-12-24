@@ -1,3 +1,4 @@
+import { compileCss } from '@/shared/css'
 import { asc, eq } from 'drizzle-orm'
 import type { DB } from '../db'
 import * as t from '../db/schema'
@@ -12,7 +13,7 @@ import { cmsPage } from './cms'
 
 export const TSX_MODES = ['off', 'review', 'dangerously-full-access'] as const
 export type TsxMode = typeof TSX_MODES[number]
-export interface CodeEnv { TSX_MODE?: string, SAFE_MODE?: string }
+export interface CodeEnv { TSX_MODE?: string, SAFE_MODE?: string, ENABLE_CSS_PAGES?: string }
 
 const isMode = (v: unknown): v is TsxMode => typeof v === 'string' && (TSX_MODES as readonly string[]).includes(v)
 
@@ -32,6 +33,9 @@ export async function codePolicy(db: DB, env: CodeEnv): Promise<CodePolicy> {
   if (isMode(env.TSX_MODE)) return { mode: env.TSX_MODE, from: 'env', safe }
   return { mode: 'off', from: 'default', safe }
 }
+
+/** Whether style pages load anywhere. On by default, unlike TSX: CSS runs no code. */
+export const stylesOn = (env: CodeEnv) => env.ENABLE_CSS_PAGES !== 'false' && env.SAFE_MODE !== 'true'
 
 /** Null clears the setting, so the environment decides again. */
 export async function setTsxMode(db: DB, mode: string | null) {
@@ -96,9 +100,12 @@ export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string,
   if (page.kind === 'collection') throw new HttpError(400, '集合不能作为组件导入')
   if (contentModelOf(slots.props) === 'markdown') {
     // Rendered here, with the page's own props and slot left as markers the runtime fills from React props.
-    const { html } = await cmsPage(db, reader, id, origin, { html: true, force, markers: true })
-    return { ...base, model: 'markdown' as const, html: html ?? '' }
+    const { html, styles = [] } = await cmsPage(db, reader, id, origin, { html: true, force, markers: true, noStyles: !stylesOn(env) })
+    // The style pages it includes, compiled for the element that lists them in `data-myo-css`.
+    const css = styles.map(s => compileCss(s.css, { page: s.id })).map(c => 'css' in c ? c.css : '').join('')
+    return { ...base, model: 'markdown' as const, html: html ?? '', ...(css ? { css, cssPages: styles.map(s => s.id).join(' ') } : {}) }
   }
+  if (contentModelOf(slots.props) === 'css') throw new HttpError(400, '组件里还不能导入样式页，请在嵌入组件的页面里用 ::include 引入它')
   const policy = await codePolicy(db, env)
   if (policy.safe) throw new HttpError(403, '实例处于安全模式，不运行用户代码')
   if (policy.mode === 'off') throw new HttpError(403, '此实例未启用 TSX')

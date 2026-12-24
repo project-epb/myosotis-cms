@@ -76,12 +76,12 @@ export function firstImageFile(md: string): string | null {
  * What a page mention shows before its text: the page's own icon (an emoji, or an image URL already resolved),
  * else a generic glyph for its kind. Absent means no icon, which is what the CMS output uses.
  */
-export type MentionIcon = { emoji: string } | { image: string } | { glyph: 'page' | 'page-empty' | 'collection' | 'component' }
+export type MentionIcon = { emoji: string } | { image: string } | { glyph: 'page' | 'page-empty' | 'collection' | 'component' | 'style' }
 
 /** Same choice as the sidebar tree: the page's own icon, else a glyph for a collection, a page, or an empty page. */
 export function mentionIconOf(p: { icon: string | null, kind: string, bodyLen: number, contentModel?: string }, file: (id: string) => string): MentionIcon {
   if (p.icon) return isImageRef(p.icon) ? { image: refUrl(p.icon, file) } : { emoji: p.icon }
-  return { glyph: p.kind === 'collection' ? 'collection' : p.contentModel === 'tsx' ? 'component' : p.bodyLen ? 'page' : 'page-empty' }
+  return { glyph: p.kind === 'collection' ? 'collection' : p.contentModel === 'tsx' ? 'component' : p.contentModel === 'css' ? 'style' : p.bodyLen ? 'page' : 'page-empty' }
 }
 
 function mentionIconHast(icon: MentionIcon) {
@@ -135,6 +135,9 @@ function directiveAttrsText(attrs: Record<string, string>) {
   const parts = Object.entries(attrs).map(([k, v]) => k === 'id' ? '#' + v : k === 'class' ? v.split(/\s+/).map(c => '.' + c).join(' ') : `${k}="${v}"`)
   return parts.length ? '{' + parts.join(' ') + '}' : ''
 }
+
+/** Classes an author wrote on a directive (`{.card .wide}`), for style pages to select. */
+const ownClasses = (node: Node) => String(((node.attributes ?? {}) as Record<string, string>).class ?? '').split(/\s+/).filter(Boolean)
 
 function directivesToHast(resolver: RenderResolver) {
   return (tree: Node) => {
@@ -218,7 +221,7 @@ function directivesToHast(resolver: RenderResolver) {
         const color = /^[a-z]+(_background)?$/.test(attrs.color ?? '') ? attrs.color.replace('_background', '') : ''
         // Same rule as page icons; a bad value (e.g. a combining-mark bomb) is simply not shown.
         const iconRef = attrs.icon && !iconProblem(attrs.icon) ? attrs.icon : ''
-        node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${attrs.type || 'note'}`, ...(color && color !== 'default' ? [`callout-${color}`] : []), ...(iconRef ? ['callout-with-icon'] : [])] } }
+        node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${attrs.type || 'note'}`, ...(color && color !== 'default' ? [`callout-${color}`] : []), ...(iconRef ? ['callout-with-icon'] : []), ...ownClasses(node)] } }
         if (iconRef) {
           const image = iconRef.startsWith('file:') || /^https?:\/\//.test(iconRef)
           const icon = image
@@ -228,27 +231,28 @@ function directivesToHast(resolver: RenderResolver) {
           node.children = [icon, { type: 'blockquote', data: { hName: 'div', hProperties: { className: ['callout-body'] } }, children: node.children ?? [] }]
         }
       } else if (node.type === 'textDirective' && node.name === 'span') {
-        const cls = String(((node.attributes ?? {}) as Record<string, string>).class ?? '').split(/\s+/).filter(c => /^(c|bg)-[a-z]+$/.test(c))
-        node.data = { hName: 'span', hProperties: { className: cls } }
+        node.data = { hName: 'span', hProperties: { className: ownClasses(node) } }
+      } else if (node.type === 'containerDirective' && node.name === 'div') {
+        node.data = { hName: 'div', hProperties: { className: ownClasses(node) } }
       } else if (node.type === 'containerDirective' && node.name === 'toggle') {
         const attrs = (node.attributes ?? {}) as Record<string, string>
         const kids = node.children ?? []
         const label = kids[0]?.data && (kids[0].data as Record<string, unknown>).directiveLabel ? kids.shift() : null
         const heading = Number(attrs.heading)
-        node.data = { hName: 'details', hProperties: { className: ['toggle'] } }
+        node.data = { hName: 'details', hProperties: { className: ['toggle', ...ownClasses(node)] } }
         node.children = [
           { type: 'paragraph', data: { hName: 'summary', hProperties: { className: heading >= 1 && heading <= 4 ? [`toggle-h${heading}`] : [] } }, children: label?.children ?? [] },
           ...kids,
         ]
       } else if (node.type === 'containerDirective' && node.name === 'columns') {
-        node.data = { hName: 'div', hProperties: { className: ['columns'] } }
+        node.data = { hName: 'div', hProperties: { className: ['columns', ...ownClasses(node)] } }
       } else if (node.type === 'containerDirective' && node.name === 'column') {
         // Ratios become flex-grow classes (fr-1 … fr-20); style attributes stay out of the sanitizer.
         const ratio = Number(((node.attributes ?? {}) as Record<string, string>).ratio)
         const fr = ratio > 0 ? Math.min(20, Math.max(1, Math.round(ratio * 20))) : 0
-        node.data = { hName: 'div', hProperties: { className: ['column', ...(fr ? [`fr-${fr}`] : [])] } }
+        node.data = { hName: 'div', hProperties: { className: ['column', ...(fr ? [`fr-${fr}`] : []), ...ownClasses(node)] } }
       } else if (node.type === 'containerDirective' && node.name === 'tabs') {
-        node.data = { hName: 'div', hProperties: { className: ['tabs'] } }
+        node.data = { hName: 'div', hProperties: { className: ['tabs', ...ownClasses(node)] } }
       } else if (node.type === 'containerDirective' && node.name === 'tab') {
         const kids = node.children ?? []
         const label = kids[0]?.data && (kids[0].data as Record<string, unknown>).directiveLabel ? kids.shift() : null
@@ -256,7 +260,7 @@ function directivesToHast(resolver: RenderResolver) {
         node.children = [{ type: 'paragraph', data: { hName: 'div', hProperties: { className: ['tab-title'] } }, children: label?.children ?? [] }, ...kids]
       } else if (node.type === 'containerDirective' && node.name === 'table') {
         const rowHeader = ((node.attributes ?? {}) as Record<string, string>)['row-header'] === 'true'
-        node.data = { hName: 'div', hProperties: { className: ['table-wrap', ...(rowHeader ? ['row-header'] : [])] } }
+        node.data = { hName: 'div', hProperties: { className: ['table-wrap', ...(rowHeader ? ['row-header'] : []), ...ownClasses(node)] } }
       } else if (node.type === 'leafDirective' && node.name === 'bookmark') {
         const a = (node.attributes ?? {}) as Record<string, string>
         let host = ''

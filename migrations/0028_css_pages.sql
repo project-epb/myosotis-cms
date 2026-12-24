@@ -1,0 +1,1 @@
+ALTER TABLE `workspace` ADD `css_page_id` text;

@@ -15,6 +15,7 @@ const field = `${area} h-8`
 /** The parameters an included page declares; null when it cannot be read. */
 export function paramsOf(t: IncludeTarget): Params | null {
   if ('error' in t) return null
+  if (t.model === 'css') return { params: [], children: false }
   return t.model === 'tsx' ? tsxParams(t.body) ?? { params: [], children: false } : markdownParams(t.body)
 }
 

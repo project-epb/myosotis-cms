@@ -5,9 +5,9 @@ import { isImageRef, refUrl } from '@/shared/model'
 export type TsxMode = 'off' | 'review' | 'dangerously-full-access'
 /** server/core/code.ts CodePolicy. */
 export interface CodePolicy { mode: TsxMode, from: 'setting' | 'env' | 'default', safe: boolean }
-export interface InstanceInfo { name: string, icon: string | null, canRegister: boolean, github: boolean, code: CodePolicy }
+export interface InstanceInfo { name: string, icon: string | null, canRegister: boolean, github: boolean, code: CodePolicy, /** Style pages load (ENABLE_CSS_PAGES). */ css: boolean }
 
-const DEFAULT: InstanceInfo = { name: 'Myosotis', icon: null, canRegister: false, github: false, code: { mode: 'off', from: 'default', safe: false } }
+const DEFAULT: InstanceInfo = { name: 'Myosotis', icon: null, canRegister: false, github: false, code: { mode: 'off', from: 'default', safe: false }, css: false }
 let info = DEFAULT
 const listeners = new Set<() => void>()
 
@@ -30,7 +30,7 @@ function apply(next: InstanceInfo) {
 
 export const loadInstance = () => api<InstanceInfo>('/api/instance').then(apply)
 export const saveInstance = (patch: { name?: string | null, icon?: string | null }) =>
-  api<Omit<InstanceInfo, 'code'>>('/api/instance', { method: 'PUT', body: patch }).then(next => apply({ ...info, ...next }))
+  api<Omit<InstanceInfo, 'code' | 'css'>>('/api/instance', { method: 'PUT', body: patch }).then(next => apply({ ...info, ...next }))
 /** Needs a fresh sign-in (the server answers SESSION_NOT_FRESH otherwise). Null returns to the environment's value. */
 export const saveTsxMode = (mode: TsxMode | null) =>
   api<CodePolicy>('/api/instance/tsx-mode', { method: 'PUT', body: { mode } }).then(code => apply({ ...info, code }))

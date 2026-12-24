@@ -71,8 +71,10 @@ already expanded for the reader: templates are spliced in as ordinary nodes. An
 embedded React component page stays a `containerDirective` named `component`
 (a `textDirective` when inline), with attributes `id` and `props` (JSON) and the
 passed content as its children; in `html` it is a `div[data-myo-component]`
-(`span` when inline) showing that content until a component runtime mounts it. Add `&expand=0` for the body as written. `contentModel` is `markdown`, or
-`tsx` for a React component page, whose `markdown` is then its latest source,
+(`span` when inline) showing that content until a component runtime mounts it. Add `&expand=0` for the body as written. Style pages the body
+includes come as `styles`, a list of `{ id, css }` with the CSS as written (absent
+without any): scope and apply it as your site needs. `contentModel` is `markdown`,
+`css` for a style page, or `tsx` for a React component page, whose `markdown` is then its latest source,
 reviewed or not: run component code only as the instance serves it to its own
 component runtime.
 

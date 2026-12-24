@@ -23,7 +23,7 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
   onClose: () => void
   onPick: (id: string) => void
   placeholder?: string
-  filter?: (node: { id: string, parentId: string | null, kind: string, isPublic: boolean }) => boolean
+  filter?: (node: { id: string, parentId: string | null, kind: string, isPublic: boolean, contentModel?: string }) => boolean
   fullText?: boolean
   /** The page being viewed: offers searching only below it (off until turned on). */
   scope?: string

@@ -8,7 +8,7 @@ import { NONE, VIEW, accessWhere, levelOf, type Reader } from './access'
 
 export interface TreeEntry {
   id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
-  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, contentModel: 'markdown' | 'tsx', updatedAt: number,
+  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, contentModel: 'markdown' | 'tsx' | 'css', updatedAt: number,
   /** The reader's level on this page (see core/access). */
   access: number
   /** Live children, whoever may see them: counted from page_live_parent_idx alone. */

@@ -6,7 +6,8 @@ import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { javascript } from '@codemirror/lang-javascript'
-import { closeBrackets } from '@codemirror/autocomplete'
+import { css } from '@codemirror/lang-css'
+import { autocompletion, closeBrackets } from '@codemirror/autocomplete'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { ArrowUpRight, Check, Copy, ExternalLink, FilePlus2, Play, ShieldAlert, Square } from 'lucide-react'
 import { api } from '../../api'
@@ -38,6 +39,7 @@ const TSX_HIGHLIGHT = HighlightStyle.define([
   { tag: [tags.function(tags.variableName), tags.definition(tags.variableName)], color: '#3d85d8' },
   { tag: [tags.typeName, tags.className], color: '#2a9d99' },
   { tag: [tags.tagName, tags.angleBracket], color: '#d14b6b' },
+  { tag: tags.propertyName, color: '#3d85d8' },
   { tag: tags.attributeName, color: '#c08a2e' },
 ])
 
@@ -52,7 +54,7 @@ function ImportCard({ id, onOpen }: { id: string, onOpen: (id: string) => void }
       {node ? <NodeIcon node={node} /> : null}
       <div className="min-w-0">
         <div className="truncate text-ink">{node ? node.title || '未命名' : '…'}</div>
-        {node && <div className="text-xs text-muted">{node.contentModel === 'tsx' ? 'React 组件' : node.kind === 'collection' ? '集合' : 'Markdown 页面'}</div>}
+        {node && <div className="text-xs text-muted">{node.contentModel === 'tsx' ? 'React 组件' : node.contentModel === 'css' ? '样式（组件里还不能导入）' : node.kind === 'collection' ? '集合' : 'Markdown 页面'}</div>}
       </div>
       <button type="button" title="打开页面" onClick={() => onOpen(id)} className="ml-2 text-muted hover:text-ink"><ArrowUpRight size={15} /></button>
       <a href={`/p/${id}`} target="_blank" rel="noreferrer" title="在新标签页打开" className="text-muted hover:text-ink"><ExternalLink size={14} /></a>
@@ -82,7 +84,8 @@ function importHover(open: () => (id: string) => void) {
   })
 }
 
-function Source({ room }: { room: PageRoom }) {
+/** The source of a component or style page, edited together. */
+export function Source({ room, language = 'tsx' }: { room: PageRoom, language?: 'tsx' | 'css' }) {
   const host = useRef<HTMLDivElement>(null)
   const userId = useMe()?.id ?? ''
   const { text, awareness } = room
@@ -96,13 +99,12 @@ function Source({ room }: { room: PageRoom }) {
       extensions: [
         yCollab(text, relabelOwn(awareness, userId)),
         keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
-        javascript({ jsx: true, typescript: true }),
+        language === 'css' ? [css(), autocompletion()] : [javascript({ jsx: true, typescript: true }), importHover(() => id => go.current(`/p/${id}`))],
         lineNumbers(), bracketMatching(), closeBrackets(),
         syntaxHighlighting(TSX_HIGHLIGHT),
-        importHover(() => id => go.current(`/p/${id}`)),
         EditorView.lineWrapping,
         EditorView.editable.of(room.canWrite),
-        EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'TSX 源码' }),
+        EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', 'aria-label': language === 'css' ? 'CSS 源码' : 'TSX 源码' }),
         EditorView.theme({
           '&': { minHeight: '24rem', fontSize: '13.5px', background: 'var(--myo-sunken)', borderRadius: '8px' },
           '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
@@ -114,7 +116,7 @@ function Source({ room }: { room: PageRoom }) {
       ],
     })
     return () => view.destroy()
-  }, [text, awareness, userId, room.canWrite])
+  }, [text, awareness, userId, room.canWrite, language])
   return <div ref={host} className="border border-line rounded-lg overflow-hidden" />
 }
 

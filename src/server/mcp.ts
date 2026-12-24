@@ -19,7 +19,7 @@ import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { listFiles, shareFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
-import { contentModelOf } from '@/shared/model'
+import { contentModelOf, type ContentModel } from '@/shared/model'
 import { approvalOf } from './core/code'
 import { publicPath } from './site'
 import { fileBySha, importUrl, signUpload } from './core/ingest'
@@ -44,6 +44,7 @@ Body syntax: call read_syntax (or read the resource myo://docs/syntax) before wr
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
 - Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
 - React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_page takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved.
+- Style pages (content_model "css"): the body is plain CSS. ::include{#<id>} adds it to the body it is written in (or to every page embedding that template); its selectors reach only that body. Give content classes with :::div{.card} … ::: or :span[…]{.x}, and use the --myo-* variables (see read_syntax), which follow the light and dark theme.
 - Embed a page (a template or React component) by id: ::include{#<id> param="value"}, or inline :include{…}. It is read with each reader's own access: a public page embedding a template shows visitors a warning instead unless the template is public too. Make templates used on public pages public.
 
 Working rules
@@ -75,7 +76,8 @@ function outlineOf(md: string) {
 }
 
 /** How to embed a page and what it takes (spec: page components, 11), for agents as for the editor's panel. */
-function embedOut(id: string, model: 'markdown' | 'tsx', body: string) {
+function embedOut(id: string, model: ContentModel, body: string) {
+  if (model === 'css') return { syntax: `::include{#${id}}`, props: [], takes_content: false, note: 'A style page: including it adds its CSS to the page and shows nothing.' }
   const declared = model === 'tsx' ? tsxParams(body) : markdownParams(body)
   return {
     syntax: `::include{#${id}}`,
@@ -688,7 +690,7 @@ function buildOps(ctx: Ctx): Op[] {
       ...(p.page.kind === 'collection' ? {} : { embed: embedOut(page_id, model, body) }),
       ...(model === 'tsx' ? { code_review: { approved: (await approvalOf(db, page_id))?.contentSha1 === p.shas.main } } : {}),
       ...(outline
-        ? (model === 'tsx' ? { body_length: body.length } : outlineOf(body))
+        ? (model !== 'markdown' ? { body_length: body.length } : outlineOf(body))
         : { markdown: body, mentions: await mentionTitles(ctx, reader, [...extractRefs(body).pages, ...textMentions(schema, p.slots.props ?? {})]) }),
       ...await inbound(ctx, reader, page_id),
       base: p.shas,
@@ -699,7 +701,7 @@ function buildOps(ctx: Ctx): Op[] {
     description: 'Create a page under parent_id (null for the top level of a workspace). Under a collection, the page becomes a member and may take properties by name. Returns its id, url and the "base" for update_page.',
     inputSchema: {
       parent_id: z.string().nullable(), title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional(),
-      content_model: z.enum(['markdown', 'tsx']).optional().describe('"tsx" makes a React component page: markdown is then its TSX source'),
+      content_model: z.enum(['markdown', 'tsx', 'css']).optional().describe('"tsx" makes a React component page, "css" a style page: markdown is then its source'),
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
       workspace: z.string().optional().describe('Workspace id or alias; for parent_id null; needed when your token reaches several (list_workspaces)'),
     },
@@ -712,7 +714,7 @@ function buildOps(ctx: Ctx): Op[] {
       const parent = await loadPage(db, parent_id)
       if (parent.page.kind === 'collection') edit = await schemaEdit(db, parent_id, !!create_missing_options)
     }
-    const props = { ...applyProps(edit, {}, properties), ...(content_model === 'tsx' ? { [SYS.contentModel]: 'tsx' } : {}) }
+    const props = { ...applyProps(edit, {}, properties), ...(content_model && content_model !== 'markdown' ? { [SYS.contentModel]: content_model } : {}) }
     if (edit?.changed) await saveSchema(ctx, parent_id!, edit, '新增选项')
     const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
     // The base update_page needs, so a new page can be edited without reading it back first.

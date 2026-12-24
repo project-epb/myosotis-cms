@@ -131,6 +131,8 @@ export interface CmsPageOptions {
   expand?: boolean
   /** Leave the page's own props and slot as markers for the component runtime (a Markdown page imported into TSX). */
   markers?: boolean
+  /** Leave out included style pages: they are switched off for this instance (see stylesOn). */
+  noStyles?: boolean
 }
 
 /** mdast without source positions: smaller, and nothing a renderer needs. */
@@ -158,10 +160,12 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const props = loaded.slots.props ?? {}
   const body = loaded.slots.main ?? ''
   const model = contentModelOf(props)
-  // A TSX page renders as its own component; its body is source, never Markdown.
+  const styles = new Map<string, string>()
+  // A TSX page renders as its own component, a style page as its source; neither body is Markdown.
   const tree = model === 'tsx'
     ? { type: 'root', children: [{ type: 'containerDirective', name: 'component', attributes: { id, props: '{}' }, children: [] }] }
-    : await composedTree(db, r, id, body, opts.expand !== false, opts.markers)
+    : model === 'css' ? { type: 'root', children: [{ type: 'code', lang: 'css', value: body }] }
+    : await composedTree(db, r, id, body, opts.expand !== false, opts.markers, styles)
   const refs = extractRefs(tree)
   const l = await lookup(db, r, [...refs.pages, ...relationIds(props, schema)])
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))
@@ -198,6 +202,8 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     contentModel: model,
     markdown: body,
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
+    // Style pages the body includes, as written: how to apply them is up to the site.
+    ...(styles.size && !opts.noStyles ? { styles: [...styles].map(([id, css]) => ({ id, css })) } : {}),
     ...(html !== undefined ? { html } : {}),
     ...(opts.ast ? { ast: stripPositions(tree) } : {}),
     children: kids.children, childrenTotal: kids.total,

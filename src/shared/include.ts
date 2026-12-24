@@ -12,7 +12,8 @@ import { parseMd } from './markdown'
 export type { Node } from './markdown'
 import type { Node } from './markdown'
 
-export type ContentModel = 'markdown' | 'tsx'
+export type { ContentModel } from './model'
+import type { ContentModel } from './model'
 export type IncludeTarget = { model: ContentModel, body: string } | { error: string }
 /** Reads a page for the current reader; an error is shown in place of the include. */
 export type IncludeLoader = (id: string) => Promise<IncludeTarget>
@@ -25,6 +26,8 @@ export interface ExpandOptions {
   props?: Record<string, string>
   /** Content passed to the root page's ::slot. */
   slot?: Node[]
+  /** Filled with the style pages included anywhere, by id: they leave nothing in the tree (spec: 2026-12-24-css-pages). */
+  styles?: Map<string, string>
   /** Show missing props and slots of the root page as labelled placeholders (the admin, reading a template). */
   placeholders?: boolean
   /**
@@ -156,6 +159,11 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
     const slot = await nodes(inline ? node.children ?? [] : slotChildren(node), ctx)
     const target = await load(id)
     if ('error' in target) return problem(target.error)
+    if (target.model === 'css') {
+      if (slot.length) return problem('样式页不能包住正文：写成 ::include{#样式页ID}')
+      opts.styles?.set(id, target.body)
+      return []
+    }
     if (target.model === 'tsx') {
       return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot }]
     }

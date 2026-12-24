@@ -72,12 +72,12 @@ export const SYS = {
   cover: 'sys.cover',
   /** Plain-text summary for sites: meta description, listings. */
   description: 'sys.description',
-  /** How the main slot is read: `markdown` (absent) or `tsx`, a React component's source. */
+  /** How the main slot is read: `markdown` (absent), `tsx`, a React component's source, or `css`, a style page's. */
   contentModel: 'sys.contentModel',
 } as const
 
-export type ContentModel = 'markdown' | 'tsx'
-export const contentModelOf = (props: Props | undefined): ContentModel => props?.[SYS.contentModel] === 'tsx' ? 'tsx' : 'markdown'
+export type ContentModel = 'markdown' | 'tsx' | 'css'
+export const contentModelOf = (props: Props | undefined): ContentModel => { const m = props?.[SYS.contentModel]; return m === 'tsx' || m === 'css' ? m : 'markdown' }
 
 /** Pages a TSX source imports (`myo:page/<id>`). */
 export function tsxImports(source: string): string[] {
