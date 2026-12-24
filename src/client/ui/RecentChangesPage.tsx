@@ -4,13 +4,13 @@ import { ChevronRight } from 'lucide-react'
 import { api } from '../api'
 import { useCurrentWorkspace, wsApi } from '../store'
 import { ACCESS_LABEL, type Access } from '@/shared/model'
-import { tokenNameOf, type LogAction, type LogRow } from '@/shared/log'
+import { botNameOf, type LogAction, type LogRow } from '@/shared/log'
 import { NodeIcon } from './doc/PageMedia'
-import { Button, TokenBadge, cx, formatTime } from './primitives'
+import { Button, BotBadge, cx, formatTime } from './primitives'
 import { Bone, useLoading } from './skeletons'
 
 const ACTION_LABEL: Record<LogAction, string> = { create: '新建', edit: '编辑', rollback: '回滚', move: '移动', delete: '删除', restore: '恢复', purge: '彻底删除', access: '改权限' }
-const FILTERS = [['', '全部'], ['token', '只看 Token'], ['other', '隐藏 Token']] as const
+const FILTERS = [['', '全部'], ['bot', '只看自动程序'], ['other', '隐藏自动程序']] as const
 
 /** One page's changes on one day, newest first. */
 interface Group { key: string, rows: LogRow[] }
@@ -121,7 +121,7 @@ function GroupRow({ group: { rows } }: { group: Group }) {
             <span className="tabular-nums">{[...new Set([clock(rows.at(-1)!.at), clock(first.at)])].join('–')}</span>
             <span>{rows.length} 次更改</span>
             <Delta n={rows.reduce((sum, r) => sum + (r.delta ?? 0), 0)} />
-            {[...new Map(rows.map(r => [tokenNameOf(r.source) ?? `user:${r.user}`, r])).values()].map(r => <Author key={r.id} row={r} />)}
+            {[...new Map(rows.map(r => [botNameOf(r.source) ?? `user:${r.user}`, r])).values()].map(r => <Author key={r.id} row={r} />)}
           </button>
           {open && <ul className="mt-1 ml-[7px] pl-3 border-l border-line space-y-1">{rows.map(r => <li key={r.id}><Change row={r} /></li>)}</ul>}
         </>
@@ -152,8 +152,8 @@ function Delta({ n }: { n: number }) {
 const clock = (ms: number) => formatTime(ms).slice(11)
 
 function Author({ row }: { row: LogRow }) {
-  const token = tokenNameOf(row.source)
-  return token !== null ? <TokenBadge name={token} /> : <span>{row.user ?? '已注销的用户'}</span>
+  const bot = botNameOf(row.source)
+  return bot !== null ? <BotBadge name={bot} /> : <span>{row.user ?? '已注销的用户'}</span>
 }
 
 function describe(r: LogRow): string {

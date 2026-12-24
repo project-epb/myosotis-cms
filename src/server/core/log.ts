@@ -47,7 +47,7 @@ export function logRevision(db: DB, r: {
 const PAGE = 100
 
 /** A page of the workspace's log, newest first, as far as the reader may see the pages it is about. */
-export async function recentChanges(db: DB, r: Reader, q: { who?: 'token' | 'other', before?: string }) {
+export async function recentChanges(db: DB, r: Reader, q: { who?: 'bot' | 'other', before?: string }) {
   const here = sql`${t.page.workspaceId} = ${t.log.workspaceId}`
   // A purged page has no access settings left, and one in another workspace is that workspace's business.
   const owner = r.role === 'owner' && r.personal && r.cap >= FULL && !r.scopePageId
@@ -59,7 +59,7 @@ export async function recentChanges(db: DB, r: Reader, q: { who?: 'token' | 'oth
     .where(and(
       eq(t.log.workspaceId, r.workspaceId), visible,
       at ? sql`(${t.log.at}, ${t.log.id}) < (${Number(at)}, ${id})` : undefined,
-      q.who === 'token' ? sql`${t.log.source} like 'agent:%'` : q.who === 'other' ? sql`${t.log.source} not like 'agent:%'` : undefined,
+      q.who === 'bot' ? sql`${t.log.source} like 'agent:%'` : q.who === 'other' ? sql`${t.log.source} not like 'agent:%'` : undefined,
     ))
     .orderBy(desc(t.log.at), desc(t.log.id)).limit(PAGE + 1)
   const more = found.length > PAGE

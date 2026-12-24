@@ -30,6 +30,6 @@ export interface LogRow {
 
 /**
  * The name of the token or connected app a change came through; null for changes made in the app itself. The stored
- * prefix says `agent`, but a token does not tell an AI from a script: never present these changes as made by an AI.
+ * prefix says `agent`, but a token does not tell an AI from a script: the interface calls both a bot (自动程序), as MediaWiki does, never an AI.
  */
-export const tokenNameOf = (source: string | null | undefined): string | null => source?.startsWith('agent:') ? source.slice(6) : null
+export const botNameOf = (source: string | null | undefined): string | null => source?.startsWith('agent:') ? source.slice(6) : null
