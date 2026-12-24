@@ -4,6 +4,7 @@ import { applyIncludes } from './compose'
 import { applyImageSizes } from './imageSizes'
 import { dropCopy, readCopies, writeCopy } from './localCopy'
 import { onLive } from './live'
+import { viewIdsIn, viewsFromCopy } from './viewCache'
 import { currentWorkspace, listRead, nodeOf, rememberPage } from './store'
 
 // Pages read this session, so opening one again (or one just hovered) renders at once. A cached page is "fresh" for a short while after it
@@ -68,6 +69,9 @@ export async function startFromCopy(id: string) {
   const [copy] = await readCopies([copyKey(id)]) as [Copy | undefined]
   if (!copy || answered || !await bootFromCopy(copy.data.page.workspaceId) || answered) return
   if (copy.data.page.workspaceId !== currentWorkspace()) return
+  const bodies = [copy.data.slots.main ?? '', ...Object.values(copy.extra.includes).map(t => 'error' in t ? '' : t.body)]
+  await viewsFromCopy(bodies.flatMap(viewIdsIn))
+  if (answered) return
   extras.set(id, copy.extra)
   bring(id, copy.data, copy.extra, true, true)
   put(id, copy.data, false)

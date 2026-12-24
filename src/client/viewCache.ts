@@ -1,5 +1,6 @@
 import { api, ApiError, type ViewData } from './api'
 import { onLive } from './live'
+import { dropCopy, readCopies, VIEW, writeCopy } from './localCopy'
 
 // First rows of embedded views (spec: 2026-12-24-page-load). Views asked for together share a request, and one
 // seen this session shows at once when it comes back, so returning to a page finds its height again.
@@ -25,6 +26,26 @@ export function viewFresh(id: string) {
   return !!v && v.at > changedAt && Date.now() - v.at < FRESH_MS
 }
 
+const copyKey = (id: string) => VIEW + id
+/** Puts this browser's copies of views in place of those not read yet: to show, never fresh. */
+export async function viewsFromCopy(ids: string[]) {
+  const missing = ids.filter(id => !views.has(id))
+  if (!missing.length) return
+  const copies = await readCopies(missing.map(copyKey)) as (ViewData | undefined)[]
+  copies.forEach((data, i) => { if (data && !views.has(missing[i])) storeView(missing[i], data, 0) })
+}
+/** The views a body names, as written. */
+export const viewIdsIn = (md: string) => [...new Set([...md.matchAll(/::view\{[^}\n]*#([^\s}]+)/g)].map(m => m[1]))]
+
+/** A collection page's first rows, for one of its views as filtered and sorted then. */
+export interface RowsCopy { query: string, rows: ViewData['rows'], total: number, all: number }
+const rowsKey = (collectionId: string, viewId: string) => `${VIEW}rows:${collectionId}:${viewId}`
+export async function rowsFromCopy(collectionId: string, viewId: string, query: string) {
+  const [copy] = await readCopies([rowsKey(collectionId, viewId)]) as [RowsCopy | undefined]
+  return copy?.query === query ? copy : null
+}
+export const keepRows = (collectionId: string, viewId: string, copy: RowsCopy) => void writeCopy(rowsKey(collectionId, viewId), copy)
+
 const inflight = new Map<string, Promise<ViewData>>()
 let queue: { id: string, limit: number, resolve: (d: ViewData) => void, reject: (e: unknown) => void }[] = []
 
@@ -48,8 +69,9 @@ function flush() {
     api<{ views: { id: string, status: number, data?: ViewData }[] }>('/api/views', { body: { views: part.map(({ id, limit }) => ({ id, limit })) } })
       .then(({ views: got }) => part.forEach((q, n) => {
         const { data, status } = got[n]
-        if (!data) { views.delete(q.id); q.reject(new ApiError(status, '视图加载失败', null)); return }
+        if (!data) { if (status === 404 || status === 403) { views.delete(q.id); void dropCopy(copyKey(q.id)) } q.reject(new ApiError(status, '视图加载失败', null)); return }
         storeView(q.id, data, at)
+        void writeCopy(copyKey(q.id), { ...data, rows: data.rows.slice(0, FIRST) } satisfies ViewData)
         q.resolve(data)
       }))
       .catch(e => part.forEach(q => q.reject(e)))

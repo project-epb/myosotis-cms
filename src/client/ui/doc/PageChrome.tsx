@@ -1,6 +1,6 @@
 import { ModelSuffix } from './PageMedia'
 import { StyleChip, StyleDialog } from './PageStyle'
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import, Paintbrush } from 'lucide-react'
 import { api, movePage } from '../../api'
@@ -183,7 +183,7 @@ export function ConflictBanner({ draft }: { draft: Draft }) {
 }
 
 /** Big serif title bound to sys.title. */
-export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?: string }) {
+export function TitleInput({ draft, placeholder, after }: { draft: Draft, placeholder?: string, /** Shown right after the title's text. */ after?: ReactNode }) {
   const props = draft.draft.props ?? {}
   const title = (props[SYS.title] as string) ?? ''
   const suffix = modelSuffix({ title, contentModel: contentModelOf(props) })
@@ -207,7 +207,7 @@ export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?:
   return (
     <div className="grid *:[grid-area:1/1]">
       <div aria-hidden className={cx('pointer-events-none whitespace-pre-wrap wrap-break-word', type)}>
-        <span className="invisible">{title || (placeholder ?? '未命名')}</span>{suffix && <span className="inline-block font-normal text-muted/50">{suffix}</span>}
+        <span className="invisible">{title || (placeholder ?? '未命名')}</span>{suffix && <span className="inline-block font-normal text-muted/50">{suffix}</span>}{after && <> {after}</>}
       </div>
       {input}
     </div>

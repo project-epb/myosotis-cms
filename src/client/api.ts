@@ -99,10 +99,21 @@ export async function uploadFile(file: File): Promise<FileRow> {
   return api<FileRow>(wsApi('/files'), { form })
 }
 
-/** Read-modify-write of one page's props with conflict detection (used by table cells and inline option creation). */
-export async function patchProps(pageId: string, patch: Props): Promise<SaveResult> {
-  const p = await api<PageData>(`/api/pages/${pageId}`)
-  return api<SaveResult>(`/api/pages/${pageId}`, { method: 'PUT', body: { base: { props: p.shas.props }, slots: { props: { ...p.slots.props, ...patch } } } })
+/** An empty property is absent, null, '' or [], depending on who cleared it. */
+export function samePropValue(a: unknown, b: unknown) {
+  const norm = (v: unknown) => v === undefined || v === '' || (Array.isArray(v) && !v.length) ? 'null' : JSON.stringify(v)
+  return norm(a) === norm(b)
+}
+
+/**
+ * Read-modify-write of one page's props, for table cells. When a property no longer holds what the edit started from
+ * (`before`), nothing is written and the page's current props come back instead.
+ */
+export async function patchProps(pageId: string, patch: Props, before: Props): Promise<Props | null> {
+  const p = await api<PageData>(`/api/pages/${pageId}`), now = p.slots.props ?? {}
+  if (Object.keys(before).some(k => !samePropValue(now[k], before[k]))) return now
+  await api<SaveResult>(`/api/pages/${pageId}`, { method: 'PUT', body: { base: { props: p.shas.props }, slots: { props: { ...now, ...patch } } } })
+  return null
 }
 
 export async function patchCollection(colId: string, fn: (slots: { schema: CollectionSchema, views: ViewDef[] }) => { schema?: CollectionSchema, views?: ViewDef[] }): Promise<SaveResult> {

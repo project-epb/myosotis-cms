@@ -19,6 +19,8 @@ import { ViewToolbar, type ToolbarPanel } from './ViewToolbar'
 import type { CollectionHost } from '../props/PropertyMenu'
 import { SchemaEditor } from './SchemaEditor'
 import { onLive } from '../../live'
+import { keepRows, rowsFromCopy } from '../../viewCache'
+import { StaleNote, type Staleness } from './StaleNote'
 
 /** Rows per request; the end of the list coming into view loads the next page. */
 const PAGE = 100
@@ -32,6 +34,9 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const [viewId, setViewId] = useState<string | null>(() => localStorage.getItem(`view:${colId}`))
   const view = views.find(v => v.id === viewId) ?? views[0]
   const [rows, setRows] = useState<ViewRow[] | null>(null)
+  // Rows from this browser's copy, or not reread since: shown, but not a base for edits.
+  const [stale, setStale] = useState<Staleness>(null)
+  const locked = stale !== null
   const [counts, setCounts] = useState({ total: 0, all: 0 })
   const [loadingMore, setLoadingMore] = useState(false)
   const [schemaOpen, setSchemaOpen] = useState(false)
@@ -45,6 +50,9 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const query = useMemo(() => JSON.stringify({ filters: view?.filters ?? [], sorts: view?.sorts ?? [] }), [view?.filters, view?.sorts])
   const loaded = useRef(0)
   loaded.current = rows?.length ?? 0
+  // A ref: views with the same filters and sorts share their rows, so switching between them reads nothing.
+  const shownView = useRef(view?.id)
+  shownView.current = view?.id
   // Responses of an older query (or an older reread) are dropped.
   const generation = useRef(0)
   const fetchRows = useCallback((offset: number, limit: number) =>
@@ -52,20 +60,33 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   /** The first rows again, as many as are shown now (at least a page), e.g. after a change a row cannot carry. */
   const loadRows = useCallback(async (limit = Math.min(MAX_REREAD, Math.max(PAGE, loaded.current))) => {
     const gen = ++generation.current
-    const data = await fetchRows(0, limit)
+    const data = await fetchRows(0, limit).catch(e => { if (gen === generation.current) setStale(s => s && 'failed'); throw e })
     if (gen !== generation.current) return
     setRows(data.rows)
     setCounts({ total: data.total, all: data.all })
-  }, [fetchRows])
+    setStale(null)
+    if (shownView.current) keepRows(colId, shownView.current, { query, rows: data.rows.slice(0, PAGE), total: data.total, all: data.all })
+  }, [fetchRows, colId, query])
   const firstQuery = useRef(true)
   useEffect(() => {
     // A changed filter or sort refetches after a pause, so typing a filter value does not query per keystroke.
-    if (firstQuery.current) { firstQuery.current = false; void loadRows(PAGE); return }
+    if (firstQuery.current) {
+      firstQuery.current = false
+      let answered = false, failed = false
+      loadRows(PAGE).then(() => { answered = true }, () => { failed = true })
+      if (view) void rowsFromCopy(colId, view.id, query).then(copy => {
+        if (!copy || answered || loaded.current) return
+        setRows(copy.rows)
+        setCounts({ total: copy.total, all: copy.all })
+        setStale(failed ? 'failed' : 'checking')
+      })
+      return
+    }
     const timer = setTimeout(() => void loadRows(PAGE), 250)
     return () => clearTimeout(timer)
   }, [loadRows])
   const loadMore = useCallback(async () => {
-    if (loadingMore || !rows || rows.length >= counts.total) return
+    if (loadingMore || locked || !rows || rows.length >= counts.total) return
     setLoadingMore(true)
     const gen = generation.current
     try {
@@ -74,7 +95,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
       setRows(rs => { const have = new Set(rs?.map(r => r.id)); return [...(rs ?? []), ...data.rows.filter(r => !have.has(r.id))] })
       setCounts({ total: data.total, all: data.all })
     } finally { setLoadingMore(false) }
-  }, [loadingMore, rows, counts.total, fetchRows])
+  }, [loadingMore, locked, rows, counts.total, fetchRows])
   // The end of the list coming into view loads the next page.
   const sentinel = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -159,7 +180,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
       <div className="max-w-[min(100%,90rem)] mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32">
         <div className="max-w-3xl">
           <PageIconAndActions draft={draft} />
-          <TitleInput draft={draft} placeholder="未命名集合" />
+          <TitleInput draft={draft} placeholder="未命名集合" after={<StaleNote state={stale} />} />
           <div className="mt-2 mb-4 flex items-center gap-3">
             <PublishRow draft={draft} />
             {!showDesc && <button onClick={() => setShowDesc(true)} className="text-[13px] text-muted hover:text-ink">+ 描述</button>}
@@ -189,8 +210,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
 
         {rowLoad.skeleton && (view?.type === 'gallery' ? <GallerySkeleton /> : <div className="pt-3"><RowsSkeleton /></div>)}
         <div className={rowLoad.reveal}>
-        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} host={host} openFilters={() => setPanel('filter')} />}
-        {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} onMove={view.sorts.length ? undefined : moveRow} />}
+        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} locked={locked} host={host} openFilters={() => setPanel('filter')} />}
+        {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} onMove={view.sorts.length || locked ? undefined : moveRow} />}
         {shown && <div ref={sentinel} className="mt-2 flex items-center gap-2 text-xs text-muted">
           {counts.total} 项{counts.all !== counts.total ? ` · 共 ${counts.all} 项` : ''}
           {shown.length < counts.total && (loadingMore ? <Spinner /> : <button onClick={() => void loadMore()} className="hover:text-ink">已显示 {shown.length} 项，加载更多</button>)}

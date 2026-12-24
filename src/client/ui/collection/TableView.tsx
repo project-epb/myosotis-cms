@@ -2,10 +2,10 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { ArrowDown, ArrowUp, GripVertical, Plus } from 'lucide-react'
-import { patchProps, type ViewRow } from '../../api'
+import { patchProps, samePropValue, type ViewRow } from '../../api'
 import { SYS, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
 import { PropEditor, PropValueView } from '../props/PropEditor'
-import { inOtherLayer, useMediaQuery, cx } from '../primitives'
+import { Button, inOtherLayer, useMediaQuery, cx } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, reorder, startDrag, touchDragProps } from '../dnd'
 import { useMemberLink } from '../peek'
 import { NewPropertyMenu, PropIcon, PropertyMenu, addProperty, type CollectionHost } from '../props/PropertyMenu'
@@ -13,7 +13,7 @@ import { NewPropertyMenu, PropIcon, PropertyMenu, addProperty, type CollectionHo
 const DRAG_KIND = 'row'
 const COLUMN_KIND = 'column'
 
-export function TableView({ rows, schema, view, collectionId, onRowsChange, onViewChange, onMove, readOnly, host, openFilters }: {
+export function TableView({ rows, schema, view, collectionId, onRowsChange, onViewChange, onMove: onMoveRow, readOnly, locked, host, openFilters }: {
   rows: ViewRow[]
   schema: CollectionSchema
   view: ViewDef
@@ -23,10 +23,13 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
   /** Present only when manual order applies (no sorts); enables the drag handle. */
   onMove?: (id: string, target: string, side: 'before' | 'after') => void
   readOnly?: boolean
+  /** The rows may be out of date: no editing or moving them until they are read again. */
+  locked?: boolean
   /** The collection's schema, for the header's property menus (none in read-only embeds). */
   host?: CollectionHost
   openFilters?: () => void
 }) {
+  const onMove = locked ? undefined : onMoveRow
   const memberLink = useMemberLink()
   const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
   const [overCol, setOverCol] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
@@ -121,11 +124,11 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
               })}>
               <td className="px-2.5 h-9 border-b border-line">
                 <div className="flex items-center gap-1">
-                  {onMove && (
-                    <span draggable title="拖动排序"
+                  {onMoveRow && (
+                    <span draggable={!locked} title="拖动排序"
                       onDragStart={e => startDrag(e, DRAG_KIND, r.id, e.currentTarget.closest('tr'))}
                       onDragEnd={() => { endDrag(); setOver(null) }}
-                      className="-ml-2 shrink-0 cursor-grab text-muted opacity-0 group-hover:opacity-100 pointer-coarse:hidden active:cursor-grabbing">
+                      className={cx('-ml-2 shrink-0 cursor-grab text-muted opacity-0 group-hover:opacity-100 pointer-coarse:hidden active:cursor-grabbing', locked && 'invisible')}>
                       <GripVertical size={14} />
                     </span>
                   )}
@@ -134,7 +137,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
               </td>
               {defs.map(d => (
                 <td key={d.id} className="border-b border-line p-0 max-w-72">
-                  {readOnly
+                  {readOnly || locked
                     ? <ReadCell def={d} value={r.props[d.id]} />
                     : <Cell def={d} row={r} collectionId={collectionId} onSaved={onRowsChange} canEditSchema={host?.canEditSchema} />}
                 </td>
@@ -266,16 +269,21 @@ function Cell({ def, row, collectionId, onSaved, canEditSchema }: { def: Propert
   const [editing, setEditing] = useState(false)
   const [local, setLocal] = useState<PropValue | undefined>(row.props[def.id])
   const [err, setErr] = useState('')
+  // What the cell held when its editor opened, and an edit held back because the cell has changed since.
+  const seen = useRef<PropValue | undefined>(undefined)
+  const [clash, setClash] = useState<{ mine: PropValue | undefined } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const cell = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const value = editing ? local : row.props[def.id]
   const clip = useClipped(cell, value)
 
-  const commit = async (v: PropValue | undefined) => {
-    if (JSON.stringify(v) === JSON.stringify(row.props[def.id])) return
+  const commit = async (v: PropValue | undefined, before: PropValue | undefined) => {
+    // Unchanged here: leave the cell alone, whatever it holds by now.
+    if (samePropValue(v, before) || samePropValue(v, row.props[def.id])) return
     try {
-      await patchProps(row.id, { [def.id]: v ?? null })
+      const now = await patchProps(row.id, { [def.id]: v ?? null }, { [def.id]: before ?? null })
+      if (now) { row.props[def.id] = now[def.id] ?? null; setClash({ mine: v }); return }
       row.props[def.id] = v ?? null
       setErr('')
       onSaved?.()
@@ -283,11 +291,12 @@ function Cell({ def, row, collectionId, onSaved, canEditSchema }: { def: Propert
       setErr(e instanceof Error ? e.message : '保存失败')
     }
   }
-  const close = () => { if (editing) { setEditing(false); void commit(local) } }
+  const close = () => { if (editing) { setEditing(false); void commit(local, seen.current) } }
   // The listener stays put while the value changes; it calls the latest close.
   const closeRef = useRef(close)
   closeRef.current = close
   useCellDismiss(ref, layer, useCallback(() => closeRef.current(), []), editing)
+  useCellDismiss(ref, layer, useCallback(() => setClash(null), []), !!clash)
   useEffect(() => {
     if (!editing) return
     const el = layer.current?.querySelector<HTMLElement>('input, textarea, button')
@@ -298,7 +307,7 @@ function Cell({ def, row, collectionId, onSaved, canEditSchema }: { def: Propert
   if (def.type === 'checkbox') {
     return (
       <div className="px-2.5 h-9 flex items-center">
-        <input type="checkbox" checked={row.props[def.id] === true} onChange={e => void commit(e.target.checked)} className="accent-[var(--myo-accent)]" />
+        <input type="checkbox" checked={row.props[def.id] === true} onChange={e => void commit(e.target.checked, row.props[def.id])} className="accent-[var(--myo-accent)]" />
       </div>
     )
   }
@@ -306,13 +315,24 @@ function Cell({ def, row, collectionId, onSaved, canEditSchema }: { def: Propert
   // The editor is a layer over the cell (portaled, data-layer): clicks in it are not outside clicks for `ref`.
   return (
     <div ref={ref} title={err}>
-      <div ref={cell} onClick={() => { setLocal(row.props[def.id]); setEditing(true) }} className={cx(CELL, 'cursor-text', clip.wide && 'cell-clipped', err && 'ring-1 ring-danger')}>
+      <div ref={cell} onClick={() => { seen.current = row.props[def.id]; setLocal(seen.current); setEditing(true) }} className={cx(CELL, 'cursor-text', clip.wide && 'cell-clipped', err && 'ring-1 ring-danger')}>
         <PropValueView def={def} value={value} compact />
       </div>
       {editing && (
         <CellLayer anchor={cell} layer={layer} className="min-w-64"
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && def.type !== 'text') close() }}>
           <PropEditor def={def} value={local} collectionId={collectionId} onChange={setLocal} canEditSchema={canEditSchema} />
+        </CellLayer>
+      )}
+      {clash && (
+        <CellLayer anchor={cell} layer={layer} className="min-w-64 text-sm space-y-2">
+          <div className="text-xs text-muted">这一格刚被别处改过，你的修改没有保存。</div>
+          <div className="flex gap-2"><span className="shrink-0 text-muted">现在</span><PropValueView def={def} value={row.props[def.id]} /></div>
+          <div className="flex gap-2"><span className="shrink-0 text-muted">你的</span><PropValueView def={def} value={clash.mine} /></div>
+          <div className="flex justify-end gap-1">
+            <Button size="sm" onClick={() => setClash(null)}>保留现在的</Button>
+            <Button size="sm" variant="solid" onClick={() => { const { mine } = clash; setClash(null); void commit(mine, row.props[def.id]) }}>用我的</Button>
+          </div>
         </CellLayer>
       )}
     </div>

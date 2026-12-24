@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Table2, LayoutGrid } from 'lucide-react'
 import { api, ApiError, type ViewData } from '../../api'
-import { cachedView, fetchView, rememberHeight, storeView, viewFresh, viewHeight } from '../../viewCache'
+import { cachedView, fetchView, rememberHeight, storeView, viewFresh, viewHeight, viewsFromCopy } from '../../viewCache'
 import { useNear } from '../lazy'
 import { RowsSkeleton } from '../skeletons'
 import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
+import { StaleNote, type Staleness } from './StaleNote'
 
 /** Frame and heading around the placeholder's rows, and one row, in px. */
 const FRAME = 48, ROW = 41
@@ -15,14 +16,18 @@ const FRAME = 48, ROW = 41
 export function EmbeddedView({ viewId }: { viewId: string }) {
   const [data, setData] = useState<ViewData | null>(() => cachedView(viewId))
   const [error, setError] = useState('')
+  const [stale, setStale] = useState<Staleness>(null)
   const [more, setMore] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const near = useNear(box)
   useEffect(() => {
     if (!near || viewFresh(viewId)) return
     let live = true
-    fetchView(viewId).then(d => { if (live) { setData(d); setError('') } }).catch(e => {
+    setStale('checking')
+    void viewsFromCopy([viewId]).then(() => { if (live) setData(d => d ?? cachedView(viewId)) })
+    fetchView(viewId).then(d => { if (live) { setData(d); setError(''); setStale(null) } }).catch(e => {
       const gone = e instanceof ApiError && e.status === 404
+      if (live) setStale('failed')
       // A failed refresh keeps the rows already shown, unless the view is gone.
       if (live && (gone || !cachedView(viewId))) setError(gone ? '视图不存在或已删除' : '视图加载失败')
     })
@@ -59,10 +64,11 @@ export function EmbeddedView({ viewId }: { viewId: string }) {
   }
   return (
     <div ref={box} className="not-prose rounded-lg border border-line bg-surface/60 px-3 pt-2 pb-3">
-      <Link to={`/p/${data.collection.id}`} className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink mb-1">
+      <Link to={`/p/${data.collection.id}`} className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink mb-1 mr-2">
         {data.view.type === 'table' ? <Table2 size={13} /> : <LayoutGrid size={13} />}
         {data.collection.title || '未命名集合'} · {data.view.name}
       </Link>
+      <StaleNote state={stale} />
       {data.view.type === 'table'
         ? <TableView rows={data.rows} schema={data.schema} view={data.view} collectionId={data.collection.id} readOnly />
         : <GalleryView rows={data.rows} schema={data.schema} view={data.view} />}

@@ -6,7 +6,9 @@ import { inSafeMode } from '@/shared/safe-mode'
 // One account's data at a time: signing out, the login page and a different account answering all clear it.
 
 const DB = 'myo-pages'
-const MAX_PAGES = 100
+/** Rows kept of each kind: pages (and the shell), and views, whose keys start with VIEW. */
+const MAX_ROWS = 100
+export const VIEW = 'view:'
 /** A start waits this long for the copy at most. */
 const READ_MS = 200
 
@@ -47,12 +49,13 @@ export async function writeCopy(key: string, value: unknown) {
   try {
     const tx = (await open()).transaction('rows', 'readwrite'), store = tx.objectStore('rows')
     store.put({ key, build: BUILD, at: Date.now(), value } satisfies Row)
-    const count = store.count()
-    count.onsuccess = () => {
-      let extra = count.result - MAX_PAGES
+    // A page with ten views must not push out ten pages: each kind is counted, and trimmed, by itself.
+    const isView = key.startsWith(VIEW), views = store.count(IDBKeyRange.bound(VIEW, VIEW + '\uffff')), all = store.count()
+    all.onsuccess = () => {
+      let extra = (isView ? views.result : all.result - views.result) - MAX_ROWS
       if (extra <= 0) return
       const oldest = store.index('at').openCursor()
-      oldest.onsuccess = () => { const c = oldest.result; if (c && extra-- > 0) { c.delete(); c.continue() } }
+      oldest.onsuccess = () => { const c = oldest.result; if (!c || extra <= 0) return; if (String(c.primaryKey).startsWith(VIEW) === isView) { c.delete(); extra-- } c.continue() }
     }
     await done(tx)
   } catch { /* storage off or full: the next reload waits for the server */ }
