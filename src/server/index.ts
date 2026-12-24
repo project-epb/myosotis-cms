@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono'
+import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { and, desc, eq } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { getDb, type DB } from './db'
@@ -33,7 +33,8 @@ import { CMS_MAX, CMS_PAGE, type ExtraCriteria, cmsChildren, cmsCollection, cmsP
 import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
-import { renderSharedPage, renderSitePage, renderSitemap } from './site'
+import { openPreview, previewCovers } from './core/preview'
+import { renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
 import { withLive } from './live/notify'
 import { roomStub } from './live/rooms'
@@ -126,29 +127,39 @@ app.get('/api/instance', async c => c.json({ ...await instanceInfo(c.var.db, c.e
 
 // What the component runtime may execute (core/code.ts), for whoever asks: the signed-in reader of the page's
 // workspace, else an anonymous one. `share` is a share link's token, covering only its own root page.
-async function runtimeReader(c: C, pageId: string) {
+// `preview` is a preview ticket, covering its page and what that is made of; anything else is read as a visitor.
+async function runtimeReader(c: C, pageId: string, what: 'code' | 'query'): Promise<{ reader: Reader, preview?: boolean }> {
+  const ticket = c.req.query('preview')
+  if (ticket) {
+    const p = await openPreview(c.var.db, c.env.BETTER_AUTH_SECRET, ticket)
+    if (await previewCovers(c.var.db, p.reader, p.pageId, pageId, what)) return { reader: p.reader, preview: true }
+  }
   const ws = await workspaceOf(c.var.db, pageId)
   if (!ws) throw new HttpError(404, '页面不存在')
-  const session = await authFor(c).api.getSession({ headers: c.req.raw.headers }).catch(() => null)
+  const session = ticket ? null : await authFor(c).api.getSession({ headers: c.req.raw.headers }).catch(() => null)
   if (session) {
     const member = await c.var.db.select({ role: t.workspaceMember.role }).from(t.workspaceMember)
       .where(and(eq(t.workspaceMember.workspaceId, ws), eq(t.workspaceMember.userId, session.user.id)))
-    if (member.length) return readerFor(c.var.db, { kind: 'user', userId: session.user.id }, ws)
+    if (member.length) return { reader: await readerFor(c.var.db, { kind: 'user', userId: session.user.id }, ws) }
   }
-  return readerFor(c.var.db, { kind: 'anon' }, ws)
+  return { reader: await readerFor(c.var.db, { kind: 'anon' }, ws) }
 }
+// A preview is sandboxed, so its requests come from another origin; the ticket, not a cookie, is what they present.
+const forPreview: MiddlewareHandler = async (c, next) => { await next(); if (c.req.query('preview')) c.res.headers.set('access-control-allow-origin', '*') }
+app.use('/api/code/*', forPreview)
+app.use('/api/query/*', forPreview)
 app.get('/api/code/:id', async c => {
   const id = c.req.param('id')
-  const reader = await runtimeReader(c, id)
+  const { reader, preview } = await runtimeReader(c, id, 'code')
   const token = c.req.query('share')
   const share = token ? (await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)))[0] : undefined
   c.header('cache-control', 'no-store')
-  return c.json(await runnable(c.var.db, c.env, reader, id, new URL(c.req.url).origin, share?.pageId === id))
+  return c.json(await runnable(c.var.db, c.env, reader, id, new URL(c.req.url).origin, share?.pageId === id, preview))
 })
 // `myo:query`: a collection's members filtered, sorted and sliced on the server for the same reader.
 app.get('/api/query/:id', async c => {
   const id = c.req.param('id')
-  const reader = await runtimeReader(c, id)
+  const { reader } = await runtimeReader(c, id, 'query')
   let q: { view?: string, where?: ExtraCriteria['where'], sort?: ExtraCriteria['sort'], limit?: number, offset?: number }
   try { q = JSON.parse(c.req.query('q') || '{}') } catch { throw new HttpError(400, '查询格式不对') }
   const paging = { limit: Math.min(Math.max(Math.floor(Number(q.limit)) || 10, 1), 50), offset: Math.max(Math.floor(Number(q.offset)) || 0, 0) }
@@ -252,7 +263,7 @@ app.route('/api/cms', cms)
 type OpsC = AuthC & { req: { header(n: string): string | undefined, raw: Request }, executionCtx: { waitUntil(p: Promise<unknown>): void } }
 const opsCtx = (c: OpsC, actor: Extract<Actor, { kind: 'token' }>): OpsCtx =>
   // `source` keeps a token's or app's revisions apart from the person's own edits.
-  ({ db: c.var.db, userId: actor.userId, source: `agent:${actor.name}`, origin: new URL(c.req.url).origin, actor, files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET } })
+  ({ db: c.var.db, userId: actor.userId, source: `agent:${actor.name}`, origin: new URL(c.req.url).origin, actor, files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET }, env: c.env })
 /**
  * Runs an operation for an API token or an OAuth access token with the `content` scope. Without either, the answer
  * is a 401 whose WWW-Authenticate points MCP clients at the protected resource metadata, which starts OAuth.
@@ -276,6 +287,7 @@ app.all('/mcp', c => withOps(c, handleMcp))
 // ---- public site ----
 // Revoking a share link bumps the epoch, so a cached share page dies with it.
 app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true', stylesOn(c.env))))
+app.get('/preview/:ticket', c => renderPreview(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('ticket'), c.env))
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
 // A collection page's own view pages with ?page=N; any other query string is ignored and shares the cache entry.
 app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined, c.env.SAFE_MODE === 'true', stylesOn(c.env))))

@@ -94,9 +94,10 @@ export async function codeStatus(db: DB, env: CodeEnv, pageId: string, latestSha
 
 /**
  * What the runtime may execute for page `id` as `reader`: a Markdown page's body, or the TSX source the mode
- * allows. `force` is a share link's root page, readable without the reader's own access.
+ * allows. `force` is a share link's root page, readable without the reader's own access. `latest` skips the review:
+ * only for a preview, which runs in an origin of its own, without anyone's session.
  */
-export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string, origin: string, force = false) {
+export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string, origin: string, force = false, latest = false) {
   const { page, slots, shas } = await loadPage(db, id).catch(() => { throw new HttpError(404, '页面不存在') })
   if (page.deletedAt || page.workspaceId !== reader.workspaceId || (!force && !(await permitted(db, reader, [id])).has(id))) throw new HttpError(404, '页面不存在')
   const base = { id, title: page.title, slug: page.slug }
@@ -112,7 +113,7 @@ export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string,
   const policy = await codePolicy(db, env)
   if (policy.safe) throw new HttpError(403, '实例处于安全模式，不运行用户代码')
   if (policy.mode === 'off') throw new HttpError(403, '此实例未启用 TSX')
-  if (policy.mode === 'dangerously-full-access') return { ...base, model: 'tsx' as const, source: slots.main ?? '' }
+  if (latest || policy.mode === 'dangerously-full-access') return { ...base, model: 'tsx' as const, source: slots.main ?? '' }
   const a = await approvalOf(db, id)
   if (!a) throw new HttpError(409, '这个组件还没有通过审核')
   if (a.contentSha1 === shas.main) return { ...base, model: 'tsx' as const, source: slots.main ?? '' }

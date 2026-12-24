@@ -22,6 +22,8 @@ import { markdownParams, tsxParams } from '@/shared/params'
 import { contentModelOf, type ContentModel } from '@/shared/model'
 import { approvalOf } from './core/code'
 import { publicPath } from './site'
+import { previewProblems, signPreview } from './core/preview'
+import type { CodeEnv } from './core/code'
 import { fileBySha, importUrl, signUpload } from './core/ingest'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
@@ -52,6 +54,7 @@ Working rules
 - read_page before update_page and pass its "base" unchanged. A conflict means someone edited meanwhile: re-read, merge, retry.
 - Prefer "edits" (exact find-and-replace) over rewriting the whole markdown; keep the author's wording unless asked to rewrite.
 - Use existing select options; create new ones only when asked to (create_missing_options).
+- After changing how a page looks (styles, components, layout), check it with preview_page if you have a browser tool.
 - Your permissions follow your token's level and your own access; a "not found" may mean the page is not visible to you.`
 
 function plainText(n: Node): string {
@@ -96,7 +99,7 @@ const TREE_MAX = 200
 
 export type TokenActor = Extract<Actor, { kind: 'token' }>
 /** `actor` is the token; it is resolved per workspace (readerIn), since its scope may span several. */
-export type Ctx = { db: DB, userId: string, source: string, origin: string, actor: TokenActor, files: { bucket: R2Bucket, secret: string } }
+export type Ctx = { db: DB, userId: string, source: string, origin: string, actor: TokenActor, env: CodeEnv, files: { bucket: R2Bucket, secret: string } }
 
 class ToolError extends Error { status = 400 }
 class Forbidden extends ToolError { status = 403 }
@@ -695,6 +698,18 @@ function buildOps(ctx: Ctx): Op[] {
       ...await inbound(ctx, reader, page_id),
       base: p.shas,
     }
+  }))
+
+  server.registerTool('preview_page', {
+    description: 'See what a page looks like after you change it, public or not. Returns preview_url, which shows the saved page as its public site would, read with your own access, for 10 minutes. It runs sandboxed, signed in as nobody, so localStorage is unavailable: open it in your browser tool, and reload it after further edits. Also returns "problems": what visitors would not see, components awaiting approval (the preview runs their current source anyway), and CSS that is ignored because of a mistake; the browser console repeats them on every load, along with component errors. Anyone with the address can see the page until it expires, so do not post it anywhere.',
+    inputSchema: { page_id: z.string() },
+    annotations: { readOnlyHint: true },
+  }, ({ page_id }) => run(async () => {
+    await assertRead(ctx, page_id)
+    const reader = await pageReader(ctx, page_id)
+    const { page } = await loadPage(db, page_id)
+    const { ticket, exp } = await signPreview(ctx.files.secret, page_id, ctx.actor)
+    return { preview_url: `${ctx.origin}/preview/${ticket}`, expires_at: new Date(exp).toISOString(), public: page.isPublic, problems: await previewProblems(db, ctx.env, reader, page_id) }
   }))
 
   server.registerTool('create_page', {

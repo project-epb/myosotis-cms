@@ -11,6 +11,8 @@ export interface MyoContext {
   pageHref: string
   /** A share link's token, which lets the runtime read the shared root page. */
   share?: string
+  /** A preview's ticket, which lets the runtime read the parts of the previewed page. */
+  preview?: string
   /** No user code runs (safe mode). */
   safe?: boolean
 }
@@ -26,6 +28,12 @@ export function context(): MyoContext {
 
 export function safeMode() {
   return !!context().safe || inSafeMode()
+}
+
+/** What the runtime's requests add to be read as this page is, as `name=value`; empty for an ordinary reader. */
+export function credential() {
+  const { share, preview } = context()
+  return preview ? `preview=${encodeURIComponent(preview)}` : share ? `share=${encodeURIComponent(share)}` : ''
 }
 
 /** A live view of part of the context, for modules evaluated once but read after the reader navigates. */

@@ -1,3 +1,4 @@
+import { signTicket, verifyTicket } from './ticket'
 import { eq } from 'drizzle-orm'
 import type { DB } from '../db'
 import * as t from '../db/schema'
@@ -65,37 +66,23 @@ export async function importUrl(db: DB, bucket: R2Bucket, workspaceId: string, r
 }
 
 // ---- signed upload links ----
-// A ticket is base64url(JSON payload) + "." + base64url(HMAC). It pins name, mime, size, sha256, workspace and
+// A ticket (core/ticket.ts) pins name, mime, size, sha256, workspace and
 // expiry, so a leaked link can only ever upload that one file, which dedup then folds into the same row.
 // Nothing is stored.
 
 export interface UploadTicket { name: string, mime: string, size: number, sha256: string, workspaceId: string, exp: number }
 export const UPLOAD_TTL_MS = 10 * 60 * 1000
 
-const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-const unb64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), ch => ch.charCodeAt(0))
-
-/** A key of its own, derived from the auth secret, so tickets can never be confused with session signatures. */
-async function ticketKey(secret: string) {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'HKDF', false, ['deriveKey'])
-  return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: new TextEncoder().encode('myosotis upload ticket v1') },
-    base, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign', 'verify'])
-}
+const PURPOSE = 'myosotis upload ticket v1'
 
 export async function signUpload(secret: string, p: Omit<UploadTicket, 'exp'>) {
   const payload: UploadTicket = { ...p, sha256: p.sha256.toLowerCase(), exp: Date.now() + UPLOAD_TTL_MS }
-  const body = b64url(new TextEncoder().encode(JSON.stringify(payload)))
-  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', await ticketKey(secret), new TextEncoder().encode(body)))
-  return { ticket: `${body}.${b64url(sig)}`, exp: payload.exp }
+  return { ticket: await signTicket(secret, PURPOSE, payload), exp: payload.exp }
 }
 
 async function verifyUpload(secret: string, ticket: string): Promise<UploadTicket> {
-  const [body, sig] = ticket.split('.')
-  let ok = false
-  try { ok = !!body && !!sig && await crypto.subtle.verify('HMAC', await ticketKey(secret), unb64url(sig), new TextEncoder().encode(body)) } catch { ok = false }
-  if (!ok) throw new HttpError(403, 'Invalid upload link')
-  const p = JSON.parse(new TextDecoder().decode(unb64url(body))) as UploadTicket
+  const p = await verifyTicket<UploadTicket>(secret, PURPOSE, ticket)
+  if (!p) throw new HttpError(403, 'Invalid upload link')
   if (Date.now() > p.exp) throw new HttpError(403, 'Upload link expired; ask for a new one')
   return p
 }

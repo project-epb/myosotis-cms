@@ -1,6 +1,7 @@
 // myo:query. Filtering, sorting and paging run on the server for the same reader (spec: page components);
 // only the requested rows come back.
 import { useEffect, useState } from 'react'
+import { credential } from './context'
 
 export interface Row {
   id: string, title: string, slug: string | null, updatedAt: number
@@ -23,7 +24,7 @@ export class Query implements PromiseLike<Result> {
   offset(n: number) { return this.with({ offset: n }) }
   get key() { return this.collection + JSON.stringify(this.spec) }
   async fetch(): Promise<Result> {
-    const res = await fetch(`/api/query/${encodeURIComponent(this.collection)}?q=${encodeURIComponent(JSON.stringify(this.spec))}`, { credentials: 'same-origin' })
+    const res = await fetch(`/api/query/${encodeURIComponent(this.collection)}?q=${encodeURIComponent(JSON.stringify(this.spec))}&${credential()}`, { credentials: 'same-origin' })
     const data = await res.json().catch(() => null) as (Result & { error?: string }) | null
     if (!res.ok || !data) throw new Error(data?.error ?? `查询失败（${res.status}）`)
     return data

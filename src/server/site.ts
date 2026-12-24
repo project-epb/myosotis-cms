@@ -6,6 +6,8 @@ import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
 import { cmsCollection, cmsPage } from './core/cms'
 import { findViewCollection, queryRows } from './core/collections'
+import { stylesOn, type CodeEnv } from './core/code'
+import { openPreview, previewProblems } from './core/preview'
 import type { BodyFont } from '@/shared/model'
 import { compileCss, styleText } from '@/shared/css'
 import { SAFE_MODE_KEY } from '@/shared/safe-mode'
@@ -261,8 +263,21 @@ export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token:
   })
 }
 
+/** An agent's preview (core/preview.ts): the page as its site shows it, but read with the agent's own access. */
+export async function renderPreview(db: DB, assets: Fetcher, url: URL, ticket: string, env: CodeEnv & { BETTER_AUTH_SECRET: string }): Promise<Response> {
+  const { pageId, reader } = await openPreview(db, env.BETTER_AUTH_SECRET, ticket)
+  const space = await resolveSpace(db, reader.workspaceId)
+  if (!space) throw new HttpError(404, 'Not found')
+  return renderPage(db, assets, url, pageId, reader, {
+    components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, preview: ticket, safe: env.SAFE_MODE === 'true' },
+    hrefOf: async id => id === pageId ? url.pathname : (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
+    siteTitle: space.title, home: null, index: false, canonical: null, font: space.font, mentionIcons: space.mentionIcons, css: stylesOn(env) ? { workspace: space.css } : null,
+    preview: { problems: await previewProblems(db, env, reader, pageId) },
+  })
+}
+
 /** What the component runtime needs on a public or shared page (src/components/context.ts). */
-interface ComponentHost { siteName: string, siteUrl: string, pageHref: string, share?: string, safe: boolean }
+interface ComponentHost { siteName: string, siteUrl: string, pageHref: string, share?: string, preview?: string, safe: boolean }
 
 // Bare `react` imports (esm.sh packages built with ?external=react) resolve to the runtime's one React.
 const IMPORT_MAP = JSON.stringify({ imports: {
@@ -272,7 +287,7 @@ const IMPORT_MAP = JSON.stringify({ imports: {
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c')
 
 function componentScripts(host: ComponentHost, page: { id: string, title: string, slug: string | null }) {
-  const ctx = { site: { name: host.siteName, url: host.siteUrl }, page, pageHref: host.pageHref, share: host.share, safe: host.safe }
+  const ctx = { site: { name: host.siteName, url: host.siteUrl }, page, pageHref: host.pageHref, share: host.share, preview: host.preview, safe: host.safe }
   return `<script type="importmap">${IMPORT_MAP}</script><script>globalThis.__myo=${scriptJson(ctx)}</script>
 <script type="module">import { mountAll } from '/myo-components/runtime.js'; mountAll(document.querySelector('article'))</script>`
 }
@@ -283,6 +298,8 @@ interface RenderMode {
   hrefOf: HrefOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
   /** The workspace's typography settings. */
   font: BodyFont, mentionIcons: boolean
+  /** A preview: never stored by anyone, and its problems go to the browser's console. */
+  preview?: { problems: string[] }
   /** The workspace's global CSS; null when style pages are switched off. */
   css: { workspace: string | null } | null
 }
@@ -304,7 +321,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
     const colId = await findViewCollection(db, m[1])
     const col = colId ? await loadPage(db, colId) : null
-    body = body.replace(m[0], col && (col.page.isPublic || mode.force) ? await renderView(db, reader, mode.hrefOf, colId!, col.slots.views?.find(v => v.id === m[1]), null) : '')
+    body = body.replace(m[0], col && (mode.force || (await permitted(db, reader, [colId!])).has(colId!)) ? await renderView(db, reader, mode.hrefOf, colId!, col.slots.views?.find(v => v.id === m[1]), null) : '')
   }
   if (meta.kind === 'collection') body += await renderView(db, reader, mode.hrefOf, pageId, undefined, Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1))
 
@@ -346,11 +363,15 @@ ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${
 ${childLinks.length ? `<section class="site-section">子页面<ul>${childLinks.join('')}</ul></section>` : ''}
 ${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
 <footer class="site-foot">${esc(mode.siteTitle)}<span class="site-powered"> · <a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener">Powered by Myosotis</a></span></footer>
-</main>${ENHANCE}</body></html>`
+</main>${ENHANCE}${mode.preview?.problems.length ? `<script>for(const p of ${scriptJson(mode.preview.problems)})console.warn('[myo] '+p)</script>` : ''}</body></html>`
   const res = new Response(html, { headers: {
     'content-type': 'text/html; charset=utf-8',
     // Browsers revalidate quickly; the edge cache (see cache.ts) carries the load.
-    'cache-control': `${mode.force ? 'private' : 'public'}, max-age=${CACHE_SECONDS}`,
+    'cache-control': mode.preview ? 'no-store' : `${mode.force ? 'private' : 'public'}, max-age=${CACHE_SECONDS}`,
+    // The address is the credential: outside images and scripts must not receive it.
+    // Sandboxed into an origin of its own: it may run code nobody reviewed, which must not reach the session or
+    // storage of whoever opens it. Never add allow-same-origin.
+    ...(mode.preview ? { 'referrer-policy': 'no-referrer', 'content-security-policy': 'sandbox allow-scripts allow-forms allow-modals' } : {}),
     ...(mode.index ? {} : { 'x-robots-tag': 'noindex, nofollow' }),
   } })
   return res

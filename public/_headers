@@ -1,2 +1,6 @@
 /assets/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=31536000
+
+# Module scripts of a sandboxed preview (/preview/*) load from another origin.
+/myo-components/*
+  Access-Control-Allow-Origin: *

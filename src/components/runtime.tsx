@@ -6,7 +6,7 @@ import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { init as lexerReady, parse as parseImports } from 'es-module-lexer'
-import { context, safeMode } from './context'
+import { context, credential, safeMode } from './context'
 import { applySafeModeParam } from '../shared/safe-mode'
 
 // A page may mount before its other scripts read ?safemode=1: honour it here first.
@@ -29,8 +29,7 @@ export const IMPORT_MAP = { imports: Object.fromEntries(Object.entries(BUILTIN).
 type Loaded = { id: string, title: string } & ({ model: 'tsx', source: string } | { model: 'markdown', html: string, css?: string, cssPages?: string })
 
 async function fetchPage(id: string): Promise<Loaded> {
-  const share = context().share
-  const res = await fetch(`/api/code/${encodeURIComponent(id)}${share ? `?share=${encodeURIComponent(share)}` : ''}`, { credentials: 'same-origin' })
+  const res = await fetch(`/api/code/${encodeURIComponent(id)}?${credential()}`, { credentials: 'same-origin' })
   // Workers types are in scope here too; their Response#json() returns unknown.
   const data = await res.json().catch(() => null) as (Loaded & { error?: string }) | null
   if (!res.ok || !data) throw new Error(data?.error ?? `组件加载失败（${res.status}）`)
@@ -81,7 +80,8 @@ class Loader {
       out += code.slice(at, i.s) + (i.d > -1 ? JSON.stringify(url) : url)
       at = i.e
     }
-    return blob(out + code.slice(at))
+    // Names the source in stack traces, which otherwise show a blob URL.
+    return blob(`${out}${code.slice(at)}\n//# sourceURL=myo-page/${stack.at(-1)}.tsx`)
   }
 
   private resolve(spec: string, stack: string[]): Promise<string> | string {
@@ -218,6 +218,7 @@ async function mount(el: HTMLElement) {
   try {
     await render(el, await new Loader().page(id), props, children)
   } catch (e) {
+    console.error(`[myo] component ${id}:`, e)
     if (el.isConnected) problemBefore(el, (e as Error).message)
   }
 }
