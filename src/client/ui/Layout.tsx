@@ -2,12 +2,12 @@ import { inSafeMode, leaveSafeMode } from '@/shared/safe-mode'
 import { useInstance } from '../instance'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ChevronRight, Plus, Settings, Search, PanelLeftClose, PanelLeftOpen, FolderPlus, Menu, Images, History } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, FileText, Plus, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, Images, History, Table2 } from 'lucide-react'
 import { api, movePage, type TreeNode } from '../api'
 import { CHILD_PAGE, MEMBER_PAGE, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, nodeOf, patchTreeNode, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
 import { loadPrefs, setWorkspaceFont, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
-import { IconButton, Spinner, cx, useMediaQuery, useOnce } from './primitives'
+import { IconButton, Popover, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
 import { PeekPanel } from './PeekPanel'
 import { usePageScroll } from './pageScroll'
@@ -163,8 +163,13 @@ export function Layout() {
             ? <IconButton title="固定侧边栏 (⌘\)" onClick={show}><PanelLeftOpen size={15} /></IconButton>
             : <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>}
         </div>
-        <nav className="group/tree flex-1 overflow-y-auto overscroll-contain scroll-thin px-2 pb-4">
-          {inSettings ? <SettingsNav /> : loaded ? <div className={cx('min-h-full flex flex-col', treeLoad.reveal)}><Tree prefsReady={prefsReady} /></div> : treeLoad.skeleton && <TreeSkeleton />}
+        <nav className="group/tree flex-1 overflow-y-auto overscroll-contain scroll-thin px-2 pb-4 flex flex-col">
+          {inSettings ? <SettingsNav /> : (
+            <>
+              <Places />
+              {loaded ? <div className={cx('grow shrink-0 flex flex-col', treeLoad.reveal)}><Tree prefsReady={prefsReady} /></div> : treeLoad.skeleton && <TreeSkeleton />}
+            </>
+          )}
         </nav>
         {inSettings && (
           <Link to={ABOUT_PATH} className="px-4 pb-2 text-[11px] text-muted hover:text-ink shrink-0">Powered by Myosotis</Link>
@@ -179,14 +184,8 @@ export function Layout() {
         ) : (
         <div className="border-t border-line p-2 flex items-center gap-1 shrink-0">
           <NewTopLevel />
-          <NavLink to="/recent" title="最近更改" className={({ isActive }) => cx('ml-auto inline-flex items-center h-7 px-2 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
-            <History size={14} />
-          </NavLink>
-          <NavLink to="/files" title="文件" className={({ isActive }) => cx('inline-flex items-center h-7 px-2 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
-            <Images size={14} />
-          </NavLink>
-          <NavLink to="/settings" className={({ isActive }) => cx('inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
-            <Settings size={14} /> 设置
+          <NavLink to="/settings" title="设置" aria-label="设置" className={({ isActive }) => cx('ml-auto inline-flex items-center justify-center size-7 pointer-coarse:size-9 rounded text-muted hover:bg-sunken hover:text-ink', isActive && 'bg-sunken text-ink')}>
+            <Settings size={15} />
           </NavLink>
         </div>
         )}
@@ -212,21 +211,67 @@ export function Layout() {
   )
 }
 
-/** Creates a top-level page or collection in the current workspace and opens it. */
+const PLACES = [
+  { to: '/recent', label: '最近更改', icon: History },
+  { to: '/files', label: '文件', icon: Images },
+]
+
+/** The workspace's screens other than its pages. A new one goes here, not in the footer: that is for creating and settings. */
+function Places() {
+  return (
+    <ul className="shrink-0 mb-2 pb-2 border-b border-line">
+      {PLACES.map(p => (
+        <li key={p.to}>
+          <NavLink to={p.to} className={({ isActive }) => cx('flex items-center gap-2 h-7 pointer-coarse:h-9 px-2 rounded-md text-[13.5px]',
+            isActive ? 'bg-accent-soft text-ink' : 'text-ink-soft hover:bg-sunken')}>
+            <p.icon size={14} className="text-muted shrink-0" /> {p.label}
+          </NavLink>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+type NewKind = 'page' | 'collection' | 'component'
+
+/** Creates a top-level page, collection or React component page in the current workspace and opens it. */
 export function useNewTopLevel() {
   const navigate = useNavigate()
-  return useOnce(async (kind: 'page' | 'collection') => {
-    navigate(`/p/${createPageOptimistic(null, kind)}`)
+  return useOnce(async (kind: NewKind) => {
+    navigate(`/p/${createPageOptimistic(null, kind === 'collection' ? 'collection' : 'page', '', kind === 'component')}`)
   })
 }
 
+const NEW_KINDS = [
+  { kind: 'page', label: '页面', hint: '用 Markdown 写作', icon: FileText },
+  { kind: 'collection', label: '集合', hint: '带属性和视图的一组页面', icon: Table2 },
+  { kind: 'component', label: 'React 组件', hint: '用 TSX 写，可嵌入页面', icon: Puzzle },
+] as const
+
 function NewTopLevel() {
   const [create, busy] = useNewTopLevel()
+  const [open, setOpen] = useState(false)
+  const { code } = useInstance()
+  // Where TSX is off a component would never run, so it is not offered.
+  const kinds = NEW_KINDS.filter(k => k.kind !== 'component' || code.mode !== 'off')
+  const part = 'inline-flex items-center h-7 pointer-coarse:h-9 text-[13px] text-muted hover:bg-sunken hover:text-ink disabled:opacity-60'
   return (
-    <>
-      <button disabled={busy} onClick={() => void create('page')} className="inline-flex items-center gap-1.5 h-7 px-2 rounded text-[13px] text-muted hover:bg-sunken hover:text-ink disabled:opacity-60">{busy ? <Spinner /> : <Plus size={14} />} 新页面</button>
-      <IconButton title="新集合" disabled={busy} onClick={() => void create('collection')}><FolderPlus size={14} /></IconButton>
-    </>
+    <div className="flex items-center">
+      <button disabled={busy} onClick={() => void create('page')} className={cx(part, 'gap-1.5 pl-2 pr-1.5 rounded-l')}>{busy ? <Spinner /> : <Plus size={14} />} 新页面</button>
+      <button disabled={busy} onClick={() => setOpen(true)} title="新建其他类型" aria-label="新建其他类型" aria-haspopup="menu" aria-expanded={open}
+        className={cx(part, 'justify-center w-6 pointer-coarse:w-9 rounded-r', open && 'bg-sunken text-ink')}><ChevronDown size={13} /></button>
+      <Popover open={open} onClose={() => setOpen(false)} className="w-60">
+        {kinds.map(k => (
+          <button key={k.kind} onClick={() => { setOpen(false); void create(k.kind) }} className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded text-left hover:bg-sunken">
+            <k.icon size={15} className="text-muted shrink-0" />
+            <span className="min-w-0">
+              <span className="block text-sm">{k.label}</span>
+              <span className="block text-[11px] text-muted">{k.hint}</span>
+            </span>
+          </button>
+        ))}
+      </Popover>
+    </div>
   )
 }
 
