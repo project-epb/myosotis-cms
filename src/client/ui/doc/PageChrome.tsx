@@ -1,9 +1,10 @@
+import { ModelSuffix } from './PageMedia'
 import { useEffect, useReducer, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { nodeOf, refreshTree, setLocalTitle, useNode, useTreeVersion, useWorkspaces } from '../../store'
-import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props } from '@/shared/model'
+import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props, contentModelOf, modelSuffix } from '@/shared/model'
 import { botNameOf } from '@/shared/log'
 import type { Draft } from '../PageRoute'
 import type { PageRoom } from '../../room'
@@ -62,7 +63,7 @@ export function TopBar({ draft, room }: { draft: Draft, room: PageRoom | null })
             <span className="text-line-strong">/</span>
           </span>
         ))}
-        <span className="truncate max-w-56 text-ink-soft">{(draft.draft.props?.[SYS.title] as string) || '未命名'}</span>
+        <span className="min-w-0 flex"><span className="truncate max-w-56 text-ink-soft">{(draft.draft.props?.[SYS.title] as string) || '未命名'}</span><ModelSuffix node={{ title: (draft.draft.props?.[SYS.title] as string) ?? '', contentModel: contentModelOf(draft.draft.props) }} /></span>
       </div>
       <div className="ml-auto flex items-center gap-1">
         <StatusDot draft={draft} room={room} />
@@ -178,7 +179,9 @@ export function ConflictBanner({ draft }: { draft: Draft }) {
 export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?: string }) {
   const props = draft.draft.props ?? {}
   const title = (props[SYS.title] as string) ?? ''
-  return (
+  const suffix = modelSuffix({ title, contentModel: contentModelOf(props) })
+  const type = 'font-body text-[1.7rem] sm:text-[2.1rem] leading-tight font-semibold tracking-wide'
+  const input = (
     <textarea
       value={title}
       rows={1}
@@ -189,8 +192,18 @@ export function TitleInput({ draft, placeholder }: { draft: Draft, placeholder?:
         setLocalTitle(draft.data!.page.id, v)
       }}
       ref={el => { if (el) { el.style.height = '0'; el.style.height = el.scrollHeight + 'px' } }}
-      className="w-full resize-none overflow-hidden bg-transparent outline-none font-body text-[1.7rem] sm:text-[2.1rem] leading-tight font-semibold tracking-wide placeholder:text-muted/50"
+      className={cx('block w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-muted/50', type)}
     />
+  )
+  // The wrapper stays without a suffix too: typing ".css" by hand drops it, and a remounted textarea would lose focus.
+  // A textarea cannot hold styled text: an invisible copy of the title under it wraps the same way and carries the suffix.
+  return (
+    <div className="grid *:[grid-area:1/1]">
+      <div aria-hidden className={cx('pointer-events-none whitespace-pre-wrap wrap-break-word', type)}>
+        <span className="invisible">{title || (placeholder ?? '未命名')}</span>{suffix && <span className="inline-block font-normal text-muted/50">{suffix}</span>}
+      </div>
+      {input}
+    </div>
   )
 }
 

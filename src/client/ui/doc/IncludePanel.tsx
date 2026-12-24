@@ -6,7 +6,7 @@ import { markdownParams, tsxParams, type Param, type Params } from '@/shared/par
 import { adminIncludeLoader } from '../../compose'
 import { nodeOf, useTreeVersion } from '../../store'
 import { Button, cx } from '../primitives'
-import { NodeIcon } from './PageMedia'
+import { NodeIcon, ModelSuffix } from './PageMedia'
 import type { IncludeClick } from './MarkdownEditor'
 
 const area = 'w-full rounded-md border border-line bg-surface px-2.5 text-sm outline-none focus:border-accent'
@@ -90,7 +90,7 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
         <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 border-b border-line">
           {node ? <NodeIcon node={node} /> : null}
           <span className={cx('flex-1 min-w-0 truncate text-sm font-medium', target && 'error' in target && 'text-danger')}>
-            {!target ? '…' : 'error' in target ? target.error : node?.title || '未命名'}
+            {!target ? '…' : 'error' in target ? target.error : node?.title || '未命名'}{node && <ModelSuffix node={node} />}
           </span>
           {id && <button type="button" title="打开页面" onClick={() => onOpen(id)} className="text-muted hover:text-ink"><ArrowUpRight size={15} /></button>}
           {canWrite && <button type="button" title="换一个页面" onClick={() => onRepoint(include)} className="text-muted hover:text-ink"><Replace size={15} /></button>}

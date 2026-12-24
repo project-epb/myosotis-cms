@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { chainOf, nodeOf, recentVisits, titleOf, useCurrentWorkspace, useNodes, useTreeVersion, wsApi } from '../store'
 import { Modal, cx } from './primitives'
 import { api } from '../api'
-import { NodeIcon } from './doc/PageMedia'
+import { NodeIcon, ModelSuffix } from './doc/PageMedia'
 
 export interface Hit {
   id: string, title: string, kind: string, parentId: string | null, icon: string | null, isPublic: boolean, contentModel?: string
@@ -133,7 +133,7 @@ export function PageLine({ hit }: { hit: Hit }) {
   return (
     <span className="flex items-center gap-2">
       <NodeIcon node={hit} />
-      <span className="truncate text-sm">{hit.title || '未命名'}</span>
+      <span className="min-w-0 flex text-sm"><span className="truncate">{hit.title || '未命名'}</span><ModelSuffix node={hit} /></span>
       {path && <span className="ml-auto truncate text-xs text-muted max-w-[45%]">{path}</span>}
     </span>
   )

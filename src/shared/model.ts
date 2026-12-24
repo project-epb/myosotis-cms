@@ -77,6 +77,14 @@ export const SYS = {
 } as const
 
 export type ContentModel = 'markdown' | 'tsx' | 'css'
+/**
+ * What a component or style page's title is followed by in the admin, to tell it from ordinary pages. Never part of the title;
+ * none when the author wrote it there already.
+ */
+export const modelSuffix = (p: { title: string, contentModel?: string }) => {
+  const s = p.contentModel === 'tsx' || p.contentModel === 'css' ? `.${p.contentModel}` : ''
+  return s && !p.title.toLowerCase().endsWith(s) ? s : ''
+}
 export const contentModelOf = (props: Props | undefined): ContentModel => { const m = props?.[SYS.contentModel]; return m === 'tsx' || m === 'css' ? m : 'markdown' }
 
 /** Pages a TSX source imports (`myo:page/<id>`). */

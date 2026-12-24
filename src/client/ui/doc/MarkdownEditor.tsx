@@ -1,3 +1,4 @@
+import { modelSuffix } from '@/shared/model'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, keymap, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
@@ -126,6 +127,13 @@ class IncludeWidget extends WidgetType {
     else icon.innerHTML = node?.contentModel === 'tsx' ? PUZZLE : node?.contentModel === 'css' ? PAINTBRUSH : FILE_TEXT
     el.appendChild(icon)
     el.appendChild(document.createTextNode(title === null ? `找不到「${ref}」` : title === undefined ? '…' : title || '未命名'))
+    const suffix = node ? modelSuffix(node) : ''
+    if (suffix) {
+      const span = document.createElement('span')
+      span.className = 'cm-include-suffix'
+      span.textContent = suffix
+      el.appendChild(span)
+    }
     const extra = [...(label !== null ? [`[${label}]`] : []), ...Object.entries(props).map(([k, v]) => `${k}=${v}`)]
     if (extra.length) {
       const span = document.createElement('span')

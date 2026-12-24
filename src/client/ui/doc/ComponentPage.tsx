@@ -19,7 +19,7 @@ import { PagePicker } from '../PagePicker'
 import { Button, Modal } from '../primitives'
 import { useMe } from '../settings/nav'
 import { nodeOf, requestNodes, useTreeVersion } from '../../store'
-import { NodeIcon } from './PageMedia'
+import { NodeIcon, ModelSuffix } from './PageMedia'
 import { relabelOwn } from './MarkdownEditor'
 
 /** server/core/code.ts CodeStatus, plus whether the reader may approve. */
@@ -53,7 +53,7 @@ function ImportCard({ id, onOpen }: { id: string, onOpen: (id: string) => void }
     <div className="flex items-center gap-2 px-3 py-2 text-[13px] font-sans max-w-80">
       {node ? <NodeIcon node={node} /> : null}
       <div className="min-w-0">
-        <div className="truncate text-ink">{node ? node.title || '未命名' : '…'}</div>
+        <div className="truncate text-ink">{node ? node.title || '未命名' : '…'}{node && <ModelSuffix node={node} />}</div>
         {node && <div className="text-xs text-muted">{node.contentModel === 'tsx' ? 'React 组件' : node.contentModel === 'css' ? '样式（组件里还不能导入）' : node.kind === 'collection' ? '集合' : 'Markdown 页面'}</div>}
       </div>
       <button type="button" title="打开页面" onClick={() => onOpen(id)} className="ml-2 text-muted hover:text-ink"><ArrowUpRight size={15} /></button>

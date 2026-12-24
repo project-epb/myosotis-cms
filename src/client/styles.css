@@ -180,6 +180,8 @@ body {
   padding: 0 0.4em; font-family: var(--font-sans); font-size: 0.9em; line-height: 1.6;
 }
 .cm-include-icon { display: inline-flex; color: var(--myo-muted); }
+/* Follows the title with no gap, as part of the name. */
+.cm-include-suffix { margin-left: -0.3em; color: color-mix(in srgb, var(--myo-muted) 70%, transparent); }
 .cm-include-props { color: var(--myo-muted); font-family: var(--font-mono); font-size: 0.88em; margin-left: 0.3em; }
 .cm-include-red { color: var(--myo-danger); background: color-mix(in srgb, var(--myo-danger) 10%, transparent); }
 .cm-image-preview { padding: 0.3rem 0 0.6rem; }

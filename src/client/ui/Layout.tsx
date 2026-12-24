@@ -14,7 +14,7 @@ import { PeekPanel } from './PeekPanel'
 import { usePageScroll } from './pageScroll'
 import { PEEK_QUERY, usePeekId } from './peek'
 import { installHoverPrefetch } from '../pageCache'
-import { NodeIcon } from './doc/PageMedia'
+import { NodeIcon, ModelSuffix } from './doc/PageMedia'
 import { ulid } from 'ulid'
 import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
@@ -503,7 +503,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
           // A leaf marks the chevron's column too, so its level lines up with its siblings' chevrons.
           : <span className="size-5 inline-flex items-center justify-center shrink-0"><span className="size-1 rounded-full bg-line-strong" /></span>}
         <NodeIcon node={node} className="mr-1.5" />
-        <span className={cx('truncate flex-1', !node.title && 'text-muted')}>{node.title || '未命名'}</span>
+        <span className="flex-1 min-w-0 flex"><span className={cx('truncate', !node.title && 'text-muted')}>{node.title || '未命名'}</span><ModelSuffix node={node} /></span>
         {node.kind === 'collection' && node.children > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{node.children}</span>}
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
       </Link>

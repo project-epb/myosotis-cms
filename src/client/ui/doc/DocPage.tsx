@@ -7,7 +7,7 @@ import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
 import { PageBody, useDraftRoom } from './BodyEditor'
 import type { PageRoom } from '../../room'
-import { NodeIcon, PageCover, PageIconAndActions } from './PageMedia'
+import { NodeIcon, PageCover, PageIconAndActions, ModelSuffix } from './PageMedia'
 import { useOnce } from '../primitives'
 import { PropertyPanel } from './PropertyPanel'
 import { ComponentWorkbench } from './ComponentPage'
@@ -112,7 +112,7 @@ function ChildPages({ pageId }: { pageId: string }) {
             <li key={k.id}>
               <Link to={`/p/${k.id}`} className="flex items-center gap-2 py-1 text-[14px] text-ink-soft hover:text-ink">
                 <NodeIcon node={{ ...k, bodyLen: undefined }} />
-                <span className="truncate">{k.title || '未命名'}</span>
+                <span className="min-w-0 flex"><span className="truncate">{k.title || '未命名'}</span><ModelSuffix node={k} /></span>
               </Link>
             </li>
           ))}
