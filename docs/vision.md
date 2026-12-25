@@ -89,3 +89,7 @@ TSX 编译为 ES 模块，原地挂载在页面上，与后台同源执行；可
 ## 待定
 
 - 具名插槽 `::slot{name="…"}`。
+- 组件读取属性定义：`usePage(id, { defs: true })`、`useViewingPage({ defs: true })` 多得到 `propertyDefs: [{ id, name, type, options? }]`，`properties` 的形状不变。用于列出所有属性的通用信息框。定义单独请求，按集合缓存，不让页面信息的缓存变成两份。
+- 属性的「不在页面上显示」开关：信息卡不列出，`:prop` 和组件仍能取值。只管显示，不管保密，保密用「内部」。
+- `:prop` 取系统字段，如 `:prop[sys.title]`、`:prop[sys.created_at]`，由服务端直接输出文字。日期的默认格式未定。
+- 组件预览可以填参数；Markdown 模板页也能选一个页面来预览 `:prop`。
