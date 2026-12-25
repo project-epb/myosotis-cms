@@ -73,7 +73,10 @@ export function touchDragProps(kind: string, id: string, ghostOf?: () => Element
     onTouchStart: (e: React.TouchEvent) => {
       if (e.touches.length !== 1) return
       const t0 = e.touches[0]
-      const source = (ghostOf?.() ?? e.currentTarget) as HTMLElement
+      // Heard on the element itself, not the window: touches keep going to it once it has left the page (a live
+      // update took it away), and from there they no longer bubble.
+      const el = e.currentTarget as HTMLElement
+      const source = (ghostOf?.() ?? el) as HTMLElement
       let started = false
       let ghost: HTMLElement | null = null
       let target: { id: string, zone: string } | null = null
@@ -81,15 +84,16 @@ export function touchDragProps(kind: string, id: string, ghostOf?: () => Element
       const at = { x: t0.clientX, y: t0.clientY }
       let frame = 0
       const aim = () => {
-        const el = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>(`[data-drop-kind="${kind}"]`)
+        const on = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>(`[data-drop-kind="${kind}"]`)
         const h = handler()
-        const zone = el && el.dataset.dropId !== id && h ? h.zone(el, at.x, at.y, id) : null
-        target = el && zone ? { id: el.dataset.dropId!, zone } : null
+        const zone = on && on.dataset.dropId !== id && h ? h.zone(on, at.x, at.y, id) : null
+        target = on && zone ? { id: on.dataset.dropId!, zone } : null
         h?.over(target?.id ?? null, target?.zone ?? null)
       }
       const scroll = () => { if (scrollEdges(at.x, at.y)) aim(); frame = requestAnimationFrame(scroll) }
 
       const timer = setTimeout(() => {
+        if (!el.isConnected) return finish(false)
         started = true
         dragging = { kind, id }
         navigator.vibrate?.(10)
@@ -104,6 +108,7 @@ export function touchDragProps(kind: string, id: string, ghostOf?: () => Element
 
       const move = (ev: TouchEvent) => {
         const t = ev.touches[0]
+        if (!el.isConnected) return finish(false)
         if (!started) {
           // Moving before the long press completes is a scroll, not a drag.
           if (Math.hypot(t.clientX - t0.clientX, t.clientY - t0.clientY) > MOVE_TOLERANCE) finish(false)
@@ -117,9 +122,9 @@ export function touchDragProps(kind: string, id: string, ghostOf?: () => Element
       const finish = (drop: boolean) => {
         clearTimeout(timer)
         cancelAnimationFrame(frame)
-        window.removeEventListener('touchmove', move)
-        window.removeEventListener('touchend', end)
-        window.removeEventListener('touchcancel', cancel)
+        el.removeEventListener('touchmove', move)
+        el.removeEventListener('touchend', end)
+        el.removeEventListener('touchcancel', cancel)
         ghost?.remove()
         if (started) {
           const h = handler()
@@ -132,11 +137,11 @@ export function touchDragProps(kind: string, id: string, ghostOf?: () => Element
           setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400)
         }
       }
-      const end = () => finish(true)
+      const end = () => finish(el.isConnected)
       const cancel = () => finish(false)
-      window.addEventListener('touchmove', move, { passive: false })
-      window.addEventListener('touchend', end)
-      window.addEventListener('touchcancel', cancel)
+      el.addEventListener('touchmove', move, { passive: false })
+      el.addEventListener('touchend', end)
+      el.addEventListener('touchcancel', cancel)
     },
     onContextMenu: (e: React.MouseEvent) => { if (dragging) e.preventDefault() },
     style: { WebkitTouchCallout: 'none' } as React.CSSProperties,

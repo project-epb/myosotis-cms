@@ -134,9 +134,13 @@ function Columns({ rows, schema, view, className, onMove, manual, onAdd, group }
                     <Link {...pageLink(r.id)}
                       draggable={movable && !coarse}
                       {...(movable && coarse ? touchDragProps(DRAG_KIND, r.id) : {})}
-                      // The browser takes the drag image after this event: dim the card only once it has.
-                      onDragStart={e => { startDrag(e, DRAG_KIND, r.id); requestAnimationFrame(() => setHeld(r.id)) }}
-                      onDragEnd={() => { endDrag(); setHeld(null); setOver(null) }}
+                      onDragStart={e => {
+                        startDrag(e, DRAG_KIND, r.id)
+                        // The browser takes the drag image after this event: dim the card only once it has.
+                        const dim = requestAnimationFrame(() => setHeld(r.id))
+                        // On the element, not through React: a live update may take it to another column's list meanwhile.
+                        e.currentTarget.addEventListener('dragend', () => { cancelAnimationFrame(dim); endDrag(); setHeld(null); setOver(null) }, { once: true })
+                      }}
                       className={cx('block rounded-md border border-line bg-surface px-3 py-2 hover:border-line-strong hover:shadow-sm transition', movable && coarse && 'select-none', held === r.id && 'opacity-40')}>
                       <div className="flex gap-1.5 text-[14px] leading-5 font-medium">
                         {typeof r.props[SYS.icon] === 'string' && <span className="flex h-5 shrink-0 items-center"><PageIcon icon={r.props[SYS.icon] as string} size={15} /></span>}

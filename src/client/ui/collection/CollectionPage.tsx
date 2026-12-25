@@ -67,9 +67,10 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const reading = useRef(false), answered = useRef('')
   /**
    * Card moves, written one after another: each names neighbours the one before may have placed. Reads wait for them
-   * (`owed`), or an answer from before a write would put its card back for a moment.
+   * (`owed`), or an answer from before a write would put its card back for a moment. `moving` has the values the cards
+   * were last dropped on, for as long as they are being written.
    */
-  const writes = useRef({ queue: Promise.resolve(), pending: 0, owed: false })
+  const writes = useRef({ queue: Promise.resolve(), pending: 0, owed: false, moving: new Map<string, { left: number, props: Props }>() })
   const fetchRows = useCallback((offset: number, limit: number) =>
     api<ViewData>(`/api/collections/${colId}/query`, { body: { ...JSON.parse(query), offset, limit } }), [colId, query])
   /** The first rows again, as many as are shown now (at least a page), e.g. after a change a row cannot carry. */
@@ -138,7 +139,10 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     const reread = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => void loadRows(), 300) }
     return onLive(m => {
       if (m.type === 'page' && m.parentId === colId && m.row) {
-        const row = m.row
+        const w = writes.current, dropped = w.moving.get(m.row.id)?.props ?? {}
+        // Moved again before this answer to an earlier move: the card stays where it is, and a reread tells what came last.
+        const row = { ...m.row, props: { ...m.row.props, ...dropped } }
+        if (Object.entries(dropped).some(([k, v]) => (m.row!.props[k] ?? null) !== v)) w.owed = true
         setRows(rs => {
           if (rs && rs.some(r => r.id === row.id)) return rs.map(r => r.id === row.id ? row : r)
           reread()
@@ -207,6 +211,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     setRows(place ? reorder(show(rows), id, place.target, place.side) : show(rows))
     const w = writes.current
     w.pending++
+    const mine = w.moving.get(id) ?? { left: 0, props: {} }
+    w.moving.set(id, { left: mine.left + 1, props: { ...mine.props, ...(value === undefined ? {} : { [group.id]: value }) } })
     if (reading.current) { generation.current++; reading.current = false; w.owed = true }
     w.queue = w.queue.then(async () => {
       try {
@@ -226,6 +232,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
         })
         w.owed = true
       }
+      const now = w.moving.get(id)!
+      if (!--now.left) w.moving.delete(id)
       if (!--w.pending && w.owed) { w.owed = false; void reload.current().catch(() => {}) }
     })
   }
