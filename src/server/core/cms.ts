@@ -135,6 +135,8 @@ export interface CmsPageOptions {
   markers?: boolean
   /** Leave out included style pages: they are switched off for this instance (see stylesOn). */
   noStyles?: boolean
+  /** Where the slice of `children` starts (default 0). */
+  childrenOffset?: number
   /** Give each style page compiled as well, for a site to use as it is. */
   scopedStyles?: boolean
 }
@@ -206,8 +208,8 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     ...set.map(s => ({ id: s.id, css: s.css, via: s.from === id ? 'page' as const : 'inherited' as const })),
     ...[...styles].map(([sid, css]) => ({ id: sid, css, via: 'include' as const })),
   ]
-  // The first slice of children; `pages/:id/children` pages through the rest.
-  const kids = await cmsChildren(db, r, id, { limit: CMS_PAGE, offset: 0 })
+  // One slice of children; `pages/:id/children` pages through the rest.
+  const kids = await cmsChildren(db, r, id, { limit: CMS_PAGE, offset: opts.childrenOffset ?? 0 })
   const back = await backlinks(db, id)
   const bl = await lookup(db, r, [...back.links.map(x => x.id), ...back.relations.flatMap(x => x.pages.map(p => p.id))])
   return {
@@ -346,9 +348,11 @@ export async function cmsPages(db: DB, r: Reader, paging: Paging) {
   return { total, pages: rows.map(x => ({ ...x, description: x.description || null })) }
 }
 
-/** A page's children the reader may see, in sort order, one slice at a time. */
+/**
+ * A page's children the reader may see, in sort order, one slice at a time. Whether they may see the page itself is
+ * the caller's to check: a share link opens a page its reader has no access to.
+ */
 export async function cmsChildren(db: DB, r: Reader, id: string, paging: Paging) {
-  if (!(await permitted(db, r, [id])).has(id)) throw new HttpError(404, 'Not found')
   const where = and(eq(t.page.parentId, id), isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', true))
   const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
     .from(t.page).where(where).orderBy(t.page.sortKey).limit(paging.limit).offset(paging.offset)

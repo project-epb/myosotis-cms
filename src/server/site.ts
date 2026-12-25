@@ -4,7 +4,7 @@ import * as t from './db/schema'
 import { HttpError, loadPage, pageTitles } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
-import { cmsCollection, cmsPage } from './core/cms'
+import { CMS_PAGE, cmsCollection, cmsPage } from './core/cms'
 import { findViewCollection, queryRows } from './core/collections'
 import { stylesOn, type CodeEnv } from './core/code'
 import { openPreview, previewProblems } from './core/preview'
@@ -159,13 +159,18 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
 
 /** Page links under a collection page's view, or a link to the collection under an embedded one. */
 async function pager(hrefOf: HrefOf, collectionId: string, page: number | null, total: number) {
-  const pages = Math.ceil(total / SITE_ROWS)
-  if (pages <= 1) return ''
+  if (total <= SITE_ROWS) return ''
   if (page === null) {
     const href = await hrefOf(collectionId)
     return `<p class="site-pager">${href ? `<a href="${esc(href)}">查看全部 ${total} 项</a>` : `共 ${total} 项，这里显示前 ${SITE_ROWS} 项`}</p>`
   }
-  const link = (n: number, label: string) => n >= 1 && n <= pages ? `<a href="${n === 1 ? '?' : `?page=${n}`}">${label}</a>` : `<span>${label}</span>`
+  return pageLinks(page, Math.ceil(total / SITE_ROWS))
+}
+
+/** Links to the pages before and after this one; `anchor` is where on the page they lead. */
+function pageLinks(page: number, pages: number, anchor = '') {
+  if (pages <= 1) return ''
+  const link = (n: number, label: string) => n >= 1 && n <= pages ? `<a href="${n === 1 ? '?' : `?page=${n}`}${anchor}">${label}</a>` : `<span>${label}</span>`
   return `<p class="site-pager">${link(page - 1, '上一页')}<span>第 ${page} / ${pages} 页</span>${link(page + 1, '下一页')}</p>`
 }
 
@@ -315,7 +320,9 @@ function userStyles(css: RenderMode['css'], pageId: string, styles: { id: string
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind }).from(t.page).where(eq(t.page.id, pageId))
 
-  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true, mentionIcons: mode.mentionIcons })
+  // `?page=` turns the pages of a collection's rows, or of any other page's list of children.
+  const n = Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1)
+  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true, mentionIcons: mode.mentionIcons, childrenOffset: meta.kind === 'page' ? (n - 1) * CMS_PAGE : 0 })
   let body = await relink(mode.hrefOf, page.html ?? '')
   // Embedded views become static tables / galleries.
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
@@ -323,7 +330,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
     const col = colId ? await loadPage(db, colId) : null
     body = body.replace(m[0], col && (mode.force || (await permitted(db, reader, [colId!])).has(colId!)) ? await renderView(db, reader, mode.hrefOf, colId!, col.slots.views?.find(v => v.id === m[1]), null) : '')
   }
-  if (meta.kind === 'collection') body += await renderView(db, reader, mode.hrefOf, pageId, undefined, Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1))
+  if (meta.kind === 'collection') body += await renderView(db, reader, mode.hrefOf, pageId, undefined, n)
 
   const crumbs: string[] = []
   for (let cur = (await db.select({ p: t.page.parentId }).from(t.page).where(eq(t.page.id, pageId)))[0]?.p; cur;) {
@@ -360,7 +367,7 @@ ${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>
 ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${cell(v, relLinks, propMentions)}</dd>`).join('')}</dl>` : ''}
 <article class="prose prose-myo max-w-none"${included.length ? ` data-myo-css="${included.map(s => esc(s.id)).join(' ')}"` : ''}>${body}</article>
-${childLinks.length ? `<section class="site-section">子页面<ul>${childLinks.join('')}</ul></section>` : ''}
+${childLinks.length ? `<section class="site-section" id="children">子页面<ul>${childLinks.join('')}</ul>${meta.kind === 'page' ? pageLinks(n, Math.ceil(page.childrenTotal / CMS_PAGE), '#children') : ''}</section>` : ''}
 ${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
 <footer class="site-foot">${esc(mode.siteTitle)}<span class="site-powered"> · <a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener">Powered by Myosotis</a></span></footer>
 </main>${ENHANCE}${mode.preview?.problems.length ? `<script>for(const p of ${scriptJson(mode.preview.problems)})console.warn('[myo] '+p)</script>` : ''}</body></html>`

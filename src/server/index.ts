@@ -262,6 +262,7 @@ const pagingOf = (c: { req: { query(n: string): string | undefined } }) => ({
 })
 cms.get('/pages/:id/children', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
+  if (!(await permitted(c.var.db, r, [c.req.param('id')])).has(c.req.param('id'))) throw new HttpError(404, 'Not found')
   return c.json(await cmsChildren(c.var.db, r, c.req.param('id'), pagingOf(c)))
 }))
 cms.get('/collections/:id', c => cmsCached(c, async () => {
@@ -316,7 +317,7 @@ app.all('/mcp', c => withOps(c, handleMcp))
 app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true', stylesOn(c.env))))
 app.get('/preview/:ticket', c => renderPreview(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('ticket'), c.env))
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
-// A collection page's own view pages with ?page=N; any other query string is ignored and shares the cache entry.
+// ?page=N turns the pages of a collection's rows or of a page's children; any other query string is ignored and shares the cache entry.
 app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined, c.env.SAFE_MODE === 'true', stylesOn(c.env))))
 
 // Signed upload links from the create_upload tool; the ticket is the credential.

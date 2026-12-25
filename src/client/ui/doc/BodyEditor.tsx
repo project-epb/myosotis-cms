@@ -75,6 +75,9 @@ export function PageBody({ draft, room, emptyHint }: { draft: Draft, room: PageR
   return <BodyEditor room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
 }
 
+/** What takes clicks of its own in a body being read: two quick ones there are not a double click to edit. */
+const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input, select, textarea, label, audio, video'
+
 /**
  * Body with read / write / split modes, live from the page's room. Writing uses the CodeMirror editor: `[[`
  * completes page mentions, pasted or dropped files upload and insert `![](file:<id>)`, the toolbar's file picker
@@ -213,7 +216,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
       <SyntaxHelp open={help} onClose={() => setHelp(false)} />
 
       {mode === 'read' && (value.trim()
-        ? <div onDoubleClick={() => setMode('write')}><Markdown md={value} toc pageId={pageId} live={room?.ready ? room : undefined} /></div>
+        ? <div onDoubleClick={e => { if (!(e.target as Element).closest(CLICKABLE)) setMode('write') }}><Markdown md={value} toc pageId={pageId} live={room?.ready ? room : undefined} /></div>
         : <button onClick={() => setMode('write')} className="text-muted/70 font-body text-[1.0625rem]">空白页面，点击开始写作</button>)}
       {(mode === 'write' || (mode === 'split' && narrow)) && textarea}
       {mode === 'split' && !narrow && (
