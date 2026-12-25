@@ -6,17 +6,17 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { chunk, type DB } from './db'
 import * as t from './db/schema'
-import { HttpError, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
+import { HttpError, assertMedia, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
 import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, readerFor, tokenCovers, workspaceOf, type Actor, type Reader } from './core/access'
 import { assertAliasFree, releaseAlias, resolveWorkspace, setAlias, updateWorkspace } from './core/workspaces'
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
-import { ulid } from 'ulid'
+import { monotonicFactory, ulid } from 'ulid'
 import { queryRows } from './core/collections'
 import { CONVERT_BATCH, convertProperty, convertValues, pendingConversion } from './core/convert'
 import { search } from './core/search'
 import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
-import { listFiles, shareFile } from './core/files'
+import { MAX_SIZE, listFiles, shareFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
 import { contentModelOf, type ContentModel } from '@/shared/model'
@@ -24,7 +24,7 @@ import { approvalOf } from './core/code'
 import { publicPath } from './site'
 import { previewProblems, signPreview } from './core/preview'
 import type { CodeEnv } from './core/code'
-import { fileBySha, importUrl, signUpload } from './core/ingest'
+import { fetchUrl, fileBySha, signUpload } from './core/ingest'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
 // Properties are exchanged by *name* with readable values; ids stay internal, so agents cannot
@@ -35,24 +35,25 @@ const instructions = (origin: string) => `Myosotis (myo) is a self-hosted knowle
 Concepts
 - Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. list_workspaces shows the ones it reaches. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
 - Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is a revision; nothing is lost and the owner can roll back.
-- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_property, update_property, remove_property, update_view and remove_view change them.
+- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_properties, update_property, remove_property, update_view and remove_view change them.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
 - Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and property values, adds select options and edits views, full also changes access, moves, trashes and edits collection properties.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
 - Addresses: a page opens in the admin at ${origin}/p/<page id> (the link to give a person who will edit it); a public page reads on its workspace's site at ${origin}/s/<workspace alias or id>/<slug or page id>. read_page returns both as url and public_url.
-- Files: uploaded images and attachments of a workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_upload, then write the returned ref into a page. Keep existing references intact.
+- Files: uploaded images and attachments of a workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_uploads, then write the returned ref into a page. Keep existing references intact.
 
 Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
 - Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
-- React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_page takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved. Follow the rules for components in read_syntax; above all, timers, listeners and subscriptions go in useEffect with a cleanup, never at the top level of the module.
+- React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_pages takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved. Follow the rules for components in read_syntax; above all, timers, listeners and subscriptions go in useEffect with a cleanup, never at the top level of the module.
 - Style pages (content_model "css"): the body is plain CSS. ::include{#<id>} adds it to the body it is written in (or to every page embedding that template); its selectors reach only that body. Give content classes with :::div{.card} … ::: or :span[…]{.x}, and use the --myo-* variables (see read_syntax), which follow the light and dark theme.
 - Embed a page (a template or React component) by id: ::include{#<id> param="value"}, or inline :include{…}. It is read with each reader's own access: a public page embedding a template shows visitors a warning instead unless the template is public too. Make templates used on public pages public.
 - In a template, :param[name]{default="…"} is what the include passes and ::slot the content it wraps. :prop[name]{default="…"} is a property of the page being read itself, by property name: one infobox template serves every member of a collection. Components get the same from useViewingPage() of 'myo:context', and other pages from usePage(id).
 
 Working rules
 - Search before creating; the page may exist under another title.
-- read_page before update_page and pass its "base" unchanged. A conflict means someone edited meanwhile: re-read, merge, retry.
+- Operations that take a list (update_pages, create_pages, create_uploads, move_pages, trash_pages, add_properties): put the whole job in one call instead of one call per item; for a single item, pass a list of one. Except for add_properties, each item succeeds or fails on its own: check every result's "ok" and retry only the failed ones.
+- Before changing pages, read them and pass their "base" unchanged: read_page for a body, query_collection for the properties, icons and covers of a collection's members (its rows carry "base"; no need to read each page). A conflict means someone edited meanwhile: look at what changed, merge, retry.
 - Prefer "edits" (exact find-and-replace) over rewriting the whole markdown; keep the author's wording unless asked to rewrite.
 - Use existing select options; create new ones only when asked to (create_missing_options).
 - After changing how a page looks (styles, components, layout), check it with preview_page if you have a browser tool.
@@ -63,6 +64,9 @@ function plainText(n: Node): string {
 }
 
 const LEAD_MAX = 500
+
+/** Characters, not UTF-16 units (an emoji is one): search counts with SQLite's length(), and the two must agree. */
+const charCount = (text: string) => [...text].length
 
 /** A body's top-level headings (# to ###), the text before the first one, and its length: read_page's outline. */
 function outlineOf(md: string) {
@@ -76,7 +80,7 @@ function outlineOf(md: string) {
     } else if (!started && n.type !== 'code') lead.push(plainText(n).trim())
   }
   const text = lead.filter(Boolean).join('\n')
-  return { outline: headings, lead: text.length > LEAD_MAX ? text.slice(0, LEAD_MAX) + '…' : text, body_length: md.length }
+  return { outline: headings, lead: text.length > LEAD_MAX ? text.slice(0, LEAD_MAX) + '…' : text, body_length: charCount(md) }
 }
 
 /** How to embed a page and what it takes (spec: page components, 11), for agents as for the editor's panel. */
@@ -114,14 +118,68 @@ const fail = (e: unknown, status: number) => {
   STATUS.set(r, status)
   return r
 }
+const statusOf = (e: unknown) => e instanceof ToolError || e instanceof HttpError ? e.status : 500
+const conflictOf = (e: unknown) => e instanceof HttpError && e.status === 409 ? e.body as { conflict?: boolean, roles?: string[] } | undefined : undefined
 async function run(fn: () => Promise<unknown>) {
   try { return ok(await fn()) } catch (e) {
-    if (e instanceof HttpError && e.status === 409 && (e.body as { conflict?: boolean } | undefined)?.conflict) {
-      return fail(new Error('Conflict: the page changed since you read it. Call read_page again, merge your edit into the new content, and retry with the new base.'), 409)
+    if (e instanceof BatchFailed) {
+      const r = { ...ok({ error: e.message, results: e.results }), isError: true }
+      STATUS.set(r, e.status)
+      BATCH.add(r)
+      return r
     }
-    return fail(e, e instanceof ToolError ? e.status : e instanceof HttpError ? e.status : 500)
+    if (conflictOf(e)?.conflict) return fail(new Error('Conflict: the page changed since you read it. Call read_page again, merge your edit into the new content, and retry with the new base.'), 409)
+    return fail(e, statusOf(e))
   }
 }
+
+// ---- batches ----
+// D1 has no transaction across several saves, so a list cannot succeed or fail as a whole: each item is handled on
+// its own and answered in the order given, and the agent retries only what failed.
+
+/** Every item of a list failed: the call itself counts as failed, with the first item's status. */
+class BatchFailed extends Error {
+  constructor(readonly status: number, readonly results: unknown[]) { super('Every item failed.') }
+}
+/** Failed results whose text is already a JSON object, for /api/v1. */
+const BATCH = new WeakSet<object>()
+
+type Outcome = { id: Record<string, unknown> } & ({ value: Record<string, unknown> } | { error: unknown, more?: Record<string, unknown> })
+function batchOut(outcomes: Outcome[]) {
+  const results = outcomes.map(o => 'error' in o
+    ? { ok: false, ...o.id, error: o.error instanceof Error ? o.error.message : String(o.error), ...o.more }
+    : { ok: true, ...o.id, ...o.value })
+  const [first] = outcomes
+  if (first && 'error' in first && outcomes.every(o => 'error' in o)) throw new BatchFailed(statusOf(first.error), results)
+  return { results }
+}
+
+/** Runs `fn` over the items, at most `width` at a time; outcomes keep the items' order. */
+async function eachItem<T>(items: T[], width: number, id: (item: T) => Record<string, unknown>, fn: (item: T, i: number) => Promise<Record<string, unknown>>, more?: (item: T, e: unknown) => Promise<Record<string, unknown> | undefined>): Promise<Outcome[]> {
+  const out: Outcome[] = new Array(items.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++
+      try { out[i] = { id: id(items[i]), value: await fn(items[i], i) } } catch (error) {
+        out[i] = { id: id(items[i]), error, more: await more?.(items[i], error).catch(() => undefined) }
+      }
+    }
+  }))
+  return out
+}
+
+function assertDistinct(ids: string[]) {
+  const twice = ids.find((id, i) => ids.indexOf(id) !== i)
+  if (twice) throw new ToolError(`Page ${twice} is listed twice; put its changes in one item.`)
+}
+
+/** Items per call. A request may make 1,000 D1 queries on Cloudflare's free plan; changing a page takes about 23, creating one about 30. */
+const UPDATE_MAX = 40, CREATE_MAX = 25, UPLOAD_MAX = 10
+/** Files the server downloads for one call are held in memory (128 MB in all). */
+const BATCH_URL_SIZE = 10 * 1024 * 1024, DOWNLOADS = 3
+/** Pages saved at once. */
+const SAVES = 4
 
 // ---- access ----
 // Levels come from core/access: a capped token acts as a plain member of a workspace, a full one as its
@@ -293,9 +351,24 @@ function parseValue(def: PropertyDef, input: unknown, edit?: SchemaEdit): PropVa
     }
     case 'relation': case 'files': {
       if (!Array.isArray(input) || input.some(x => typeof x !== 'string')) throw err(`expected an array of ${def.type === 'relation' ? 'page' : 'file'} ids`)
-      return input as string[]
+      // Bodies, icons and covers write a file as file:<id>; a files property stores the bare id, and one stored with
+      // the prefix shows no image and does not count as using the file.
+      return def.type === 'files' ? (input as string[]).map(fileId) : input as string[]
     }
   }
+}
+const fileId = (ref: string) => ref.replace(/^file:/, '')
+
+/** Files given for files properties must exist: a wrong id would be saved and show as a broken image. */
+async function assertFilesKnown(db: DB, schema: CollectionSchema | undefined, patch: Record<string, unknown> | undefined) {
+  const ids = [...new Set((schema?.properties ?? []).filter(d => d.type === 'files').flatMap(d => {
+    const v = patch?.[d.name]
+    return Array.isArray(v) ? v.filter(x => typeof x === 'string').map(fileId) : []
+  }))]
+  const known = new Set<string>()
+  for (const c of chunk(ids, 1)) for (const f of await db.select({ id: t.file.id }).from(t.file).where(inArray(t.file.id, c))) known.add(f.id)
+  const missing = ids.filter(id => !known.has(id))
+  if (missing.length) throw new ToolError(`No such file: ${missing.join(', ')}. Use the id or ref (file:<id>) from create_uploads or search_files.`)
 }
 
 function applyProps(edit: SchemaEdit | null, current: Props, patch: Record<string, unknown> | undefined): Props {
@@ -304,7 +377,7 @@ function applyProps(edit: SchemaEdit | null, current: Props, patch: Record<strin
   const next = { ...current }
   for (const [name, value] of Object.entries(patch)) {
     const def = edit.schema.properties.find(p => p.name === name)
-    if (!def) throw new ToolError(`No property "${name}". Properties: ${edit.schema.properties.map(p => p.name).join(', ')}. Use add_property to create one.`)
+    if (!def) throw new ToolError(`No property "${name}". Properties: ${edit.schema.properties.map(p => p.name).join(', ')}. Use add_properties to create one.`)
     const v = parseValue(def, value, edit)
     if (v === undefined) delete next[def.id]
     else next[def.id] = v
@@ -312,7 +385,6 @@ function applyProps(edit: SchemaEdit | null, current: Props, patch: Record<strin
   return next
 }
 
-/** Exact find-and-replace over the body; any miss or ambiguous match aborts the whole edit. */
 async function schemaEdit(db: DB, collectionId: string | null | undefined, createOptions: boolean): Promise<SchemaEdit | null> {
   if (!collectionId) return null
   const col = await loadPage(db, collectionId)
@@ -321,11 +393,37 @@ async function schemaEdit(db: DB, collectionId: string | null | undefined, creat
 }
 
 /**
- * Persist schema additions on the collection as its own revision, before the member page is saved; against the
+ * applyProps for one item of a list: options it adds are kept only when the whole item is valid, and later items
+ * reuse them. Synchronous from start to end, so items prepared at the same time never see half of another's options.
+ */
+function applyItemProps(edit: SchemaEdit | null, current: Props, patch: Record<string, unknown> | undefined, check: (props: Props, added: boolean) => void): Props {
+  const trial = edit && { ...edit, schema: edit.createOptions ? structuredClone(edit.schema) : edit.schema, changed: false }
+  const props = applyProps(trial, current, patch)
+  check(props, !!trial?.changed)
+  if (edit && trial?.changed) { edit.schema = trial.schema; edit.changed = true }
+  return props
+}
+
+type Look = { icon?: string | null, cover?: string | null, description?: string | null }
+/** Sets the given icon, cover and description in place; null (or an empty description) removes one. */
+function setLook(props: Props, { icon, cover, description }: Look) {
+  for (const [key, v] of [[SYS.icon, icon], [SYS.cover, cover], [SYS.description, description === '' ? null : description]] as const) {
+    if (v === null) delete props[key]
+    else if (v !== undefined) props[key] = v
+  }
+}
+
+/**
+ * Persist schema additions on the collection as its own revision, before the member pages are saved; against the
  * schema as it was read, so a concurrent change of structure is a conflict rather than overwritten.
  */
 async function saveSchema(ctx: Ctx, collectionId: string, edit: SchemaEdit, comment: string) {
-  await savePage(ctx.db, collectionId, { userId: ctx.userId, base: { schema: edit.base ?? '' }, slots: { schema: edit.schema }, source: ctx.source, comment })
+  try {
+    await savePage(ctx.db, collectionId, { userId: ctx.userId, base: { schema: edit.base ?? '' }, slots: { schema: edit.schema }, source: ctx.source, comment })
+  } catch (e) {
+    if (conflictOf(e)?.conflict) throw new HttpError(409, 'The collection\'s properties changed meanwhile, so the new options were not added. Try again.')
+    throw e
+  }
 }
 
 const relationIdsOf = (schema: CollectionSchema, props: Props) =>
@@ -416,6 +514,13 @@ function propByName(schema: CollectionSchema, name: string) {
   const def = schema.properties.find(p => p.name === name)
   if (!def) throw new ToolError(`No property "${name}". Properties: ${schema.properties.map(p => p.name).join(', ') || '(none)'}.`)
   return def
+}
+
+type FileIn = { url?: string, name?: string, mime?: string, size?: number, sha256?: string }
+type NewPageIn = { title: string, markdown?: string, properties?: Record<string, unknown>, icon?: string, cover?: string, description?: string, content_model?: ContentModel }
+type PageEditIn = Look & {
+  page_id: string, base: Record<string, string>, title?: string, edits?: { old_text: string, new_text: string, replace_all?: boolean }[], markdown?: string,
+  properties?: Record<string, unknown>, slugs?: string[], access?: 'inherit' | typeof ACCESS[number], public?: boolean | 'inherit',
 }
 
 async function assertCollectionTarget(ctx: Ctx, id: string) {
@@ -537,6 +642,27 @@ export interface Op { name: string, config: { description: string, inputSchema: 
 function buildOps(ctx: Ctx): Op[] {
   const { db } = ctx
   const ops: Op[] = []
+  /** For a page whose save conflicted on its properties: what it holds now in the fields the edit gave, and a base to retry with. */
+  async function conflictNow(item: PageEditIn, e: unknown) {
+    const c = conflictOf(e)
+    if (!c?.conflict || c.roles?.includes('main')) return undefined
+    const p = await loadPage(db, item.page_id)
+    const props = p.slots.props ?? {}
+    const schema = p.page.parentId ? await getCollectionSchema(db, p.page.parentId) : null
+    const values = item.properties ? await propsOut(db, await pageReader(ctx, item.page_id), schema, props, ctx.origin) : null
+    return {
+      conflict: true,
+      current: {
+        ...(item.title !== undefined ? { title: p.page.title } : {}), ...(item.slugs !== undefined ? { slugs: slugsOf(props) } : {}),
+        ...(item.icon !== undefined ? { icon: props[SYS.icon] ?? null } : {}), ...(item.cover !== undefined ? { cover: props[SYS.cover] ?? null } : {}),
+        ...(item.description !== undefined ? { description: props[SYS.description] ?? null } : {}),
+        ...(values ? { properties: Object.fromEntries(Object.keys(item.properties!).filter(k => k in values).map(k => [k, values[k]])) } : {}),
+      },
+      // Only the properties' part is new: a body the agent has not seen must still conflict.
+      base: { ...item.base, ...(p.shas.props ? { props: p.shas.props } : {}) },
+    }
+  }
+
   const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => { ops.push({ name, config, cb, httpOnly }) } }
 
   server.registerTool('search', {
@@ -570,30 +696,46 @@ function buildOps(ctx: Ctx): Op[] {
     return { matched: r.matched, files: r.files.map(fileOut) }
   }))
 
-  server.registerTool('create_upload', {
+  server.registerTool('create_uploads', {
     description: [
-      'Add a file. Give either "url" or "name"+"mime"+"size"+"sha256".',
-      'url: an http(s) URL the server downloads, or a data: URL (only for small files; every character costs you output). Returns the file.',
-      'name/mime/size/sha256 (hex SHA-256 of the exact bytes): if that content is already stored, returns the existing file; otherwise returns a link valid for 10 minutes. Upload with `curl -T <path> "<upload_url>"`; the response is the file.',
-      'Identical content is stored once. Limit 50 MB. Write the returned ref into a page with update_page, e.g. ![](file:<id>).',
+      `Add up to ${UPLOAD_MAX} files in one call. Give each either "url" or "name"+"mime"+"size"+"sha256".`,
+      'url: an http(s) URL the server downloads (so pages\' images elsewhere can be copied here directly), or a data: URL (only for small files; every character costs you output). The result has the file.',
+      'name/mime/size/sha256 (hex SHA-256 of the exact bytes): if that content is already stored, the result has the existing file; otherwise a link valid for 10 minutes. Upload with `curl -T <path> "<upload_url>"`, several in one command; each response is the file.',
+      'Identical content is stored once. Limit 50 MB per file, 10 MB for each url when the call has several. Results come in the order given. Write the returned refs into pages with update_pages, e.g. ![](file:<id>).',
     ].join('\n'),
     inputSchema: {
-      url: z.string().optional(),
-      name: z.string().min(1).max(200).optional(), mime: z.string().optional(),
-      size: z.number().int().min(1).max(50 * 1024 * 1024).optional(), sha256: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
+      files: z.array(z.object({
+        url: z.string().optional(),
+        name: z.string().min(1).max(200).optional().describe('File name; optional with url'), mime: z.string().optional(),
+        size: z.number().int().min(1).max(MAX_SIZE).optional(), sha256: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
+      })).min(1).max(UPLOAD_MAX),
       workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)'),
     },
-  }, ({ url, name, mime, size, sha256, workspace }) => run(async () => {
+  }, ({ files, workspace }: { files: FileIn[], workspace?: string }) => run(async () => {
     const reader = await spaceReader(ctx, workspace)
     assertFiles(reader, true)
     const ws = reader.workspaceId
-    if (url) return { file: fileOut(await importUrl(db, ctx.files.bucket, ws, url)) }
-    if (!name || !size || !sha256) throw new ToolError('Give either url, or name, mime, size and sha256.')
-    const existing = await fileBySha(db, sha256)
-    if (existing) { await shareFile(db, existing.id, ws); return { existing: true, file: fileOut(existing) } }
-    const { ticket, exp } = await signUpload(ctx.files.secret, { name: name.replace(/[\\/]/g, '_'), mime: mime || 'application/octet-stream', size, sha256, workspaceId: ws })
-    const upload_url = `${ctx.origin}/api/uploads/${ticket}`
-    return { upload_url, method: 'PUT', expires_at: new Date(exp).toISOString(), curl: `curl -T <path> "${upload_url}"` }
+    const max = files.filter(f => f.url).length > 1 ? BATCH_URL_SIZE : MAX_SIZE
+    // Stored one at a time: two items with the same bytes would otherwise both be inserted, and the second fail.
+    let storing: Promise<unknown> = Promise.resolve()
+    const store = (data: ArrayBuffer, name: string, mime: string) => {
+      const p = storing.then(() => uploadFile(db, ctx.files.bucket, ws, data, name, mime))
+      storing = p.catch(() => {})
+      return p
+    }
+    return batchOut(await eachItem(files, DOWNLOADS, f => f.url ? { url: f.url.startsWith('data:') ? f.url.slice(0, 40) + '…' : f.url } : { name: f.name }, async ({ url, name, mime, size, sha256 }) => {
+      const given = name?.replace(/[\\/]/g, '_')
+      if (url) {
+        const f = await fetchUrl(url, max)
+        return { file: fileOut(await store(f.data, given ?? f.name, f.mime)) }
+      }
+      if (!given || !size || !sha256) throw new ToolError('Give either url, or name, mime, size and sha256.')
+      const existing = await fileBySha(db, sha256)
+      if (existing) { await shareFile(db, existing.id, ws); return { existing: true, file: fileOut(existing) } }
+      const { ticket, exp } = await signUpload(ctx.files.secret, { name: given, mime: mime || 'application/octet-stream', size, sha256, workspaceId: ws })
+      const upload_url = `${ctx.origin}/api/uploads/${ticket}`
+      return { upload_url, method: 'PUT', expires_at: new Date(exp).toISOString(), curl: `curl -T <path> "${upload_url}"` }
+    }))
   }))
 
   server.registerTool('list_children', {
@@ -664,7 +806,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_page', {
-    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx"), and the "base" to pass to update_page. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the params it takes (from its :param directives or its TSX Props interface) and whether it takes content.',
+    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx"), and the "base" to pass to update_pages. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the params it takes (from its :param directives or its TSX Props interface) and whether it takes content.',
     inputSchema: { page_id: z.string(), outline: z.boolean().optional().describe('Headings, lead and body_length instead of the whole body') },
     annotations: { readOnlyHint: true },
   }, ({ page_id, outline }) => run(async () => {
@@ -694,7 +836,7 @@ function buildOps(ctx: Ctx): Op[] {
       ...(p.page.kind === 'collection' ? {} : { embed: embedOut(page_id, model, body) }),
       ...(model === 'tsx' ? { code_review: { approved: (await approvalOf(db, page_id))?.contentSha1 === p.shas.main } } : {}),
       ...(outline
-        ? (model !== 'markdown' ? { body_length: body.length } : outlineOf(body))
+        ? (model !== 'markdown' ? { body_length: charCount(body) } : outlineOf(body))
         : { markdown: body, mentions: await mentionTitles(ctx, reader, [...extractRefs(body).pages, ...textMentions(schema, p.slots.props ?? {})]) }),
       ...await inbound(ctx, reader, page_id),
       base: p.shas,
@@ -713,89 +855,142 @@ function buildOps(ctx: Ctx): Op[] {
     return { preview_url: `${ctx.origin}/preview/${ticket}`, expires_at: new Date(exp).toISOString(), public: page.isPublic, problems: await previewProblems(db, ctx.env, reader, page_id) }
   }))
 
-  server.registerTool('create_page', {
-    description: 'Create a page under parent_id (null for the top level of a workspace). Under a collection, the page becomes a member and may take properties by name. Returns its id, url and the "base" for update_page.',
+  server.registerTool('create_pages', {
+    description: `Create up to ${CREATE_MAX} pages under parent_id (null for the top level of a workspace), in the order given. Under a collection, they become members and may take properties by name. Each result has the page's id, url and the "base" for update_pages, or why that page was not created.`,
     inputSchema: {
-      parent_id: z.string().nullable(), title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional(),
-      content_model: z.enum(['markdown', 'tsx', 'css']).optional().describe('"tsx" makes a React component page, "css" a style page: markdown is then its source'),
+      parent_id: z.string().nullable(),
+      pages: z.array(z.object({
+        title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional(),
+        icon: z.string().optional().describe('An emoji, an image URL, or file:<id>'),
+        cover: z.string().optional().describe('An image URL or file:<id>'),
+        description: z.string().optional().describe('One-line plain-text summary sites use as the meta description'),
+        content_model: z.enum(['markdown', 'tsx', 'css']).optional().describe('"tsx" makes a React component page, "css" a style page: markdown is then its source'),
+      })).min(1).max(CREATE_MAX),
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
       workspace: z.string().optional().describe('Workspace id or alias; for parent_id null; needed when your token reaches several (list_workspaces)'),
     },
-  }, ({ parent_id, title, markdown, properties, content_model, create_missing_options, workspace }) => run(async () => {
+  }, ({ parent_id, pages, create_missing_options, workspace }: { parent_id: string | null, pages: NewPageIn[], create_missing_options?: boolean, workspace?: string }) => run(async () => {
     if (parent_id) { noWorkspaceWithPage(workspace, 'parent_id'); await assertWrite(ctx, parent_id) }
     const reader = parent_id ? await pageReader(ctx, parent_id) : await spaceReader(ctx, workspace)
     if (!parent_id) assertTopLevel(reader)
-    let edit: SchemaEdit | null = null
-    if (parent_id) {
-      const parent = await loadPage(db, parent_id)
-      if (parent.page.kind === 'collection') edit = await schemaEdit(db, parent_id, !!create_missing_options)
-    }
-    const props = { ...applyProps(edit, {}, properties), ...(content_model && content_model !== 'markdown' ? { [SYS.contentModel]: content_model } : {}) }
+    const edit = await schemaEdit(db, parent_id, !!create_missing_options)
+    // Checked before anything is written: createPage inserts the page first, so a rejected icon would leave an empty one.
+    const ready = await eachItem(pages, 1, p => ({ title: p.title }), async p => {
+      await assertFilesKnown(db, edit?.schema, p.properties)
+      const props = applyItemProps(edit, {}, p.properties, props => { setLook(props, p); assertMedia(props) })
+      return { props: { ...props, ...(p.content_model && p.content_model !== 'markdown' ? { [SYS.contentModel]: p.content_model } : {}) } }
+    })
     if (edit?.changed) await saveSchema(ctx, parent_id!, edit, '新增选项')
-    const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title, main: markdown ?? '', props, source: ctx.source })
-    // The base update_page needs, so a new page can be edited without reading it back first.
-    return { id, title, url: adminUrl(ctx, id), base: (await loadPage(db, id)).shas }
+    // Siblings sort by this key; made up front and rising, so the pages keep the order given.
+    const nextKey = monotonicFactory()
+    const keys = pages.map(() => nextKey())
+    return batchOut(await eachItem(pages, SAVES, p => ({ title: p.title }), async (p, i) => {
+      const r = ready[i]
+      if ('error' in r) throw r.error
+      const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title: p.title, main: p.markdown ?? '', props: r.value.props as Props, sortKey: keys[i], source: ctx.source })
+      // The base update_pages needs, so a new page can be edited without reading it back first.
+      return { id, url: adminUrl(ctx, id), base: (await loadPage(db, id)).shas }
+    }))
   }))
 
-  server.registerTool('update_page', {
-    description: 'Edit a page. Pass "base" from read_page unchanged. Change the body with "edits" (exact find-and-replace, preferred: applied to the body as it is now, so they succeed while others edit elsewhere in it) or "markdown" (replaces the whole body; fails if the body changed since "base"), not both. Properties merge by name (null clears one). "slugs" replaces the page addresses (unique within the workspace). Only given fields change.',
+  server.registerTool('update_pages', {
+    description: `Edit up to ${UPDATE_MAX} pages in one call, each on its own: one failing does not stop the others. Pass each page's "base" unchanged from read_page, or from query_collection when its body is not replaced. Change the body with "edits" (exact find-and-replace, preferred: applied to the body as it is now, so they succeed while others edit elsewhere in it) or "markdown" (replaces the whole body; fails if the body changed since "base"), not both. Properties merge by name (null clears one). "slugs" replaces the page addresses (unique within the workspace). Only given fields change. Results come in the order given, with the new "base"; a conflicting page gives its current values and a "base" to retry with.`,
     inputSchema: {
-      page_id: z.string(),
-      base: z.record(z.string(), z.string()),
-      title: z.string().optional(),
-      edits: z.array(z.object({
-        old_text: z.string().min(1).describe('Exact text currently in the body; must occur exactly once unless replace_all'),
-        new_text: z.string(),
-        replace_all: z.boolean().optional(),
-      })).optional().describe('Applied in order; all succeed or nothing changes'),
-      markdown: z.string().optional(),
-      properties: z.record(z.string(), z.any()).optional(),
-      slugs: z.array(z.string()).optional().describe('Replaces all addresses: first is canonical, the rest are aliases that redirect to it'),
-      access: z.enum(['inherit', ...ACCESS]).optional().describe('Member default access; "inherit" follows the parent. Needs full access'),
-      public: z.union([z.boolean(), z.literal('inherit')]).optional().describe('Published to the web: readable by websites (CMS) and the public site; "inherit" follows the parent. Needs full access'),
-      icon: z.string().nullable().optional().describe('An emoji, an image URL, or file:<id>; null removes it'),
-      cover: z.string().nullable().optional().describe('An image URL or file:<id>; null removes it'),
-      description: z.string().nullable().optional().describe('One-line plain-text summary sites use as the meta description; null removes it'),
+      pages: z.array(z.object({
+        page_id: z.string(),
+        base: z.record(z.string(), z.string()),
+        title: z.string().optional(),
+        edits: z.array(z.object({
+          old_text: z.string().min(1).describe('Exact text currently in the body; must occur exactly once unless replace_all'),
+          new_text: z.string(),
+          replace_all: z.boolean().optional(),
+        })).optional().describe('Applied in order; all succeed or nothing changes'),
+        markdown: z.string().optional(),
+        properties: z.record(z.string(), z.any()).optional(),
+        slugs: z.array(z.string()).optional().describe('Replaces all addresses: first is canonical, the rest are aliases that redirect to it'),
+        access: z.enum(['inherit', ...ACCESS]).optional().describe('Member default access; "inherit" follows the parent. Needs full access'),
+        public: z.union([z.boolean(), z.literal('inherit')]).optional().describe('Published to the web: readable by websites (CMS) and the public site; "inherit" follows the parent. Needs full access'),
+        icon: z.string().nullable().optional().describe('An emoji, an image URL, or file:<id>; null removes it'),
+        cover: z.string().nullable().optional().describe('An image URL or file:<id>; null removes it'),
+        description: z.string().nullable().optional().describe('One-line plain-text summary sites use as the meta description; null removes it'),
+      })).min(1).max(UPDATE_MAX),
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
     },
-  }, ({ page_id, base, title, edits, markdown, properties, slugs, access, public: pub, icon, cover, description, create_missing_options }) => run(async () => {
-    if (edits && markdown !== undefined) throw new ToolError('Give either "edits" or "markdown", not both.')
-    await assertWrite(ctx, page_id)
-    const changesAccess = access !== undefined || pub !== undefined
-    if (changesAccess) await assertLevel(ctx, page_id, FULL, 'Changing access')
-    const p = await loadPage(db, page_id)
-    const col = await parentCollection(db, p.page)
-    const edit = await schemaEdit(db, col?.id, !!create_missing_options)
-    const slots: Record<string, unknown> = {}
-    if (markdown !== undefined) slots.main = markdown
-    const sys: Props = {
-      ...(title !== undefined ? { [SYS.title]: title } : {}),
-      ...(slugs !== undefined ? { [SYS.slugs]: slugs } : {}),
+  }, ({ pages, create_missing_options }: { pages: PageEditIn[], create_missing_options?: boolean }) => run(async () => {
+    assertDistinct(pages.map(p => p.page_id))
+    const id = (p: PageEditIn) => ({ id: p.page_id })
+    // Each collection is read once, and gets the options its pages add in one revision.
+    const collections = new Map<string, Promise<{ edit: SchemaEdit, refused?: unknown, failed?: unknown } | null>>()
+    const collectionOf = (parentId: string) => {
+      let c = collections.get(parentId)
+      if (!c) collections.set(parentId, c = (async () => {
+        const edit = await schemaEdit(db, parentId, !!create_missing_options)
+        if (!edit) return null
+        // The collection is a page of its own: a token scoped to one member, or a guest granted only it, may not reach it.
+        const refused = create_missing_options ? await assertLevel(ctx, parentId, EDIT, 'Creating select options').then(() => undefined, e => e) : undefined
+        return { edit, refused }
+      })())
+      return c
     }
-    if (Object.keys(sys).length || icon !== undefined || cover !== undefined || description !== undefined || changesAccess || (properties && Object.keys(properties).length)) {
-      let props: Props = { ...applyProps(edit, p.slots.props ?? {}, properties), ...sys }
-      if (icon === null) delete props[SYS.icon]; else if (icon !== undefined) props[SYS.icon] = icon
-      if (cover === null) delete props[SYS.cover]; else if (cover !== undefined) props[SYS.cover] = cover
-      if (description === null || description === '') delete props[SYS.description]; else if (description !== undefined) props[SYS.description] = description
-      if (changesAccess) props = setOwnAccess(props, { access: access === undefined ? undefined : access === 'inherit' ? null : access, public: pub === undefined ? undefined : pub === 'inherit' ? null : pub })
-      slots.props = props
+
+    const ready = await eachItem(pages, SAVES, id, async item => {
+      const { page_id, base, title, edits, markdown, properties, slugs, access, public: pub, icon, cover, description } = item
+      if (edits && markdown !== undefined) throw new ToolError('Give either "edits" or "markdown", not both.')
+      const changesAccess = access !== undefined || pub !== undefined
+      await assertWrite(ctx, page_id)
+      if (changesAccess) await assertLevel(ctx, page_id, FULL, 'Changing access')
+      const p = await loadPage(db, page_id)
+      const col = p.page.parentId ? await collectionOf(p.page.parentId) : null
+      await assertFilesKnown(db, col?.edit.schema, properties)
+      const slots: Record<string, unknown> = {}
+      if (markdown !== undefined) slots.main = markdown
+      if (title !== undefined || slugs !== undefined || icon !== undefined || cover !== undefined || description !== undefined || changesAccess || (properties && Object.keys(properties).length)) {
+        const props = applyItemProps(col?.edit ?? null, p.slots.props ?? {}, properties, (_, added) => {
+          if (added && col?.refused) throw col.refused
+          // Would conflict when saved anyway; found here, it adds no options for nothing.
+          if ((base.props ?? null) !== (p.shas.props ?? null)) throw new HttpError(409, 'Conflict', { conflict: true, roles: ['props'] })
+        })
+        const next: Props = { ...props, ...(title !== undefined ? { [SYS.title]: title } : {}), ...(slugs !== undefined ? { [SYS.slugs]: slugs } : {}) }
+        setLook(next, { icon, cover, description })
+        slots.props = changesAccess
+          ? setOwnAccess(next, { access: access === undefined ? undefined : access === 'inherit' ? null : access, public: pub === undefined ? undefined : pub === 'inherit' ? null : pub })
+          : next
+      }
+      if (!Object.keys(slots).length && !edits?.length) throw new ToolError('Nothing to change.')
+      return { slots, parentId: p.page.parentId }
+    }, (item, e) => conflictNow(item, e))
+
+    for (const [collectionId, c] of collections) {
+      const col = await c.catch(() => null)
+      if (col?.edit.changed) await saveSchema(ctx, collectionId, col.edit, '新增选项').catch(e => { col.failed = e })
     }
-    if (edit?.changed) {
-      // The collection is a page of its own: a token scoped to this member, or a guest granted only it, may not reach it.
-      await assertLevel(ctx, col!.id, EDIT, 'Creating select options')
-      await saveSchema(ctx, col!.id, edit, '新增选项')
-    }
-    if (!Object.keys(slots).length && !edits?.length) throw new ToolError('Nothing to change.')
-    // The body is edited live in its room: edits apply to whatever it holds now, while others keep typing.
-    const res = await savePage(db, page_id, {
-      userId: ctx.userId, base, slots, source: ctx.source,
-      bodyEdits: edits?.length ? edits : undefined, cursorName: ctx.source.replace(/^agent:/, ''),
-    })
-    return { ok: true, base: res.shas }
+
+    // Addresses must be free and access is inherited, so pages changing either are saved one after another.
+    const ordered = pages.some(p => p.slugs !== undefined || p.access !== undefined || p.public !== undefined)
+    return batchOut(await eachItem(pages, ordered ? 1 : SAVES, id, async (item, i) => {
+      const r = ready[i]
+      if ('error' in r) throw r.error
+      const { slots, parentId } = r.value as { slots: Record<string, unknown>, parentId: string | null }
+      const col = parentId ? await collections.get(parentId) : null
+      if (col?.failed) throw col.failed
+      // The body is edited live in its room: edits apply to whatever it holds now, while others keep typing.
+      const res = await savePage(db, item.page_id, {
+        userId: ctx.userId, base: item.base, slots, source: ctx.source,
+        bodyEdits: item.edits?.length ? item.edits : undefined, cursorName: ctx.source.replace(/^agent:/, ''),
+      })
+      return { base: res.shas }
+    }, async (item, e) => {
+      const i = pages.indexOf(item), r = ready[i]
+      return 'error' in r ? r.more : conflictNow(item, e)
+    }).then(out => out.map(o => 'error' in o && conflictOf(o.error)?.conflict
+      ? { ...o, error: new HttpError(409, conflictOf(o.error)?.roles?.includes('main')
+          ? 'Conflict: the body changed since you read it. Call read_page again, merge your edit into the new body, and retry with its base.'
+          : 'Conflict: the page changed since you read it. "current" is what it holds now in the fields you gave: check it, then retry with this "base".') }
+      : o)))
   }))
 
   server.registerTool('query_collection', {
-    description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. Returns "total" (members matching); page through with limit and offset.',
+    description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. Returns "total" (members matching); page through with limit and offset. Each row has its icon and cover when set, and a "base" for changing everything but its body with update_pages.',
     inputSchema: {
       collection_id: z.string(),
       filters: viewTerms.filters.optional(),
@@ -812,29 +1007,38 @@ function buildOps(ctx: Ctx): Op[] {
     const visible = schema.properties
     const viewFilters = filtersIn(schema, (filters ?? []) as FilterIn[])
     const viewSorts = sortsIn(schema, (sorts ?? []) as SortIn[])
-    const { rows, total } = await queryRows(db, collection_id, schema, { reader, filters: viewFilters, sorts: viewSorts, limit: limit ?? 100, offset: offset ?? 0 })
+    const { rows, total, bases } = await queryRows(db, collection_id, schema, { reader, filters: viewFilters, sorts: viewSorts, limit: limit ?? 100, offset: offset ?? 0, withBases: true })
     const titles = await relationTitles(db, reader, schema, rows.map(r => r.props))
     return {
       properties: visible.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total,
-      rows: rows.map(r => ({ id: r.id, title: r.title, properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown> })),
+      rows: rows.map(r => ({
+        id: r.id, title: r.title,
+        ...(r.props[SYS.icon] ? { icon: r.props[SYS.icon] } : {}), ...(r.props[SYS.cover] ? { cover: r.props[SYS.cover] } : {}),
+        properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown>,
+        base: { ...(bases?.has(r.id) ? { props: bases.get(r.id) } : {}) },
+      })),
       mentions: await mentionTitles(ctx, reader, rows.flatMap(r => textMentions(schema, r.props))),
     }
   }))
 
-  server.registerTool('add_property', {
-    description: `Add a property to a collection, shown in every view. Types: ${PROP_TYPES.join(', ')}. Needs full access.`,
-    inputSchema: { collection_id: z.string(), ...propertyInput },
-  }, ({ collection_id, ...input }) => run(async () => {
+  server.registerTool('add_properties', {
+    description: `Add properties to a collection, shown in every view; all are added or none. Types: ${PROP_TYPES.join(', ')}. Needs full access.`,
+    inputSchema: { collection_id: z.string(), properties: z.array(z.object(propertyInput)).min(1).max(50) },
+  }, ({ collection_id, properties }: { collection_id: string, properties: PropertyIn[] }) => run(async () => {
     await assertLevel(ctx, collection_id, FULL, 'Adding properties')
     const col = await loadCollection(db, collection_id)
     const schema = structuredClone(col.slots.schema ?? { properties: [] })
-    if (schema.properties.some(p => p.name === input.name)) throw new ToolError(`Property "${input.name}" already exists.`)
-    const def = await newPropertyDef(ctx, input)
-    schema.properties.push(def)
-    // Show it in every view, as adding a property in the editor shows it in the current one.
-    const views = (col.slots.views ?? []).map(v => ({ ...v, columns: [...v.columns, def.id] }))
-    await savePage(db, collection_id, { userId: ctx.userId, base: col.shas, slots: { schema, views }, source: ctx.source, comment: `新增属性「${def.name}」`, forceNew: true })
-    return { added: defOut(def) }
+    const added: PropertyDef[] = []
+    for (const input of properties) {
+      if (schema.properties.some(p => p.name === input.name)) throw new ToolError(`Property "${input.name}" already exists or is listed twice.`)
+      const def = await newPropertyDef(ctx, input)
+      schema.properties.push(def)
+      added.push(def)
+    }
+    // Show them in every view, as adding a property in the editor shows it in the current one.
+    const views = (col.slots.views ?? []).map(v => ({ ...v, columns: [...v.columns, ...added.map(d => d.id)] }))
+    await savePage(db, collection_id, { userId: ctx.userId, base: col.shas, slots: { schema, views }, source: ctx.source, comment: `新增属性${added.map(d => `「${d.name}」`).join('')}`, forceNew: true })
+    return { added: added.map(defOut) }
   }))
 
   server.registerTool('create_collection', {
@@ -1035,42 +1239,58 @@ function buildOps(ctx: Ctx): Op[] {
     return { removed: { id: v.id, name: v.name } }
   }))
 
-  server.registerTool('move_page', {
-    description: 'Move a page under another parent (null for the top level of a workspace: "workspace", default the page\'s own), optionally right after a sibling. Needs full access to the page and edit access to the new parent.',
+  server.registerTool('move_pages', {
+    description: `Move up to ${UPDATE_MAX} pages under another parent (null for the top level of a workspace: "workspace", default each page's own), at the end or right after a sibling, in the order given. Needs full access to the pages and edit access to the new parent.`,
     inputSchema: {
-      page_id: z.string(), parent_id: z.string().nullable(), after_id: z.string().optional().describe('Place right after this sibling; default is the end'),
-      workspace: z.string().optional().describe('For parent_id null: the workspace (id or alias) to move to; default the page\'s own'),
+      page_ids: z.array(z.string()).min(1).max(UPDATE_MAX), parent_id: z.string().nullable(), after_id: z.string().optional().describe('Place right after this sibling; default is the end'),
+      workspace: z.string().optional().describe('For parent_id null: the workspace (id or alias) to move to; default each page\'s own'),
     },
-  }, ({ page_id, parent_id, after_id, workspace }) => run(async () => {
-    await assertLevel(ctx, page_id, FULL, 'Moving pages')
+  }, ({ page_ids, parent_id, after_id, workspace }: { page_ids: string[], parent_id: string | null, after_id?: string, workspace?: string }) => run(async () => {
+    assertDistinct(page_ids)
+    if (after_id && page_ids.includes(after_id)) throw new ToolError('after_id is one of the pages to move.')
     if (parent_id) { noWorkspaceWithPage(workspace, 'parent_id'); await assertLevel(ctx, parent_id, EDIT, 'Moving pages under this parent') }
-    const target = parent_id ? null : workspace ? await spaceReader(ctx, workspace) : await pageReader(ctx, page_id)
-    if (target) assertTopLevel(target)
-    let prevId: string | null = null, nextId: string | null = null
-    if (after_id) {
-      const sibs = await db.select({ id: t.page.id }).from(t.page)
-        .where(and(parent_id ? eq(t.page.parentId, parent_id) : and(isNull(t.page.parentId), eq(t.page.workspaceId, target!.workspaceId)), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
-      const list = sibs.map(s => s.id).filter(id => id !== page_id)
-      const at = list.indexOf(after_id)
-      if (at < 0) throw new ToolError('after_id is not a child of parent_id.')
-      prevId = after_id
-      nextId = list[at + 1] ?? null
-    }
-    await movePage(db, page_id, { parentId: parent_id, workspaceId: target?.workspaceId, prevId, nextId }, ctx)
-    return { moved: page_id, parent_id, path: await path(db, await pageReader(ctx, page_id), page_id) }
+    const space = workspace ? await spaceReader(ctx, workspace) : null
+    // Each page goes right after the one before it.
+    let after = after_id
+    return batchOut(await eachItem(page_ids, 1, id => ({ id }), async page_id => {
+      await assertLevel(ctx, page_id, FULL, 'Moving pages')
+      const target = parent_id ? null : space ?? await pageReader(ctx, page_id)
+      if (target) assertTopLevel(target)
+      let prevId: string | null = null, nextId: string | null = null
+      if (after) {
+        const sibs = await db.select({ id: t.page.id }).from(t.page)
+          .where(and(parent_id ? eq(t.page.parentId, parent_id) : and(isNull(t.page.parentId), eq(t.page.workspaceId, target!.workspaceId)), isNull(t.page.deletedAt))).orderBy(asc(t.page.sortKey))
+        const list = sibs.map(s => s.id).filter(id => id !== page_id)
+        const at = list.indexOf(after)
+        if (at < 0) throw new ToolError('after_id is not a child of parent_id.')
+        prevId = after
+        nextId = list[at + 1] ?? null
+      }
+      await movePage(db, page_id, { parentId: parent_id, workspaceId: target?.workspaceId, prevId, nextId }, ctx)
+      if (after) after = page_id
+      return { parent_id, path: await path(db, await pageReader(ctx, page_id), page_id) }
+    }))
   }))
 
-  server.registerTool('trash_page', {
-    description: 'Move a page (and its children) to the trash. The owner can restore it; there is no permanent delete.',
-    inputSchema: { page_id: z.string() },
+  server.registerTool('trash_pages', {
+    description: `Move up to ${UPDATE_MAX} pages (and their children) to the trash. The owner can restore them; there is no permanent delete.`,
+    inputSchema: { page_ids: z.array(z.string()).min(1).max(UPDATE_MAX) },
     annotations: { destructiveHint: true },
-  }, ({ page_id }) => run(async () => {
-    await assertLevel(ctx, page_id, FULL, 'Moving pages to the trash')
-    return { trashed: await deletePage(db, page_id, ctx) }
+  }, ({ page_ids }: { page_ids: string[] }) => run(async () => {
+    assertDistinct(page_ids)
+    const gone = new Set<string>()
+    return batchOut(await eachItem(page_ids, 1, id => ({ id }), async page_id => {
+      // Went with a page above it, earlier in this call.
+      if (gone.has(page_id)) return { trashed: [page_id] }
+      await assertLevel(ctx, page_id, FULL, 'Moving pages to the trash')
+      const trashed = await deletePage(db, page_id, ctx)
+      for (const id of trashed) gone.add(id)
+      return { trashed }
+    }))
   }))
 
   // ---- import (scripts/notion/upload.ts): the admin's import, for a full token ----
-  // Files go up first through create_upload; then import_check once (with update), import_pages per batch of
+  // Files go up first through create_uploads; then import_check once (with update), import_pages per batch of
   // pages (parents first), import_finish per batch of ids. A bundle comes from src/shared/notion (convert-html.ts).
   const importReader = async (workspace?: string) => { const r = await spaceReader(ctx, workspace); assertImport(r); return r }
   const ids = z.array(z.string()).max(IMPORT_BATCH)
@@ -1170,8 +1390,10 @@ export async function handleV1(req: Request, ctx: Ctx, name: string) {
   if (!parsed.success) return Response.json({ error: 'Invalid parameters', issues: parsed.error.issues }, { status: 400 })
   const res = await op.cb(parsed.data)
   const text = res.content[0].text
+  const headers = { 'content-type': 'application/json; charset=utf-8' }
+  if (BATCH.has(res)) return new Response(text, { status: STATUS.get(res) ?? 400, headers })
   if (res.isError) return Response.json({ error: text }, { status: STATUS.get(res) ?? 400 })
-  return new Response(text, { headers: { 'content-type': 'application/json; charset=utf-8' } })
+  return new Response(text, { headers })
 }
 
 export async function handleMcp(req: Request, ctx: Ctx) {

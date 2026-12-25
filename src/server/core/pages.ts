@@ -281,7 +281,7 @@ function assertAccessProps(props: Props) {
   if (p !== undefined && typeof p !== 'boolean') throw new HttpError(400, '公开设置无效')
 }
 
-function assertMedia(props: Props) {
+export function assertMedia(props: Props) {
   const icon = props[SYS.icon], cover = props[SYS.cover]
   if (icon !== undefined && icon !== null) {
     const problem = typeof icon === 'string' ? iconProblem(icon) : '图标格式不对'

@@ -17,6 +17,8 @@ export interface RowQuery {
   /** Omitted: every matching row. */
   limit?: number
   offset?: number
+  /** Also give each row's props sha (`bases`), what a save of its properties is checked against. */
+  withBases?: boolean
 }
 
 const PAGE_COLUMNS: Record<string, SQL> = {
@@ -33,7 +35,7 @@ const LIST_TYPES = new Set(['multi_select', 'relation', 'files'])
  * start, a list's length); text compares by code point. Ties keep the manual order. Property values are read
  * for the returned rows only.
  */
-export async function queryRows(db: DB, collectionId: string, schema: CollectionSchema, q: RowQuery = {}): Promise<{ rows: Row[], total: number }> {
+export async function queryRows(db: DB, collectionId: string, schema: CollectionSchema, q: RowQuery = {}): Promise<{ rows: Row[], total: number, bases?: Map<string, string> }> {
   const defs = new Map(schema.properties.map(p => [p.id, p]))
   const filters = q.filters ?? [], sorts = q.sorts ?? []
   // One join per property a filter or sort reads.
@@ -68,14 +70,22 @@ export async function queryRows(db: DB, collectionId: string, schema: Collection
   const total = q.limit === undefined || (members.length < q.limit && (offset === 0 || members.length > 0))
     ? offset + members.length
     : (await db.all<{ n: number }>(sql`select count(*) as n from page${sql.join(filterJoins, sql``)} where ${where}`))[0].n
+  // Before the values: an edit in between then makes a later save conflict instead of overwriting it unseen.
+  const bases = q.withBases ? await propsShas(db, members.map(m => m.id)) : undefined
   const byPage = await valuesOf(db, collectionId, members.map(m => m.id), q.limit === undefined)
   return {
-    total,
+    total, bases,
     rows: members.map(m => ({
       id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
       props: byPage.get(m.id) ?? {},
     })),
   }
+}
+
+async function propsShas(db: DB, ids: string[]) {
+  const rows = (await Promise.all(chunk(ids, 1).map(c => db.select({ id: t.page.id, sha: t.slot.contentSha1 }).from(t.page)
+    .innerJoin(t.slot, and(eq(t.slot.revId, t.page.latestRevId), eq(t.slot.role, 'props'))).where(inArray(t.page.id, c))))).flat()
+  return new Map(rows.map(r => [r.id, r.sha]))
 }
 
 /** Property values of `ids`; `all` reads the whole collection's in one query instead of by id. */

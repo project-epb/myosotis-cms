@@ -1,7 +1,7 @@
 // Usage: MYO_CMS_TOKEN=… bunx tsx scripts/notion/upload.ts <baseUrl> <bundle.json> [--parent=<page id>] [--sync]
 //    or: MYO_CMS_EMAIL=… MYO_CMS_PASSWORD=… bunx tsx scripts/notion/upload.ts <baseUrl> <workspace id> <bundle.json> […]
 //
-// With a token (full, not connected to a page) the script uses /api/v1 (create_upload, import_*) in the token's
+// With a token (full, not connected to a page) the script uses /api/v1 (create_uploads, import_*) in the token's
 // workspace; with email and password, the admin API the import tab uses.
 //
 // Last stage of a Notion migration: push a bundle (from convert.ts or convert-html.ts) into one workspace of a
@@ -54,7 +54,7 @@ const remote = token
       async file(f: { path: string, name: string, mime: string }): Promise<string> {
         const bytes = readFileSync(f.path)
         const sha256 = createHash('sha256').update(bytes).digest('hex')
-        const r = await v1('create_upload', { name: f.name, mime: f.mime, size: bytes.length, sha256 })
+        const { results: [r] } = await v1('create_uploads', { files: [{ name: f.name, mime: f.mime, size: bytes.length, sha256 }] })
         if (r.file) return r.file.id
         return (await call(r.upload_url, { method: 'PUT', body: bytes })).id
       },
