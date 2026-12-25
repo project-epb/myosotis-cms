@@ -112,7 +112,7 @@ function ChildPages({ pageId }: { pageId: string }) {
     navigate(`/p/${createPageOptimistic(pageId, kind)}`)
   })
   return (
-    <section className="mt-16">
+    <section className="mt-16 border-t border-line pt-6">
       <div className="flex items-center gap-2 mb-2 text-xs text-muted uppercase tracking-wider">
         <span>子页面</span>
         <button disabled={busy} onClick={() => void add('page')} className="disabled:opacity-50 inline-flex items-center gap-0.5 normal-case tracking-normal hover:text-ink"><Plus size={12} /> 页面</button>
