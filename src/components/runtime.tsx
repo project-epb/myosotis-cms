@@ -6,7 +6,7 @@ import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { init as lexerReady, parse as parseImports } from 'es-module-lexer'
-import { context, credential, safeMode } from './context'
+import { api, context, credential, safeMode } from './context'
 import { applySafeModeParam } from '../shared/safe-mode'
 
 // A page may mount before its other scripts read ?safemode=1: honour it here first.
@@ -29,7 +29,7 @@ export const IMPORT_MAP = { imports: Object.fromEntries(Object.entries(BUILTIN).
 type Loaded = { id: string, title: string } & ({ model: 'tsx', source: string } | { model: 'markdown', html: string, css?: string, cssPages?: string })
 
 async function fetchPage(id: string): Promise<Loaded> {
-  const res = await fetch(`/api/code/${encodeURIComponent(id)}?${credential()}`, { credentials: 'same-origin' })
+  const res = await fetch(api(`/api/code/${encodeURIComponent(id)}?${credential()}`), { credentials: 'same-origin' })
   // Workers types are in scope here too; their Response#json() returns unknown.
   const data = await res.json().catch(() => null) as (Loaded & { error?: string }) | null
   if (!res.ok || !data) throw new Error(data?.error ?? `组件加载失败（${res.status}）`)

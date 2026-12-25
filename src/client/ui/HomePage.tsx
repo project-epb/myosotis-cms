@@ -5,6 +5,7 @@ import { NodeIcon, ModelSuffix } from './doc/PageMedia'
 import { PageLine, useRecentPages, type Hit } from './PagePicker'
 import { useNewTopLevel, useOpenSearch } from './Layout'
 import { Spinner, useMediaQuery } from './primitives'
+import { childrenLabel } from '@/shared/model'
 
 // Each recent list is cut short here; the search palette shows all of it.
 const RECENT_SHOWN = 8
@@ -42,7 +43,7 @@ export function HomePage() {
           <Link key={n.id} to={`/p/${n.id}`} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 hover:border-line-strong transition-colors">
             <NodeIcon node={{ ...n, bodyLen: undefined }} size={17} />
             <span className="min-w-0 flex"><span className="truncate">{n.title || '未命名'}</span><ModelSuffix node={n} /></span>
-            <span className="ml-auto text-xs text-muted">{n.children} 项</span>
+            <span className="ml-auto text-xs text-muted">{childrenLabel(n.children)} 项</span>
           </Link>
         ))}
       </div>

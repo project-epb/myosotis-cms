@@ -17,6 +17,7 @@ import { PEEK_QUERY, usePeekId } from './peek'
 import { installHoverPrefetch } from '../pageCache'
 import { NodeIcon, ModelSuffix } from './doc/PageMedia'
 import { ulid } from 'ulid'
+import { childrenLabel } from '@/shared/model'
 import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
@@ -505,7 +506,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
           : <span className="size-5 inline-flex items-center justify-center shrink-0"><span className="size-1 rounded-full bg-line-strong" /></span>}
         <NodeIcon node={node} className="mr-1.5" />
         <span className="flex-1 min-w-0 flex"><span className={cx('truncate', !node.title && 'text-muted')}>{node.title || '未命名'}</span><ModelSuffix node={node} /></span>
-        {node.kind === 'collection' && node.children > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{node.children}</span>}
+        {node.kind === 'collection' && node.children > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{childrenLabel(node.children)}</span>}
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
       </Link>
       {hasKids && open && list && (
@@ -520,7 +521,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
             <li>
               {node.kind === 'collection'
                 ? <Link to={`/p/${node.id}`} className="flex items-center h-7 rounded-md pr-1 text-[12.5px] text-muted hover:bg-sunken hover:text-ink" style={{ paddingLeft: 4 + (depth + 1) * 14 + 20 }}>
-                  查看全部 {node.children} 项
+                  查看全部 {childrenLabel(node.children)} 项
                 </Link>
                 : <button onClick={() => void loadMore(node.id)} className="w-full flex items-center h-7 rounded-md pr-1 text-[12.5px] text-muted hover:bg-sunken hover:text-ink" style={{ paddingLeft: 4 + (depth + 1) * 14 + 20 }}>
                   显示更多

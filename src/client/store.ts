@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { ulid } from 'ulid'
 import { api, type TreeNode } from './api'
-import type { BodyFont } from '@/shared/model'
+import { CHILDREN_CAP, type BodyFont } from '@/shared/model'
 
 // Tiny global store for the current workspace and what this tab knows of its pages. Pages are read on demand
 // (D1 bills rows read): the sidebar loads one parent's children at a time, and titles for mentions, relations
@@ -314,7 +314,9 @@ function setNode(id: string, patch: Partial<TreeNode>) {
   nodes.set(id, { ...n, ...patch })
 }
 function bumpChildren(parentId: string | null, by: number) {
-  if (parentId) { const p = nodes.get(parentId); if (p) setNode(parentId, { children: Math.max(0, p.children + by) }) }
+  const p = parentId ? nodes.get(parentId) : undefined
+  // At the cap the real number is unknown, so one fewer may still be over it.
+  if (p && p.children < CHILDREN_CAP) setNode(p.id, { children: Math.max(0, p.children + by) })
 }
 /** Put `id` into its parent's loaded list at its sortKey (a list not loaded yet will bring it when it loads). */
 function place(id: string, parentId: string | null) {

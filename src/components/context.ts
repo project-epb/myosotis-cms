@@ -30,6 +30,12 @@ export function safeMode() {
   return !!context().safe || inSafeMode()
 }
 
+/**
+ * An API address of the instance these modules were loaded from. Not relative to the page: another site may be
+ * hosting the components, and a relative address would ask that site.
+ */
+export const api = (path: string) => new URL(path, import.meta.url).href
+
 /** What the runtime's requests add to be read as this page is, as `name=value`; empty for an ordinary reader. */
 export function credential() {
   const { share, preview } = context()

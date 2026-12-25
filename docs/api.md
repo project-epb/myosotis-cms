@@ -71,10 +71,16 @@ already expanded for the reader: templates are spliced in as ordinary nodes. An
 embedded React component page stays a `containerDirective` named `component`
 (a `textDirective` when inline), with attributes `id` and `props` (JSON) and the
 passed content as its children; in `html` it is a `div[data-myo-component]`
-(`span` when inline) showing that content until a component runtime mounts it. Add `&expand=0` for the body as written. Style pages in
-effect come as `styles`, a list of `{ id, css, via }` with the CSS as written, later ones winning
+(`span` when inline) showing that content until a component runtime mounts it (see
+[Components on your site](#components-on-your-site)). Add `&expand=0` for the body as written.
+
+Style pages in effect come as `styles`, a list of `{ id, css, scoped, via }`, later ones winning
 (absent without any): `via` is `inherited` (set on an ancestor), `page` (set on this page) or
-`include` (named in the body). Scope and apply them as your site needs. `contentModel` is `markdown`,
+`include` (named in the body). `scoped` is ready for a `<style>`: it applies only inside elements
+that name the style page's id in `data-myo-css` (space-separated), so list the ids on the element
+holding the body. It is missing when the sheet has a syntax error. `css` is the sheet as written.
+
+`contentModel` is `markdown`,
 `css` for a style page, or `tsx` for a React component page, whose `markdown` is then its latest source,
 reviewed or not: run component code only as the instance serves it to its own
 component runtime.
@@ -97,6 +103,38 @@ until `offset` reaches `total`.
 
 Responses carry an `ETag`. Revalidate with `If-None-Match` and an unchanged
 answer costs a `304`.
+
+### Components on your site
+
+React component pages run on any site through the instance's own runtime. Give each component element
+`data-myo-component` (the page id) and `data-props` (the JSON as it came), with the passed content
+inside; `?html=1` already does. Then:
+
+```html
+<!-- In <head>, before any module script: packages from esm.sh share the runtime's React. -->
+<script type="importmap">{ "imports": {
+  "react": "https://cms.example.com/myo-components/react.js",
+  "react/jsx-runtime": "https://cms.example.com/myo-components/jsx-runtime.js",
+  "react-dom": "https://cms.example.com/myo-components/react-dom.js",
+  "react-dom/client": "https://cms.example.com/myo-components/react-dom-client.js"
+} }</script>
+
+<script type="module">
+  // What components read from myo:context. Update it when a client-side router changes the page.
+  globalThis.__myo = {
+    site: { name: 'My site', url: location.origin },
+    page: { id: '<page id>', title: '<title>', slug: '<slug or null>' },
+    pageHref: '/wiki/', // links from components go to this plus a page id
+  }
+  const { mountAll, unmountAll } = await import('https://cms.example.com/myo-components/runtime.js')
+  mountAll(document.querySelector('article'))
+</script>
+```
+
+Call `unmountAll(element)` before replacing the content of a mounted element. Components read as an
+anonymous visitor, so component pages, the pages they import and the collections they query must be
+public. Keep your token on the server. These reads are cached until something changes and allow 300
+requests a minute per IP, apart from the CMS's own limit.
 
 ## HTTP operations and MCP
 

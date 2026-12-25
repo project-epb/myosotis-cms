@@ -5,8 +5,11 @@ import postcss, { type AtRule, type ChildNode } from 'postcss'
 // Layers put it above the app's own styles (layer `myo`) whatever the selectors' weights.
 
 export type CssTarget =
-  /** The bodies that include style page `page`: their containers list it in `data-myo-css`. */
-  | { page: string }
+  /**
+   * The bodies that include style page `page`: their containers list it in `data-myo-css`. `unlayered` is for other
+   * sites, whose own styles are rarely in a layer and would beat every layered one.
+   */
+  | { page: string, unlayered?: boolean }
   /** The workspace's global CSS in the admin: every rendered body. */
   | 'bodies'
   /** The workspace's global CSS on its public site: the whole document, unconfined. */
@@ -100,7 +103,8 @@ export function compileCss(source: string, target: CssTarget): CompiledCss {
   const [layer, scope] = target === 'bodies' ? ['myo-workspace', '.prose-myo']
     : tree ? [treeLayer!, `[data-myo-tree="${tree.tree}"] .prose-myo`]
     : ['myo-page', `[data-myo-css~="${(target as { page: string }).page}"]`]
-  return { css: `@layer ${layer}{${hoisted.map(String).join('\n')}@scope (${scope}){${root.toString()}}}` }
+  const css = `${hoisted.map(String).join('\n')}@scope (${scope}){${root.toString()}}`
+  return { css: typeof target === 'object' && 'unlayered' in target && target.unlayered ? css : `@layer ${layer}{${css}}` }
 }
 
 /** Compiled CSS as the text of an HTML <style> element, which ends at the first `</`. */

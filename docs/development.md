@@ -18,6 +18,10 @@ bun run dev                         # http://localhost:5188
 
 Open the app and create the first account. `ALLOW_REGISTER` defaults to `"true"`.
 
+With `DEBUG_ONLY_NOAUTH_LOGIN=true` in `.dev.vars`, the login page signs in as the instance owner by
+itself, and sensitive actions stop asking for the password. It works only in `bun run dev`:
+the code is left out of every build. To see the login page again, turn it off.
+
 ## Layout
 
 | Path | What lives there |

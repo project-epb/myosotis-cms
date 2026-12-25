@@ -671,10 +671,11 @@ export async function movePage(db: DB, id: string, to: MoveTo, by: By) {
   if (!to.prevId && !to.nextId) prev = siblings.filter(p => p.id !== id).map(p => p.sortKey).sort().at(-1) ?? null
   if (prev !== null && next !== null && prev >= next) throw new HttpError(400, '相邻页面顺序不对')
   const set = { parentId: to.parentId, sortKey: keyBetween(prev, next, ulid()) }
-  // Sibling order shows on the public site, so even a pure reorder is a content change.
+  await db.update(t.page).set(set).where(eq(t.page.id, id))
+  // Sibling order shows on the public site, so even a pure reorder is a content change. After the write: an answer
+  // built in between would be kept, old order and all, under the new epoch.
   await bumpEpoch(db)
   notifyChange({ type: 'tree', pageId: id, parentId: to.parentId })
-  await db.update(t.page).set(set).where(eq(t.page.id, id))
   if (workspaceId !== self.workspaceId) {
     // New workspace: the subtree moves along, re-claims its slugs there (losing any that are taken) and
     // brings its files.

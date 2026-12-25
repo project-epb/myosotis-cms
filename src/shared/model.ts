@@ -130,6 +130,13 @@ export const BODY_FONTS = ['serif', 'sans', 'mono'] as const
 export type BodyFont = typeof BODY_FONTS[number]
 export const BODY_FONT_LABEL: Record<BodyFont, string> = { serif: '衬线', sans: '无衬线', mono: '等宽' }
 
+/**
+ * A tree entry counts its children up to here and no further: D1 bills every index entry counted, and a collection's
+ * count is read again with each page opened inside it.
+ */
+export const CHILDREN_CAP = 100
+export const childrenLabel = (n: number) => n < CHILDREN_CAP ? String(n) : `${CHILDREN_CAP - 1}+`
+
 /** What an API token may do at most, least first. `public` reads published pages only. */
 export const TOKEN_CAPS = ['public', 'view', 'edit', 'full'] as const
 export type TokenCap = typeof TOKEN_CAPS[number]

@@ -1,6 +1,7 @@
-import { betterAuth } from 'better-auth'
+import { betterAuth, type BetterAuthPlugin } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError } from 'better-auth/api'
+import { APIError, createAuthEndpoint } from 'better-auth/api'
+import { setSessionCookie } from 'better-auth/cookies'
 import { jwt } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
 import { mcp } from '@better-auth/mcp'
@@ -22,7 +23,24 @@ export interface AuthOptions {
   /** Decided per request by the caller (see core/instance.ts); sign-in is always on. */
   allowSignUp?: boolean
   github?: { clientId: string, clientSecret: string }
+  /** Who DEBUG_ONLY_NOAUTH_LOGIN signs in; the endpoint exists only on the dev server. */
+  devLogin?: () => Promise<string | null>
 }
+
+/** Signs in without credentials. Only ever built behind import.meta.env.DEV, so no deployed bundle contains it. */
+const devLoginPlugin = (owner: () => Promise<string | null>) => ({
+  id: 'dev-login',
+  endpoints: {
+    devSignIn: createAuthEndpoint('/dev/sign-in', { method: 'POST' }, async ctx => {
+      const id = await owner()
+      const user = id && await ctx.context.internalAdapter.findUserById(id)
+      if (!user) throw new APIError('NOT_FOUND')
+      const session = await ctx.context.internalAdapter.createSession(user.id)
+      await setSessionCookie(ctx, { session, user })
+      return ctx.json({ ok: true })
+    }),
+  },
+}) satisfies BetterAuthPlugin
 
 export function createAuth(db: DB, o: AuthOptions) {
   return betterAuth({
@@ -68,6 +86,7 @@ export function createAuth(db: DB, o: AuthOptions) {
         accessTokenExpiresIn: 60 * 60,
         refreshTokenExpiresIn: 60 * 60 * 24 * 30,
       }),
+      ...(import.meta.env.DEV && o.devLogin ? [devLoginPlugin(o.devLogin)] : []),
     ],
     advanced: {
       // better-auth would otherwise fall back to NODE_ENV (undefined in workerd) and decide on its own.

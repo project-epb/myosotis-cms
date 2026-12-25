@@ -12,7 +12,7 @@ import { approve, codePolicy, codeStatus, instanceOwnerId, runnable, setTsxMode,
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, listRevisions, loadPage,
-  loadRevision, movePage, rollback, savePage, sealLatest,
+  loadRevision, movePage, rollback, savePage, sealLatest, sha1,
 } from './core/pages'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 import { CSS_TEMPLATE } from '@/shared/css-template'
@@ -46,6 +46,8 @@ interface Env {
   FILES: R2Bucket
   ASSETS: Fetcher
   ANON_CMS_LIMIT: RateLimit
+  /** What components ask for as a visitor: looser, since one page may hold many. */
+  ANON_COMPONENT_LIMIT: RateLimit
   LIVE: DurableObjectNamespace
   /** One Yjs room per page body (live/room.ts). */
   ROOMS: DurableObjectNamespace
@@ -64,6 +66,8 @@ interface Env {
   /** "true" runs no user code anywhere; nothing overrides it. */
   SAFE_MODE?: string
   ENABLE_CSS_PAGES?: string
+  /** "true" signs the browser in as the instance owner without credentials. The dev server only. */
+  DEBUG_ONLY_NOAUTH_LOGIN?: string
 }
 
 type Vars = { db: DB, userId: string }
@@ -113,7 +117,7 @@ app.use('*', async (c, next) => {
 type AuthC = { req: { url: string }, env: Env, var: { db: DB } }
 const github = (env: Env) => env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } : undefined
 const authFor = (c: AuthC, allowSignUp = false) =>
-  createAuth(c.var.db, { secret: c.env.BETTER_AUTH_SECRET, origin: new URL(c.req.url).origin, allowSignUp, github: github(c.env) })
+  createAuth(c.var.db, { secret: c.env.BETTER_AUTH_SECRET, origin: new URL(c.req.url).origin, allowSignUp, github: github(c.env), devLogin: c.env.DEBUG_ONLY_NOAUTH_LOGIN === 'true' ? () => instanceOwnerId(c.var.db) : undefined })
 
 app.on(['GET', 'POST', 'PATCH', 'DELETE'], '/api/auth/*', async c => {
   const path = new URL(c.req.url).pathname
@@ -128,7 +132,7 @@ app.get('/api/instance', async c => c.json({ ...await instanceInfo(c.var.db, c.e
 // What the component runtime may execute (core/code.ts), for whoever asks: the signed-in reader of the page's
 // workspace, else an anonymous one. `share` is a share link's token, covering only its own root page.
 // `preview` is a preview ticket, covering its page and what that is made of; anything else is read as a visitor.
-async function runtimeReader(c: C, pageId: string, what: 'code' | 'query'): Promise<{ reader: Reader, preview?: boolean }> {
+async function runtimeReader(c: C, pageId: string, what: 'code' | 'query', session: Session): Promise<{ reader: Reader, preview?: boolean }> {
   const ticket = c.req.query('preview')
   if (ticket) {
     const p = await openPreview(c.var.db, c.env.BETTER_AUTH_SECRET, ticket)
@@ -136,37 +140,60 @@ async function runtimeReader(c: C, pageId: string, what: 'code' | 'query'): Prom
   }
   const ws = await workspaceOf(c.var.db, pageId)
   if (!ws) throw new HttpError(404, '页面不存在')
-  const session = ticket ? null : await authFor(c).api.getSession({ headers: c.req.raw.headers }).catch(() => null)
-  if (session) {
+  if (session && !ticket) {
     const member = await c.var.db.select({ role: t.workspaceMember.role }).from(t.workspaceMember)
       .where(and(eq(t.workspaceMember.workspaceId, ws), eq(t.workspaceMember.userId, session.user.id)))
     if (member.length) return { reader: await readerFor(c.var.db, { kind: 'user', userId: session.user.id }, ws) }
   }
   return { reader: await readerFor(c.var.db, { kind: 'anon' }, ws) }
 }
-// A preview is sandboxed, so its requests come from another origin; the ticket, not a cookie, is what they present.
-const forPreview: MiddlewareHandler = async (c, next) => { await next(); if (c.req.query('preview')) c.res.headers.set('access-control-allow-origin', '*') }
-app.use('/api/code/*', forPreview)
-app.use('/api/query/*', forPreview)
-app.get('/api/code/:id', async c => {
+type Session = Awaited<ReturnType<typeof sessionOf>>
+/** The signed-in session, without a lookup for a request that carries no cookie. */
+const sessionOf = async (c: C) => c.req.header('cookie') ? authFor(c).api.getSession({ headers: c.req.raw.headers }).catch(() => null) : null
+/**
+ * Answers a component's request. A plain visitor's answer is the same for every visitor, so it is cached until the
+ * content epoch moves. Signed-in readers, share links and previews each see their own: never stored anywhere.
+ * `key` is what the answer depends on, already normalized: the address as sent would let a stray parameter miss.
+ */
+async function forComponent(c: C, key: string[], build: (session: Session) => Promise<unknown>): Promise<Response> {
+  const session = await sessionOf(c)
+  if (!session) {
+    const { success } = await c.env.ANON_COMPONENT_LIMIT.limit({ key: c.req.header('cf-connecting-ip') ?? 'local' })
+    if (!success) return c.json({ error: '请求太频繁，请稍后再试' }, 429, { 'retry-after': '60' })
+  }
+  if (session || c.req.query('share') || c.req.query('preview')) return c.json(await build(session), 200, { 'cache-control': 'no-store' })
+  return cached(c.var.db, new URL(c.req.url).origin, ['component', ...key], async () => c.json(await build(null), 200, { 'cache-control': 'no-cache' }), c.req.header('if-none-match'))
+}
+// Components also run on other sites and in sandboxed previews. `*` without allow-credentials: a browser never hands
+// another origin an answer made with a cookie, so those read as a visitor, or by their preview ticket.
+const anyOrigin: MiddlewareHandler = async (c, next) => { await next(); c.res.headers.set('access-control-allow-origin', '*') }
+app.use('/api/code/*', anyOrigin)
+app.use('/api/query/*', anyOrigin)
+app.get('/api/code/:id', c => {
   const id = c.req.param('id')
-  const { reader, preview } = await runtimeReader(c, id, 'code')
-  const token = c.req.query('share')
-  const share = token ? (await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)))[0] : undefined
-  c.header('cache-control', 'no-store')
-  return c.json(await runnable(c.var.db, c.env, reader, id, new URL(c.req.url).origin, share?.pageId === id, preview))
+  return forComponent(c, ['code', id], async session => {
+    const { reader, preview } = await runtimeReader(c, id, 'code', session)
+    const token = c.req.query('share')
+    const share = token ? (await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)))[0] : undefined
+    return runnable(c.var.db, c.env, reader, id, new URL(c.req.url).origin, share?.pageId === id, preview)
+  })
 })
 // `myo:query`: a collection's members filtered, sorted and sliced on the server for the same reader.
 app.get('/api/query/:id', async c => {
   const id = c.req.param('id')
-  const { reader } = await runtimeReader(c, id, 'query')
   let q: { view?: string, where?: ExtraCriteria['where'], sort?: ExtraCriteria['sort'], limit?: number, offset?: number }
-  try { q = JSON.parse(c.req.query('q') || '{}') } catch { throw new HttpError(400, '查询格式不对') }
+  // There and back once more: a number too big for JSON (1e400) is Infinity here but null in the cache key below, and
+  // the query run must be the one the key names.
+  try { q = JSON.parse(JSON.stringify(JSON.parse(c.req.query('q') || '{}'))) } catch { throw new HttpError(400, '查询格式不对') }
   const paging = { limit: Math.min(Math.max(Math.floor(Number(q.limit)) || 10, 1), 50), offset: Math.max(Math.floor(Number(q.offset)) || 0, 0) }
   if (!Array.isArray(q.where ?? []) || !Array.isArray(q.sort ?? [])) throw new HttpError(400, '查询格式不对')
-  c.header('cache-control', 'no-store')
-  const data = await cmsCollection(c.var.db, reader, id, new URL(c.req.url).origin, q.view || undefined, paging, { where: q.where ?? [], sort: q.sort ?? [] })
-  return c.json({ total: data.total, rows: data.pages })
+  const view = q.view || undefined, extra = { where: q.where ?? [], sort: q.sort ?? [] }
+  // Hashed: the conditions may be long, and a cache key is an address.
+  return forComponent(c, ['query', id, await sha1(JSON.stringify([view, extra.where, extra.sort, paging.limit, paging.offset]))], async session => {
+    const { reader } = await runtimeReader(c, id, 'query', session)
+    const data = await cmsCollection(c.var.db, reader, id, new URL(c.req.url).origin, view, paging, extra)
+    return { total: data.total, rows: data.pages }
+  })
 })
 
 app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, c.req.param('id'), Number(c.req.query('w')) || undefined))
@@ -226,7 +253,7 @@ const cmsCached = (c: { var: { db: DB, readerKey: string }, req: { url: string, 
 }
 cms.get('/pages/:id', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
-  return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', expand: c.req.query('expand') !== '0', noStyles: !stylesOn(c.env) }))
+  return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', expand: c.req.query('expand') !== '0', noStyles: !stylesOn(c.env), scopedStyles: true }))
 }))
 /** Every CMS list comes a slice at a time: `limit` 1–CMS_MAX (default CMS_PAGE), `offset`. */
 const pagingOf = (c: { req: { query(n: string): string | undefined } }) => ({
@@ -542,6 +569,8 @@ api.post('/pages/:id/approve', async c => {
   if (contentModelOf(slots.props) !== 'tsx') throw new HttpError(400, '不是 TSX 页面')
   if (!sha || sha !== shas.main) throw new HttpError(409, '代码已经变了，请刷新后再审核')
   await approve(c.var.db, c.req.param('id'), sha, c.var.userId)
+  // Visitors get component code from the cache, and approving changes what they get without changing the page.
+  await bumpEpoch(c.var.db)
   notifyChange({ type: 'code', pageId: c.req.param('id'), userId: c.var.userId })
   return c.json(await codeStatus(c.var.db, c.env, c.req.param('id'), shas.main ?? null))
 })

@@ -27,6 +27,7 @@ the resources behind them are yours.
 | `LIVE` | Durable Object `LiveHub` | WebSocket hub for live updates in open editors |
 | `ROOMS` | Durable Object `PageRoom` | One per page: the live, collaboratively edited body |
 | `ANON_CMS_LIMIT` | Rate limiting | Anonymous CMS reads: 60 a minute per IP |
+| `ANON_COMPONENT_LIMIT` | Rate limiting | Code and data components load for visitors: 300 a minute per IP |
 | `ASSETS` | Static assets | The admin web app |
 
 A daily cron (`0 4 * * *`) marks files no page references any more, so the file

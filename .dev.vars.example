@@ -1,1 +1,2 @@
 BETTER_AUTH_SECRET=change-me-to-a-random-string-of-32-chars # openssl rand -hex 32
+DEBUG_ONLY_NOAUTH_LOGIN=true # sign in as the owner without a password, in `bun run dev` only
