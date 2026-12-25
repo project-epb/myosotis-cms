@@ -34,7 +34,7 @@ import { importUrl, receiveUpload } from './core/ingest'
 import { CMS_MAX, CMS_PAGE, type ExtraCriteria, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug, cmsMeta } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
-import syntaxDoc from '../../docs/markdown-syntax.md?raw'
+import { SYNTAX, SYNTAX_TOPICS } from '@/shared/syntax'
 import { openPreview, previewCovers } from './core/preview'
 import { renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
@@ -956,8 +956,11 @@ api.post('/rematerialize', async c => {
   return c.json(await rematerializeAll(c.var.db, offset, limit))
 })
 
-// Body syntax reference as markdown, for people and agents alike (same file the editor's help shows).
-app.get('/api/docs/syntax', c => c.text(syntaxDoc, 200, { 'content-type': 'text/markdown; charset=utf-8' }))
+// Body syntax references as markdown, for people and agents alike (the files the editors' help shows).
+app.get('/api/docs/syntax/:topic?', c => {
+  const topic = SYNTAX_TOPICS.find(t => t === (c.req.param('topic') ?? 'markdown'))
+  return topic ? c.text(SYNTAX[topic], 200, { 'content-type': 'text/markdown; charset=utf-8' }) : c.notFound()
+})
 
 app.route('/api', api)
 

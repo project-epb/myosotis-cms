@@ -1,0 +1,115 @@
+# React 组件页面
+
+在空白页点击「创建 React 组件」即可编写 TSX 源码，以默认导出作为组件入口。嵌入时传入的参数与正文分别对应组件的 `props` 与 `children`。组件直接在页面环境中运行并携带当前读者的登录态，是否启用由实例配置项 `TSX_MODE` 控制。
+
+```tsx
+import { useState } from 'react'
+import { query, useQuery } from 'myo:query'
+import Card from 'myo:page/<模板页ID>'
+
+export interface Props {
+  /**
+   * 小标题
+   * @default 最新文章
+   */
+  title?: string
+}
+
+export default function Latest({ title = '最新文章' }: Props) {
+  const { data } = useQuery(query('<集合ID>').where('状态', 'is', '已发布').sort('日期', 'desc').limit(5))
+  return <section><h2>{title}</h2>{data?.rows.map(r => <Card key={r.id} title={r.title} />)}</section>
+}
+```
+
+使用 `interface Props` 声明组件参数后，点击编辑器中的嵌入块即可按定义自动生成属性表单：
+
+- 属性前的 JSDoc 注释作为字段说明
+- `@default` 提供默认值提示（实际默认值仍需写在解构参数中）
+- `?` 标记为可选参数
+- 字符串字面量联合类型（如 `'a' | 'b'`）渲染为下拉选项
+- `@role textarea` 渲染为多行文本框
+
+通过指令传入的参数均为字符串，作为数值使用时需自行转换（如 `Number(…)`）。
+
+## 可导入模块
+
+| 导入路径 | 说明 |
+| --- | --- |
+| `react`、`react-dom`、`react-dom/client` | 所有组件共享同一份 React 运行时实例 |
+| `myo:context` | 运行时上下文：`site` 为站点信息 `{ name, url }`；`useViewingPage()` 获取当前浏览页面（嵌套时指向最外层页面）；`usePage(页面 ID)` 获取指定页面；`href(页面 ID)` 生成指向目标页面的链接，自动适配后台、公开站点与分享页 |
+| `myo:query` | 集合查询构造器 `query(集合 ID)`，支持 `.view(视图 ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`。`await` 返回 `{ total, rows }`，`useQuery(q)` 返回 `{ data, error, loading }`。可用运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还支持 `title`，排序另支持 `created`、`updated` |
+| `myo:page/<页面 ID>` | 将其他页面作为组件导入：React 组件页导出其默认组件；Markdown 页面渲染为正文组件，`props` 映射到 `:param`，`children` 映射到 `::slot` |
+| `https://…` | 任意 ES 模块 URL（如 esm.sh）。引入 React 组件库时请附加 `?external=react,react-dom`，确保共享同一份 React 实例 |
+
+## 页面对象字段
+
+`useViewingPage()` 与 `usePage()` 返回的对象包含以下字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `id`、`title`、`slug` | 页面标识、标题与路径别名（无 `slug` 时为 `null`） |
+| `icon` | `{ type: 'emoji', value }` 或 `{ type: 'image', url }`，未设置时为 `null` |
+| `cover`、`description` | 封面图地址与摘要，未设置时为 `null` |
+| `kind` | `'page'` 或 `'collection'` |
+| `contentModel` | `'markdown'`、`'tsx'`、`'css'` 或 `'canvas'` |
+| `createdAt`、`updatedAt` | 毫秒级时间戳 |
+| `properties` | 按属性名取值：文本与链接为字符串（提及的页面转为标题），数字为 `number`，勾选为 `true` / `false`，单选为选项名，多选为选项名数组，日期为 `{ start, end? }`，关联为 `[{ id, title, slug }]`，文件为 `[{ id, url, name, mime, size }]` |
+
+- **缺省值处理**：未填写的属性与内部属性均不会出现在 `properties` 中，建议直接在解构时指定默认值；不属于集合的页面，`properties` 为 `{}`。
+- **异步占位与兜底**：`usePage` 加载期间组件会自动显示占位态，无需手动判断 loading。页面不存在、无权查看或 ID 为空时，返回 `id` 为 `''`、`properties` 为 `{}` 的空页面对象。
+- **批量并发读取**：读取多个页面时请使用 `usePage([ID1, ID2])`，按顺序返回数组。该写法会并发请求，避免连续调用多个 `usePage` 造成的串行等待；读取整张集合请使用 `useQuery`。
+- **模拟嵌入预览**：在组件自身页面中，`useViewingPage()` 返回的是组件页本身。如需调试嵌入他处时的效果，可点击预览区上方的「换个页面」切换模拟目标页。
+
+```tsx
+import { usePage, useViewingPage } from 'myo:context'
+
+export default function Compare() {
+  const { title, properties: { 生力 = 0, 宿敌 } } = useViewingPage()
+  const rival = usePage(宿敌?.[0]?.id)
+  return <p>{title} {生力} : {rival.properties.生力 ?? '?'} {rival.title}</p>
+}
+```
+
+## 编写可复用组件
+
+避免在组件内硬编码属性名，可将属性名通过 `props` 暴露给调用方，从而在不同集合间复用同一组件：
+
+```tsx
+import { useViewingPage } from 'myo:context'
+
+export interface Props {
+  /** 要显示的属性，用逗号隔开 */
+  keys?: string
+}
+
+export default function Bars({ keys = '生力,灵力' }: Props) {
+  const { properties } = useViewingPage()
+  return <ul>{keys.split(/[,，]/).map(k => k.trim()).map(k => <li key={k}>{k}：{Number(properties[k]) || 0}</li>)}</ul>
+}
+```
+
+嵌入时传入 `::include{#<组件 ID> keys="血量,攻击,防御"}`。若集合中的属性改名，调用处的 `keys` 参数须同步更新。
+
+## 最佳实践
+
+组件直接运行在宿主页面中，遵循以下实践可避免内存泄漏、样式污染与安全问题：
+
+- **副作用放入 `useEffect` 并返回清理函数**：定时器、事件监听、订阅与网络请求应置于 `useEffect` 中，并在返回函数里释放资源。模块顶层只放常量、类型与纯函数——组件随时可能卸载重挂，顶层的 `setInterval`、`addEventListener` 无法被回收。
+- **保持 DOM 与样式隔离**：不要修改组件边界外的 DOM，也不要向 `body` 或全局标签注入样式。操作自身节点请使用 `ref`，不要使用 `document.querySelector`。
+- **避免硬编码数据**：集合中已有的数据应通过 `useQuery` 查询，并处理 `loading` 与 `error` 状态，避免查询失败时整块空白。
+- **使用主题变量配色**：颜色优先选用 `--myo-*` 变量（列在样式页的说明里），确保亮暗主题下均清晰可读。
+- **使用 `href()` 生成链接**：页面链接请通过 `href(页面 ID)` 构造，不要手动拼接路径（后台、公开站点与分享页的路由前缀不同）。
+- **锁定外部依赖版本**：引入外部 ES 模块时写明版本号（如 `https://esm.sh/dayjs@1.11.13`），避免上游更新带来破坏性变更。
+- **不要写入敏感信息**：有权限查看组件的人即可看到源码，切勿在代码中写入密钥或令牌。
+
+```tsx
+useEffect(() => {
+  const timer = setInterval(tick, 1000)
+  const abort = new AbortController()
+  window.addEventListener('resize', measure, { signal: abort.signal })
+  fetch(url, { signal: abort.signal }).then(r => r.json()).then(setData).catch(e => { if (!abort.signal.aborted) setError(e) })
+  return () => { clearInterval(timer); abort.abort() }
+}, [url])
+```
+
+组件保存后（开启审核模式时为审核通过后），后台已打开的相关页面会自动热更新至新版本，同时重置组件内部状态；公开站点需刷新后生效。

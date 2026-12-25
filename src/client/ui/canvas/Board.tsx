@@ -9,6 +9,7 @@ import { fetchPage } from '../../pageCache'
 import { ViewPicker } from '../collection/ViewPicker'
 import { FilePicker } from '../FileBrowser'
 import { PagePicker } from '../PagePicker'
+import { SyntaxHelp } from '../doc/SyntaxHelp'
 import { ViewBar } from '../flow/ViewBar'
 import { useMemberLink } from '../peek'
 import { cx, useMediaQuery } from '../primitives'
@@ -60,6 +61,7 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
   /** Places and sizes in the hand: they win over the page until let go. */
   const [held, setHeld] = useState(HELD_NONE)
   const [picking, setPicking] = useState<'page' | 'view' | 'image' | null>(null)
+  const [help, setHelp] = useState(false)
   const [error, setError] = useState('')
   /** The line just drawn, whose words are asked for at once. */
   const [fresh, setFresh] = useState<string | null>(null)
@@ -267,6 +269,8 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
   } }), [edit])
 
   const onKey = (e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'target' | 'defaultPrevented' | 'preventDefault' | 'stopPropagation'>) => {
+    // The focus stays on the button that opened the help, but the keys are for the help now.
+    if (help) return
     const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
     if (mod && key === 's') { e.preventDefault(); onSave(); return }
     if (key === 'escape') {
@@ -367,8 +371,9 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
         {error && <div role="alert" className="absolute z-10 top-3 inset-x-3 mx-auto w-fit rounded-lg border border-line bg-surface shadow-lg shadow-black/5 px-3 py-2 text-[13px] text-danger" onClick={() => setError('')}>{error}</div>}
         {canWrite && <AddBar coarse={coarse} onNote={() => addNote()} onPage={() => setPicking('page')} onView={() => setPicking('view')} onImage={() => setPicking('image')} onGroup={addGroup}
           undo={doc.canUndo ? doc.undo : undefined} redo={doc.canRedo ? doc.redo : undefined} />}
-        <ViewBar full={full} onFull={() => setFull(!full)} onFit={fit} />
+        <ViewBar full={full} onFull={() => setFull(!full)} onFit={fit} onHelp={() => setHelp(true)} />
       </div>
+      <SyntaxHelp model="canvas" open={help} onClose={() => setHelp(false)} />
       <PagePicker open={picking === 'page'} onClose={() => setPicking(null)} onPick={id => void addPage(id)} title="放一个页面" />
       <ViewPicker open={picking === 'view'} onClose={() => setPicking(null)} onPick={id => { setPicking(null); add({ id: newId('n_'), type: 'file', file: `view:${id}`, ...spot(VIEW) }) }} />
       <FilePicker images open={picking === 'image'} onClose={() => setPicking(null)} onPick={f => { setPicking(null); void addPhoto(f.id) }} onUpload={files => upload(files)} />

@@ -252,6 +252,7 @@ straight away.
 versions: what each one changed, or what has changed since. Times are given with a
 time zone. Both only read; to bring text back, write it with `update_pages`.
 
-The markdown dialect is described in
-[markdown-syntax.md](markdown-syntax.md), which agents read with `read_syntax` or
-as the MCP resource `myo://docs/syntax`.
+Each content model has a reference in [docs/syntax](syntax/): [markdown](syntax/markdown.md),
+[canvas](syntax/canvas.md), [css](syntax/css.md) and [tsx](syntax/tsx.md). Agents read one with
+`read_syntax` (`topics`, markdown when left out), as the MCP resource `myo://docs/syntax` or
+`myo://docs/syntax/<topic>`, or at `/api/docs/syntax/<topic>`.

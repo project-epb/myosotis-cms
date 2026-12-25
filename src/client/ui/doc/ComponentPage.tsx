@@ -19,6 +19,7 @@ import { PagePicker } from '../PagePicker'
 import { Button, Modal } from '../primitives'
 import { useMe } from '../../me'
 import { nodeOf, requestNodes, useNode, useTreeVersion } from '../../store'
+import { HelpButton } from './SyntaxHelp'
 import { NodeIcon, ModelSuffix } from './PageMedia'
 import { relabelOwn } from './MarkdownEditor'
 
@@ -241,6 +242,7 @@ export function ComponentWorkbench({ draft, room }: { draft: Draft, room: PageRo
           </Button>
         )}
         <span className="text-muted">TSX_MODE：{policy.mode}</span>
+        <HelpButton model="tsx" />
       </div>
       {policy.mode === 'review' && status && <Review draft={draft} status={status} current={source} />}
       <div className="grid gap-4 lg:grid-cols-2 items-start">

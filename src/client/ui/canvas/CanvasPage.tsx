@@ -7,6 +7,7 @@ import { ArrowLeft } from 'lucide-react'
 import type { PageRoom } from '../../room'
 import type { Draft } from '../PageRoute'
 import { Source } from '../doc/ComponentPage'
+import { HelpButton } from '../doc/SyntaxHelp'
 import { Button } from '../primitives'
 import { Board } from './Board'
 import { useCanvasDoc } from './doc'
@@ -38,6 +39,7 @@ export default function CanvasPage({ draft, room }: { draft: Draft, room: PageRo
     <div className="px-5 sm:px-10">
       <div className="mb-3 flex flex-wrap items-center gap-3 text-[13px] text-muted">
         <Button size="sm" variant="outline" onClick={() => setSource(false)}><ArrowLeft size={14} /> 返回白板</Button>
+        <HelpButton model="canvas" />
         {broken > 0 && <span>无法显示的是第 {doc.canvas.problems.map(p => p.line).join('、')} 行</span>}
       </div>
       <Source room={room} language="canvas" />

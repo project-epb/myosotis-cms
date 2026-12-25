@@ -60,7 +60,7 @@
 - [API、Token 与 MCP](docs/api.md)
 - [从 Notion 迁移](docs/notion-migration.md)
 - [从 WordPress 迁移](docs/wordpress-migration.md)
-- [正文语法](docs/markdown-syntax.md)
+- 写法说明：[正文](docs/syntax/markdown.md)、[白板](docs/syntax/canvas.md)、[样式页](docs/syntax/css.md)、[React 组件](docs/syntax/tsx.md)
 
 文档目前是英文，正文语法和界面是中文。
 

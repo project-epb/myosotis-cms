@@ -1,14 +1,30 @@
-import { useMemo } from 'react'
-import doc from '../../../../docs/markdown-syntax.md?raw'
+import { useMemo, useState } from 'react'
+import { CircleHelp } from 'lucide-react'
+import type { ContentModel } from '@/shared/model'
+import { SYNTAX } from '@/shared/syntax'
 import { Markdown } from '../Markdown'
-import { Modal } from '../primitives'
+import { Button, Modal } from '../primitives'
 
-// The reference lives in docs/markdown-syntax.md (also served to agents at /api/docs/syntax).
+// The references live in docs/syntax (also served to agents at /api/docs/syntax).
 // `myo` fences there (any fence length) are live examples: shown as source and rendered side by side.
 const EXAMPLE = /(`{3,})myo\n([\s\S]*?)\n\1(?!`)/g
 
-export function SyntaxHelp({ open, onClose }: { open: boolean, onClose: () => void }) {
+export const HELP_TITLE: Record<ContentModel, string> = { markdown: '语法帮助', tsx: '组件帮助', css: '样式帮助', canvas: '白板帮助' }
+
+/** A button that opens the reference for pages of this content model. */
+export function HelpButton({ model }: { model: ContentModel }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button size="sm" onClick={() => setOpen(true)} title={HELP_TITLE[model]} aria-label={HELP_TITLE[model]}><CircleHelp size={14} /></Button>
+      <SyntaxHelp model={model} open={open} onClose={() => setOpen(false)} />
+    </>
+  )
+}
+
+export function SyntaxHelp({ model = 'markdown', open, onClose }: { model?: ContentModel, open: boolean, onClose: () => void }) {
   const parts = useMemo(() => {
+    const doc = SYNTAX[model]
     const out: { md: string, example: boolean }[] = []
     let last = 0
     for (const m of doc.matchAll(EXAMPLE)) {
@@ -18,9 +34,9 @@ export function SyntaxHelp({ open, onClose }: { open: boolean, onClose: () => vo
     }
     out.push({ md: doc.slice(last), example: false })
     return out.filter(p => p.md.trim())
-  }, [])
+  }, [model])
   return (
-    <Modal open={open} onClose={onClose} title="语法帮助" wide>
+    <Modal open={open} onClose={onClose} title={HELP_TITLE[model]} wide>
       {/* relative: the scroller must contain absolute descendants (GFM's sr-only footnote heading), or they
           stretch the modal's backdrop and scrolling past the end moves the whole modal. */}
       <div className="relative max-h-[80dvh] overflow-y-auto scroll-thin px-5 sm:px-7 pt-2 pb-5">

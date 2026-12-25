@@ -20,12 +20,12 @@ import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
 import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
 import { boardGroup } from '@/shared/board'
-import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { MAX_SIZE, listFiles, shareFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
 import { contentModelOf, type ContentModel } from '@/shared/model'
 import { canvasBody, canvasRefs, parseCanvas } from '@/shared/canvas'
+import { SYNTAX, SYNTAX_TOPICS } from '@/shared/syntax'
 import { approvalOf } from './core/code'
 import { publicPath } from './site'
 import { previewProblems, signPreview } from './core/preview'
@@ -49,12 +49,12 @@ Concepts
 - Addresses: a page opens in the admin at ${origin}/p/<page id> (the link to give a person who will edit it); a public page reads on its workspace's site at ${origin}/s/<workspace alias or id>/<slug or page id>. read_page returns both as url and public_url.
 - Files: uploaded images and attachments of a workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_uploads, then write the returned ref into a page. Keep existing references intact.
 
-Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing. Essentials:
+Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing a markdown body. The other content models have a reference of their own: read_syntax with topics ["tsx"], ["css"] or ["canvas"], only when you write such a page. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
 - Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
-- React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_pages takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved. Follow the rules for components in read_syntax; above all, timers, listeners and subscriptions go in useEffect with a cleanup, never at the top level of the module.
-- Style pages (content_model "css"): the body is plain CSS. ::include{#<id>} adds it to the body it is written in (or to every page embedding that template); its selectors reach only that body. Give content classes with :::div{.card} … ::: or :span[…]{.x}, and use the --myo-* variables (see read_syntax), which follow the light and dark theme.
-- Canvas pages (content_model "canvas"): a whiteboard. The body is one JSON object per line, each a node or an edge of JSON Canvas 1.0: notes, cards of pages, views and images, groups, and lines with labels between them. Add, move or relabel things with "edits" that replace whole lines. The section on canvas pages in read_syntax has the fields and how to lay cards out without overlaps. A canvas cannot be embedded in another page.
+- React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_pages takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved. Follow the rules in read_syntax topic "tsx"; above all, timers, listeners and subscriptions go in useEffect with a cleanup, never at the top level of the module.
+- Style pages (content_model "css"): the body is plain CSS. ::include{#<id>} adds it to the body it is written in (or to every page embedding that template); its selectors reach only that body. Give content classes with :::div{.card} … ::: or :span[…]{.x}, and use the --myo-* variables (listed in read_syntax topic "css"), which follow the light and dark theme.
+- Canvas pages (content_model "canvas"): a whiteboard. The body is one JSON object per line, each a node or an edge of JSON Canvas 1.0: notes, cards of pages, views and images, groups, and lines with labels between them. Add, move or relabel things with "edits" that replace whole lines. read_syntax topic "canvas" has the fields and how to lay cards out without overlaps. A canvas cannot be embedded in another page.
 - Embed a page (a template or React component) by id: ::include{#<id> param="value"}, or inline :include{…}. It is read with each reader's own access: a public page embedding a template shows visitors a warning instead unless the template is public too. Make templates used on public pages public.
 - In a template, :param[name]{default="…"} is what the include passes and ::slot the content it wraps. :prop[name]{default="…"} is a property of the page being read itself, by property name: one infobox template serves every member of a collection. Components get the same from useViewingPage() of 'myo:context', and other pages from usePage(id).
 
@@ -96,7 +96,7 @@ function outlineOf(md: string) {
 /** A whole canvas body as it is stored, one item per line; a bad item refuses it, naming its line. */
 function canvasIn(input: string) {
   const r = canvasBody(input)
-  if ('error' in r) throw new ToolError(`Not a valid canvas body, nothing was saved. ${r.error}. read_syntax describes the format.`)
+  if ('error' in r) throw new ToolError(`Not a valid canvas body, nothing was saved. ${r.error}. read_syntax with topics ["canvas"] describes the format.`)
   return r.body
 }
 
@@ -753,10 +753,10 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_syntax', {
-    description: 'The markdown dialect for page bodies (links, directives, callouts, columns, views, media), and how to write React component, style and canvas pages. Read it before writing a body.',
-    inputSchema: {},
+    description: 'How to write a page body, one reference per content model. Ask for the ones you are about to write, not all of them.',
+    inputSchema: { topics: z.array(z.enum(SYNTAX_TOPICS)).min(1).optional().describe('"markdown" (the default when left out): links, directives, callouts, columns, views, media, embedding pages. "tsx": React component pages. "css": style pages and theme variables. "canvas": whiteboards') },
     annotations: { readOnlyHint: true },
-  }, () => run(async () => syntaxDoc))
+  }, ({ topics = ['markdown'] }: { topics?: (typeof SYNTAX_TOPICS)[number][] }) => run(async () => [...new Set(topics)].map(t => SYNTAX[t]).join('\n')))
 
   const fileOut = (f: { id: string, name: string, mime: string, size: number, width?: number | null, height?: number | null }) =>
     ({ id: f.id, ref: `file:${f.id}`, name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: `${ctx.origin}/files/${f.id}` })
@@ -1530,7 +1530,9 @@ function buildOps(ctx: Ctx): Op[] {
 function buildServer(ctx: Ctx) {
   const server = new McpServer({ name: 'myo-cms', version: '1.0.0' }, { instructions: instructions(ctx.origin), jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
   server.registerResource('syntax', 'myo://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
-    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: syntaxDoc }] }))
+    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: SYNTAX.markdown }] }))
+  for (const t of SYNTAX_TOPICS) if (t !== 'markdown') server.registerResource(`syntax-${t}`, `myo://docs/syntax/${t}`, { title: { tsx: 'React 组件', css: '样式页', canvas: '白板' }[t], description: `How to write pages with content_model "${t}"`, mimeType: 'text/markdown' },
+    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: SYNTAX[t] }] }))
   for (const o of buildOps(ctx)) if (!o.httpOnly) server.registerTool(o.name, o.config, o.cb)
   return server
 }
@@ -1542,7 +1544,7 @@ export function v1Catalog(origin: string) {
   return {
     description: 'Myosotis operations. `POST /api/v1/<name>` with a JSON body of the parameters and `Authorization: Bearer <token>`. The same operations are available over MCP at `/mcp`.',
     instructions: instructions(origin),
-    syntax: `${origin}/api/docs/syntax`,
+    syntax: Object.fromEntries(SYNTAX_TOPICS.map(t => [t, `${origin}/api/docs/syntax/${t}`])),
     operations: ops.map(o => ({ name: o.name, description: o.config.description, readOnly: !!o.config.annotations?.readOnlyHint, parameters: z.toJSONSchema(z.object(o.config.inputSchema)) })),
   }
 }

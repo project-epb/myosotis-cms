@@ -62,7 +62,7 @@ create my account right away.
 - [API, tokens and MCP](docs/api.md)
 - [Migrating from Notion](docs/notion-migration.md)
 - [Migrating from WordPress](docs/wordpress-migration.md)
-- [Markdown syntax](docs/markdown-syntax.md) (Chinese for now, like the interface)
+- Syntax of [markdown pages](docs/syntax/markdown.md), [canvases](docs/syntax/canvas.md), [style pages](docs/syntax/css.md) and [React components](docs/syntax/tsx.md) (Chinese for now, like the interface)
 
 ## Background
 
