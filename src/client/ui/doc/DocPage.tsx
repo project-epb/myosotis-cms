@@ -37,7 +37,7 @@ export function DocPage({ draft }: { draft: Draft }) {
         {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
         {tsx ? <ComponentWorkbench draft={draft} room={room} /> : model === 'css' ? <StyleWorkbench draft={draft} room={room} /> : <PageBody draft={draft} room={room} />}
         {model === 'markdown' && <StartAs draft={draft} room={room} body={room?.ready ? room.value : data.slots.main ?? ''} />}
-        <ChildPages pageId={data.page.id} />
+        <ChildPages key={data.page.id} pageId={data.page.id} />
         <Backlinks pageId={data.page.id} />
       </article>
     </div>
@@ -95,10 +95,19 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
   )
 }
 
+/** Children shown at first, few enough to keep what is below them near, and added by each 「显示更多」. */
+const FEW_CHILDREN = 20, MORE_CHILDREN = 100
+
 function ChildPages({ pageId }: { pageId: string }) {
   const navigate = useNavigate()
   const list = useChildren(pageId)
-  const kids = list?.nodes ?? []
+  const loaded = list?.nodes ?? []
+  const [shown, setShown] = useState(FEW_CHILDREN)
+  const kids = loaded.slice(0, shown)
+  const more = () => {
+    setShown(shown + MORE_CHILDREN)
+    if (shown + MORE_CHILDREN > loaded.length) void loadMore(pageId)
+  }
   const [add, busy] = useOnce(async (kind: 'page' | 'collection') => {
     navigate(`/p/${createPageOptimistic(pageId, kind)}`)
   })
@@ -121,7 +130,7 @@ function ChildPages({ pageId }: { pageId: string }) {
           ))}
         </ul>
       )}
-      {list?.next && <button onClick={() => void loadMore(pageId)} className="mt-1 text-[13px] text-muted hover:text-ink">显示更多子页面</button>}
+      {(loaded.length > shown || list?.next) && <button onClick={more} className="mt-1 text-[13px] text-muted hover:text-ink">显示更多子页面</button>}
     </section>
   )
 }
