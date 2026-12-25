@@ -230,6 +230,8 @@ export default function Latest({ title = '最新文章' }: Props) {
 
 **用页面属性**：`properties` 按属性名取值，数字就是数字，单选是选项名，关联是 `[{ id, title, slug }]`，文字里提及的页面显示为标题。没填的属性不在里面，所以默认值直接写在解构里。数据没到时组件自动显示占位；页面不存在或无权查看时，`usePage` 得到 `id` 为 `''`、`properties` 为空的页面。一次读几页写 `usePage([ID1, ID2])`，按顺序得到数组，比连写几个 `usePage` 快，因为是同时读的；要读一整个集合，用 `useQuery`。
 
+在组件自己的页面上，正在看的就是组件页。要看它嵌到别处的样子，点预览上方的「换个页面」，选一个页面来模拟。
+
 ```tsx
 import { usePage, useViewingPage } from 'myo:context'
 
