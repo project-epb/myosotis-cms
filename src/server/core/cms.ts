@@ -155,7 +155,7 @@ export interface CmsPageOptions {
   force?: boolean
   /** Put the target's icon before page mentions in `html` (public and shared pages; the CMS API never does). */
   mentionIcons?: boolean
-  /** Expand ::include, :prop and ::slot in `html` and `ast` (default). False returns the body as written. */
+  /** Expand ::include, :param, :prop and ::slot in `html` and `ast` (default). False returns the body as written. */
   expand?: boolean
   /** Leave the page's own props and slot as markers for the component runtime (a Markdown page imported into TSX). */
   markers?: boolean

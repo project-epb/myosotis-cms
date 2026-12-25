@@ -223,12 +223,26 @@ export default function Latest({ title = '最新文章' }: Props) {
 | 可导入 | 内容 |
 |---|---|
 | `react`、`react-dom`、`react-dom/client` | 所有组件共用的同一个 React |
-| `myo:context` | 组件运行的环境：`site` 是站点 `{ name, url }`；`useViewingPage()` 是读者正在看的页面，组件嵌在别的页面里时指最外层那个；`usePage(页面ID)` 是指定的页面。都得到 `{ id, title, slug, icon, cover, description, kind, contentModel, createdAt, updatedAt, properties }`（时间是毫秒时间戳）；`href(页面ID)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
+| `myo:context` | 组件运行的环境：`site` 是站点 `{ name, url }`；`useViewingPage()` 是读者正在看的页面，组件嵌在别的页面里时指最外层那个；`usePage(页面ID)` 是指定的页面。字段见下；`href(页面ID)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
 | `myo:query` | `query(集合ID)` 构造查询：`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`；`await` 得到 `{ total, rows }`，`useQuery(q)` 得到 `{ data, error, loading }`。运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还可用 `title`，排序另可用 `created`、`updated` |
 | `myo:page/<页面ID>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:param` 取 props，`::slot` 放 children |
 | `https://…` | 任意 ES 模块地址，如 esm.sh。React 组件库请加 `?external=react,react-dom`，以共用同一个 React |
 
-**用页面属性**：`properties` 按属性名取值，数字就是数字，单选是选项名，关联是 `[{ id, title, slug }]`，文字里提及的页面显示为标题。没填的属性不在里面，所以默认值直接写在解构里。数据没到时组件自动显示占位；页面不存在或无权查看时，`usePage` 得到 `id` 为 `''`、`properties` 为空的页面。一次读几页写 `usePage([ID1, ID2])`，按顺序得到数组，比连写几个 `usePage` 快，因为是同时读的；要读一整个集合，用 `useQuery`。
+**页面信息**：`useViewingPage()` 和 `usePage()` 得到的字段：
+
+| 字段 | 内容 |
+|---|---|
+| `id`、`title`、`slug` | 没有 slug 时为 `null` |
+| `icon` | `{ type: 'emoji', value }` 或 `{ type: 'image', url }`，没有时为 `null` |
+| `cover`、`description` | 封面图地址、摘要，没有时为 `null` |
+| `kind` | `'page'` 或 `'collection'` |
+| `contentModel` | `'markdown'`、`'tsx'` 或 `'css'` |
+| `createdAt`、`updatedAt` | 毫秒时间戳 |
+| `properties` | 按属性名取值。文字、链接是字符串（提及的页面显示为标题），数字是数字，勾选是 `true` / `false`，单选是选项名，多选是选项名数组，日期是 `{ start, end? }`，关联是 `[{ id, title, slug }]`，文件是 `[{ id, url, name, mime, size }]` |
+
+- **没填的属性不在 `properties` 里**，内部属性也不在，所以默认值直接写在解构里。不在集合里的页面，`properties` 是 `{}`。
+- **`usePage` 没读到数据时，组件自动显示占位**，不用判断 loading。页面不存在、无权查看或 ID 为空时，得到一个 `id` 为 `''`、`properties` 为 `{}` 的页面。
+- **一次读几页写 `usePage([ID1, ID2])`**，按顺序得到数组。连写几个 `usePage` 要一个读完才读下一个，数组是同时读的。要读一整个集合，用 `useQuery`。
 
 在组件自己的页面上，正在看的就是组件页。要看它嵌到别处的样子，点预览上方的「换个页面」，选一个页面来模拟。
 
@@ -241,6 +255,24 @@ export default function Compare() {
   return <p>{title} {生力} : {rival.properties.生力 ?? '?'} {rival.title}</p>
 }
 ```
+
+**写通用的组件**：不把属性名写死，让嵌入的人传属性名，组件自己去取值，同一个组件就能用在不同的集合里：
+
+```tsx
+import { useViewingPage } from 'myo:context'
+
+export interface Props {
+  /** 要显示的属性，用逗号隔开 */
+  keys?: string
+}
+
+export default function Bars({ keys = '生力,灵力' }: Props) {
+  const { properties } = useViewingPage()
+  return <ul>{keys.split(/[,，]/).map(k => k.trim()).map(k => <li key={k}>{k}：{Number(properties[k]) || 0}</li>)}</ul>
+}
+```
+
+嵌入时写 `::include{#<组件ID> keys="血量,攻击,防御"}`。集合里的属性改名后，`keys` 要跟着改。
 
 **写组件的规矩**
 

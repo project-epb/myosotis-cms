@@ -20,10 +20,11 @@ Notion 的组织方式（无限子页面、Collection、嵌入视图、多端同
 | `:::include{#页面ID}` … `:::` | 嵌入并传入一段 Markdown 正文 |
 | `:param[title]` | 模板中取参数，行内 |
 | `:param[title]{default="…"}` | 带默认值的参数 |
+| `:prop[生力]`、`:prop[生力]{default="…"}` | 正在看的页面自己的属性，行内 |
 | `::slot` | 模板中放置传入的正文，独占一行 |
 | `:::slot` … `:::` | 同上，没传正文时显示包住的默认内容 |
 
-- `:param` 必须带 `[参数名]`，`::slot` 必须独占一行；其余写法沿用现有规则，不认识的指令原样显示。
+- `:param`、`:prop` 必须带 `[名字]`，`::slot` 必须独占一行；其余写法沿用现有规则，不认识的指令原样显示。
 - 只做替换，不做逻辑。需要判断、循环、读数据时写 TSX 页面再嵌入。
 - myo 在服务端展开嵌入：按读者权限读取被嵌入页面，检测循环，限制嵌套深度和展开总数。`?ast=1`、`?html=1`、公开站点、MCP 得到的都是展开后的结果；`?expand=0` 取原文。epb-universe 无需改动即可渲染 Markdown 之间的组合。
 - TSX 嵌入在展开结果中保留为组件节点，由读取方挂载。
@@ -33,12 +34,12 @@ Notion 的组织方式（无限子页面、Collection、嵌入视图、多端同
 
 - 默认导出 React 组件。参数和 children 通过 React props 传入。
 - 对作者提供的是 React API（`import { useState } from 'react'`）。实际运行时由 import map 映射，可以是 React 或 `preact/compat`，更换时作者的代码不变。
-- `import X from 'myo:page/<页面ID>'` 导入任意页面。导入的 Markdown 页面也是组件，`:param` 和 `::slot` 由传入的 props 和 children 填充。
+- `import X from 'myo:page/<页面ID>'` 导入任意页面。导入的 Markdown 页面也是组件，`:param` 和 `::slot` 由传入的 props 和 children 填充，`:prop` 仍取正在看的页面。
 - 虚拟模块提供全局只读上下文：
 
 | 模块 | 内容 |
 | --- | --- |
-| `myo:context` | 组件运行的环境：站点名与地址、读者正在看的页面（嵌入时指外层页面，同 Hugo 的 `.Page`）、指向页面的链接；同 Astro 的 `context` |
+| `myo:context` | 组件运行的环境：站点名与地址、读者正在看的页面（`useViewingPage()`，嵌入时指外层页面，同 Hugo 的 `.Page`）、任意页面（`usePage(id)`）、指向页面的链接；同 Astro 的 `context` |
 | `myo:query` | 查询集合：筛选、排序、分页在服务端按读者权限执行，只返回需要的行 |
 
 - `import.meta.page` 保留给组件自身所在的页面，暂不实现。
