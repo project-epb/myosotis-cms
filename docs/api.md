@@ -133,7 +133,8 @@ inside; `?html=1` already does. Then:
 
 Call `unmountAll(element)` before replacing the content of a mounted element. Components read as an
 anonymous visitor, so component pages, the pages they import and the collections they query must be
-public. Keep your token on the server.
+public. Keep your token on the server. These reads are cached until something changes and allow 300
+requests a minute per IP, apart from the CMS's own limit.
 
 ## HTTP operations and MCP
 
