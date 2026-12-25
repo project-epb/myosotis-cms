@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
+import { CHILDREN_CAP } from '@/shared/model'
 import { NONE, VIEW, accessWhere, levelOf, type Reader } from './access'
 
 // The sidebar tree and everything that needs a page's title, icon or place, read on demand: one parent's
@@ -11,14 +12,14 @@ export interface TreeEntry {
   memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, contentModel: 'markdown' | 'tsx' | 'css', updatedAt: number,
   /** The reader's level on this page (see core/access). */
   access: number
-  /** Live children, whoever may see them: counted from page_live_parent_idx alone. */
+  /** Live children, whoever may see them, up to CHILDREN_CAP: counted from page_live_parent_idx alone. */
   children: number
 }
 
 const entry = {
   id: t.page.id, parentId: t.page.parentId, workspaceId: t.page.workspaceId, kind: t.page.kind, title: t.page.title, sortKey: t.page.sortKey,
   memberAccess: t.page.memberAccess, isPublic: t.page.isPublic, icon: t.page.icon, bodyLen: t.page.bodyLen, contentModel: t.page.contentModel, updatedAt: t.page.updatedAt,
-  children: sql<number>`(select count(*) from page c where c.parent_id = "page"."id" and c.deleted_at is null)`.as('children'),
+  children: sql<number>`(select count(*) from (select 1 from page c where c.parent_id = "page"."id" and c.deleted_at is null limit ${sql.raw(String(CHILDREN_CAP))}))`.as('children'),
 }
 type EntryRow = Omit<TreeEntry, 'access'> & { personal: number | null }
 
