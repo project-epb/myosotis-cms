@@ -1,4 +1,4 @@
-import { forceLink, forceManyBody, forceSimulation, forceX, forceY, type Force, type SimulationNodeDatum } from 'd3-force'
+import { forceLink, forceManyBody, forceSimulation, forceX, forceY, type Force, type Simulation, type SimulationNodeDatum } from 'd3-force'
 import type { PageGraph } from '@/shared/graph'
 
 /** A node as the layout sees it: a circle at (x, y) with its title below. */
@@ -9,6 +9,7 @@ export interface Body extends SimulationNodeDatum {
   /** Half the width it takes, and how far it reaches below the circle: the title counts, so titles do not overlap. */
   half: number, below: number
 }
+export type Layout = Simulation<Body, undefined>
 
 const TICKS = 240
 const GAP = 14
@@ -115,7 +116,7 @@ function swap(bodies: Body[], links: Link[], rounds: number) {
  * start is where the bodies are now, so that a picture already on screen changes no more than it must.
  * `aspect` is width / height of the space it has to fill.
  */
-export function layOut(bodies: Body[], edges: PageGraph['edges'], origin: { x: number, y: number }, aspect: number, keep = false) {
+export function layOut(bodies: Body[], edges: PageGraph['edges'], origin: { x: number, y: number }, aspect: number, keep = false): Layout {
   const byId = new Map(bodies.map(b => [b.id, b]))
   const links: Link[] = edges.map(e => ({ source: byId.get(e.from)!, target: byId.get(e.to)!, names: +!!e.labels.length + +!!e.back.length }))
   const wide = Math.min(2.2, Math.max(0.8, aspect)) ** 1.5
@@ -146,7 +147,7 @@ export function layOut(bodies: Body[], edges: PageGraph['edges'], origin: { x: n
     if (tangled < least) { least = tangled; best = bodies.map(({ x, y }) => ({ x, y })) }
   }
   bodies.forEach((b, i) => Object.assign(b, best[i], { vx: 0, vy: 0 }))
-  simulate(TICKS, 0.25).force('clear', clear(links)).force('room', room(links)).force('apart', apart()).tick(TICKS)
+  return simulate(TICKS, 0.25).force('clear', clear(links)).force('room', room(links)).force('apart', apart()).tick(TICKS)
 }
 
 /** One page on its way: `from` is the page it comes out of, `wait` how many steps it stays there first. */
