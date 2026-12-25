@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import {
-  BaseEdge, EdgeLabelRenderer, Handle, Position, ReactFlow, ReactFlowProvider, getViewportForBounds, useOnViewportChange, useReactFlow,
+  BaseEdge, EdgeLabelRenderer, Handle, Position, ReactFlow, ReactFlowProvider, getViewportForBounds, useOnViewportChange, useReactFlow, useViewportStore,
   type Edge, type EdgeProps, type Node, type NodeProps,
 } from '@xyflow/react'
 import './graph.css'
@@ -174,6 +174,16 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
     if (still) setSpots(placeNames(sim.nodes(), graph.edges, nameWidth))
     else sim.alphaTarget(0)
   }
+
+  // A page opening beside the graph narrows it: the picked one, or else the middle, stays in sight.
+  const width = useViewportStore(s => s.width), was = useRef(0)
+  useEffect(() => {
+    const before = was.current
+    was.current = width
+    if (!before || !width || before === width) return
+    const v = flow.getViewport(), b = picked && layout.current!.nodes().find(b => b.id === picked)
+    void flow.setViewport({ ...v, x: b ? width / 2 - b.x * v.zoom : v.x + (width - before) / 2 }, { duration: still ? 0 : 250 })
+  }, [width])
 
   const pick = (n: PageNode) => {
     if (picked === n.id) return setPicked(null)
