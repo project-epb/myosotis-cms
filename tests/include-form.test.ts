@@ -34,7 +34,6 @@ test('an include changes form where it is', () => {
   expect(to('前 :include[字]{#x} 后', 'container')).toBe('前\n\n:::include{#x}\n字|\n:::\n\n后')
   expect(to('前 :include{#x} 后', 'block')).toBe('前\n\n::include{#x}|\n\n后')
   expect(to('甲\n:include{#x}\n乙', 'block')).toBe('甲\n\n::include{#x}|\n\n乙')
-  expect(to(':::include{#x}\n**字**\n:::', 'inline')).toBe(':include[**字**]{#x}|')
   expect(to(':::include{#x}\n\n:::\n\n乙', 'block')).toBe('::include{#x}|\n\n乙')
   expect(to('- ::include{#x}\n- 二', 'container')).toBe('- :::include{#x}\n  |\n  :::\n- 二')
   expect(to('> 前 :include{#x} 后', 'block')).toBe('> 前\n>\n> ::include{#x}|\n>\n> 后')
@@ -42,18 +41,17 @@ test('an include changes form where it is', () => {
 
 test('next to other blocks an inline include gets a paragraph of its own', () => {
   expect(to('甲\n::include{#x}\n乙', 'inline')).toBe('甲\n\n:include{#x}|\n\n乙')
-  expect(to(':::include{#x}\n一\n:::\n---\n乙', 'inline')).toBe(':include[一]{#x}|\n\n---\n乙')
+  expect(to(':::include{#x}\n:::\n---\n乙', 'inline')).toBe(':include{#x}|\n\n---\n乙')
 })
 
 test('forms that would lose content or break what is around are refused', () => {
-  expect(forms(':::include{#x}\n一\n\n二\n:::')).toBe('container')
-  expect(forms(':::include{#x}\n一\n:::')).toBe('inline,container')
+  expect(forms(':::include{#x}\n一\n:::')).toBe('container')
+  expect(forms(':::include{#x}\n\n:::')).toBe('inline,block,container')
   expect(forms('前 :include[字]{#x}')).toBe('inline,container')
   expect(forms('前 :include{#x}')).toBe('inline,block,container')
   for (const doc of ['# 标 :include{#x}', '标 :include{#x}\n---', '| a |\n|---|\n| :include{#x} |', '**前 :include{#x} 后**', '[前 :include{#x}](https://a.b)', ':::toggle[标 :include{#x}]\n正文\n:::', '前 :include{#x} - 后'])
     expect([doc, forms(doc)]).toEqual([doc, 'inline'])
   expect(forms('::include{#x} 字')).toBe('block')
-  for (const content of ['---', '- 项', '字\\', '[a](b)']) expect([content, forms(`:::include{#x}\n${content}\n:::`)]).toEqual([content, 'container'])
 })
 
 test('removing a container leaves its content, apart from its neighbours, and no stray colons', () => {

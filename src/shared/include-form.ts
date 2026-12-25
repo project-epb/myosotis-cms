@@ -81,9 +81,6 @@ export function includePlace(doc: string, head: Range, parts: IncludeParts): Inc
   }
 }
 
-/** Content that can be the label of an inline include: one line, without brackets. */
-export const asLabel = (content: string): string | null => /[\n[\]]/.test(content.trim()) ? null : content.trim()
-
 export interface Rewrite { changes: (Range & { insert: string })[], /** Where the cursor goes, in the new text. */ cursor: number }
 
 export function applyChanges(doc: string, changes: Rewrite['changes']): string {
@@ -123,14 +120,11 @@ export function rewriteInclude(doc: string, head: Range, cur: IncludeParts, next
 
   if (now === 'container') {
     const { close } = fences(doc, node), content = contentRange(node)
-    if (next && form === 'inline') {
-      const label = content ? asLabel(doc.slice(content.from, content.to)) : ''
-      if (label === null || !close) return null
-      const text = before + write(':', label || null)
-      return done({ from: head.from, to: close.to, insert: text + below }, [], text.length, before.length)
+    if (next && (content || !close)) return null
+    if (!content) {
+      const text = !next ? '' : form === 'block' ? write('::') : before + write(':')
+      return done({ from: head.from, to: close?.to ?? head.to, insert: form === 'inline' ? text + below : text }, [], text.length, form === 'inline' ? before.length : 0)
     }
-    if (!content) return done({ from: head.from, to: close?.to ?? head.to, insert: next ? write('::') : '' })
-    if (next) return null
     // The content stays where it is, so that others may go on editing it.
     return done({ from: head.from, to: content.from, insert: before }, close ? [{ from: content.to, to: close.to, insert: below }] : [])
   }

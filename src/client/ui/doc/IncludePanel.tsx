@@ -26,7 +26,7 @@ const FORMS: { form: IncludeForm, name: string }[] = [{ form: 'inline', name: '�
 function refusal(form: IncludeForm, { place }: IncludeClick, target: IncludeTarget | null): string | null {
   if (form === place.form) return null
   const page = target && !('error' in target) ? target : null
-  if (form === 'block' && place.content.trim()) return '它有正文，「独立」传不了正文，要先删掉正文才能改'
+  if (form !== 'container' && place.content.trim()) return '它带着正文，要先删掉正文才能改成别的写法'
   if (form === 'container' && page) {
     // A component that declares no Props may still take children.
     const takes = page.model === 'tsx' ? tsxParams(page.body)?.children ?? true : paramsOf(page)?.children
@@ -34,8 +34,7 @@ function refusal(form: IncludeForm, { place }: IncludeClick, target: IncludeTarg
   }
   if (form === 'inline' && page?.model === 'markdown' && !fitsInline(page.body)) return '这个页面不止一段文字，不能行内嵌入'
   if (place.forms.includes(form)) return null
-  if (form !== 'inline') return '标题、表格、加粗和链接里只能行内嵌入'
-  return place.content.trim() ? '正文不是简单的一行文字，不能改成行内' : '这个位置不能改成行内'
+  return form === 'inline' ? '这个位置不能改成行内' : '标题、表格、加粗和链接里只能行内嵌入'
 }
 
 /**
@@ -126,6 +125,7 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
                   className={cx('flex-1 h-6 rounded', form === f.form ? 'bg-sunken text-ink font-medium' : 'text-muted enabled:hover:text-ink disabled:opacity-40')}>{f.name}</button>
               ))}
             </div>
+            {form !== include.place.form && <p className="text-xs text-muted">点「保存」后生效。</p>}
             {canWrite && notes.map(n => <p key={n} className="text-xs text-muted">{n}。</p>)}
           </div>
           {target && !('error' in target) && !fields.length && <p className="text-xs text-muted">这个页面没有声明参数。Markdown 页面用 <code>:param[名字]</code>，React 组件用 <code>interface Props</code> 声明。</p>}
