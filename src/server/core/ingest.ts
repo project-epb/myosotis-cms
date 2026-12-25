@@ -12,7 +12,9 @@ import { MAX_SIZE, uploadFile } from './files'
 const MIME_EXT: Record<string, string> = { 'image/svg+xml': 'svg', 'image/jpeg': 'jpg' }
 const extOf = (mime: string) => MIME_EXT[mime] ?? (mime.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'bin')
 
-function parseDataUrl(url: string) {
+const tooLarge = (max: number) => new HttpError(413, `文件超过 ${Math.floor(max / 1024 / 1024)} MB`)
+
+function parseDataUrl(url: string, max: number) {
   const m = /^data:([^;,]*)((?:;[^;,]*)*),(.*)$/s.exec(url)
   if (!m) throw new HttpError(400, 'Malformed data: URL')
   const mime = m[1] || 'text/plain'
@@ -23,17 +25,17 @@ function parseDataUrl(url: string) {
   } else {
     bytes = new TextEncoder().encode(decodeURIComponent(m[3]))
   }
-  if (bytes.byteLength > MAX_SIZE) throw new HttpError(413, '文件超过 50 MB')
+  if (bytes.byteLength > max) throw tooLarge(max)
   return { data: bytes.buffer as ArrayBuffer, mime, name: `pasted.${extOf(mime)}` }
 }
 
-async function download(url: URL) {
+async function download(url: URL, max: number) {
   // A stalled remote must not hold the request open; 30 s covers 50 MB on any reasonable host.
   const res = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'myo-cms (file import)' }, signal: AbortSignal.timeout(30_000) })
     .catch(e => { throw new HttpError(502, `Fetching the URL failed: ${e instanceof Error && e.name === 'TimeoutError' ? 'timed out' : String(e)}`) })
   if (!res.ok || !res.body) throw new HttpError(502, `Fetching the URL failed: HTTP ${res.status}`)
   // The declared length is checked first and the actual bytes counted while reading: the header may lie.
-  if (Number(res.headers.get('content-length')) > MAX_SIZE) throw new HttpError(413, '文件超过 50 MB')
+  if (Number(res.headers.get('content-length')) > max) { await res.body.cancel(); throw tooLarge(max) }
   const chunks: Uint8Array[] = []
   let size = 0
   const reader = res.body.getReader()
@@ -41,7 +43,7 @@ async function download(url: URL) {
     const { done, value } = await reader.read()
     if (done) break
     size += value.byteLength
-    if (size > MAX_SIZE) { await reader.cancel(); throw new HttpError(413, '文件超过 50 MB') }
+    if (size > max) { await reader.cancel(); throw tooLarge(max) }
     chunks.push(value)
   }
   const data = new Uint8Array(size)
@@ -52,16 +54,18 @@ async function download(url: URL) {
   return { data: data.buffer, mime, name: last || `download.${extOf(mime)}` }
 }
 
-/** Stores the file behind an http(s) or data: URL for a workspace; same dedup and size limit as an upload. */
-export async function importUrl(db: DB, bucket: R2Bucket, workspaceId: string, raw: string) {
-  if (raw.startsWith('data:')) {
-    const f = parseDataUrl(raw)
-    return uploadFile(db, bucket, workspaceId, f.data, f.name, f.mime)
-  }
+/** The file behind an http(s) or data: URL, held in memory. */
+export async function fetchUrl(raw: string, max = MAX_SIZE): Promise<{ data: ArrayBuffer, mime: string, name: string }> {
+  if (raw.startsWith('data:')) return parseDataUrl(raw, max)
   let url: URL
   try { url = new URL(raw) } catch { throw new HttpError(400, 'Not a URL') }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new HttpError(400, 'Only http(s) and data: URLs can be imported')
-  const f = await download(url)
+  return download(url, max)
+}
+
+/** Stores the file behind an http(s) or data: URL for a workspace; same dedup and size limit as an upload. */
+export async function importUrl(db: DB, bucket: R2Bucket, workspaceId: string, raw: string) {
+  const f = await fetchUrl(raw)
   return uploadFile(db, bucket, workspaceId, f.data, f.name, f.mime)
 }
 

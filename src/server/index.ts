@@ -338,7 +338,7 @@ app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin
 // ?page=N turns the pages of a collection's rows or of a page's children; any other query string is ignored and shares the cache entry.
 app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined, c.env.SAFE_MODE === 'true', stylesOn(c.env))))
 
-// Signed upload links from the create_upload tool; the ticket is the credential.
+// Signed upload links from the create_uploads tool; the ticket is the credential.
 app.put('/api/uploads/:ticket', async c => {
   const f = await receiveUpload(c.var.db, c.env.FILES, c.env.BETTER_AUTH_SECRET, c.req.param('ticket'), c.req.raw)
   return c.json({ id: f.id, ref: `file:${f.id}`, name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: `${new URL(c.req.url).origin}/files/${f.id}` })

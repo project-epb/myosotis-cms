@@ -147,15 +147,22 @@ requests a minute per IP, apart from the CMS's own limit.
 `GET /api/v1` lists every operation with its JSON Schema, and
 `/api/v1/openapi.json` is the OpenAPI document. `/api/v1/docs` is a sandbox over it
 (Swagger UI): paste a token under **Authorize** and try operations in the browser. MCP exposes the same operations as
-tools: `search`, `list_children`, `read_page`, `preview_page`, `create_page`, `update_page`,
-`query_collection`, `create_collection`, `add_property`, `update_property`,
-`remove_property`, `update_view`, `remove_view`, `move_page`, `trash_page`,
-`read_syntax`, `search_files`, `create_upload`, `list_workspaces` and
+tools: `search`, `list_children`, `read_page`, `preview_page`, `create_pages`, `update_pages`,
+`query_collection`, `create_collection`, `add_properties`, `update_property`,
+`remove_property`, `update_view`, `remove_view`, `move_pages`, `trash_pages`,
+`read_syntax`, `search_files`, `create_uploads`, `list_workspaces` and
 `update_workspace`.
 
+Operations with a plural name take a list; for a single item, pass a list of one.
+`update_pages`, `move_pages` and `trash_pages` take up to 40 pages a call,
+`create_pages` 25 and `create_uploads` 10 files. Each item succeeds or fails on
+its own: the answer is `{ "results": [...] }` in the order given, each with `ok`
+and, when it failed, `error`. The call answers with an error status only when
+every item failed. `add_properties` is the exception: all are added or none.
+
 Operations on a page find the workspace from the page, since page ids are unique
-across workspaces. Those without one (`search`, `search_files`, `create_upload`,
-`list_children` and `create_page` at the top level, `move_page` to the top level,
+across workspaces. Those without one (`search`, `search_files`, `create_uploads`,
+`list_children` and `create_pages` at the top level, `move_pages` to the top level,
 the import operations) take an optional `workspace`, an id or alias. Without it a token uses
 the only workspace it reaches, and must name one when it reaches several (the
 error lists them); a workspace outside its scope is refused. `list_workspaces` shows the workspaces a token
@@ -170,7 +177,7 @@ owner or member, not connected to a page. `scripts/notion/upload.ts` uses them
 Files belong to workspaces: `search_files` finds one workspace's files,
 and adding one needs an `edit` or `full` token of an owner or member. The same
 bytes uploaded in two workspaces are stored once.
-`create_upload` takes either a `url` (http(s), downloaded by the server, or a
+For each file `create_uploads` takes either a `url` (http(s), downloaded by the server, or a
 `data:` URL) or a file's `name`, `mime`, `size` and `sha256`. Content that is
 already stored comes back at once; otherwise it returns a signed link, valid for
 10 minutes and only for those exact bytes:
@@ -210,19 +217,24 @@ then use the authorization code flow with PKCE. Discovery is at
 `content` as well gives its access tokens a level and scope chosen on the consent page.
 
 `read_page` returns a page's admin address (`url`, `/p/<id>`) and, when it is
-public, its address on the workspace's site (`public_url`); `create_page` and
+public, its address on the workspace's site (`public_url`); `create_pages` and
 `create_collection` return `url`.
 
 Collections are edited by property and view names. `read_page` on a collection
 returns its property definitions and views. `create_collection` needs a `full`
-token and edit access to the parent. `add_property`, `update_property` and
+token and edit access to the parent. `add_properties`, `update_property` and
 `remove_property` need full access to the collection. `update_view` and
 `remove_view` need edit access. Changing a property's type converts members'
 values as the admin's property menu does, a batch per call starting with the call
 that changes the type; while the answer's `remaining` is above 0, call again with
 the same `type`. Another change of type waits until it is 0.
 
-`update_page` edits by exact find-and-replace, so an agent does not have to
+To change many members, read them with `query_collection`: each row carries the
+`base` that `update_pages` needs for everything but the body. A page that changed
+meanwhile fails with its current values and a new `base` to retry with. A files
+property takes file ids, with or without the `file:` prefix.
+
+`update_pages` edits by exact find-and-replace, so an agent does not have to
 rewrite a whole page to change a line. Changes made through a token appear in the
 page history as "AI · token name", and editors with the page open see them
 straight away. The markdown dialect is described in
