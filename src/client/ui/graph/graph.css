@@ -30,10 +30,13 @@
 
 .react-flow__edge-path.graph-line { stroke: var(--myo-line-strong); stroke-width: 1.25; transition: opacity 180ms ease-out, stroke 150ms; }
 .react-flow__edge-path.graph-line.is-lit { stroke: var(--myo-accent); stroke-width: 1.75; }
-.react-flow__edge-path.graph-line.is-dim { opacity: 0.3; }
+.react-flow__edge-path.graph-line.is-outer:not(.is-lit) { opacity: 0.55; }
+.react-flow__edge-path.graph-line.is-dim:not(.is-lit) { opacity: 0.2; }
 
 .graph-names { opacity: 0; transition: opacity 180ms ease-out; }
 .myo-graph[data-near] .graph-names:not(.is-dim), .graph-names.is-lit { opacity: 1; }
+/* Between two other pages the names wait until one is pointed at or picked, or the reader zooms in: all at once they bury the lines. */
+.myo-graph:not([data-close]) .graph-names.is-outer:not(.is-lit) { opacity: 0; }
 /* They come in once the pages have found their places. */
 .myo-graph[data-unfolding] .graph-names { opacity: 0; }
 .graph-name { position: absolute; transform: translate(var(--x), var(--y)) translate(-50%, -50%); }

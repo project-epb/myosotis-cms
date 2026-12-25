@@ -11,15 +11,15 @@ import { fileUrl, isImageRef, refUrl } from '@/shared/model'
 import type { GraphEdge, GraphNode, PageGraph } from '@/shared/graph'
 import { NodeIcon, ModelSuffix } from '../doc/PageMedia'
 import { Button, IconButton, cx, useMediaQuery } from '../primitives'
-import { layOut, placeNames, type Body, type Layout, type NameSpots } from './layout'
+import { layOut, placeNames, spring, type Body, type Flight, type Layout, type NameSpots } from './layout'
 
 // The hues of the select options (styles.css), neighbours in this order told apart easily.
 const HUES = ['#4f7fb0', '#d0813a', '#5f9361', '#8a67b0', '#c0698f', '#c9a227', '#c25a4a', '#9a6b4a']
 const RADIUS = [34, 22, 18, 16]
 const TITLE = [16, 13, 12.5, 12]
 const TITLE_MAX = 132
-/** How long the picture takes to unfold, and how much later each further layer sets off. */
-const UNFOLD_MS = 620, LAYER_MS = 70
+/** How long the view takes to follow when the graph changes, and the most steps (1/60 s) until the last page comes out. */
+const VIEW_MS = 620, LAST_OUT = 48
 /** Zoom from which the names on the lines can be read, and from which those with no room of their own show as well (graph.css). */
 const NAMES_ZOOM = 0.8, ALL_NAMES_ZOOM = 1.3
 const NAME_SIZE = 11
@@ -29,7 +29,7 @@ const nameScale = (zoom: number) => Math.min(1.8, Math.max(1, 1 / zoom))
 const CARD = 170
 
 type PageNode = Node<{ page: GraphNode, r: number, hue: string | null, dim: boolean, picked: boolean }, 'page'>
-type LineEdge = Edge<{ edge: GraphEdge, dim: boolean, lit: boolean, from: number, to: number, spots?: NameSpots }, 'line'>
+type LineEdge = Edge<{ edge: GraphEdge, dim: boolean, lit: boolean, outer: boolean, from: number, to: number, spots?: NameSpots }, 'line'>
 
 const ruler = document.createElement('canvas').getContext('2d')!
 function textWidth(text: string, size: number, max: number) {
@@ -37,7 +37,6 @@ function textWidth(text: string, size: number, max: number) {
   return Math.min(max, ruler.measureText(text).width)
 }
 const nameWidth = (names: string[]) => textWidth(names.join('、'), NAME_SIZE, NAME_SIZE * 11) + NAME_SIZE
-const easeOut = (t: number) => 1 - (1 - t) ** 3
 
 /** The view that shows all of `bodies` in `el`, above `bottom` pixels kept free. */
 function viewOf(bodies: Body[], el: HTMLElement, bottom: number, maxZoom: number) {
@@ -58,6 +57,8 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
   // On a touch screen a finger that lands on a page must pan and pinch as well, which dragging pages would take over.
   const touch = useMediaQuery('(pointer: coarse)')
   const [picked, setPicked] = useState<string | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
+  const focus = picked ?? hovered
   const [at, setAt] = useState<ReadonlyMap<string, { x: number, y: number }>>(new Map())
   const shown = useRef(at)
   shown.current = at
@@ -97,29 +98,39 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
       return { id: n.id, depth: n.depth, r, half: Math.max(r, textWidth(n.title || '未命名', TITLE[n.depth], TITLE_MAX) / 2), below: TITLE[n.depth] * 1.4 + (n.depth ? 5 : 10), ...spot }
     })
     const el = box.current!
-    const sim = layOut(bodies, graph.edges, origin, el.clientWidth / el.clientHeight)
+    const sim = layOut(bodies, graph.edges, origin, el.clientWidth / el.clientHeight, before.size > 0)
     layout.current = sim
     const settle = () => setSpots(placeNames(bodies, graph.edges, nameWidth))
     settle()
     const place = () => setAt(new Map(bodies.map(b => [b.id, { x: b.x, y: b.y }])))
     sim.on('tick', place).on('end', settle)
     setPicked(null)
-    fit(bodies, { duration: before.size && !still ? UNFOLD_MS : 0 })
+    setHovered(null)
+    fit(bodies, { duration: before.size && !still ? VIEW_MS : 0 })
     if (still) { place(); return () => { sim.stop() } }
-    const t0 = performance.now()
+
+    // The layout is known by now. The pages come out of the ones they are linked to, one after another, and spring to it.
+    const moving = new Map(bodies.map(b => [b.id, { ...b, ...start.get(b.id)!, vx: 0, vy: 0 }]))
+    const fresh = bodies.filter(b => !before.has(b.id))
+    const gap = Math.min(3, LAST_OUT / fresh.length)
+    const flights: Flight[] = bodies.map(b => ({
+      body: moving.get(b.id)!, target: { x: b.x, y: b.y }, wait: before.has(b.id) ? 0 : fresh.indexOf(b) * gap,
+      from: moving.get(graph.nodes.find(n => n.depth < b.depth && next.get(b.id)?.includes(n.id))?.id ?? ''),
+    }))
     el.toggleAttribute('data-unfolding', true)
     const done = () => { cancelAnimationFrame(frame.current); el.toggleAttribute('data-unfolding', false) }
-    const total = UNFOLD_MS + LAYER_MS * graph.nodes.at(-1)!.depth
-    const step = () => {
-      const t = performance.now() - t0
-      if (t >= total) { done(); return place() }
-      setAt(new Map(bodies.map(b => {
-        const from = start.get(b.id)!, k = easeOut(Math.min(1, Math.max(0, (t - b.depth * LAYER_MS) / UNFOLD_MS)))
-        return [b.id, { x: from.x + (b.x - from.x) * k, y: from.y + (b.y - from.y) * k }]
-      })))
-      frame.current = requestAnimationFrame(step)
+    const t0 = performance.now()
+    let step = 0
+    const show = () => {
+      // In real time also where the screen is slower or faster than 60 Hz; a tab left in the background does not catch up.
+      const due = Math.min(step + 6, (performance.now() - t0) / 1000 * 60)
+      let busy = true
+      while (busy && step < due) busy = spring(flights, step++)
+      if (!busy || step > 300) { done(); return place() }
+      setAt(new Map(flights.map(({ body: b }) => [b.id, { x: b.x, y: b.y }])))
+      frame.current = requestAnimationFrame(show)
     }
-    step()
+    show()
     return () => { done(); sim.stop() }
   }, [graph, still, fit])
 
@@ -129,7 +140,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
     return () => document.removeEventListener('keydown', key)
   }, [])
 
-  const around = useMemo(() => picked ? new Set([picked, ...graph.edges.flatMap(e => e.from === picked ? [e.to] : e.to === picked ? [e.from] : [])]) : null, [graph, picked])
+  const around = useMemo(() => focus ? new Set([focus, ...graph.edges.flatMap(e => e.from === focus ? [e.to] : e.to === focus ? [e.from] : [])]) : null, [graph, focus])
   const data = useMemo(() => new Map(graph.nodes.map(n => {
     const hue = hues.current.get(n.collection?.id ?? n.id) ?? null
     return [n.id, { page: n, r: RADIUS[n.depth], hue, dim: !!around && !around.has(n.id), picked: n.id === picked }]
@@ -140,15 +151,15 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
     const size = { width: d.r * 2, height: d.r * 2 }
     return [{ id, type: 'page' as const, position: { x: p.x - d.r, y: p.y - d.r }, data: d, ...size, measured: size, zIndex: d.picked ? 2 : d.dim ? 0 : 1 }]
   })
-  // With one picked, only its own names show, larger when zoomed out: they get spots of their own.
-  const litSpots = useMemo(() => picked && around ? placeNames(
-    layout.current!.nodes().filter(b => around.has(b.id)), graph.edges.filter(e => e.from === picked || e.to === picked), nameWidth,
-    { scale: nameScale(zoomPicked.current), must: true },
-  ) : null, [graph, picked, around])
+  // With one picked or under the pointer, only its own names show, larger when zoomed out: they get spots of their own.
+  const litSpots = useMemo(() => focus && around ? placeNames(
+    layout.current!.nodes().filter(b => around.has(b.id)), graph.edges.filter(e => e.from === focus || e.to === focus), nameWidth,
+    { scale: nameScale(picked ? zoomPicked.current : flow.getZoom()), must: true },
+  ) : null, [graph, picked, focus, around, flow])
   const edges: LineEdge[] = useMemo(() => graph.edges.map(e => {
-    const lit = !!picked && (e.from === picked || e.to === picked)
-    return { id: `${e.from}-${e.to}`, type: 'line' as const, source: e.from, target: e.to, data: { edge: e, lit, dim: !!picked && !lit, from: data.get(e.from)!.r, to: data.get(e.to)!.r, spots: litSpots?.get(e) ?? spots.get(e) } }
-  }), [graph, picked, data, spots, litSpots])
+    const lit = !!focus && (e.from === focus || e.to === focus)
+    return { id: `${e.from}-${e.to}`, type: 'line' as const, source: e.from, target: e.to, data: { edge: e, lit, dim: !!focus && !lit, outer: data.get(e.from)!.page.depth > 0 && data.get(e.to)!.page.depth > 0, from: data.get(e.from)!.r, to: data.get(e.to)!.r, spots: litSpots?.get(e) ?? spots.get(e) } }
+  }), [graph, focus, data, spots, litSpots])
 
   const drag = (n: PageNode, phase: 'start' | 'move' | 'end') => {
     const sim = layout.current!
@@ -189,7 +200,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
     <div ref={box} className="myo-graph absolute inset-0">
       <ReactFlow<PageNode, LineEdge>
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-        onNodeClick={(_, n) => pick(n)} onPaneClick={() => setPicked(null)}
+        onNodeClick={(_, n) => pick(n)} onNodeMouseEnter={touch ? undefined : (_, n) => setHovered(n.id)} onNodeMouseLeave={() => setHovered(null)} onPaneClick={() => setPicked(null)}
         onNodeDragStart={(_, n) => drag(n, 'start')} onNodeDrag={(_, n) => drag(n, 'move')} onNodeDragStop={(_, n) => drag(n, 'end')}
         nodesDraggable={!touch} nodeDragThreshold={6} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false}
         zoomOnDoubleClick={false} deleteKeyCode={null} selectionKeyCode={null} minZoom={0.2} maxZoom={2.5}
@@ -252,7 +263,7 @@ const PageCircle = memo(function PageCircle({ data: { page, r, hue, dim, picked 
 }, (a, b) => a.data === b.data)
 
 const Line = memo(function Line({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<LineEdge>) {
-  const { edge, dim, lit, from, to, spots } = data!
+  const { edge, dim, lit, outer, from, to, spots } = data!
   const dx = targetX - sourceX, dy = targetY - sourceY, len = Math.hypot(dx, dy)
   if (len <= from + to) return null
   const point = (d: number) => ({ x: sourceX + dx * d / len, y: sourceY + dy * d / len })
@@ -266,9 +277,9 @@ const Line = memo(function Line({ id, sourceX, sourceY, targetX, targetY, data }
   }
   return (
     <>
-      <BaseEdge id={id} path={`M${a.x} ${a.y}L${b.x} ${b.y}`} interactionWidth={0} className={cx('graph-line', lit && 'is-lit', dim && 'is-dim')} />
+      <BaseEdge id={id} path={`M${a.x} ${a.y}L${b.x} ${b.y}`} interactionWidth={0} className={cx('graph-line', outer && 'is-outer', lit && 'is-lit', dim && 'is-dim')} />
       <EdgeLabelRenderer>
-        <div className={cx('graph-names', lit && 'is-lit', dim && 'is-dim')}>
+        <div className={cx('graph-names', outer && 'is-outer', lit && 'is-lit', dim && 'is-dim')}>
           {name(edge.labels, spots?.to, 0.7)}
           {name(edge.back, spots?.from, 0.3)}
         </div>
