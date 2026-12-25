@@ -80,7 +80,7 @@ TSX 编译为 ES 模块，原地挂载在页面上，与后台同源执行；可
 ## 后续阶段
 
 - 服务端渲染：在 Cloudflare Dynamic Workers 中渲染 TSX 的首帧，浏览器端再接管交互；渲染失败的组件退回浏览器渲染；声明为静态的组件只输出 HTML，不发 JS。
-- 表单：collection 设置「接受提交」，限定只能新建行、只能写指定的列，并限频；TSX 只调用提交接口，权限由 collection 决定。
+- 表单：collection 设置「接受提交」，限定只能新建行、只能写指定的列，并限频；TSX 只调用提交接口，权限由 collection 决定。组件用内置函数新建条目、修改页面（如 `createPage`、`updatePage`），不自己拼请求；表单的字段由属性定义生成（见「待定」）。登录的成员按自己的权限写入，访客只能走「接受提交」。
 - 多租户：公开站点与后台分到不同的源（独立域名，每个工作空间一个子域名，域名登记进 Public Suffix List）。后台不直接执行 TSX，预览用加载站点源的 iframe。
 - 站点 layout：工作空间指定站点根页面，其下按约定命名的页面控制公开站点的渲染。
 - TSX 编辑器换成 modern-monaco（VS Code 同款）加完整的 TypeScript 语言服务：类型检查、补全、跳转、悬停。`myo:*` 模块提供类型声明；被导入的页面按其参数（`interface Props`、`:param`）生成声明，`'myo:page/` 后可从页面搜索补全，`<Card />` 悬停可见来源页面与参数。
@@ -89,7 +89,7 @@ TSX 编译为 ES 模块，原地挂载在页面上，与后台同源执行；可
 ## 待定
 
 - 具名插槽 `::slot{name="…"}`。
-- 组件读取属性定义：`usePage(id, { defs: true })`、`useViewingPage({ defs: true })` 多得到 `propertyDefs: [{ id, name, type, options? }]`，`properties` 的形状不变。用于列出所有属性的通用信息框。定义单独请求，按集合缓存，不让页面信息的缓存变成两份。
+- 组件读取属性定义：单独的 Hook，参数是集合 ID，得到 `[{ id, name, type, options? }]`，名字未定（如 `usePropertyDefs`）。定义属于集合，新建条目的表单还没有页面可读，所以不做成 `usePage` 的选项。用于表单，以及列出所有属性的通用信息框；后者还需要页面信息带上所在集合的 ID。
 - 属性的「不在页面上显示」开关：信息卡不列出，`:prop` 和组件仍能取值。只管显示，不管保密，保密用「内部」。
 - `:prop` 取系统字段，如 `:prop[sys.title]`、`:prop[sys.created_at]`，由服务端直接输出文字。日期的默认格式未定。
 - 组件预览可以填参数；Markdown 模板页也能选一个页面来预览 `:prop`。
