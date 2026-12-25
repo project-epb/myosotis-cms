@@ -7,6 +7,7 @@ import { LoginPage } from './ui/LoginPage'
 import { HomePage } from './ui/HomePage'
 import { PageRoute } from './ui/PageRoute'
 import { HistoryPage } from './ui/HistoryPage'
+import { GraphPage } from './ui/graph/GraphPage'
 import { SettingsPage } from './ui/settings/SettingsPage'
 import { FilesPage } from './ui/FilesPage'
 import { RecentChangesPage } from './ui/RecentChangesPage'
@@ -36,6 +37,7 @@ const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: 'p/:id', element: <PageRoute /> },
       { path: 'p/:id/history', element: <HistoryPage /> },
+      { path: 'p/:id/graph', element: <GraphPage /> },
       { path: 'settings/*', element: <SettingsPage /> },
       // Old address; the trash is a settings tab now.
       { path: 'trash', element: <Navigate to={TRASH_PATH} replace /> },
