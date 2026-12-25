@@ -2,12 +2,12 @@ import { expect, test } from 'bun:test'
 import { markdownParams, tsxParams } from '../src/shared/params'
 
 test('a Markdown template declares its props and slot', () => {
-  const r = markdownParams('## :prop[title]\n\n来自 :prop[who]{default="匿名"}，:prop[title] 再用一次\n\n`:prop[code]`\n\n::slot')
+  const r = markdownParams('## :param[title]\n\n来自 :param[who]{default="匿名"}，:param[title] 再用一次\n\n`:param[code]`\n\n::slot')
   expect(r.params).toEqual([{ name: 'title', optional: true }, { name: 'who', optional: true, default: '匿名' }])
   expect(r.children).toBe(true)
-  expect(markdownParams('只有 :prop[x]').children).toBe(false)
-  expect(markdownParams(':::slot\n默认 :prop[y]\n:::')).toEqual({ params: [{ name: 'y', optional: true }], children: true })
-  expect(markdownParams(':prop[lv]{type="number"} :prop[job]{options="warrior | mage" description="职业"} :prop[lv]{type="text"}').params).toEqual([
+  expect(markdownParams('只有 :param[x]').children).toBe(false)
+  expect(markdownParams(':::slot\n默认 :param[y]\n:::')).toEqual({ params: [{ name: 'y', optional: true }], children: true })
+  expect(markdownParams(':param[lv]{type="number"} :param[job]{options="warrior | mage" description="职业"} :param[lv]{type="text"}').params).toEqual([
     { name: 'lv', optional: true, type: 'number' },
     { name: 'job', optional: true, options: ['warrior', 'mage'], description: '职业' },
   ])

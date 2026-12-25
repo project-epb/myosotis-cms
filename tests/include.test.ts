@@ -16,7 +16,7 @@ async function render(md: string, pages: Record<string, Page>, placeholders = fa
 
 test('props, defaults and the slot fill a Markdown template', async () => {
   const html = await render(':::include{#card title="你好"}\n**正文**\n:::', {
-    card: { model: 'markdown', body: '## :prop[title]\n\n来自 :prop[who]{default="匿名"}\n\n::slot' },
+    card: { model: 'markdown', body: '## :param[title]\n\n来自 :param[who]{default="匿名"}\n\n::slot' },
   })
   expect(html).toContain('你好')
   expect(html).toContain('来自 匿名')
@@ -24,7 +24,7 @@ test('props, defaults and the slot fill a Markdown template', async () => {
 })
 
 test('default slot content shows only when nothing is passed', async () => {
-  const pages: Record<string, Page> = { t: { model: 'markdown', body: '前\n\n:::slot\n默认 :prop[who]\n:::\n\n后' } }
+  const pages: Record<string, Page> = { t: { model: 'markdown', body: '前\n\n:::slot\n默认 :param[who]\n:::\n\n后' } }
   for (const md of ['::include{#t who="甲"}', ':::include{#t who="甲"}\n:::']) expect(await render(md, pages)).toContain('默认 甲')
   const html = await render(':::include{#t who="甲"}\n传入\n:::', pages)
   expect(html).toContain('传入')
@@ -36,23 +36,23 @@ test('default slot content shows only when nothing is passed', async () => {
 })
 
 test('a missing prop is empty when included and a placeholder on the template itself', async () => {
-  const pages = { t: { model: 'markdown' as const, body: 'A:prop[x]B' } }
+  const pages = { t: { model: 'markdown' as const, body: 'A:param[x]B' } }
   expect(await render('::include{#t}', pages)).toContain('<p>AB</p>')
-  expect(await render('A:prop[x]B', pages, true)).toContain('prop-placeholder')
+  expect(await render('A:param[x]B', pages, true)).toContain('prop-placeholder')
 })
 
 test('code keeps composition syntax as written', async () => {
-  const html = await render('`::include{#t}`\n\n```md\n::include{#t}\n:prop[x]\n```', { t: { model: 'markdown', body: 'EXPANDED' } })
+  const html = await render('`::include{#t}`\n\n```md\n::include{#t}\n:param[x]\n```', { t: { model: 'markdown', body: 'EXPANDED' } })
   expect(html).not.toContain('EXPANDED')
   expect(html).toContain('::include{#t}')
 })
 
 test('the slot resolves in the including page, not in the template', async () => {
-  const html = await render(':::include{#outer v="外层"}\n:::include{#inner v="内层"}\n:prop[v]\n:::\n:::', {
+  const html = await render(':::include{#outer v="外层"}\n:::include{#inner v="内层"}\n:param[v]\n:::\n:::', {
     outer: { model: 'markdown', body: '::slot' },
     inner: { model: 'markdown', body: '[::slot]' },
   })
-  // The innermost :prop[v] belongs to the root page here, which has no props.
+  // The innermost :param[v] belongs to the root page here, which has no props.
   expect(html).not.toContain('内层')
   expect(html).not.toContain('外层')
 })
@@ -100,13 +100,13 @@ test('slot copies count against the budget, so nested templates cannot blow up t
 })
 
 test('a prop right after a word is still composition syntax', () => {
-  expect(composes('A:prop[x]B')).toBe(true)
+  expect(composes('A:param[x]B')).toBe(true)
   expect(composes('普通的一段话')).toBe(false)
 })
 
 test('an inline include splices a one-paragraph page into the line', async () => {
   const pages = {
-    job: { model: 'markdown' as const, body: '**:prop[name]**' },
+    job: { model: 'markdown' as const, body: '**:param[name]**' },
     long: { model: 'markdown' as const, body: '一段\n\n两段' },
   }
   expect(await render('我是:include{#job name="战士"}。', pages)).toContain('<p>我是<strong>战士</strong>。</p>')
@@ -136,5 +136,18 @@ test('a value with line breaks, braces or entities stays one line and comes back
   expect(head).not.toContain('\n')
   expect([...head.matchAll(INCLUDE_HEAD_RE)][0][0]).toBe(head)
   expect(parseInclude(head)!.props.v).toBe(v)
-  expect(await render('::include{#t v="一&#10;二"}', { t: { model: 'markdown', body: ':prop[v]' } })).toMatch(/一<br>\s*二/)
+  expect(await render('::include{#t v="一&#10;二"}', { t: { model: 'markdown', body: ':param[v]' } })).toMatch(/一<br>\s*二/)
+})
+
+test(':prop is the page being read, also inside a template, and never a param of the same name', async () => {
+  const properties = {
+    schema: { properties: [
+      { id: 'a', name: '生力', type: 'number' as const }, { id: 'b', name: '称号', type: 'text' as const }, { id: 'c', name: '阵营', type: 'multi_select' as const, options: [{ id: 'x', name: '光', color: '' }, { id: 'y', name: '暗', color: '' }] },
+      { id: 'd', name: '底牌', type: 'text' as const, internal: true },
+    ] },
+    props: { a: 0, c: ['x', 'y'], d: '机密' },
+  }
+  const load = async () => ({ model: 'markdown' as const, body: ':param[生力]/:prop[生力]/:prop[阵营]/:prop[称号]{default="无"}/:prop[底牌]/:prop[不存在]' })
+  const out = await expandTree(parseMd('::include{#t 生力="传入"}'), { root: 'root', load, properties })
+  expect(renderHtml(out, { page: () => null, file: id => id })).toContain('传入/0/光、暗/无//')
 })

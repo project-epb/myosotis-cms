@@ -4,7 +4,7 @@
 角色页的属性（生力、灵力……）能直接用在正文、模板和组件里：一个信息框或雷达图写一次，嵌到哪个角色页就显示哪个角色的数值。
 
 ## Scope
-- In：Markdown 的 `:prop[属性名]`；模板参数改名为 `:param[参数名]`；`myo:context` 的 `usePage()`、`useProperties()`、`usePropertiesOf(id)`；后台、公开站点、分享页、预览、CMS 接口；epb-universe 传入属性；线上已有内容的迁移。
+- In：Markdown 的 `:prop[属性名]`；模板参数改名为 `:param[参数名]`；`myo:context` 的 `useViewingPage()`、`usePage(id)`；后台、公开站点、分享页、预览、CMS 接口；epb-universe 传入属性；线上已有内容的迁移。
 - Out：给集合设一个所有条目自动带上的模板；在组件里修改属性；`import.meta.page`。
 
 ## Decisions
@@ -14,14 +14,15 @@
 2. 「读者正在看的页面」是最外层的页面：模板被嵌进角色页时，其中的 `:prop` 是角色页的属性。
 3. `:prop` 按类型显示：文字保留换行和页面提及，链接、关联显示为链接，单选多选为选项名，勾选为 ✓，日期为起止日期，文件按图片显示，多个值用「、」隔开。没填的显示默认值，没有默认值则为空。后台直接查看时，页面没有这个属性就显示属性名标签。
 4. 标为内部的属性不给出，与 CMS 接口一致。
-5. 组件里全部用 Hook：`usePage()` 得到 `{ id, title, slug }`，取代 `viewingPage`；`useProperties()` 得到当前页的属性；`usePropertiesOf(id)` 得到指定页的属性。值的形状同 CMS 接口的 `properties`。
-   Why：Hook 能在属性变化时只更新用到它的组件。分成两个函数，空 id 就不会被当成「当前页」：宿敌没填时，图上不会把自己画两遍。`useProperties` 收到参数时报错，指向 `usePropertiesOf`。
-6. 没填的属性不出现在结果里，而不是 `null`。
-   Why：`const { 生力 = 0 } = useProperties()` 的默认值只对不存在的键生效。`row.properties` 仍为 `null`。
-7. `usePropertiesOf` 加载时组件显示占位（Suspense）。空 id、页面不存在、无权查看都得到 `{}`，不作区分；网络出错才报错。
+5. 组件里用两个 Hook 取页面信息，形状相同，为 `{ id, title, slug, icon, cover, description, updatedAt, properties }`：`useViewingPage()` 是读者正在看的页面，取代 `viewingPage`；`usePage(id)` 是指定的页面。把页面当组件用仍是 `import … from 'myo:page/<ID>'`。`properties` 的值同 CMS 接口。
+   Why：两个函数分管「正在看的」和「指定的」，空 id 就不会被当成正在看的页面：宿敌没填时，图上不会把自己画两遍。Hook 能在属性变化时只更新用到它的组件。
+   Rejected：另设只取属性的 Hook——多一套名字，解构 `properties` 已经够短。
+6. 没填的属性不出现在 `properties` 里，而不是 `null`。
+   Why：`const { 生力 = 0 } = page.properties` 的默认值只对不存在的键生效。`myo:query` 的 `row.properties` 仍为 `null`。
+7. `usePage` 加载时组件显示占位（Suspense）。空 id、页面不存在、无权查看都得到一份空信息（`id` 为 `''`，`properties` 为 `{}`），不作区分；网络出错才报错。
    Why：可以直接解构，不会先画出一张全 0 的图；区分「无权」与「不存在」会让人试探出私人页面。
-8. 新接口 `GET /api/properties/:id`，权限、缓存、限流、跨域与 `/api/code` 相同；分享链接只放行被分享的那一页。
-9. 公开站点、分享页和 universe 把当前页的属性随页面一起给出，组件首次渲染就有数据；后台由运行时读取，并在收到页面变更消息后重新读取。
+8. 新接口 `GET /api/meta/:id`，权限、缓存、限流、跨域与 `/api/code` 相同；分享链接只放行被分享的那一页。
+9. 公开站点、分享页和 universe 把正在看的页面的信息随页面一起给出，组件首次渲染就有数据；后台由运行时读取，并在收到页面变更消息后重新读取。
 10. 组件挂载时记住自己所在的页面，之后不受别处影响。
     Why：后台可以同时打开一个页面和它旁边的预览面板，全局只有一份「当前页面」。
 11. 线上内容在部署后通过正常保存来迁移，只处理部署前查出的页面，每页一次。
@@ -30,5 +31,5 @@
 ## Acceptance
 - 角色页正文、被嵌入的模板、行内嵌入里的 `:prop` 都显示该角色的值；`:param` 与改名前的行为相同。
 - 同一个组件嵌在两个角色页里，数值各自正确；后台改属性后，图更新且组件状态保留。
-- 访客取不到私人页面和内部属性；空 id、私人页面得到 `{}`。
+- 访客取不到私人页面和内部属性；空 id、私人页面得到空信息。
 - 公开站点、分享页、universe、后台、导入到 TSX 的 Markdown 页面表现一致。

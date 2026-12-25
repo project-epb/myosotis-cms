@@ -35,7 +35,7 @@
 ### TSX
 8. TSX 页面默认导出 React 组件，参数和传入的正文经 props（`children`）给出。可导入：`react`、`react/jsx-runtime`、`react-dom`、`react-dom/client`、`myo:*` 虚拟模块、`https://` 地址（如 esm.sh）。其他说明符报错。
 9. 虚拟模块：
-   - `myo:context`：组件运行的环境，同 Astro 的 `context`。`site` 是 `{ name, url }`；`usePage()` 是读者正在看的页面 `{ id, title, slug }`，组件被嵌入时指外层页面（组件自身留给 `import.meta.page`）；页面属性见 [2026-12-25-page-properties](2026-12-25-page-properties.md)；`href(页面ID)` 是从当前宿主（后台、公开站点、分享页）指向该页面的链接。
+   - `myo:context`：组件运行的环境，同 Astro 的 `context`。`site` 是 `{ name, url }`；`useViewingPage()` 是读者正在看的页面，组件被嵌入时指外层页面（组件自身留给 `import.meta.page`），`usePage(id)` 是指定的页面，见 [2026-12-25-page-properties](2026-12-25-page-properties.md)；`href(页面ID)` 是从当前宿主（后台、公开站点、分享页）指向该页面的链接。
    - `myo:query`：`query(集合ID)` 返回查询构造器（`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' | 'desc')`、`.limit(n)`、`.offset(n)`），`await` 得到 `{ total, rows }`；`useQuery(q)` 是对应的 Hook，返回 `{ data, error, loading }`。筛选、排序、分页在服务端按读者权限执行，单次最多 50 行；下拉选项按选项名筛选；不能按关联属性筛选（否则能探出不可见页面是否被关联）。行的形状同 CMS 接口的集合成员。
    - `myo:page/<页面ID>`：默认导出该页面作为组件。Markdown 页面渲染为展开后的正文，`:param` 取 props、`::slot` 放 children。
    Why：同 Astro 的虚拟模块、Hugo 的 `.Page`；查询交给服务端，不把整个集合拉到浏览器。

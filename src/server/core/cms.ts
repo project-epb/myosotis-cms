@@ -9,6 +9,7 @@ import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
 import { extractRefs, mentionIconOf, renderHtml } from '@/shared/markdown'
 import { composedTree } from './compose'
+import type { PageMeta } from '@/shared/page-meta'
 import { compileCss, styleText } from '@/shared/css'
 import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props, type ViewFilter } from '@/shared/model'
 
@@ -106,6 +107,26 @@ function media(props: Props, origin: string) {
 
 const iconOut = (icon: string | null, origin: string) => !icon ? null : icon.startsWith('file:') ? `${origin}/files/${icon.slice(5)}` : icon
 
+/** Property values without the ones left empty. */
+export const filled = (properties: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(properties).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)))
+
+/** What components know of a page (`useViewingPage`, `usePage`): properties left empty are left out, so defaults apply. */
+export const pageMeta = (p: Omit<PageMeta, 'properties'> & { properties: Record<string, unknown> }): PageMeta => ({
+  id: p.id, title: p.title, slug: p.slug, icon: p.icon, cover: p.cover, description: p.description, updatedAt: p.updatedAt, properties: filled(p.properties),
+})
+
+/** pageMeta() of page `id`. `force`: a share link opened it. */
+export async function cmsMeta(db: DB, r: Reader, id: string, origin: string, force = false) {
+  const { page, slots } = await loadPage(db, id)
+  if (page.deletedAt || page.workspaceId !== r.workspaceId || (!force && !(await permitted(db, r, [id])).has(id))) throw new HttpError(404, 'Not found')
+  const col = await parentCollection(db, page)
+  const schema = col ? await getCollectionSchema(db, col.id) : null
+  const props = slots.props ?? {}
+  const properties = resolveProps(props, schema, await lookup(db, r, relationIds(props, schema)), origin, await fileRows(db, fileIds(props, schema)))
+  return pageMeta({ id, title: page.title, slug: page.slug, updatedAt: page.updatedAt, ...media(props, origin), properties })
+}
+
 /** Root → parent chain for breadcrumbs. Ancestors the reader may not see are flagged without title. */
 async function ancestors(db: DB, r: Reader, parentId: string | null, origin: string) {
   const chain: { id: string, title: string, slug: string | null, kind: string, icon: string | null }[] = []
@@ -175,7 +196,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const tree = model === 'tsx'
     ? { type: 'root', children: [{ type: 'containerDirective', name: 'component', attributes: { id, props: '{}' }, children: [] }] }
     : model === 'css' ? { type: 'root', children: [{ type: 'code', lang: 'css', value: body }] }
-    : await composedTree(db, r, id, body, opts.expand !== false, opts.markers, styles)
+    : await composedTree(db, r, id, body, opts.expand !== false, opts.markers, styles, { schema, props })
   const refs = extractRefs(tree)
   const l = await lookup(db, r, [...refs.pages, ...relationIds(props, schema)])
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))

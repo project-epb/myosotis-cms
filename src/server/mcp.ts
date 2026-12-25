@@ -80,11 +80,11 @@ function outlineOf(md: string) {
 
 /** How to embed a page and what it takes (spec: page components, 11), for agents as for the editor's panel. */
 function embedOut(id: string, model: ContentModel, body: string) {
-  if (model === 'css') return { syntax: `::include{#${id}}`, props: [], takes_content: false, note: 'A style page: including it adds its CSS to the page and shows nothing.' }
+  if (model === 'css') return { syntax: `::include{#${id}}`, params: [], takes_content: false, note: 'A style page: including it adds its CSS to the page and shows nothing.' }
   const declared = model === 'tsx' ? tsxParams(body) : markdownParams(body)
   return {
     syntax: `::include{#${id}}`,
-    props: (declared?.params ?? []).map(p => ({
+    params: (declared?.params ?? []).map(p => ({
       name: p.name, required: !p.optional,
       ...(p.default !== undefined ? { default: p.default } : {}), ...(p.options ? { options: p.options } : {}),
       ...(p.type ? { type: p.type } : {}), ...(p.role ? { role: p.role } : {}), ...(p.description ? { description: p.description } : {}),

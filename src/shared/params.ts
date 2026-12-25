@@ -3,11 +3,11 @@ import type { SyntaxNode } from '@lezer/common'
 import { parseMd, type Node } from './markdown'
 
 // The parameters a page takes when included (spec: page components, 11), read from the page itself: a Markdown
-// template's `:prop` directives, a TSX page's `interface Props`. Like MediaWiki's TemplateData, without writing one.
+// template's `:param` directives, a TSX page's `interface Props`. Like MediaWiki's TemplateData, without writing one.
 
 export interface Param {
   name: string
-  /** A missing value is fine: a Markdown prop, or a TSX property marked `?`. */
+  /** A missing value is fine: a Markdown param, or a TSX property marked `?`. */
   optional: boolean
   default?: string
   /** A TSX string literal union (`'a' | 'b'`). */
@@ -16,7 +16,7 @@ export interface Param {
   type?: string
   /** The comment before a TSX property, without its `@default` and `@role`. */
   description?: string
-  /** The input the form uses: `textarea` for several lines; others are ignored. JSDoc `@role`, or `role` on a `:prop`. */
+  /** The input the form uses: `textarea` for several lines; others are ignored. JSDoc `@role`, or `role` on a `:param`. */
   role?: string
 }
 
@@ -33,7 +33,7 @@ function walk(node: Node, visit: (n: Node) => void) {
 }
 
 /**
- * Every `:prop[name]` of a Markdown body, in order of first use. Hints for the include form may ride on any use
+ * Every `:param[name]` of a Markdown body, in order of first use. Hints for the include form may ride on any use
  * (`default`, `type="number"`, `role="textarea"`, `options="a|b"`, `description`); the first use giving one wins. Rendering ignores
  * all but `default`.
  */
@@ -42,7 +42,7 @@ export function markdownParams(body: string): Params {
   let children = false
   walk(parseMd(body), n => {
     if ((n.type === 'leafDirective' || n.type === 'containerDirective') && n.name === 'slot') children = true
-    if (n.type !== 'textDirective' || n.name !== 'prop') return
+    if (n.type !== 'textDirective' || n.name !== 'param') return
     const name = (n.children ?? []).map(c => typeof c.value === 'string' ? c.value : '').join('').trim()
     if (!name) return
     const a = (n.attributes ?? {}) as Record<string, string | null | undefined>

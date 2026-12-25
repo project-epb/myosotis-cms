@@ -4,7 +4,8 @@ import * as t from './db/schema'
 import { HttpError, loadPage, pageTitles } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
-import { cmsCollection, cmsPage } from './core/cms'
+import { cmsCollection, cmsPage, filled, pageMeta } from './core/cms'
+import type { PageMeta } from '@/shared/page-meta'
 import { findViewCollection, queryRows } from './core/collections'
 import { stylesOn, type CodeEnv } from './core/code'
 import { openPreview, previewProblems } from './core/preview'
@@ -286,7 +287,7 @@ const IMPORT_MAP = JSON.stringify({ imports: {
 } })
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c')
 
-function componentScripts(host: ComponentHost, page: { id: string, title: string, slug: string | null }) {
+function componentScripts(host: ComponentHost, page: PageMeta) {
   const ctx = { site: { name: host.siteName, url: host.siteUrl }, page, pageHref: host.pageHref, share: host.share, preview: host.preview, safe: host.safe }
   return `<script type="importmap">${IMPORT_MAP}</script><script>globalThis.__myo=${scriptJson(ctx)}</script>
 <script type="module">import { mountAll } from '/myo-components/runtime.js'; mountAll(document.querySelector('article'))</script>`
@@ -336,7 +337,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const linked = async (items: { id: string, title: string }[]) => (await Promise.all(items.map(async i => { const h = await mode.hrefOf(i.id); return h ? `<li><a href="${esc(h)}">${esc(i.title || '未命名')}</a></li>` : '' }))).filter(Boolean)
   const childLinks = await linked(page.children)
   const back = await linked((page.backlinks as ({ id: string, title: string } | null)[]).filter((b): b is { id: string, title: string } => !!b))
-  const propsHtml = Object.entries(page.properties).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length))
+  const propsHtml = Object.entries(filled(page.properties))
   const relLinks = new Map<string, string>()
   for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) { const h = await mode.hrefOf(String((x as { id: string }).id)); if (h) relLinks.set(String((x as { id: string }).id), h) }
   const propMentions = await mentionTargets(db, mode.hrefOf, propsHtml.map(([, v]) => v))
@@ -353,7 +354,7 @@ ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
 <link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
-${body.includes('data-myo-component') ? componentScripts(mode.components, { id: pageId, title: page.title, slug: page.slug }) : ''}</head><body>
+${body.includes('data-myo-component') ? componentScripts(mode.components, pageMeta(page)) : ''}</head><body>
 ${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
 <main class="site">
 <nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>

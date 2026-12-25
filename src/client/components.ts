@@ -1,7 +1,7 @@
 import { instanceNow } from './instance'
 import { onLive } from './live'
 import { componentRemounted } from './changes'
-import { currentWorkspaceInfo, nodeOf } from './store'
+import { currentWorkspaceInfo } from './store'
 
 // The component runtime (src/components/runtime.tsx) is a separate ES module in public/; it is loaded only by a
 // page that embeds a component.
@@ -34,14 +34,13 @@ onLive(m => {
   }, 300)
 })
 
-/** Tell the runtime which page the reader is on (myo:context) before mounting anything. */
+/** Tell the runtime which page the reader is on (useViewingPage) before mounting anything. */
 export function setComponentPage(pageId: string) {
   const ws = currentWorkspaceInfo()
-  const n = nodeOf(pageId)
   const seg = ws ? encodeURIComponent(ws.alias ?? ws.id) : ''
   globalThis.__myo = {
     site: { name: ws?.name ?? '', url: ws ? `${location.origin}/s/${seg}` : location.origin },
-    page: { id: pageId, title: n?.title ?? '', slug: null },
+    page: { id: pageId },
     pageHref: '/p/',
     safe: instanceNow().code.safe,
   }

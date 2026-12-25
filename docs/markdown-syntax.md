@@ -130,25 +130,36 @@ flowchart LR
 | `::include{#<页面ID> 参数="值"}` | 嵌入任意页面（Markdown 或 React 组件），传入参数 |
 | `:::include{#<页面ID> 参数="值"}` … `:::` | 同上，并把包住的 Markdown 作为正文传入 |
 | `:include{#<页面ID> 参数="值"}`、`:include[文字]{#<页面ID>}` | 在一行文字中间嵌入：Markdown 页面只能有一段文字，嵌入的是这段文字；React 组件页面以方括号里的文字为 children |
-| `:prop[参数名]` | 模板中：传入的参数，按文字显示；没传时为空 |
-| `:prop[参数名]{default="…"}` | 没传时用默认值 |
-| `:prop[参数名]{type="number" role="textarea" options="a\|b" description="…"}` | 只给编辑器的参数面板看：数字输入框、多行文本框、下拉选项、说明；不影响渲染。写在任意一处即可 |
+| `:param[参数名]` | 模板中：传入的参数，按文字显示；没传时为空 |
+| `:param[参数名]{default="…"}` | 没传时用默认值 |
+| `:param[参数名]{type="number" role="textarea" options="a\|b" description="…"}` | 只给编辑器的参数面板看：数字输入框、多行文本框、下拉选项、说明；不影响渲染。写在任意一处即可 |
+| `:prop[属性名]`、`:prop[属性名]{default="…"}` | 正在看的页面自己的属性（它所在集合里的那些），正文和模板里都能用；没填时显示默认值 |
 | `::slot` | 模板中（独占一行）：传入的正文 |
 | `:::slot` … `:::` | 同上，没传正文时显示包住的默认内容 |
 
 ```markdown
-## :prop[title]
+## :param[title]
 
-来自 :prop[who]{default="匿名"}
+来自 :param[who]{default="匿名"}
 
 :::slot
 还没有内容。
 :::
 ```
 
+`:param` 是嵌入时**传进来的**，`:prop` 是**页面自己的**：模板嵌在角色页里，`:prop[生力]` 就是这个角色的生力，不用逐页传。信息框只写一次：
+
+```markdown
+| 生力 | 灵力 | 阵营 |
+|---|---|---|
+| :prop[生力]{default="?"} | :prop[灵力]{default="?"} | :prop[阵营] |
+```
+
+关联和链接属性显示为链接，文件属性按图片显示，多个值用「、」隔开；标为内部的属性不显示。
+
 嵌入只认页面 ID。编辑器把嵌入显示成带页面标题的小块，点开可以改参数、换页面。
 
-参数是短的纯文字，里面的 Markdown 和嵌入不解析；要传这些，放进正文。`{…}` 必须写在一行里，参数值要换行时写 `&#10;`（参数面板会代劳），`:prop` 按换行显示。
+参数是短的纯文字，里面的 Markdown 和嵌入不解析；要传这些，放进正文。`{…}` 必须写在一行里，参数值要换行时写 `&#10;`（参数面板会代劳），`:param` 按换行显示。
 
 嵌入的页面按读者自己的权限读取：**公开页面要嵌入模板或组件，模板本身也必须公开**，否则访客在那一处只看到「不存在或无权查看」的提示（自己登录后看不出问题）。读不到的、循环嵌入的、超过 6 层或一页展开超过 32 次的，只在那一处显示提示。代码块和行内代码里的这些写法原样显示。
 
@@ -212,10 +223,22 @@ export default function Latest({ title = '最新文章' }: Props) {
 | 可导入 | 内容 |
 |---|---|
 | `react`、`react-dom`、`react-dom/client` | 所有组件共用的同一个 React |
-| `myo:context` | 组件运行的环境：`site` 是站点 `{ name, url }`；`viewingPage` 是读者正在看的页面 `{ id, title, slug }`，嵌入时指外层页面；`href(页面ID)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
+| `myo:context` | 组件运行的环境：`site` 是站点 `{ name, url }`；`useViewingPage()` 是读者正在看的页面，组件嵌在别的页面里时指最外层那个；`usePage(页面ID)` 是指定的页面。都得到 `{ id, title, slug, icon, cover, description, updatedAt, properties }`；`href(页面ID)` 是指向该页面的链接，在后台、公开站点、分享页各自正确 |
 | `myo:query` | `query(集合ID)` 构造查询：`.view(视图ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`；`await` 得到 `{ total, rows }`，`useQuery(q)` 得到 `{ data, error, loading }`。运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还可用 `title`，排序另可用 `created`、`updated` |
-| `myo:page/<页面ID>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:prop` 取 props，`::slot` 放 children |
+| `myo:page/<页面ID>` | 另一个页面作为组件：React 组件页面是它的默认导出；Markdown 页面渲染为正文，`:param` 取 props，`::slot` 放 children |
 | `https://…` | 任意 ES 模块地址，如 esm.sh。React 组件库请加 `?external=react,react-dom`，以共用同一个 React |
+
+**用页面属性**：`properties` 按属性名取值，数字就是数字，单选是选项名，关联是 `[{ id, title, slug }]`。没填的属性不在里面，所以默认值直接写在解构里。数据没到时组件自动显示占位；页面不存在或无权查看时，`usePage` 得到 `id` 为 `''`、`properties` 为空的页面。要一次读很多页，用 `useQuery`。
+
+```tsx
+import { usePage, useViewingPage } from 'myo:context'
+
+export default function Compare() {
+  const { title, properties: { 生力 = 0, 宿敌 } } = useViewingPage()
+  const rival = usePage(宿敌?.[0]?.id)
+  return <p>{title} {生力} : {rival.properties.生力 ?? '?'} {rival.title}</p>
+}
+```
 
 **写组件的规矩**
 

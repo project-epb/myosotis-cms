@@ -14,6 +14,7 @@ import {
   HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, listRevisions, loadPage,
   loadRevision, movePage, rollback, savePage, sealLatest, sha1,
 } from './core/pages'
+import { NO_PAGE } from '@/shared/page-meta'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 import { CSS_TEMPLATE } from '@/shared/css-template'
 import { SYS, TOKEN_CAPS, contentModelOf, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
@@ -29,7 +30,7 @@ import { search } from './core/search'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { boot, openPage, pageExtra } from './core/open'
 import { importUrl, receiveUpload } from './core/ingest'
-import { CMS_MAX, CMS_PAGE, type ExtraCriteria, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug } from './core/cms'
+import { CMS_MAX, CMS_PAGE, type ExtraCriteria, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug, cmsMeta } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
@@ -169,6 +170,7 @@ async function forComponent(c: C, key: string[], build: (session: Session) => Pr
 const anyOrigin: MiddlewareHandler = async (c, next) => { await next(); c.res.headers.set('access-control-allow-origin', '*') }
 app.use('/api/code/*', anyOrigin)
 app.use('/api/query/*', anyOrigin)
+app.use('/api/meta/*', anyOrigin)
 app.get('/api/code/:id', c => {
   const id = c.req.param('id')
   return forComponent(c, ['code', id], async session => {
@@ -179,6 +181,22 @@ app.get('/api/code/:id', c => {
   })
 })
 // `myo:query`: a collection's members filtered, sorted and sliced on the server for the same reader.
+// What components know of a page (`usePage`). One the reader may not see answers as if it did not exist, so nobody
+// learns which private pages there are.
+app.get('/api/meta/:id', c => {
+  const id = c.req.param('id')
+  return forComponent(c, ['meta', id], async session => {
+    try {
+      const { reader } = await runtimeReader(c, id, 'code', session)
+      const token = c.req.query('share')
+      const [share] = token ? await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)) : []
+      return await cmsMeta(c.var.db, reader, id, new URL(c.req.url).origin, share?.pageId === id)
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 404) return NO_PAGE
+      throw e
+    }
+  })
+})
 app.get('/api/query/:id', async c => {
   const id = c.req.param('id')
   let q: { view?: string, where?: ExtraCriteria['where'], sort?: ExtraCriteria['sort'], limit?: number, offset?: number }

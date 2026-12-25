@@ -1,11 +1,10 @@
 // myo:context: where the component is running, like Astro's `context` / `Astro` object.
 import { context, live } from './context'
 
+export { usePage, useViewingPage } from './pages'
+
 /** The site the page is read on: `{ name, url }`. */
 export const site = live(() => context().site)
-
-/** The page the reader is looking at, also inside an embedded component. */
-export const viewingPage = live(() => context().page)
 
 /** Where a link to page `id` goes from here: the admin, the public site or a share page. */
 export function href(id: string) {

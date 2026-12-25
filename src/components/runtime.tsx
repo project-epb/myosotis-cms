@@ -2,11 +2,12 @@
 // embeds them: no iframe. Shared by the admin, the public site and share pages; built into
 // public/myo-components/ with React and the myo:* modules as sibling ES modules, so every component, and
 // every esm.sh package mapped through the page's import map, uses this one React.
-import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { init as lexerReady, parse as parseImports } from 'es-module-lexer'
-import { api, context, credential, safeMode } from './context'
+import { api, context, credential, safeMode, type MyoContext } from './context'
+import { ViewingPage, refreshPages, useViewingPage } from './pages'
 import { applySafeModeParam } from '../shared/safe-mode'
 
 // A page may mount before its other scripts read ?safemode=1: honour it here first.
@@ -124,11 +125,13 @@ function pageHref(href: string) {
 }
 
 /**
- * A Markdown page imported into TSX. Its own props and slot arrive as markers (shared/include.ts): props fill the
- * `data-myo-prop` spans, children replace the default content of the `data-myo-slot`. `css` holds the style pages it includes, `cssPages` their ids.
+ * A Markdown page imported into TSX. What it takes arrives as markers (shared/include.ts): React props fill the
+ * `data-myo-param` spans, the properties of the page being read the `data-myo-prop` ones, children replace the default content of the `data-myo-slot`. `css` holds the style pages it includes, `cssPages` their ids.
  */
 export function markdownPage(html: string, css = '', cssPages = '') {
+  const useOwn = html.includes('data-myo-prop=') ? () => useViewingPage().properties : () => null
   return function MarkdownPage({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) {
+    const own = JSON.stringify(useOwn())
     const ref = useRef<HTMLDivElement>(null)
     const [slot, setSlot] = useState<Element | null>(null)
     const values = JSON.stringify(props)
@@ -137,11 +140,12 @@ export function markdownPage(html: string, css = '', cssPages = '') {
       const el = ref.current!
       el.innerHTML = html
       for (const a of el.querySelectorAll('a[href^="myo:page/"]')) a.setAttribute('href', pageHref(a.getAttribute('href')!))
-      const p = JSON.parse(values) as Record<string, unknown>
-      for (const span of el.querySelectorAll<HTMLElement>('[data-myo-prop]')) {
-        const v = p[span.dataset.myoProp!]
+      const params = JSON.parse(values) as Record<string, unknown>, properties = JSON.parse(own) as Record<string, unknown> | null
+      for (const span of el.querySelectorAll<HTMLElement>('[data-myo-param],[data-myo-prop]')) {
+        const { myoParam, myoProp } = span.dataset
+        const v = myoParam !== undefined ? params[myoParam] : properties?.[myoProp!]
         span.style.whiteSpace = 'pre-line' // A value's line breaks show.
-        span.textContent = v === undefined || v === null ? span.dataset.default ?? '' : String(v)
+        span.textContent = v === undefined || v === null ? span.dataset.default ?? '' : myoParam !== undefined ? String(v) : propertyText(v)
       }
       const target = el.querySelector('[data-myo-slot]')
       // Before mounting, so components in the unused default never run.
@@ -149,9 +153,20 @@ export function markdownPage(html: string, css = '', cssPages = '') {
       setSlot(target)
       mountAll(el)
       return () => unmountAll(el)
-    }, [values, filled])
+    }, [values, own, filled])
     return <>{css && <style>{css}</style>}<div ref={ref} data-myo-css={cssPages || undefined} className="prose prose-myo max-w-none" />{slot && filled ? createPortal(children, slot) : null}</>
   }
+}
+
+/** A property's value as one line of text; the pages it links to by title. */
+function propertyText(v: unknown): string {
+  if (Array.isArray(v)) return v.map(propertyText).filter(Boolean).join('、')
+  if (typeof v === 'boolean') return v ? '✓' : ''
+  if (v && typeof v === 'object') {
+    const o = v as { title?: string, name?: string, start?: string, end?: string }
+    return o.title ?? o.name ?? (o.end ? `${o.start} → ${o.end}` : o.start) ?? ''
+  }
+  return String(v ?? '')
 }
 
 /** Content passed to a component from Markdown (`:::include`), already rendered; may hold more components. */
@@ -180,7 +195,21 @@ function Problem({ message, inline }: { message: string, inline: boolean }) {
   return <Tag className="myo-component-error" style={{ font: '13px/1.5 system-ui, sans-serif', color: '#b4442c', border: '1px dashed #d9a08f', borderRadius: 6, padding: inline ? '0 4px' : '6px 10px', whiteSpace: 'pre-wrap' }}>组件出错：{message}</Tag>
 }
 
+/** Holds a component's place while it waits for data (usePage, or a promise of its own). */
+function Waiting({ inline }: { inline: boolean }) {
+  const Tag = inline ? 'span' : 'div'
+  return <Tag aria-busy="true" style={{ display: inline ? 'inline-block' : 'block', width: inline ? '3em' : undefined, height: inline ? '1em' : 64, borderRadius: 8, background: 'var(--myo-sunken, #8881)' }} />
+}
+
 // ---- mounting ----
+
+/** The page each mounted component is on. */
+const pages = new WeakMap<Element, MyoContext['page']>()
+/** Taken from the component around it, if any: by the time that one mounts more, the global context may name another page. */
+function notePage(el: Element) {
+  const outer = el.parentElement?.closest('[data-myo-component],[data-myo-preview]')
+  pages.set(el, (outer && pages.get(outer)) ?? context().page)
+}
 
 /** Mounted components by element; null while one is still loading. */
 const roots = new Map<Element, Root | null>()
@@ -224,7 +253,9 @@ function render(el: HTMLElement, View: View, props: Record<string, unknown>, chi
   const root = createRoot(el)
   roots.set(el, root)
   const inline = isInline(el)
-  root.render(<Boundary inline={inline}><View {...props}>{children.trim() ? <Slot html={children} inline={inline} /> : undefined}</View></Boundary>)
+  root.render(<ViewingPage value={pages.get(el) ?? null}><Boundary inline={inline}><Suspense fallback={<Waiting inline={inline} />}>
+    <View {...props}>{children.trim() ? <Slot html={children} inline={inline} /> : undefined}</View>
+  </Suspense></Boundary></ViewingPage>)
 }
 
 /** What a mounted container was made from, to make it again when a page it read changes. */
@@ -233,6 +264,7 @@ const mounts = new WeakMap<Element, Mount>()
 
 async function mount(el: HTMLElement) {
   const id = el.dataset.myoComponent ?? ''
+  notePage(el)
   const outer = enclosing(el)
   if (outer.includes(id) || outer.length >= MAX_NESTING) {
     roots.set(el, null)
@@ -260,10 +292,11 @@ function failed(el: Element, id: string, e: unknown) {
 /**
  * Pages changed (null: any may have): mounted components that read one of them are made again, state and all, if
  * what they are made from is really different. The new one is ready before the old one goes. `onRemount` hears of
- * each, with the pages that differ.
+ * each, with the pages that differ. Page information in use (usePage) is read again too, and keeps their state.
  */
 export function refresh(ids: string[] | null, onRemount?: (el: Element, changed: string[]) => void) {
   if (safeMode()) return
+  refreshPages(ids)
   for (const el of [...roots.keys()]) {
     const m = mounts.get(el)
     if (m && el.isConnected && (!ids || ids.some(id => m.loader.sources.has(id)))) void remount(el as HTMLElement, m, onRemount)
@@ -319,6 +352,7 @@ export async function preview(el: HTMLElement, source: string): Promise<() => vo
   const target = document.createElement('div')
   target.dataset.myoPreview = context().page.id
   el.appendChild(target)
+  notePage(target)
   roots.set(target, null)
   try {
     render(target, await viewOf(await new Loader().module(source, [context().page.id])), {}, '')

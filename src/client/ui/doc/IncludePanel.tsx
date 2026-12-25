@@ -96,7 +96,7 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
           {canWrite && <button type="button" title="换一个页面" onClick={() => onRepoint(include)} className="text-muted hover:text-ink"><Replace size={15} /></button>}
         </div>
         <form className="p-3 space-y-3" onSubmit={e => { e.preventDefault(); if (canWrite) save() }}>
-          {target && !('error' in target) && !fields.length && <p className="text-xs text-muted">这个页面没有声明参数。Markdown 页面用 <code>:prop[名字]</code>，React 组件用 <code>interface Props</code> 声明。</p>}
+          {target && !('error' in target) && !fields.length && <p className="text-xs text-muted">这个页面没有声明参数。Markdown 页面用 <code>:param[名字]</code>，React 组件用 <code>interface Props</code> 声明。</p>}
           {fields.map(p => (
             <label key={p.name} className="block space-y-1">
               <span className="flex items-baseline gap-1.5 text-xs">
