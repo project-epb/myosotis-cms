@@ -1,6 +1,6 @@
 import { memo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react'
+import { Handle, NodeResizer, Position, useViewportStore, type Node, type NodeProps } from '@xyflow/react'
 import { ExternalLink, FileX2, Link2 } from 'lucide-react'
 import { canvasTarget, type CanvasNode, type FileNode, type GroupNode, type LinkNode, type TextNode } from '@/shared/canvas'
 import { fileUrl, isImageRef, refUrl } from '@/shared/model'
@@ -36,12 +36,18 @@ export const Card = memo(function Card({ data: { item, writing, canWrite }, sele
           : item.type === 'link' ? <LinkCard item={item} />
           : <FileCard item={item} active={selected || !canWrite} canWrite={canWrite} />}
       </div>
-      {canWrite && <NodeResizer isVisible={selected && !writing} minWidth={minWidth} minHeight={minHeight} keepAspectRatio={image} lineClassName="canvas-resize-line" handleClassName="canvas-resize-corner" />}
+      {canWrite && selected && !writing && <Resizer smallest={Math.min(item.width, item.height)} minWidth={minWidth} minHeight={minHeight} keepAspectRatio={image} />}
       {/* Always there: React Flow draws no line to a card without them. */}
       {SIDES.map(side => <Handle key={side} id={side} type="source" position={side} className="canvas-pin" />)}
     </>
   )
 })
+
+/** Corners keep their size however far the canvas is zoomed out, so on a card grown tiny they would hide it. */
+function Resizer({ smallest, ...size }: { smallest: number, minWidth: number, minHeight: number, keepAspectRatio: boolean }) {
+  const room = useViewportStore(s => smallest * s.transform[2] > 36)
+  return room && <NodeResizer {...size} lineClassName="canvas-resize-line" handleClassName="canvas-resize-corner" />
+}
 
 function Note({ item, writing }: { item: TextNode, writing: boolean }) {
   if (writing) return <NoteEditor item={item} room={NOTE_ROOM} />

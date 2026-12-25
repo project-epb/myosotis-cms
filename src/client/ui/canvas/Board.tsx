@@ -178,9 +178,9 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
   const add = (item: CanvasNode, step?: string) => {
     edit({ add: [item] }, step)
     setPicked({ nodes: [item.id], edges: [] })
-    // The nearest free place may be out of sight.
+    // The nearest free place may be out of sight, on a phone also behind the buttons or the keyboard.
     const p = flow.flowToScreenPosition({ x: item.x + item.width / 2, y: item.y + item.height / 2 }), r = box.current!.getBoundingClientRect()
-    if (p.x < r.left || p.x > r.right || p.y < r.top || p.y > r.bottom) void flow.setCenter(item.x + item.width / 2, item.y + item.height / 2, { zoom: flow.getZoom(), duration: 200 })
+    if (coarse || p.x < r.left || p.x > r.right || p.y < r.top || p.y > r.bottom) void flow.setCenter(item.x + item.width / 2, item.y + item.height / 2, { zoom: flow.getZoom(), duration: 200 })
   }
   const spot = (size: { width: number, height: number }, at = middle()) => freeSpot(centredOn(at, size), canvas.nodes.filter(n => n.type !== 'group').map(n => boxes.get(n.id)!))
   const addNote = (at?: Point) => {
@@ -315,6 +315,9 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
         className={cx('canvas relative h-full w-full outline-none', inUse && !full && 'canvas-in-use')}
         // Dialogs opened from here are not in the canvas, though React sends their keys along.
         onKeyDown={e => { if (e.currentTarget.contains(e.target as Element) && !e.nativeEvent.isComposing) onKey(e) }}
+        // React Flow keeps the canvas still under a press on a line. A thin line would then stop a finger that happens
+        // to land on it, so the mark goes; a press without moving still selects the line.
+        onPointerDownCapture={e => (e.target as Element).closest('.react-flow__edge')?.classList.remove('nopan')}
         onPointerDown={e => { if (!isTyping(e.target) && e.currentTarget.contains(e.target as Element)) box.current?.focus({ preventScroll: true }) }}
         onDragStart={e => e.preventDefault()}
         onDoubleClick={e => {

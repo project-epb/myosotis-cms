@@ -55,7 +55,7 @@ export function ViewBar({ coarse, full, onFull, onFit, onZoom }: { coarse: boole
 
 export function LinkBanner({ onCancel }: { onCancel: () => void }) {
   return (
-    <div className="absolute z-20 inset-x-0 top-3 flex justify-center pointer-events-none">
+    <div className="absolute z-20 inset-x-3 top-3 flex justify-center max-sm:justify-start pointer-events-none">
       <div className={cx(PANEL, 'pointer-events-auto flex items-center gap-2 pl-3.5 pr-1.5 py-1.5 text-[13px] text-ink')}>
         <Spline size={15} className="text-accent" />点一下要连到的卡片
         <Button size="sm" onClick={onCancel}>取消</Button>
