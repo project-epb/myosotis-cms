@@ -1,3 +1,4 @@
+import { UNKNOWN_PAGE } from './mentions'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
@@ -193,7 +194,7 @@ function directivesToHast(resolver: RenderResolver) {
         if (resolved === 'hidden') {
           // Neither its title nor its id leaves: keep the written label, or a neutral placeholder.
           node.data = { hName: 'span', hProperties: { className: ['page-mention-hidden'] } }
-          if (!node.children?.length) node.children = [{ type: 'text', value: '未公开的页面' }]
+          if (!node.children?.length) node.children = [{ type: 'text', value: UNKNOWN_PAGE }]
           return
         }
         const target = resolved
@@ -206,7 +207,7 @@ function directivesToHast(resolver: RenderResolver) {
         const id = directiveId(node) ?? ''
         const resolved = resolver.page(id)
         if (resolved === 'hidden') {
-          node.data = { hName: 'span', hProperties: { className: ['page-mention-hidden'] }, ...(node.children?.length ? {} : { hChildren: [{ type: 'text', value: '未公开的页面' }] }) }
+          node.data = { hName: 'span', hProperties: { className: ['page-mention-hidden'] }, ...(node.children?.length ? {} : { hChildren: [{ type: 'text', value: UNKNOWN_PAGE }] }) }
           return
         }
         const target = resolved

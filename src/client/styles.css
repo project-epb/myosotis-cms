@@ -323,7 +323,13 @@ body {
 .prose-myo .tabs-live .tab { padding-top: 0.6em; }
 .prose-myo pre { line-height: 1.55; }
 .prose-myo pre code { font-size: 0.85em; }
-.prose-myo .page-mention-hidden { color: var(--myo-muted); }
+/* A page the reader may not see (lucide eye-off); also in property values, outside .prose-myo. */
+.page-mention-hidden { color: var(--myo-muted); }
+.page-mention-hidden::before {
+  content: ""; display: inline-block; width: 1.05em; height: 1.05em; margin-right: 0.2em; vertical-align: -0.15em; background: currentColor;
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49'/%3E%3Cpath d='M14.084 14.158a3 3 0 0 1-4.242-4.242'/%3E%3Cpath d='M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143'/%3E%3Cpath d='m2 2 20 20'/%3E%3C/svg%3E");
+  -webkit-mask: var(--glyph) center / contain no-repeat; mask: var(--glyph) center / contain no-repeat;
+}
 .prose-myo audio { width: 100%; margin: 1em 0; }
 }
 

@@ -12,7 +12,7 @@ import { openPreview, previewProblems } from './core/preview'
 import type { BodyFont } from '@/shared/model'
 import { compileCss, styleText } from '@/shared/css'
 import { SAFE_MODE_KEY } from '@/shared/safe-mode'
-import { mentionedIds, splitMentions } from '@/shared/mentions'
+import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
@@ -75,7 +75,7 @@ async function relink(hrefOf: HrefOf, html: string) {
   const href = new Map<string, string | null>()
   for (const id of ids) href.set(id, await hrefOf(id))
   return html.replace(/<a href="myo:page\/([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g, (_, id, rest, inner) =>
-    href.get(id) ? `<a href="${esc(href.get(id))}"${rest}>${inner}</a>` : `<span class="page-mention-hidden">${inner}</span>`)
+    href.get(id) ? `<a href="${esc(href.get(id))}"${rest}>${inner}</a>` : `<span class="page-mention-unlinked">${inner}</span>`)
 }
 
 /** A /files URL's thumbnail; anything else (an external image) as it is. */
@@ -102,7 +102,7 @@ function mentionText(text: string, mentions: Mentions) {
   return splitMentions(text).map(s => {
     if ('text' in s) return esc(s.text)
     const target = mentions.get(s.id)
-    return target ? `<a href="${esc(target.href)}">${esc(s.label || target.title || '未命名')}</a>` : `<span class="page-mention-hidden">${esc(s.label || '未公开的页面')}</span>`
+    return target ? `<a href="${esc(target.href)}">${esc(s.label || target.title || '未命名')}</a>` : `<span class="page-mention-hidden">${esc(s.label || UNKNOWN_PAGE)}</span>`
   }).join('')
 }
 
@@ -216,7 +216,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 .site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon img{width:3.5rem;height:3.5rem;object-fit:contain}
 .site h1.site-title{font-family:var(--font-body);font-size:2.1rem;margin:0 0 1rem;font-weight:600}
 .site-props{display:grid;grid-template-columns:8rem 1fr;gap:.35rem .75rem;font:14px var(--font-sans);border-block:1px solid var(--myo-line);padding:.75rem 0;margin-bottom:2rem}.site-props dt{color:var(--myo-muted)}.site-props dd{margin:0}
-.site-props a{color:var(--myo-accent);text-decoration:none}.site-props a:hover{text-decoration:underline}.page-mention-hidden{color:var(--myo-muted)}
+.site-props a{color:var(--myo-accent);text-decoration:none}.site-props a:hover{text-decoration:underline}.page-mention-unlinked{color:var(--myo-muted)}
 .site-section{margin-top:3rem;font:13px var(--font-sans);color:var(--myo-muted)}.site-section ul{list-style:none;padding:0;margin:.5rem 0 0}.site-section li{margin:.25rem 0}.site-section a{color:var(--myo-accent);text-decoration:none}
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--myo-line);white-space:nowrap}.site-table th{color:var(--myo-muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
 .site-pager{display:flex;gap:1rem;justify-content:center;font-family:var(--font-sans);font-size:14px;color:var(--myo-muted)}.site-pager span{color:var(--myo-muted)}
