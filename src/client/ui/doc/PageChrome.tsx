@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router'
 import { StatusIcon, WARN } from '../StatusIcon'
 import { useLoading } from '../skeletons'
 import type { Staleness } from '../collection/StaleNote'
-import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import, Paintbrush, Download } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import, Paintbrush, Download, Waypoints } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { nodeOf, refreshTree, setLocalTitle, useNode, useTreeVersion, useWorkspaces } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props, contentModelOf, modelSuffix } from '@/shared/model'
@@ -95,6 +95,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
               {copied ? <Check size={14} className="text-accent" /> : <Copy size={14} />} {copied ? '已复制' : '复制链接'}
             </button>
             <button onClick={() => { setMenu(false); setSharing(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Link2 size={14} /> 分享链接…</button>
+            <button onClick={() => { setMenu(false); navigate(`/p/${page.id}/graph`) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Waypoints size={14} /> 关系图</button>
             <button onClick={() => { setMenu(false); setStyling(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Paintbrush size={14} /> 样式…</button>
             <button onClick={() => { setMenu(false); setMoving(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><FolderInput size={14} /> 移动到…</button>
             {canImport && <button onClick={() => { setMenu(false); navigate(`/settings/workspace/import?parent=${page.id}`) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Import size={14} /> 导入…</button>}

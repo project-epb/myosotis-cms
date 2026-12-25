@@ -1,0 +1,292 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
+import {
+  BaseEdge, EdgeLabelRenderer, Handle, Position, ReactFlow, ReactFlowProvider, getViewportForBounds, useOnViewportChange, useReactFlow,
+  type Edge, type EdgeProps, type Node, type NodeProps,
+} from '@xyflow/react'
+import '@xyflow/react/dist/base.css'
+import './graph.css'
+import { Maximize, X } from 'lucide-react'
+import { fileUrl, isImageRef, refUrl } from '@/shared/model'
+import type { GraphEdge, GraphNode, PageGraph } from '@/shared/graph'
+import { NodeIcon, ModelSuffix } from '../doc/PageMedia'
+import { Button, IconButton, cx, useMediaQuery } from '../primitives'
+import { layOut, placeNames, spring, type Body, type Flight, type Layout, type NameSpots } from './layout'
+
+// The hues of the select options (styles.css), neighbours in this order told apart easily.
+const HUES = ['#4f7fb0', '#d0813a', '#5f9361', '#8a67b0', '#c0698f', '#c9a227', '#c25a4a', '#9a6b4a']
+const RADIUS = [34, 22, 18, 16]
+const TITLE = [16, 13, 12.5, 12]
+const TITLE_MAX = 132
+/** How long the view takes to follow when the graph changes, and the most steps (1/60 s) until the last page comes out. */
+const VIEW_MS = 620, LAST_OUT = 48
+/** Zoom from which the names on the lines can be read, and from which those with no room of their own show as well (graph.css). */
+const NAMES_ZOOM = 0.8, ALL_NAMES_ZOOM = 1.3
+const NAME_SIZE = 11
+/** How much the names around a picked page grow at a zoom that would make them too small (graph.css reads it as --grow). */
+const nameScale = (zoom: number) => Math.min(1.8, Math.max(1, 1 / zoom))
+/** Height the card of the picked page takes at the bottom. */
+const CARD = 170
+
+type PageNode = Node<{ page: GraphNode, r: number, hue: string | null, dim: boolean, picked: boolean }, 'page'>
+type LineEdge = Edge<{ edge: GraphEdge, dim: boolean, lit: boolean, outer: boolean, from: number, to: number, spots?: NameSpots }, 'line'>
+
+const ruler = document.createElement('canvas').getContext('2d')!
+function textWidth(text: string, size: number, max: number) {
+  ruler.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`
+  return Math.min(max, ruler.measureText(text).width)
+}
+const nameWidth = (names: string[]) => textWidth(names.join('、'), NAME_SIZE, NAME_SIZE * 11) + NAME_SIZE
+
+/** The view that shows all of `bodies` in `el`, above `bottom` pixels kept free. */
+function viewOf(bodies: Body[], el: HTMLElement, bottom: number, maxZoom: number) {
+  const left = Math.min(...bodies.map(b => b.x - b.half)), right = Math.max(...bodies.map(b => b.x + b.half))
+  const top = Math.min(...bodies.map(b => b.y - b.r)), low = Math.max(...bodies.map(b => b.y + b.r + b.below))
+  return getViewportForBounds({ x: left, y: top, width: right - left, height: low - top }, el.clientWidth, el.clientHeight, 0.2, maxZoom,
+    { top: '44px', bottom: `${bottom}px`, left: '20px', right: '20px' })
+}
+
+export default function RelationGraph(props: { graph: PageGraph, onCentre: (id: string) => void }) {
+  return <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>
+}
+
+function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const flow = useReactFlow()
+  const still = useMediaQuery('(prefers-reduced-motion: reduce)')
+  // On a touch screen a finger that lands on a page must pan and pinch as well, which dragging pages would take over.
+  const touch = useMediaQuery('(pointer: coarse)')
+  const [picked, setPicked] = useState<string | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
+  const focus = picked ?? hovered
+  const [at, setAt] = useState<ReadonlyMap<string, { x: number, y: number }>>(new Map())
+  const shown = useRef(at)
+  shown.current = at
+  const layout = useRef<Layout>(null)
+  const zoomPicked = useRef(1)
+  const [spots, setSpots] = useState<ReturnType<typeof placeNames>>(new Map())
+  const frame = useRef(0)
+  // Kept while the reader walks from page to page, so a collection does not change its colour under them.
+  const hues = useRef(new Map<string, string>())
+  const collections = useMemo(() => {
+    const list = new Map(graph.nodes.flatMap(n => n.collection ? [[n.collection.id, n.collection.title] as const] : []))
+    for (const id of list.keys()) if (!hues.current.has(id)) hues.current.set(id, HUES[hues.current.size % HUES.length])
+    return [...list]
+  }, [graph])
+
+  /** Shows all of it, or, when that would be too small to read, the centre and what fits around it. */
+  const fit = useCallback((bodies: Body[], { all = false, duration = 0 } = {}) => {
+    const el = box.current!
+    const view = viewOf(bodies, el, 36, 1.25)
+    const least = 0.72
+    if (all || view.zoom >= least) void flow.setViewport(view, { duration })
+    else void flow.setViewport({ x: el.clientWidth / 2 - bodies[0].x * least, y: el.clientHeight / 2 - bodies[0].y * least, zoom: least }, { duration })
+  }, [flow])
+
+  useLayoutEffect(() => {
+    const before = shown.current
+    const origin = before.get(graph.nodes[0].id) ?? { x: 0, y: 0 }
+    // Whatever is new starts from a page it is linked to, nearer the centre: the picture grows out of what is there.
+    const start = new Map<string, { x: number, y: number }>()
+    const next = new Map<string, string[]>()
+    for (const e of graph.edges) { next.set(e.from, [...next.get(e.from) ?? [], e.to]); next.set(e.to, [...next.get(e.to) ?? [], e.from]) }
+    for (const n of graph.nodes) start.set(n.id, before.get(n.id) ?? start.get(next.get(n.id)?.find(id => start.has(id)) ?? '') ?? origin)
+    const bodies: Body[] = graph.nodes.map((n, i) => {
+      const r = RADIUS[n.depth], old = before.get(n.id)
+      // Left out, d3 spreads the new ones itself; all on one point they would have nowhere to go.
+      const spot = old ?? { x: origin.x + 60 * Math.sqrt(i) * Math.cos(i * 2.4), y: origin.y + 60 * Math.sqrt(i) * Math.sin(i * 2.4) }
+      return { id: n.id, depth: n.depth, r, half: Math.max(r, textWidth(n.title || '未命名', TITLE[n.depth], TITLE_MAX) / 2), below: TITLE[n.depth] * 1.4 + (n.depth ? 5 : 10), ...spot }
+    })
+    const el = box.current!
+    const sim = layOut(bodies, graph.edges, origin, el.clientWidth / el.clientHeight, before.size > 0)
+    layout.current = sim
+    const settle = () => setSpots(placeNames(bodies, graph.edges, nameWidth))
+    settle()
+    const place = () => setAt(new Map(bodies.map(b => [b.id, { x: b.x, y: b.y }])))
+    sim.on('tick', place).on('end', settle)
+    setPicked(null)
+    setHovered(null)
+    fit(bodies, { duration: before.size && !still ? VIEW_MS : 0 })
+    if (still) { place(); return () => { sim.stop() } }
+
+    // The layout is known by now. The pages come out of the ones they are linked to, one after another, and spring to it.
+    const moving = new Map(bodies.map(b => [b.id, { ...b, ...start.get(b.id)!, vx: 0, vy: 0 }]))
+    const fresh = bodies.filter(b => !before.has(b.id))
+    const gap = Math.min(3, LAST_OUT / fresh.length)
+    const flights: Flight[] = bodies.map(b => ({
+      body: moving.get(b.id)!, target: { x: b.x, y: b.y }, wait: before.has(b.id) ? 0 : fresh.indexOf(b) * gap,
+      from: moving.get(graph.nodes.find(n => n.depth < b.depth && next.get(b.id)?.includes(n.id))?.id ?? ''),
+    }))
+    el.toggleAttribute('data-unfolding', true)
+    const done = () => { cancelAnimationFrame(frame.current); el.toggleAttribute('data-unfolding', false) }
+    const t0 = performance.now()
+    let step = 0
+    const show = () => {
+      // In real time also where the screen is slower or faster than 60 Hz; a tab left in the background does not catch up.
+      const due = Math.min(step + 6, (performance.now() - t0) / 1000 * 60)
+      let busy = true
+      while (busy && step < due) busy = spring(flights, step++)
+      if (!busy || step > 300) { done(); return place() }
+      setAt(new Map(flights.map(({ body: b }) => [b.id, { x: b.x, y: b.y }])))
+      frame.current = requestAnimationFrame(show)
+    }
+    show()
+    return () => { done(); sim.stop() }
+  }, [graph, still, fit])
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setPicked(null) }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [])
+
+  const around = useMemo(() => focus ? new Set([focus, ...graph.edges.flatMap(e => e.from === focus ? [e.to] : e.to === focus ? [e.from] : [])]) : null, [graph, focus])
+  const data = useMemo(() => new Map(graph.nodes.map(n => {
+    const hue = hues.current.get(n.collection?.id ?? n.id) ?? null
+    return [n.id, { page: n, r: RADIUS[n.depth], hue, dim: !!around && !around.has(n.id), picked: n.id === picked }]
+  })), [graph, around, picked])
+  const nodes: PageNode[] = graph.nodes.flatMap(({ id }) => {
+    const p = at.get(id), d = data.get(id)!
+    if (!p) return []
+    const size = { width: d.r * 2, height: d.r * 2 }
+    return [{ id, type: 'page' as const, position: { x: p.x - d.r, y: p.y - d.r }, data: d, ...size, measured: size, zIndex: d.picked ? 2 : d.dim ? 0 : 1 }]
+  })
+  // With one picked or under the pointer, only its own names show, larger when zoomed out: they get spots of their own.
+  const litSpots = useMemo(() => focus && around ? placeNames(
+    layout.current!.nodes().filter(b => around.has(b.id)), graph.edges.filter(e => e.from === focus || e.to === focus), nameWidth,
+    { scale: nameScale(picked ? zoomPicked.current : flow.getZoom()), must: true },
+  ) : null, [graph, picked, focus, around, flow])
+  const edges: LineEdge[] = useMemo(() => graph.edges.map(e => {
+    const lit = !!focus && (e.from === focus || e.to === focus)
+    return { id: `${e.from}-${e.to}`, type: 'line' as const, source: e.from, target: e.to, data: { edge: e, lit, dim: !!focus && !lit, outer: data.get(e.from)!.page.depth > 0 && data.get(e.to)!.page.depth > 0, from: data.get(e.from)!.r, to: data.get(e.to)!.r, spots: litSpots?.get(e) ?? spots.get(e) } }
+  }), [graph, focus, data, spots, litSpots])
+
+  const drag = (n: PageNode, phase: 'start' | 'move' | 'end') => {
+    const sim = layout.current!
+    const b = sim.nodes().find(x => x.id === n.id)!
+    if (phase === 'start') { cancelAnimationFrame(frame.current); box.current!.toggleAttribute('data-unfolding', false); if (!still) sim.alphaDecay(0.07).alphaTarget(0.18).restart() }
+    b.fx = n.position.x + b.r
+    b.fy = n.position.y + b.r
+    if (still) { b.x = b.fx; b.y = b.fy; setAt(m => new Map(m).set(b.id, { x: b.x, y: b.y })) }
+    if (phase !== 'end') return
+    if (still) setSpots(placeNames(sim.nodes(), graph.edges, nameWidth))
+    else sim.alphaTarget(0)
+  }
+
+  const pick = (n: PageNode) => {
+    if (picked === n.id) return setPicked(null)
+    const el = box.current!, now = flow.getViewport()
+    const near = new Set([n.id, ...graph.edges.flatMap(e => e.from === n.id ? [e.to] : e.to === n.id ? [e.from] : [])])
+    const bodies = layout.current!.nodes().filter(b => near.has(b.id))
+    const inSight = bodies.every(b => {
+      const x = now.x + b.x * now.zoom, y = now.y + b.y * now.zoom
+      return x > 0 && x < el.clientWidth && y > 0 && y < el.clientHeight - CARD
+    })
+    // Moves only when needed: names too small to read, or a neighbour out of sight or under the card.
+    let to = now
+    if (!inSight || now.zoom < NAMES_ZOOM) {
+      const all = viewOf(bodies, el, CARD, Math.max(1, now.zoom))
+      const under = now.y + (n.position.y + n.data.r * 2 + 24) * now.zoom - (el.clientHeight - CARD)
+      // Too many to show at a size like this one: at least the picked page itself is clear of the card.
+      to = all.zoom > now.zoom * 0.8 ? all : under > 0 ? { ...now, y: now.y - under } : now
+    }
+    if (to !== now) void flow.setViewport(to, { duration: still ? 0 : 350 })
+    zoomPicked.current = to.zoom
+    setPicked(n.id)
+  }
+
+  const page = picked ? graph.nodes.find(n => n.id === picked) : undefined
+  return (
+    <div ref={box} className="myo-graph absolute inset-0">
+      <ReactFlow<PageNode, LineEdge>
+        nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+        onNodeClick={(_, n) => pick(n)} onNodeMouseEnter={touch ? undefined : (_, n) => setHovered(n.id)} onNodeMouseLeave={() => setHovered(null)} onPaneClick={() => setPicked(null)}
+        onNodeDragStart={(_, n) => drag(n, 'start')} onNodeDrag={(_, n) => drag(n, 'move')} onNodeDragStop={(_, n) => drag(n, 'end')}
+        nodesDraggable={!touch} nodeDragThreshold={6} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false}
+        zoomOnDoubleClick={false} deleteKeyCode={null} selectionKeyCode={null} minZoom={0.2} maxZoom={2.5}
+      >
+        <ZoomLevel box={box} />
+      </ReactFlow>
+      {collections.length > 0 && (
+        <ul className="absolute top-1 left-2.5 sm:left-4 max-w-[calc(100%-1.25rem)] flex flex-wrap gap-x-3.5 gap-y-1 px-1.5 py-1 rounded-md bg-paper/90 text-xs text-muted pointer-events-none">
+          {collections.map(([id, title]) => (
+            <li key={id} className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: hues.current.get(id) }} />{title || '未命名'}</li>
+          ))}
+        </ul>
+      )}
+      <IconButton title="显示全部" aria-label="显示全部" onClick={() => fit(layout.current!.nodes(), { all: true, duration: still ? 0 : 400 })}
+        className="absolute right-3 bottom-7 size-8 border border-line bg-surface"><Maximize size={14} /></IconButton>
+      {page && (
+        <div key={page.id} className="absolute inset-x-3 bottom-7 mx-auto w-fit min-w-64 max-w-[min(24rem,calc(100%-6.5rem))] rounded-xl border border-line bg-surface shadow-xl shadow-black/5 p-3 motion-safe:animate-sheet-in">
+          <div className="flex items-center gap-2 pr-6">
+            <NodeIcon node={page} size={18} />
+            <span className="min-w-0 flex font-medium text-[15px]"><span className="truncate">{page.title || '未命名'}</span><ModelSuffix node={page} /></span>
+          </div>
+          <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={() => setPicked(null)} className="absolute top-2 right-2"><X size={14} /></IconButton>
+          <div className="mt-2.5 flex gap-2">
+            <Link to={`/p/${page.id}`} className="inline-flex items-center h-8 px-3 rounded-md text-sm bg-accent text-surface hover:opacity-90">打开</Link>
+            {page.depth > 0 && <Button variant="outline" onClick={() => onCentre(page.id)}>以它为中心</Button>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Tells the stylesheet the zoom: what can be read at it is shown, without rendering the nodes again. */
+function ZoomLevel({ box }: { box: React.RefObject<HTMLDivElement | null> }) {
+  const flow = useReactFlow()
+  const set = useCallback((zoom: number) => {
+    box.current?.style.setProperty('--grow', String(nameScale(zoom)))
+    box.current?.toggleAttribute('data-near', zoom >= NAMES_ZOOM)
+    box.current?.toggleAttribute('data-close', zoom >= ALL_NAMES_ZOOM)
+  }, [box])
+  useEffect(() => set(flow.getZoom()), [flow, set])
+  useOnViewportChange({ onChange: v => set(v.zoom) })
+  return null
+}
+
+const PageCircle = memo(function PageCircle({ data: { page, r, hue, dim, picked } }: NodeProps<PageNode>) {
+  const image = page.icon && isImageRef(page.icon) ? refUrl(page.icon, id => fileUrl(id, 320)) : null
+  return (
+    <button type="button" aria-pressed={picked} className={cx('graph-node', page.depth === 0 && 'is-centre', dim && 'is-dim', picked && 'is-picked')}
+      style={{ '--hue': hue ?? 'var(--myo-muted)', '--title': `${TITLE[page.depth]}px` } as React.CSSProperties}>
+      {/* Lines run between the middles and are cut short at the circles (Line). */}
+      <Handle type="source" position={Position.Top} className="graph-middle" /><Handle type="target" position={Position.Top} className="graph-middle" />
+      <span className="graph-circle">
+        {image ? <img src={image} alt="" draggable={false} /> : <NodeIcon node={page} size={Math.round(r * (page.icon ? 1.05 : 0.9))} />}
+      </span>
+      <span className="graph-title" style={{ maxWidth: TITLE_MAX + 2 }}>{page.title || '未命名'}</span>
+    </button>
+  )
+  // Its place is a prop too; moving needs no new picture.
+}, (a, b) => a.data === b.data)
+
+const Line = memo(function Line({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps<LineEdge>) {
+  const { edge, dim, lit, outer, from, to, spots } = data!
+  const dx = targetX - sourceX, dy = targetY - sourceY, len = Math.hypot(dx, dy)
+  if (len <= from + to) return null
+  const point = (d: number) => ({ x: sourceX + dx * d / len, y: sourceY + dy * d / len })
+  const a = point(from + 3), b = point(len - to - 3)
+  const room = len - from - to
+  // A name stands at the end it is about: 「哥哥」 next to the brother.
+  const name = (list: string[], spot: number | null | undefined, otherwise: number) => {
+    if (!list.length) return null
+    const { x, y } = point(from + room * (spot ?? otherwise))
+    return <div className={cx('graph-name', spot == null && 'has-no-room')} style={{ '--x': `${x}px`, '--y': `${y}px` } as React.CSSProperties}><span>{list.join('、')}</span></div>
+  }
+  return (
+    <>
+      <BaseEdge id={id} path={`M${a.x} ${a.y}L${b.x} ${b.y}`} interactionWidth={0} className={cx('graph-line', outer && 'is-outer', lit && 'is-lit', dim && 'is-dim')} />
+      <EdgeLabelRenderer>
+        <div className={cx('graph-names', outer && 'is-outer', lit && 'is-lit', dim && 'is-dim')}>
+          {name(edge.labels, spots?.to, 0.7)}
+          {name(edge.back, spots?.from, 0.3)}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  )
+})
+
+const nodeTypes = { page: PageCircle }
+const edgeTypes = { line: Line }

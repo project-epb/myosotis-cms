@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Code2, Paintbrush, Plus, Table2, Workflow } from 'lucide-react'
+import { Code2, Paintbrush, Plus, Table2, Waypoints, Workflow } from 'lucide-react'
 import { api } from '../../api'
 import { refreshTree, useChildren, loadMore, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
@@ -198,6 +198,7 @@ function Backlinks({ pageId }: { pageId: string }) {
           </div>
         </div>
       )}
+      <Link to={`/p/${pageId}/graph`} className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink"><Waypoints size={13} /> 关系图</Link>
     </section>
   )
 }

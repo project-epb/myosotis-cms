@@ -27,6 +27,7 @@ import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, li
 import { logAction, recentChanges } from './core/log'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
+import { pageGraph } from './core/graph'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { boot, openPage, pageExtra } from './core/open'
 import { importUrl, receiveUpload } from './core/ingest'
@@ -672,6 +673,12 @@ api.get('/pages/:id/backlinks', async c => {
     links: back.links.filter(l => seen.has(l.id)),
     relations: back.relations.map(r => ({ ...r, pages: r.pages.filter(p => seen.has(p.id)) })).filter(r => r.pages.length),
   })
+})
+// The pages around this one and how they are linked (spec: 2026-12-26-relation-graph).
+api.get('/pages/:id/graph', async c => {
+  const { reader } = await requirePage(c, c.req.param('id'), VIEW)
+  const depth = Math.min(3, Math.max(1, Math.floor(Number(c.req.query('depth'))) || 2))
+  return c.json(await pageGraph(c.var.db, reader, c.req.param('id'), depth))
 })
 api.get('/pages/:id/revisions', async c => { await requirePage(c, c.req.param('id'), VIEW); return c.json(await listRevisions(c.var.db, c.req.param('id'))) })
 api.get('/revisions/:id', async c => {
