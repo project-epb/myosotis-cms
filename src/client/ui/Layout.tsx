@@ -1,9 +1,10 @@
 import { inSafeMode, leaveSafeMode } from '@/shared/safe-mode'
 import { useInstance } from '../instance'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { WorkspaceStyle } from './UserStyles'
-import { ArrowLeft, ChevronDown, ChevronRight, FileText, Paintbrush, Plus, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, Images, History, Table2, Workflow } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, FileText, Paintbrush, Plus, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, MoreHorizontal, Images, History, Table2, Workflow } from 'lucide-react'
 import { movePage, type TreeNode } from '../api'
 import { boot } from '../boot'
 import { CHILD_PAGE, MEMBER_PAGE, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, nodeOf, patchTreeNode, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
@@ -16,6 +17,7 @@ import { usePageScroll } from './pageScroll'
 import { PEEK_QUERY, usePeekId } from './peek'
 import { installHoverPrefetch } from '../pageCache'
 import { NodeIcon, ModelSuffix } from './doc/PageMedia'
+import { PageMenu } from './doc/PageMenu'
 import { ulid } from 'ulid'
 import { childrenLabel } from '@/shared/model'
 import { keyBetween } from '@/shared/order'
@@ -289,6 +291,9 @@ interface TreeCtx {
   setOver: (o: { id: string, zone: Zone } | null) => void
   drop: (target: TreeNode, zone: Zone) => void
   zoneFor: (node: TreeNode, rect: DOMRect, clientY: number, dragged: string) => Zone | null
+  openMenu: (node: TreeNode, x: number, y: number) => void
+  /** The row whose menu is open. */
+  menuFor: string | null
 }
 const TreeContext = createContext<TreeCtx>(null!)
 const DRAG_KIND = 'tree'
@@ -416,8 +421,14 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
   }))
 
   if (!roots.length) return <div className="px-2 py-1 text-sm text-muted">还没有页面</div>
+  // One menu for the whole tree, at the pointer or under the row's ⋯. The page stays set after it closes, for the menu's dialogs.
+  const [menu, setMenu] = useState<{ node: TreeNode, x: number, y: number, open: boolean } | null>(null)
+  const openMenu = (node: TreeNode, x: number, y: number) => setMenu({ node, x, y, open: true })
+
   return (
-    <TreeContext.Provider value={{ open, toggle, over, setOver, drop, zoneFor }}>
+    <TreeContext.Provider value={{ open, toggle, over, setOver, drop, zoneFor, openMenu, menuFor: menu?.open ? menu.node.id : null }}>
+      {/* In the body: the folded sidebar slides in with a transform, which fixed places would be measured from. */}
+      {menu && createPortal(<div className="fixed size-0" style={{ left: menu.x, top: menu.y }}><PageMenu key={menu.node.id} ways page={menu.node} open={menu.open} onClose={() => setMenu({ ...menu, open: false })} /></div>, document.body)}
       {error && <div className="mx-1 mb-1 rounded bg-danger/10 px-2 py-1 text-xs text-danger">{error}</div>}
       <ul ref={nav} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}>
         {roots.map(n => <TreeItem key={n.id} node={n} depth={0} />)}
@@ -438,7 +449,7 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
 }
 
 function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
-  const { open: openSet, toggle, over, setOver, drop, zoneFor } = useContext(TreeContext)
+  const { open: openSet, toggle, over, setOver, drop, zoneFor, openMenu, menuFor } = useContext(TreeContext)
   const { id: activeId } = useParams()
   const open = openSet.has(node.id)
   // Children load when the row is expanded; a collection lists its first members and links to the rest.
@@ -481,13 +492,14 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
         data-drop-kind={DRAG_KIND}
         data-drop-id={node.id}
         onTouchStart={touch?.onTouchStart}
-        onContextMenu={touch?.onContextMenu}
+        // On touch a long press drags the row; its ⋯ opens the menu there.
+        onContextMenu={touch?.onContextMenu ?? (e => { e.preventDefault(); openMenu(node, e.clientX, e.clientY) })}
         onDragStart={e => startDrag(e, DRAG_KIND, node.id, rowRef.current)}
         onDragEnd={() => { endDrag(); setOver(null) }}
         onDragOver={onDragOver}
         onDrop={e => { e.preventDefault(); if (zone) void drop(node, zone) }}
         className={cx('group relative flex items-center h-7 pointer-coarse:h-9 pointer-coarse:select-none rounded-md pr-1 cursor-pointer text-[13.5px]',
-          active ? 'z-[2] bg-accent-soft text-ink' : 'text-ink-soft hover:bg-sunken',
+          active ? 'z-[2] bg-accent-soft text-ink' : menuFor === node.id ? 'bg-sunken text-ink-soft' : 'text-ink-soft hover:bg-sunken',
           zone === 'inside' && 'ring-1 ring-accent bg-accent-soft/60')}
         style={{ paddingLeft: 4 + depth * 14, ...touch?.style }}
       >
@@ -508,6 +520,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
         <NodeIcon node={node} className="mr-1.5" />
         <span className="flex-1 min-w-0 flex"><span className={cx('truncate', !node.title && 'text-muted')}>{node.title || '未命名'}</span><ModelSuffix node={node} /></span>
         {node.kind === 'collection' && node.children > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{childrenLabel(node.children)}</span>}
+        <IconButton className={cx('group-hover:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 size-5', menuFor === node.id ? 'opacity-100' : 'opacity-0')} title="更多操作" aria-label="更多操作" onClick={e => { e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openMenu(node, r.left, r.bottom) }}><MoreHorizontal size={13} /></IconButton>
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
       </Link>
       {hasKids && open && list && (
