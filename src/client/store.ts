@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { ulid } from 'ulid'
 import { api, type TreeNode } from './api'
-import { CHILDREN_CAP, type BodyFont } from '@/shared/model'
+import { CHILDREN_CAP, type BodyFont, type Props } from '@/shared/model'
 
 // Tiny global store for the current workspace and what this tab knows of its pages. Pages are read on demand
 // (D1 bills rows read): the sidebar loads one parent's children at a time, and titles for mentions, relations
@@ -374,8 +374,8 @@ export function setLocalPosition(id: string, parentId: string | null, sortKey: s
 // pendingCreate before loading. A failed create takes the page back out of the tree.
 const pending = new Map<string, Promise<unknown>>()
 export function pendingCreate(id: string) { return pending.get(id) }
-/** `model`: a React component or style page, starting from its template. */
-export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = '', model?: 'tsx' | 'css'): string {
+/** `model`: a React component or style page, starting from its template. `properties`: a member's first values, by property id. */
+export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = '', model?: 'tsx' | 'css', properties?: Props): string {
   const id = ulid()
   const parent = parentId ? nodes.get(parentId) : undefined
   const workspaceId = current!
@@ -385,7 +385,7 @@ export function createPageOptimistic(parentId: string | null, kind: 'page' | 'co
   const l = lists.get(keyOf(parentId))
   if (l && !l.next) lists.set(keyOf(parentId), { ...l, ids: [...l.ids, id] })
   emit()
-  const req = api('/api/pages', { body: { id, parentId, workspaceId, kind, title, model } })
+  const req = api('/api/pages', { body: { id, parentId, workspaceId, kind, title, model, properties } })
     .catch(e => { nodes.delete(id); unplace(id, parentId); bumpChildren(parentId, -1); emit(); throw e })
     .finally(() => { pending.delete(id); void refreshTree() })
   pending.set(id, req)
