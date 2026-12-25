@@ -402,22 +402,24 @@ export function unmountAll(container: Element) {
 }
 
 /**
- * The TSX page editor's preview: `source` as typed, its imports resolved like any mount. Returns a cleanup.
+ * The TSX page editor's preview: `source` of page `id` as typed, its imports resolved like any mount. The page being read
+ * (context) may be another one, as if it were embedded there. Returns a cleanup.
  */
-export async function preview(el: HTMLElement, source: string): Promise<() => void> {
+export async function preview(el: HTMLElement, source: string, id: string): Promise<() => void> {
   unmountAll(el)
   el.replaceChildren()
   if (safeMode()) { el.textContent = '安全模式下不运行组件'; return () => {} }
   const target = document.createElement('div')
-  target.dataset.myoPreview = context().page.id
+  target.dataset.myoPreview = id
   el.appendChild(target)
   pages.set(target, context().page)
   roots.set(target, null)
   try {
-    render(target, await viewOf(await new Loader().module(source, [context().page.id])), {}, '')
+    render(target, await viewOf(await new Loader().module(source, [id])), {}, '')
   } catch (e) {
-    el.replaceChildren()
-    problemBefore(el, (e as Error).message)
+    target.replaceChildren()
+    if (target.isConnected) problemBefore(target, (e as Error).message)
   }
-  return () => unmountAll(el)
+  // Only its own: a newer preview may already be in `el`.
+  return () => unmountAll(target)
 }

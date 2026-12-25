@@ -9,7 +9,7 @@ interface Runtime {
   mountAll(container: Element): void
   unmountAll(container: Element): void
   refresh(ids: string[] | null, onRemount?: (el: Element, changed: string[]) => void): void
-  preview(el: HTMLElement, source: string): Promise<() => void>
+  preview(el: HTMLElement, source: string, id: string): Promise<() => void>
 }
 
 const RUNTIME_URL = '/myo-components/runtime.js'
