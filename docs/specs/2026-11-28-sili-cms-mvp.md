@@ -59,7 +59,7 @@
 
 16. 正文是 md：CommonMark + GFM + `remark-directive` 指令语法 + 白名单原生 HTML（经 `rehype-sanitize` 过滤，放行 `ruby`、`details`/`summary`、`sup`、`sub`、`kbd` 这类纯排版标签）。有语义的结构一律用指令表达，不用 HTML。不用 frontmatter，属性只存在 `props` slot 里。
     Why：revision diff 就是文本 diff；不绑定编辑器；AI 读写友好。
-    Rejected：结构化块树 JSON——diff 不可读，而且跟编辑器的 schema 绑死；MDX——正文里跑 JSX，内容就绑死在 React 上了。
+    Rejected：结构化块树 JSON——diff 不可读，而且跟编辑器的 schema 绑死；MDX、VitePress 式的插值和组件标签——正文里的 `{`、`<` 有了特殊含义，只想写文章的人会莫名其妙写出报错，解析边界也说不清；而且正文里跑 JSX，内容就绑死在 React 上了。
 17. 页面链接存页面 id，Notion mention 式：`:page{#<page_id>}` 渲染成目标页面的当前标题；`:page[文本]{#<page_id>}` 使用自定义显示文本。目标不存在时渲染成红链。
     Why：改名不会断链，不需要 MW 那套移动、重定向的包袱。
     Rejected：按标题链接（MW 式）——改名要靠重定向，或者批量改引用页面。
