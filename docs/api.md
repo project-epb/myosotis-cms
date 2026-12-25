@@ -224,7 +224,8 @@ Collections are edited by property and view names. `read_page` on a collection
 returns its property definitions and views. `create_collection` needs a `full`
 token and edit access to the parent. `add_properties`, `update_property` and
 `remove_property` need full access to the collection. `update_view` and
-`remove_view` need edit access. Changing a property's type converts members'
+`remove_view` need edit access. A view is a `table`, a `gallery` or a `board`;
+a board's columns are the options of the select property named in `group_by`. Changing a property's type converts members'
 values as the admin's property menu does, a batch per call starting with the call
 that changes the type; while the answer's `remaining` is above 0, call again with
 the same `type`. Another change of type waits until it is 0.

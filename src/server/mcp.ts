@@ -19,6 +19,7 @@ import { lineDiff, listVersions, versionsById, type Version } from './core/histo
 import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
 import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
+import { boardGroup } from '@/shared/board'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { MAX_SIZE, listFiles, shareFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
@@ -39,7 +40,7 @@ const instructions = (origin: string) => `Myosotis (myo) is a self-hosted knowle
 Concepts
 - Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. list_workspaces shows the ones it reaches. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
 - Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is kept as a version; page_history reads them, and recent_changes tells who changed what lately.
-- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_properties, update_property, remove_property, update_view and remove_view change them.
+- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery, board). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_properties, update_property, remove_property, update_view and remove_view change them.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
 - Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and property values, adds select options and edits views, full also changes access, moves, trashes and edits collection properties.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
@@ -612,6 +613,9 @@ function filtersIn(schema: CollectionSchema, filters: FilterIn[]): ViewFilter[] 
 const sortsIn = (schema: CollectionSchema, sorts: SortIn[]): ViewSort[] =>
   sorts.map(s => ({ property: termOf(schema, s.property, true).id, direction: s.direction ?? 'asc' }))
 
+/** What a new view is called, as in the editor. */
+const VIEW_NAME: Record<ViewDef['type'], string> = { table: '表格', gallery: '画廊', board: '看板' }
+
 /** A view as the API speaks it: properties and options by name. */
 function viewOut(schema: CollectionSchema, v: ViewDef) {
   const defs = new Map(schema.properties.map(p => [p.id, p]))
@@ -625,6 +629,7 @@ function viewOut(schema: CollectionSchema, v: ViewDef) {
     sorts: v.sorts.map(s => ({ property: term(s.property), direction: s.direction })),
     columns: v.columns.flatMap(id => defs.has(id) ? [defs.get(id)!.name] : []),
     ...(v.type === 'gallery' ? { cover: v.cover ? COVER_OUT[v.cover] ?? defs.get(v.cover)?.name ?? null : null } : {}),
+    ...(v.type === 'board' ? { group_by: boardGroup(v, schema)?.name ?? null } : {}),
   }
 }
 
@@ -1310,7 +1315,7 @@ function buildOps(ctx: Ctx): Op[] {
   }
 
   server.registerTool('remove_property', {
-    description: 'Delete a collection property and drop it from every view\'s columns, filters and sorts. Members\' values are not rewritten; the collection\'s history keeps the definition. Needs full access.',
+    description: 'Delete a collection property and drop it from every view\'s columns, filters, sorts and board columns. Members\' values are not rewritten; the collection\'s history keeps the definition. Needs full access.',
     inputSchema: { collection_id: z.string(), property: z.string() },
     annotations: { destructiveHint: true },
   }, ({ collection_id, property }) => run(async () => {
@@ -1320,7 +1325,7 @@ function buildOps(ctx: Ctx): Op[] {
     const def = propByName(schema, property)
     const views = (col.slots.views ?? []).map(v => ({
       ...v, columns: v.columns.filter(c => c !== def.id), filters: v.filters.filter(f => f.property !== def.id), sorts: v.sorts.filter(s => s.property !== def.id),
-      ...(v.cover === def.id ? { cover: undefined } : {}),
+      ...(v.cover === def.id ? { cover: undefined } : {}), ...(v.group === def.id ? { group: undefined } : {}),
     }))
     await savePage(db, collection_id, {
       userId: ctx.userId, base: { schema: col.shas.schema, views: col.shas.views }, source: ctx.source, comment: `删除属性「${def.name}」`, forceNew: true,
@@ -1330,26 +1335,27 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_view', {
-    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover, or null. Needs edit access.`,
+    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover, or null. "group_by" (board): the select property whose options are the board's columns; default the first one. Needs edit access.`,
     inputSchema: {
       collection_id: z.string(),
       view: z.string().optional().describe('Id or name of the view to change; omit to create one'),
       name: z.string().min(1).optional(),
-      type: z.enum(['table', 'gallery']).optional(),
+      type: z.enum(['table', 'gallery', 'board']).optional(),
       filters: viewTerms.filters.optional().describe('All must hold'),
       sorts: viewTerms.sorts.optional(),
       columns: z.array(z.string()).optional(),
       cover: z.string().nullable().optional(),
+      group_by: z.string().optional(),
     },
-  }, ({ collection_id, view, name, type, filters, sorts, columns, cover }) => run(async () => {
+  }, ({ collection_id, view, name, type, filters, sorts, columns, cover, group_by }) => run(async () => {
     await assertLevel(ctx, collection_id, EDIT, 'Changing views')
     const col = await loadCollection(db, collection_id)
     const schema = col.slots.schema ?? { properties: [] }
     const views = col.slots.views ?? []
     const before = view ? viewByRef(views, view) : null
-    const finalType = type ?? before?.type ?? 'table'
+    const finalType: ViewDef['type'] = type ?? before?.type ?? 'table'
     const fresh = (base: string) => { let n = base; for (let i = 2; views.some(x => x.name === n); i++) n = `${base} ${i}`; return n }
-    const v: ViewDef = before ? structuredClone(before) : { id: newViewId(), name: name ?? fresh(finalType === 'gallery' ? '画廊' : '表格'), type: finalType, filters: [], sorts: [], columns: schema.properties.map(p => p.id) }
+    const v: ViewDef = before ? structuredClone(before) : { id: newViewId(), name: name ?? fresh(VIEW_NAME[finalType]), type: finalType, filters: [], sorts: [], columns: schema.properties.map(p => p.id) }
     if (name !== undefined && views.some(x => x.name === name && x.id !== v.id)) throw new ToolError(`A view named "${name}" already exists.`)
     if (name !== undefined) v.name = name
     v.type = finalType
@@ -1372,6 +1378,16 @@ function buildOps(ctx: Ctx): Op[] {
       // A view becoming a gallery gets a cover, as one made in the editor; an existing gallery keeps having none.
       v.cover = schema.properties.find(p => p.type === 'files')?.id ?? COVER_FROM_BODY
     }
+    if (group_by !== undefined) {
+      if (finalType !== 'board') throw new ToolError('"group_by" is for board views.')
+      const d = propByName(schema, group_by)
+      if (d.type !== 'select') throw new ToolError(`"group_by" takes a select property; "${group_by}" is ${d.type}.`)
+      v.group = d.id
+    } else if (finalType === 'board' && before?.type !== 'board' && !v.group) {
+      v.group = schema.properties.find(p => p.type === 'select')?.id
+    }
+    // The columns show the grouping value already.
+    if (!before && !columns) v.columns = v.columns.filter(id => id !== v.group)
     if (before && JSON.stringify(v) === JSON.stringify(before)) throw new ToolError('Nothing to change.')
     await savePage(db, collection_id, {
       userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source, forceNew: true,
