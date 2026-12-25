@@ -21,9 +21,9 @@ export function splitMentions(text: string): TextSegment[] {
   return out
 }
 
-/** A text value with its mentions as plain words: the label, or the page's title. */
+/** A text value with its mentions as plain words: the label, or the page's title (undefined when it may not be read). */
 export const plainMentions = (text: string, titleOf: (id: string) => string | undefined) =>
-  splitMentions(text).map(s => 'text' in s ? s.text : s.label || titleOf(s.id) || '未公开的页面').join('')
+  splitMentions(text).map(s => 'text' in s ? s.text : s.label || (titleOf(s.id) ?? '未公开的页面') || '未命名').join('')
 
 /** Page ids a text value mentions. */
 export const mentionedIds = (text: string) => [...text.matchAll(MENTION_RE)].map(m => m[2])
