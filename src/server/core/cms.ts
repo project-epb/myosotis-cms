@@ -1,15 +1,17 @@
 import { pageStylesQuery } from './styles'
 import { composes } from '@/shared/include'
 import { mentionedIds, plainMentions } from '@/shared/mentions'
-import { and, eq, isNull, sql } from 'drizzle-orm'
-import type { DB } from '../db'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection } from './pages'
 import { VIEW, accessWhere, permitted, type Reader } from './access'
 import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
-import { extractRefs, mentionIconOf, renderHtml } from '@/shared/markdown'
-import { composedTree } from './compose'
+import { extractRefs, mentionIconOf, renderHtml, type MentionIcon, type Node, type RenderResolver } from '@/shared/markdown'
+import { canvasRefs, parseCanvas, toCanvasFile, type Canvas } from '@/shared/canvas'
+import { canvasHtml, esc } from './canvas'
+import { composedNotes, composedTree } from './compose'
 import type { PageMeta } from '@/shared/page-meta'
 import { compileCss, styleText } from '@/shared/css'
 import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props, type ViewFilter } from '@/shared/model'
@@ -56,10 +58,7 @@ function resolveValue(def: PropertyDef, v: unknown, l: Lookup, origin: string, f
 
 async function fileRows(db: DB, ids: string[]) {
   const map = new Map<string, typeof t.file.$inferSelect>()
-  for (const id of new Set(ids)) {
-    const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
-    if (row) map.set(id, row)
-  }
+  for (const c of chunk([...new Set(ids)], 1)) for (const row of await db.select().from(t.file).where(inArray(t.file.id, c))) map.set(row.id, row)
   return map
 }
 
@@ -165,6 +164,40 @@ export interface CmsPageOptions {
   childrenOffset?: number
   /** Give each style page compiled as well, for a site to use as it is. */
   scopedStyles?: boolean
+  /** Draw a canvas in `html` (the public site) instead of giving its `.canvas` document as a code block. */
+  drawCanvas?: boolean
+}
+
+/** Covers and descriptions of pages the reader may see, by id: what a card on a canvas shows besides title and icon. */
+async function pageLooks(db: DB, ids: string[]) {
+  const out = new Map<string, Props>()
+  for (const c of chunk(ids, 1)) {
+    const rows = await db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson }).from(t.propValue)
+      .where(and(inArray(t.propValue.pageId, c), inArray(t.propValue.propertyId, [SYS.cover, SYS.description])))
+    for (const r of rows) out.set(r.pageId, { ...out.get(r.pageId), [r.propertyId]: JSON.parse(r.valueJson) })
+  }
+  return out
+}
+
+const iconHtml = (icon: MentionIcon) => 'image' in icon ? `<img class="mention-icon" src="${esc(icon.image)}" alt="">`
+  : 'emoji' in icon ? `<span class="mention-icon">${esc(icon.emoji)}</span>` : `<span class="mention-icon mention-glyph-${icon.glyph}"></span>`
+
+/** What `refs.views` says of a view the reader may see. */
+interface ViewRef { collection: string, name: string }
+
+async function drawCanvas(db: DB, canvas: Canvas, notes: Map<string, Node>, l: Lookup, resolver: RenderResolver, views: Record<string, unknown>, files: Map<string, typeof t.file.$inferSelect>, origin: string) {
+  const looks = await pageLooks(db, canvasRefs(canvas).pages.filter(id => publicRef(id, l)))
+  return canvasHtml(canvas, {
+    note: id => renderHtml(notes.get(id)!, resolver),
+    page: id => {
+      const ref = publicRef(id, l)
+      if (!ref) return null
+      const { cover, description } = media(looks.get(id) ?? {}, origin)
+      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin))), cover: cover && /\/files\/[0-9A-Z]+$/.test(cover) ? `${cover}?w=800` : cover, description }
+    },
+    view: id => { const v = views[id] as Partial<ViewRef> | undefined; return v?.collection && v.name !== undefined ? v as ViewRef : null },
+    file: id => files.get(id) ?? null,
+  })
 }
 
 /** mdast without source positions: smaller, and nothing a renderer needs. */
@@ -200,18 +233,25 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const model = contentModelOf(props)
   const styles = new Map<string, string>()
   // Known before the body is composed: a related page the reader may not see must not leave its id in the tree.
-  const related = model === 'markdown' && composes(body) ? (schema?.properties ?? []).filter(p => p.type === 'relation').flatMap(p => listOf(props[p.id])) : []
+  const related = (model === 'markdown' || model === 'canvas') && composes(body) ? (schema?.properties ?? []).filter(p => p.type === 'relation').flatMap(p => listOf(props[p.id])) : []
   const readable = related.length ? await permitted(db, r, related) : new Set<string>()
-  // A TSX page renders as its own component, a style page as its source; neither body is Markdown.
+  const canvas = model === 'canvas' ? parseCanvas(body) : null
+  const noted = canvas?.nodes.flatMap(n => n.type === 'text' ? [n] : []) ?? []
+  const noteTrees = await composedNotes(db, r, id, noted.map(n => n.text), !!opts.drawCanvas, styles, { schema, props, readable })
+  const doc = canvas && toCanvasFile(canvas)
+  // A TSX page renders as its own component, a style page as its source, a canvas as its document: none of the bodies is Markdown.
   const tree = model === 'tsx'
     ? { type: 'root', children: [{ type: 'containerDirective', name: 'component', attributes: { id, props: '{}' }, children: [] }] }
     : model === 'css' ? { type: 'root', children: [{ type: 'code', lang: 'css', value: body }] }
+    : doc ? { type: 'root', children: [{ type: 'code', lang: 'json', value: doc }] }
     : await composedTree(db, r, id, body, opts.expand !== false, opts.markers, styles, { schema, props, readable })
-  const refs = extractRefs(tree)
+  const inBody = extractRefs(canvas ? { type: 'root', children: noteTrees } : tree), onCanvas = canvas ? canvasRefs(canvas) : { pages: [], views: [], files: [] }
+  const both = (k: 'pages' | 'views' | 'files') => [...new Set([...onCanvas[k], ...inBody[k]])]
+  const refs = { pages: both('pages'), views: both('views'), files: both('files') }
   const l = await lookup(db, r, [...refs.pages, ...relationIds(props, schema)])
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))
   const files = await fileRows(db, [...fileIds(props, schema), ...refs.files, ...mediaIds])
-  const html = opts.html ? renderHtml(tree, {
+  const resolver: RenderResolver = {
     page: pid => {
       const ref = publicRef(pid, l)
       if (!ref) return l.titles[pid]?.workspaceId === r.workspaceId ? 'hidden' : null
@@ -219,7 +259,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     },
     file: (fid, w) => fileUrl(fid, w, origin),
     image: fid => { const f = files.get(fid); return f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime } : null },
-  }) : undefined
+  }
   // Pages the body and text properties mention.
   const pageRefs = pageRefsOut([...refs.pages, ...mentionIds(props, schema)], l, origin)
   const viewRefs: Record<string, unknown> = {}
@@ -231,6 +271,9 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     const colSchema = col.slots.schema ?? { properties: [] }
     viewRefs[viewId] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
   }
+  const html = !opts.html ? undefined
+    : canvas && opts.drawCanvas ? await drawCanvas(db, canvas, new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewRefs, files, origin)
+    : renderHtml(tree, resolver)
   // Markers: this body goes into a component, and only what it includes itself goes along.
   const set = opts.noStyles || opts.markers ? [] : await pageStylesQuery(db, id)
   const sheets = opts.noStyles ? [] : [
@@ -247,7 +290,8 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     createdAt: loaded.page.createdAt, updatedAt: loaded.page.updatedAt,
     properties: resolveProps(props, schema, l, origin, files),
     contentModel: model,
-    markdown: body,
+    // A canvas reads as a code block wherever its body is taken for Markdown. No line of the document starts with a fence.
+    markdown: doc ? `\`\`\`json\n${doc}\n\`\`\`\n` : body,
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
     // Style pages in effect, later ones winning: as written, and confined to the elements naming them in `data-myo-css`.
     ...(sheets.length ? { styles: opts.scopedStyles ? sheets.map(s => ({ ...s, ...scoped(s) })) : sheets } : {}),
