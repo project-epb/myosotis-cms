@@ -18,12 +18,12 @@ Notion 的组织方式（无限子页面、Collection、嵌入视图、多端同
 | --- | --- |
 | `::include{#页面ID title="本周推荐"}` | 嵌入任意页面（Markdown 或 TSX），传参数 |
 | `:::include{#页面ID}` … `:::` | 嵌入并传入一段 Markdown 正文 |
-| `:prop[title]` | 模板中取参数，行内 |
-| `:prop[title]{default="…"}` | 带默认值的参数 |
+| `:param[title]` | 模板中取参数，行内 |
+| `:param[title]{default="…"}` | 带默认值的参数 |
 | `::slot` | 模板中放置传入的正文，独占一行 |
 | `:::slot` … `:::` | 同上，没传正文时显示包住的默认内容 |
 
-- `:prop` 必须带 `[参数名]`，`::slot` 必须独占一行；其余写法沿用现有规则，不认识的指令原样显示。
+- `:param` 必须带 `[参数名]`，`::slot` 必须独占一行；其余写法沿用现有规则，不认识的指令原样显示。
 - 只做替换，不做逻辑。需要判断、循环、读数据时写 TSX 页面再嵌入。
 - myo 在服务端展开嵌入：按读者权限读取被嵌入页面，检测循环，限制嵌套深度和展开总数。`?ast=1`、`?html=1`、公开站点、MCP 得到的都是展开后的结果；`?expand=0` 取原文。epb-universe 无需改动即可渲染 Markdown 之间的组合。
 - TSX 嵌入在展开结果中保留为组件节点，由读取方挂载。
@@ -33,7 +33,7 @@ Notion 的组织方式（无限子页面、Collection、嵌入视图、多端同
 
 - 默认导出 React 组件。参数和 children 通过 React props 传入。
 - 对作者提供的是 React API（`import { useState } from 'react'`）。实际运行时由 import map 映射，可以是 React 或 `preact/compat`，更换时作者的代码不变。
-- `import X from 'myo:page/<页面ID>'` 导入任意页面。导入的 Markdown 页面也是组件，`:prop` 和 `::slot` 由传入的 props 和 children 填充。
+- `import X from 'myo:page/<页面ID>'` 导入任意页面。导入的 Markdown 页面也是组件，`:param` 和 `::slot` 由传入的 props 和 children 填充。
 - 虚拟模块提供全局只读上下文：
 
 | 模块 | 内容 |
@@ -82,7 +82,7 @@ TSX 编译为 ES 模块，原地挂载在页面上，与后台同源执行；可
 - 表单：collection 设置「接受提交」，限定只能新建行、只能写指定的列，并限频；TSX 只调用提交接口，权限由 collection 决定。
 - 多租户：公开站点与后台分到不同的源（独立域名，每个工作空间一个子域名，域名登记进 Public Suffix List）。后台不直接执行 TSX，预览用加载站点源的 iframe。
 - 站点 layout：工作空间指定站点根页面，其下按约定命名的页面控制公开站点的渲染。
-- TSX 编辑器换成 modern-monaco（VS Code 同款）加完整的 TypeScript 语言服务：类型检查、补全、跳转、悬停。`myo:*` 模块提供类型声明；被导入的页面按其参数（`interface Props`、`:prop`）生成声明，`'myo:page/` 后可从页面搜索补全，`<Card />` 悬停可见来源页面与参数。
+- TSX 编辑器换成 modern-monaco（VS Code 同款）加完整的 TypeScript 语言服务：类型检查、补全、跳转、悬停。`myo:*` 模块提供类型声明；被导入的页面按其参数（`interface Props`、`:param`）生成声明，`'myo:page/` 后可从页面搜索补全，`<Card />` 悬停可见来源页面与参数。
 - 组件导入样式页：`import 'myo:page/<样式页ID>'` 加载样式，类名保持原样（见 specs/2026-12-24-css-pages.md）。
 
 ## 待定
