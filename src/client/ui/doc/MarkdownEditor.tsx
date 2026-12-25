@@ -10,11 +10,12 @@ import { tags } from '@lezer/highlight'
 import type * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
 import type { ChangeAnchor } from '@/shared/changeRanges'
-import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
+import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { nodeOf, requestNodes, titleOf, useTreeVersion, wsApi } from '../../store'
 import { api } from '../../api'
 import { MENTION_RE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
+import { includeContainers, includePlace, rewriteInclude, roomFor, type IncludeForm, type IncludePlace, type Range } from '@/shared/include-form'
 
 export interface MarkdownEditorHandle {
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
@@ -37,8 +38,11 @@ export interface MarkdownEditorHandle {
    * to `:page{#id}` (the live title), `null` deletes it. Does nothing if the mention is no longer there.
    */
   editMention: (m: MentionClick, next: { id?: string, label?: string } | null) => void
-  /** Rewrite a clicked include head as `next`; null deletes it. Does nothing if it is no longer there. */
-  editInclude: (m: IncludeClick, next: IncludeParts | null) => void
+  /**
+   * Rewrite a clicked include as `next`, in another form if one is given; null deletes it. What it passes stays
+   * (shared/include-form.ts). Does nothing if it is no longer there.
+   */
+  editInclude: (m: IncludeClick, next: IncludeParts | null, form?: IncludeForm) => void
 }
 
 /** A mention chip the writer clicked. Its range follows later edits (local or remote) until the next click. */
@@ -54,6 +58,7 @@ export interface MentionClick {
 /** An include chip the writer clicked: the head as written. Its range follows later edits like a mention's. */
 export interface IncludeClick {
   parts: IncludeParts
+  place: IncludePlace
   /** Just inserted, not clicked: the panel puts the cursor in its first field. */
   fresh?: boolean
   rect: () => { left: number, top: number, bottom: number } | null
@@ -76,6 +81,7 @@ const LINE_PREFIX = /^(#{1,6} |[-*+] \[[ x]\] |[-*+] |\d+\. |> )/
 const PAGE_LINK_RE = /(?<!!)\[([^\]\n]*)\]\(page:([^)\s]+)\)/g
 const FILE_IMAGE_RE = /!\[[^\]\n]*\]\(file:([^)\s]+)\)/g
 const DIRECTIVE_LINE_RE = /^\s*:{2,}/
+const BLOCK_START_RE = /^\s*(?:(?:>|[-*+]|\d+[.)])\s+)*$/
 
 /** The mention written exactly over `from..to`, in either spelling. */
 function mentionAt(doc: string, from: number, to: number): { id: string, label: string | null } | null {
@@ -90,11 +96,13 @@ function mentionAt(doc: string, from: number, to: number): { id: string, label: 
 const refreshTitles = StateEffect.define<null>()
 
 class MentionWidget extends WidgetType {
-  constructor(readonly id: string, readonly label: string | null) { super() }
-  eq(other: MentionWidget) { return other.id === this.id && other.label === this.label }
+  /** Compared too: a title that arrives or changes must redraw the chip. */
+  readonly title: string | null | undefined
+  constructor(readonly id: string, readonly label: string | null) { super(); this.title = titleOf(id) }
+  eq(other: MentionWidget) { return other.id === this.id && other.label === this.label && other.title === this.title }
   toDOM() {
     const el = document.createElement('span')
-    const title = titleOf(this.id)
+    const title = this.title
     // Unknown yet: ask for it; the cache answering re-renders the chips (refreshTitles).
     if (title === undefined) requestNodes([this.id])
     el.className = title === null ? 'cm-mention cm-mention-red' : 'cm-mention'
@@ -113,12 +121,20 @@ const FILE_TEXT = svg(['M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.70
 
 /** An include head (`::include{#job lv="3"}`) as a chip: the page's icon and title, then the props written. */
 class IncludeWidget extends WidgetType {
-  constructor(readonly parts: IncludeParts) { super() }
-  eq(other: IncludeWidget) { return JSON.stringify(other.parts) === JSON.stringify(this.parts) }
+  /** What the chip shows of the page; compared too, as in MentionWidget. */
+  readonly title: string | null | undefined
+  readonly look: string
+  constructor(readonly parts: IncludeParts) {
+    super()
+    const node = nodeOf(parts.ref)
+    this.title = titleOf(parts.ref)
+    this.look = JSON.stringify([this.title, node?.icon, node?.contentModel])
+  }
+  eq(other: IncludeWidget) { return other.look === this.look && JSON.stringify(other.parts) === JSON.stringify(this.parts) }
   toDOM() {
     const { ref, props, label } = this.parts
     const node = nodeOf(ref)
-    const title = titleOf(ref)
+    const title = this.title
     if (title === undefined) requestNodes([ref])
     const el = document.createElement('span')
     el.className = title === null ? 'cm-include cm-include-red' : 'cm-include'
@@ -148,6 +164,22 @@ class IncludeWidget extends WidgetType {
   ignoreEvent() { return false }
 }
 
+/** The closing `:::` of an include, as a chip like its head: left as it is, it looks like a line too many. */
+class IncludeEndWidget extends WidgetType {
+  readonly title: string | null | undefined
+  constructor(readonly id: string) { super(); this.title = titleOf(id) }
+  eq(other: IncludeEndWidget) { return other.id === this.id && other.title === this.title }
+  toDOM() {
+    const el = document.createElement('span')
+    const title = this.title
+    el.className = 'cm-include cm-include-end'
+    el.textContent = `${title === null ? '嵌入' : title === undefined ? '…' : title || '未命名'} 到此结束`
+    el.title = '到这里为止的正文传给它'
+    return el
+  }
+  ignoreEvent() { return false }
+}
+
 class ImageWidget extends WidgetType {
   constructor(readonly id: string) { super() }
   eq(other: ImageWidget) { return other.id === this.id }
@@ -170,9 +202,21 @@ class ImageWidget extends WidgetType {
 function buildDecorations(state: EditorState): { inline: DecorationSet, blocks: DecorationSet } {
   const inline = new RangeSetBuilder<Decoration>()
   const blocks = new RangeSetBuilder<Decoration>()
+  // The includes around content, by the lines they open and close on, and how many hold the line being read.
+  const ends = new Map<number, Range & { id: string }>(), opens = new Set<number>()
+  let held = 0
+  for (const c of includeContainers(state.doc.toString())) {
+    opens.add(state.doc.lineAt(c.open.from).from)
+    ends.set(state.doc.lineAt(c.close.from).from, { ...c.close, id: c.id })
+  }
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n)
+    const end = ends.get(line.from)
+    if (end) held--
+    if (held) inline.add(line.from, line.from, Decoration.line({ class: 'cm-include-content' }))
+    if (opens.has(line.from)) held++
     if (DIRECTIVE_LINE_RE.test(line.text)) inline.add(line.from, line.from, Decoration.line({ class: 'cm-directive-line' }))
+    if (end) inline.add(end.from, end.to, Decoration.replace({ widget: new IncludeEndWidget(end.id) }))
     // Mentions in both spellings and include heads, in document order (RangeSetBuilder needs sorted ranges).
     const chips = [
       ...[...line.text.matchAll(MENTION_RE), ...line.text.matchAll(PAGE_LINK_RE)].map(m => ({ m, include: false })),
@@ -184,8 +228,8 @@ function buildDecorations(state: EditorState): { inline: DecorationSet, blocks: 
       const from = line.from + m.index
       let widget: WidgetType
       if (include) {
-        // Leaf and container heads only count at the start of a line, as the parser reads them.
-        if (m[1].length > 1 && line.text.slice(0, m.index).trim()) continue
+        // Leaf and container heads only count at the start of a line, a list item or a quote, as the parser reads them.
+        if (m[1].length > 1 && !BLOCK_START_RE.test(line.text.slice(0, m.index))) continue
         const parts = parseInclude(m[0])
         if (!parts) continue
         widget = new IncludeWidget(parts)
@@ -213,6 +257,52 @@ const decorationField = StateField.define<{ inline: DecorationSet, blocks: Decor
     EditorView.decorations.from(f, v => v.blocks),
     EditorView.atomicRanges.of(view => view.state.field(f).inline),
   ],
+})
+
+/** The include whose head is at `from`, or, for the chip of its closing `:::`, ends there. */
+function includeAt(state: EditorState, from: number, widget?: WidgetType): { parts: IncludeParts, place: IncludePlace, range: Range } | null {
+  const doc = state.doc.toString()
+  const at = widget instanceof IncludeEndWidget ? includeContainers(doc).find(c => c.close.from === from)?.open.from : from
+  if (at === undefined) return null
+  const line = state.doc.lineAt(at)
+  const m = [...line.text.matchAll(INCLUDE_HEAD_RE)].find(m => line.from + m.index === at)
+  const parts = m && parseInclude(m[0])
+  if (!parts) return null
+  const range = { from: at, to: at + m[0].length }
+  return { parts, place: includePlace(doc, range, parts), range }
+}
+
+/**
+ * Keeps the two ends of an include around content together, whatever key or menu an edit comes from: deleting just one
+ * removes the other too and leaves the content, and colons written inside do not become its end. Others' edits, and undo,
+ * have been through this already.
+ */
+const includeEnds = EditorState.transactionFilter.of(tr => {
+  if (!tr.docChanged || tr.annotation(ySyncAnnotation)) return tr
+  const doc = tr.startState.doc.toString()
+  if (!doc.includes(':::include')) return tr
+  const edits: (Range & { inserted: number, lines: Range })[] = []
+  tr.changes.iterChanges((from, to, fromB, toB, text) => edits.push({ from, to, inserted: text.length, lines: { from: tr.newDoc.lineAt(fromB).number, to: tr.newDoc.lineAt(toB).number } }))
+
+  const [e] = edits
+  if (edits.length === 1 && !e.inserted) {
+    for (const c of includeContainers(doc)) {
+      const at = [c.open.from, c.close.from].find(p => p >= e.from && p < e.to)
+      const hit = at === undefined ? null : includeAt(tr.startState, c.open.from)
+      if (!hit) continue
+      const chip = at === c.open.from ? hit.range : c.close
+      if (doc.slice(e.from, chip.from).trim() || e.to < chip.to || doc.slice(chip.to, e.to).trim()) continue
+      const r = rewriteInclude(doc, hit.range, hit.parts, null)
+      if (r) return { changes: r.changes, selection: { anchor: r.cursor }, userEvent: 'delete', scrollIntoView: true }
+    }
+    return tr
+  }
+  const room = edits.flatMap(e => {
+    let size = 0
+    for (let n = e.lines.from; e.inserted && n <= e.lines.to; n++) size = Math.max(size, /^[\s>]*(:{3,})\s*$/.exec(tr.newDoc.line(n).text)?.[1].length ?? 0)
+    return size ? roomFor(doc, e.from, size) : []
+  })
+  return room.length ? [tr, { changes: room }] : tr
 })
 
 /** `[[query` completes to a page mention, from the server's title search. */
@@ -354,6 +444,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       markdown({ base: markdownLanguage }),
       syntaxHighlighting(highlight),
       decorationField,
+      includeEnds,
       autocompletion({ override: [mentionCompletions, slashCompletions(() => cb.current.slash ?? [])], icons: false }),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
@@ -373,8 +464,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
             const pos = v.posAtDOM(include)
             let hit = null as IncludeClick | null
             v.state.field(decorationField).inline.between(pos, pos + 1, (from, to, deco) => {
-              if (!(deco.spec.widget instanceof IncludeWidget)) return
-              const m: IncludeClick = { parts: deco.spec.widget.parts, range: { from, to }, rect: () => v.coordsAtPos(m.range.from, 1) }
+              const w = deco.spec.widget
+              const found = w instanceof IncludeWidget || w instanceof IncludeEndWidget ? includeAt(v.state, from, w) : null
+              if (!found) return
+              // Beside the chip that was clicked: the head of a long one may be off the screen.
+              const m: IncludeClick = { ...found, rect: () => include.isConnected ? include.getBoundingClientRect() : v.coordsAtPos(m.range.from, 1) }
               hit = m
               return false
             })
@@ -453,7 +547,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       const { from, to } = v.state.selection.main
       v.dispatch({ changes: { from, to, insert: `\n${head}\n` }, selection: { anchor: from + head.length + 2 }, scrollIntoView: true })
       v.focus()
-      const m: IncludeClick = { parts, fresh: true, range: { from: from + 1, to: from + 1 + head.length }, rect: () => v.coordsAtPos(m.range.from, 1) }
+      const range = { from: from + 1, to: from + 1 + head.length }
+      const m: IncludeClick = { parts, place: includePlace(v.state.doc.toString(), range, parts), fresh: true, range, rect: () => v.coordsAtPos(m.range.from, 1) }
       clicked.current = m
       return m
     },
@@ -499,14 +594,16 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       v.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: next ? 'input' : 'delete' })
       v.focus()
     },
-    editInclude(m, next) {
+    editInclude(m, next, form) {
       const v = view.current
       if (!v) return
       const { from, to } = m.range
       const cur = to > from ? parseInclude(v.state.sliceDoc(from, to)) : null
       if (!cur || cur.ref !== m.parts.ref) return
-      const insert = next ? formatInclude(next) : ''
-      v.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: next ? 'input' : 'delete' })
+      // The text around it may have changed since the panel opened: then its parameters are saved, in the form it has.
+      const doc = v.state.doc.toString(), r = rewriteInclude(doc, { from, to }, cur, next, form) ?? rewriteInclude(doc, { from, to }, cur, next)
+      if (!r) return
+      v.dispatch({ changes: r.changes, selection: { anchor: r.cursor }, userEvent: next ? 'input' : 'delete' })
       v.focus()
     },
     block(text, select) {

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpRight, Replace, Trash2 } from 'lucide-react'
-import type { IncludeParts, IncludeTarget } from '@/shared/include'
+import { fitsInline, type IncludeParts, type IncludeTarget } from '@/shared/include'
+import type { IncludeForm } from '@/shared/include-form'
 import { markdownParams, tsxParams, type Param, type Params } from '@/shared/params'
 import { adminIncludeLoader } from '../../compose'
 import { nodeOf, useTreeVersion } from '../../store'
@@ -19,10 +20,28 @@ export function paramsOf(t: IncludeTarget): Params | null {
   return t.model === 'tsx' ? tsxParams(t.body) ?? { params: [], children: false } : markdownParams(t.body)
 }
 
+const FORMS: { form: IncludeForm, name: string }[] = [{ form: 'inline', name: '行内' }, { form: 'block', name: '独立' }, { form: 'container', name: '包住正文' }]
+
+/** Why an include cannot be written in a form; null when it can. The one it has is never refused. */
+function refusal(form: IncludeForm, { place }: IncludeClick, target: IncludeTarget | null): string | null {
+  if (form === place.form) return null
+  const page = target && !('error' in target) ? target : null
+  if (form === 'block' && place.content.trim()) return '它有正文，「独立」传不了正文，要先删掉正文才能改'
+  if (form === 'container' && page) {
+    // A component that declares no Props may still take children.
+    const takes = page.model === 'tsx' ? tsxParams(page.body)?.children ?? true : paramsOf(page)?.children
+    if (!takes) return '这个页面不接收正文，不能包住正文'
+  }
+  if (form === 'inline' && page?.model === 'markdown' && !fitsInline(page.body)) return '这个页面不止一段文字，不能行内嵌入'
+  if (place.forms.includes(form)) return null
+  if (form !== 'inline') return '标题、表格、加粗和链接里只能行内嵌入'
+  return place.content.trim() ? '正文不是简单的一行文字，不能改成行内' : '这个位置不能改成行内'
+}
+
 /**
- * The panel of a clicked include chip: the page it embeds and a form for its parameters, read from that page
+ * The panel of a clicked include chip: the page it embeds, the form it is written in and its parameters, read from that page
  * (shared/params.ts). Placed like the mention menu, under the chip and following it; a tap outside closes it.
- * Saving writes the include head back (shared/include.ts formatInclude).
+ * Saving writes the include back (shared/include-form.ts).
  */
 export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, onSave, onDelete }: {
   include: IncludeClick | null
@@ -30,7 +49,7 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
   onClose: () => void
   onOpen: (id: string) => void
   onRepoint: (m: IncludeClick) => void
-  onSave: (m: IncludeClick, next: IncludeParts) => void
+  onSave: (m: IncludeClick, next: IncludeParts, form: IncludeForm) => void
   onDelete: (m: IncludeClick) => void
 }) {
   useTreeVersion()
@@ -38,10 +57,12 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
   const [pos, setPos] = useState<{ left: number, top: number } | null>(null)
   const [target, setTarget] = useState<IncludeTarget | null>(null)
   const [values, setValues] = useState<Record<string, string>>({})
+  const [form, setForm] = useState<IncludeForm>('block')
 
   useEffect(() => {
     setTarget(null)
     setValues(include?.parts.props ?? {})
+    if (include) setForm(include.place.form)
     if (!include) return
     let live = true
     void adminIncludeLoader(include.parts.ref).then(t => { if (live) setTarget(t) }, () => { if (live) setTarget({ error: '页面加载失败' }) })
@@ -81,7 +102,9 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
   const extra: Param[] = Object.keys(values).filter(k => !declared.some(p => p.name === k)).map(name => ({ name, optional: true, description: '页面没有声明这个参数' }))
   const fields = [...declared, ...extra]
   const hint = (p: Param) => p.default !== undefined ? `默认：${p.default}` : p.optional ? '选填' : ''
-  const save = () => onSave(include, { ...parts, props: Object.fromEntries(fields.map(p => [p.name, values[p.name] ?? '']).filter(([, v]) => v !== '')) })
+  const save = () => onSave(include, { ...parts, props: Object.fromEntries(fields.map(p => [p.name, values[p.name] ?? '']).filter(([, v]) => v !== '')) }, form)
+  const refusals = FORMS.map(f => ({ ...f, no: refusal(f.form, include, target) }))
+  const notes = [...new Set(refusals.flatMap(f => f.no ?? []))]
 
   return createPortal(
     <div data-layer className="fixed inset-0 z-[60]" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
@@ -96,6 +119,15 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
           {canWrite && <button type="button" title="换一个页面" onClick={() => onRepoint(include)} className="text-muted hover:text-ink"><Replace size={15} /></button>}
         </div>
         <form className="p-3 space-y-3" onSubmit={e => { e.preventDefault(); if (canWrite) save() }}>
+          <div className="space-y-1">
+            <div role="radiogroup" aria-label="写法" className="flex rounded-md border border-line p-0.5 text-xs">
+              {refusals.map(f => (
+                <button key={f.form} type="button" role="radio" aria-checked={form === f.form} disabled={!canWrite || !!f.no} title={f.no ?? undefined} onClick={() => setForm(f.form)}
+                  className={cx('flex-1 h-6 rounded', form === f.form ? 'bg-sunken text-ink font-medium' : 'text-muted enabled:hover:text-ink disabled:opacity-40')}>{f.name}</button>
+              ))}
+            </div>
+            {canWrite && notes.map(n => <p key={n} className="text-xs text-muted">{n}。</p>)}
+          </div>
           {target && !('error' in target) && !fields.length && <p className="text-xs text-muted">这个页面没有声明参数。Markdown 页面用 <code>:param[名字]</code>，React 组件用 <code>interface Props</code> 声明。</p>}
           {fields.map(p => (
             <label key={p.name} className="block space-y-1">
@@ -122,10 +154,9 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
               {p.description && <span className="block text-xs text-muted">{p.description}</span>}
             </label>
           ))}
-          {params?.children && parts.colons === '::' && <p className="text-xs text-muted">它还能接收一段正文：改写成 <code>:::include</code> 包住内容即可。</p>}
           {canWrite && (
             <div className="flex items-center gap-1.5 pt-1">
-              {parts.colons !== ':::' && <Button size="sm" type="button" onClick={() => onDelete(include)} className="text-danger"><Trash2 size={14} /> 删除</Button>}
+              <Button size="sm" type="button" title={include.place.form === 'container' ? '只删除嵌入，包着的正文留下' : undefined} onClick={() => onDelete(include)} className="text-danger"><Trash2 size={14} /> 删除</Button>
               <span className="flex-1" />
               <Button size="sm" type="button" onClick={onClose}>取消</Button>
               <Button size="sm" variant="solid" type="submit">保存</Button>

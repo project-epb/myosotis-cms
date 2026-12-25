@@ -274,7 +274,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         onClose={() => setInclude(null)}
         onOpen={id => { setInclude(null); navigate(`/p/${id}`) }}
         onRepoint={m => { setInclude(null); setRepointingInclude(m); setIncluding(true) }}
-        onSave={(m, next) => { setInclude(null); editor.current?.editInclude(m, next) }}
+        onSave={(m, next, form) => { setInclude(null); editor.current?.editInclude(m, next, form) }}
         onDelete={m => { setInclude(null); editor.current?.editInclude(m, null) }}
       />
       <ViewPicker open={viewPicker} onClose={() => setViewPicker(false)} onPick={viewId => { setViewPicker(false); insert(`\n::view{#${viewId}}\n`) }} />
