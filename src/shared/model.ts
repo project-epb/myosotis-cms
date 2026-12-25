@@ -84,6 +84,8 @@ export const SYS = {
   style: 'sys.style',
   /** `page`: the style stops at this page. Absent: it reaches the subtree. */
   styleScope: 'sys.styleScope',
+  /** How a canvas looks and helps with placing, as words (canvasLook in canvas.ts). */
+  canvas: 'sys.canvas',
 } as const
 
 export type ContentModel = 'markdown' | 'tsx' | 'css' | 'canvas'

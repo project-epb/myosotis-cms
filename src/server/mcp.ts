@@ -673,7 +673,7 @@ function versionOut(v: Version, currentId: string | null) {
 /** Page settings kept among the properties, by the names read_page and update_pages use. */
 const SETTING_NAMES: Record<string, string> = {
   [SYS.title]: 'title', [SYS.slugs]: 'slugs', [SYS.access]: 'access', [SYS.public]: 'public', [SYS.icon]: 'icon', [SYS.cover]: 'cover',
-  [SYS.description]: 'description', [SYS.contentModel]: 'content_model', [SYS.style]: 'style', [SYS.styleScope]: 'style_scope',
+  [SYS.description]: 'description', [SYS.contentModel]: 'content_model', [SYS.style]: 'style', [SYS.styleScope]: 'style_scope', [SYS.canvas]: 'canvas_look',
 }
 
 /** Like `readable`, for a value written under an older definition: an option deleted since still shows as something. */

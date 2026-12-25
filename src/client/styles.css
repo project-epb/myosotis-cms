@@ -46,36 +46,21 @@
 }
 
 @layer myo {
+/* `light-dark()` follows the `color-scheme` where a variable is used, so an element that sets its own (a canvas with a
+   fixed theme) shows everything in it that way. Themed colours belong in it, not in a prefers-color-scheme block. */
 :root {
-  --myo-paper: #f6f3ec;
-  --myo-surface: #fdfbf7;
-  --myo-sunken: #efebe2;
-  --myo-ink: #2c2a26;
-  --myo-ink-soft: #4a4740;
-  --myo-muted: #8c867a;
-  --myo-line: #e6e0d4;
-  --myo-line-strong: #d6cebf;
-  --myo-accent: #4f6f8f;
-  --myo-accent-soft: #e3e9ef;
-  --myo-danger: #b04a3c;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --myo-paper: #1c1c1e;
-    --myo-surface: #232325;
-    --myo-sunken: #18181a;
-    --myo-ink: #e7e3db;
-    --myo-ink-soft: #c9c4ba;
-    --myo-muted: #8d887f;
-    --myo-line: #333336;
-    --myo-line-strong: #444448;
-    --myo-accent: #8fb0cf;
-    --myo-accent-soft: #2a3440;
-    --myo-danger: #e08070;
-    color-scheme: dark;
-  }
+  --myo-paper: light-dark(#f6f3ec, #1c1c1e);
+  --myo-surface: light-dark(#fdfbf7, #232325);
+  --myo-sunken: light-dark(#efebe2, #18181a);
+  --myo-ink: light-dark(#2c2a26, #e7e3db);
+  --myo-ink-soft: light-dark(#4a4740, #c9c4ba);
+  --myo-muted: light-dark(#8c867a, #8d887f);
+  --myo-line: light-dark(#e6e0d4, #333336);
+  --myo-line-strong: light-dark(#d6cebf, #444448);
+  --myo-accent: light-dark(#4f6f8f, #8fb0cf);
+  --myo-accent-soft: light-dark(#e3e9ef, #2a3440);
+  --myo-danger: light-dark(#b04a3c, #e08070);
+  color-scheme: light dark;
 }
 
 html, body, #root { height: 100%; }
@@ -308,12 +293,8 @@ body {
 .prose-myo .unsupported-inline { color: var(--myo-muted); border-bottom: 1px dashed var(--myo-line-strong); cursor: help; }
 
 /* shiki: both themes arrive as CSS variables; pick by colour scheme */
-.prose-myo pre.shiki { background: var(--shiki-light-bg); color: var(--shiki-light); }
-.prose-myo pre.shiki span { color: var(--shiki-light); }
-@media (prefers-color-scheme: dark) {
-  .prose-myo pre.shiki { background: var(--shiki-dark-bg); color: var(--shiki-dark); }
-  .prose-myo pre.shiki span { color: var(--shiki-dark); }
-}
+.prose-myo pre.shiki { background: light-dark(var(--shiki-light-bg), var(--shiki-dark-bg)); color: light-dark(var(--shiki-light), var(--shiki-dark)); }
+.prose-myo pre.shiki span { color: light-dark(var(--shiki-light), var(--shiki-dark)); }
 .prose-myo pre[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); margin-bottom: 0.6em; }
 /* pele diagrams follow the paper palette */
 .prose-myo figure.diagram { margin: 1.5em 0; overflow-x: auto; --pele-bg: transparent; --pele-fg: var(--myo-ink); --pele-muted: var(--myo-muted); --pele-line: var(--myo-ink-soft); --pele-surface: var(--myo-surface); --pele-surface-alt: var(--myo-sunken); --pele-border: var(--myo-line-strong); --pele-accent: var(--myo-accent); --pele-font: var(--font-sans); }

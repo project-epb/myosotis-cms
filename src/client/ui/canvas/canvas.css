@@ -13,8 +13,7 @@
   .canvas[data-writable] .react-flow__node.dragging { cursor: grabbing; }
   .canvas .react-flow__node:focus-visible { outline: 2px solid var(--myo-accent); outline-offset: 3px; border-radius: 6px; }
   .canvas-card { height: 100%; transition: box-shadow .15s; }
-  .react-flow__node.dragging .canvas-card { box-shadow: 0 2px 4px rgb(60 45 20 / .08), 0 14px 26px -8px rgb(60 45 20 / .3); }
-  @media (prefers-color-scheme: dark) { .react-flow__node.dragging .canvas-card { box-shadow: 0 2px 4px rgb(0 0 0 / .3), 0 14px 26px -8px rgb(0 0 0 / .8); } }
+  .react-flow__node.dragging .canvas-card { box-shadow: 0 2px 4px light-dark(rgb(60 45 20 / .08), rgb(0 0 0 / .3)), 0 14px 26px -8px light-dark(rgb(60 45 20 / .3), rgb(0 0 0 / .8)); }
   .canvas-card.canvas-selected { border-color: var(--myo-accent); outline: 2px solid color-mix(in srgb, var(--myo-accent) 55%, transparent); outline-offset: 0; }
 
   /* A press on a picture picks the card up. */

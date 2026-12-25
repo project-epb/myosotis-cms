@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Background, BackgroundVariant, ConnectionMode, Position, ReactFlow, useReactFlow, useViewportStore, type Connection, type EdgeChangeset, type FinalConnectionState, type NodeChangeset } from '@xyflow/react'
-import { canvasBody, type CanvasEdge, type CanvasNode, type CanvasSide } from '@/shared/canvas'
+import { ConnectionMode, Position, ReactFlow, SelectionMode, useReactFlow, useViewportStore, type Connection, type EdgeChangeset, type FinalConnectionState, type NodeChangeset } from '@xyflow/react'
+import { CANVAS_GRID, canvasBody, type CanvasEdge, type CanvasLook, type CanvasNode, type CanvasSide } from '@/shared/canvas'
 import { lineShape, routes, type Box, type Point } from '@/shared/canvas-lines'
 import { fileUrl } from '@/shared/model'
 import { newId, uploadFile } from '../../api'
@@ -16,16 +16,17 @@ import { cx, useMediaQuery } from '../primitives'
 import { BoardContext, type BoardApi } from './boardApi'
 import { Card, type CardNode } from './Cards'
 import type { useCanvasDoc } from './doc'
-import { GRID, bounds, boxOf, carried, centredOn, freeSpot } from './geometry'
+import { bounds, boxOf, carried, centredOn, freeSpot } from './geometry'
+import { Ground, LookButton } from './Ground'
 import { Line, type LineEdge } from './Line'
 import { AddBar, CardBar, EmptyHint, LinePanel, LinkBanner } from './Panels'
 
 const NODE_TYPES = { card: Card }, EDGE_TYPES = { line: Line }
-const NOTE = { width: 240, height: 90 }, PAGE = { width: 240, height: 90 }, PAGE_WITH_COVER = { width: 220, height: 230 }, VIEW = { width: 640, height: 380 }, GROUP = { width: 480, height: 320 }
+const NOTE = { width: 240, height: 100 }, PAGE = { width: 240, height: 100 }, PAGE_WITH_COVER = { width: 220, height: 240 }, VIEW = { width: 640, height: 380 }, GROUP = { width: 480, height: 320 }
 /** Longest side of a picture just put on the canvas. */
 const PHOTO = 320
 /** Room between a new group's edge and the cards it is drawn around. */
-const GROUP_ROOM = 30
+const GROUP_ROOM = 40
 /** Above the words on lines (canvas.css), so that a selected card's edges can be reached. */
 const OVER_WORDS = 20_000
 /** The bars along the top and bottom, and names of groups at the very top, stay clear of the cards. */
@@ -47,7 +48,7 @@ const sides = ({ x: _, y: __, width, height }: Box) =>
 
 type Doc = ReturnType<typeof useCanvasDoc>
 
-export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean, setFull: (v: boolean) => void, onSave: () => void }) {
+export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, look: CanvasLook, onLook: (next: CanvasLook) => void, full: boolean, setFull: (v: boolean) => void, onSave: () => void }) {
   const { canvas, edit, canWrite } = doc
   const coarse = useMediaQuery('(pointer: coarse)')
   const flow = useReactFlow<CardNode, LineEdge>()
@@ -168,6 +169,17 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
     // Arrow keys move without dragging; a run of them is one step to undo.
     if (first.dragging) setHeld(places)
     else put(places, held === HELD_NONE ? 'nudge' : undefined)
+  }
+  // A box drawn over cards takes what it touches, but a group only when all of it is inside: the cards in a group are
+  // picked by a box that starts beside it.
+  const corner = useRef<Point | null>(null)
+  const onSelectionEnd = (e: React.MouseEvent) => {
+    const a = corner.current, b = pointOf(e)
+    corner.current = null
+    if (!a) return
+    const [l, r] = [Math.min(a.x, b.x), Math.max(a.x, b.x)], [t, u] = [Math.min(a.y, b.y), Math.max(a.y, b.y)]
+    const cut = new Set(canvas.nodes.filter(n => n.type === 'group' && !(n.x >= l && n.x + n.width <= r && n.y >= t && n.y + n.height <= u)).map(n => n.id))
+    setPicked(p => p.nodes.some(id => cut.has(id)) ? { ...p, nodes: p.nodes.filter(id => !cut.has(id)) } : p)
   }
   const onEdgesChange = (changes: EdgeChangeset<LineEdge>) => {
     const selects = changes.toArray().filter(c => c.type === 'select')
@@ -329,7 +341,7 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
 
   return (
     <BoardContext value={api}>
-      <div ref={box} tabIndex={-1} data-in-use={inUse || undefined} data-linking={linking ? '' : undefined} data-writable={canWrite || undefined}
+      <div ref={box} tabIndex={-1} data-in-use={inUse || undefined} data-linking={linking ? '' : undefined} data-writable={canWrite || undefined} data-theme={look.theme}
         className={cx('canvas relative h-full w-full outline-none', inUse && !full && 'canvas-in-use')}
         // Dialogs opened from here are not in the canvas, though React sends their keys along.
         onKeyDown={e => { if (e.currentTarget.contains(e.target as Element) && !e.nativeEvent.isComposing) onKey(e) }}
@@ -359,11 +371,15 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
           }}
           nodesDraggable={canWrite} nodesConnectable={canWrite && !coarse} elementsSelectable={canWrite} nodesFocusable={canWrite} edgesFocusable={canWrite}
           connectionMode={ConnectionMode.Loose} connectOnClick={false} connectionRadius={24} isValidConnection={c => c.source !== c.target}
-          snapToGrid snapGrid={[GRID, GRID]} elevateNodesOnSelect={false} elevateEdgesOnSelect={false}
-          deleteKeyCode={null} panActivationKeyCode={null} zoomOnDoubleClick={false}
+          // With a mouse, as in design tools: a drag on the empty canvas draws a box around cards, the middle button or
+          // the space bar moves the canvas. A finger, or someone who can only look, moves it directly.
+          panOnDrag={canWrite && !coarse ? [1] : true} selectionOnDrag={canWrite && !coarse} selectionMode={SelectionMode.Partial}
+          onSelectionStart={e => { corner.current = pointOf(e) }} onSelectionEnd={onSelectionEnd}
+          snapToGrid={look.snap} snapGrid={[CANVAS_GRID, CANVAS_GRID]} elevateNodesOnSelect={false} elevateEdgesOnSelect={false}
+          deleteKeyCode={null} panActivationKeyCode={inUse && !writing ? 'Space' : null} zoomOnDoubleClick={false}
           panOnScroll={inUse} zoomOnScroll={false} zoomOnPinch preventScrolling={inUse}
           minZoom={0.1} maxZoom={2} fitView fitViewOptions={FIT} ariaLabelConfig={ARIA} attributionPosition={coarse ? 'top-left' : 'bottom-right'}>
-          <Background variant={BackgroundVariant.Dots} gap={2 * GRID} size={1.2} />
+          <Ground pattern={look.pattern} />
         </ReactFlow>
 
         {canWrite && !canvas.nodes.length && !writing && <EmptyHint coarse={coarse} onImport={async file => {
@@ -383,7 +399,7 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
         {error && <div role="alert" className="absolute z-10 top-3 inset-x-3 mx-auto w-fit rounded-lg border border-line bg-surface shadow-lg shadow-black/5 px-3 py-2 text-[13px] text-danger" onClick={() => setError('')}>{error}</div>}
         {canWrite && <AddBar coarse={coarse} onNote={() => addNote()} onPage={() => setPicking('page')} onView={() => setPicking('view')} onImage={() => setPicking('image')} onGroup={addGroup}
           undo={doc.canUndo ? doc.undo : undefined} redo={doc.canRedo ? doc.redo : undefined} />}
-        <ViewBar full={full} onFull={() => setFull(!full)} onFit={fit} onHelp={() => setHelp(true)} />
+        <ViewBar full={full} onFull={() => setFull(!full)} onFit={fit} onHelp={() => setHelp(true)}>{canWrite && <LookButton look={look} onLook={onLook} />}</ViewBar>
       </div>
       <SyntaxHelp model="canvas" open={help} onClose={() => setHelp(false)} />
       <PagePicker open={picking === 'page'} onClose={() => setPicking(null)} onPick={id => void addPage(id)} title="放一个页面" />

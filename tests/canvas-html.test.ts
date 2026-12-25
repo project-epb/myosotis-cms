@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { canvasHtml, type CanvasParts } from '../src/server/core/canvas'
-import { parseCanvas } from '../src/shared/canvas'
+import { canvasLook, parseCanvas } from '../src/shared/canvas'
 
 const none: CanvasParts = { note: () => '', page: () => null, view: () => null, file: () => null }
-const draw = (items: object[], parts: Partial<CanvasParts> = {}) => canvasHtml(parseCanvas(items.map(i => JSON.stringify(i)).join('\n')), { ...none, ...parts })
+const draw = (items: object[], parts: Partial<CanvasParts> = {}) => canvasHtml(parseCanvas(items.map(i => JSON.stringify(i)).join('\n')), canvasLook(undefined), { ...none, ...parts })
 const at = (id: string, x: number, y: number, more: object = {}) => ({ id, type: 'text', text: '', x, y, width: 100, height: 60, ...more })
 const id = '01M8GP3KM44RZBFVT3ZH70H8RS'
 

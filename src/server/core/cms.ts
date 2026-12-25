@@ -9,7 +9,7 @@ import { VIEW, accessWhere, permitted, type Reader } from './access'
 import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
 import { extractRefs, mentionIconOf, renderHtml, type MentionIcon, type Node, type RenderResolver } from '@/shared/markdown'
-import { canvasRefs, parseCanvas, toCanvasFile, type Canvas } from '@/shared/canvas'
+import { canvasLook, canvasRefs, parseCanvas, toCanvasFile, type Canvas, type CanvasLook } from '@/shared/canvas'
 import { canvasHtml, esc } from './canvas'
 import { composedNotes, composedTree } from './compose'
 import type { PageMeta } from '@/shared/page-meta'
@@ -171,9 +171,9 @@ export interface CmsPageOptions {
 const iconHtml = (icon: MentionIcon) => 'image' in icon ? `<img class="mention-icon" src="${esc(icon.image)}" alt="">`
   : 'emoji' in icon ? `<span class="mention-icon">${esc(icon.emoji)}</span>` : `<span class="mention-icon mention-glyph-${icon.glyph}"></span>`
 
-async function drawCanvas(db: DB, canvas: Canvas, notes: Map<string, Node>, l: Lookup, resolver: RenderResolver, views: Map<string, { collection: string, title: string, name: string }>, files: Map<string, typeof t.file.$inferSelect>, origin: string) {
+async function drawCanvas(db: DB, canvas: Canvas, look: CanvasLook, notes: Map<string, Node>, l: Lookup, resolver: RenderResolver, views: Map<string, { collection: string, title: string, name: string }>, files: Map<string, typeof t.file.$inferSelect>, origin: string) {
   const looks = await pageLooks(db, canvasRefs(canvas).pages.filter(id => publicRef(id, l)))
-  return canvasHtml(canvas, {
+  return canvasHtml(canvas, look, {
     note: id => renderHtml(notes.get(id)!, resolver),
     page: id => {
       const ref = publicRef(id, l)
@@ -259,7 +259,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     viewRefs[viewId] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
   }
   const html = !opts.html ? undefined
-    : canvas && opts.drawCanvas ? await drawCanvas(db, canvas, new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin)
+    : canvas && opts.drawCanvas ? await drawCanvas(db, canvas, canvasLook(props[SYS.canvas]), new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin)
     : renderHtml(tree, resolver)
   // Markers: this body goes into a component, and only what it includes itself goes along.
   const set = opts.noStyles || opts.markers ? [] : await pageStylesQuery(db, id)

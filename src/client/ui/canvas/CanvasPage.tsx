@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ReactFlowProvider } from '@xyflow/react'
 import '@/shared/canvas.css'
 import './canvas.css'
 import { ArrowLeft } from 'lucide-react'
+import { canvasLook, lookWords, type CanvasLook } from '@/shared/canvas'
+import { SYS, type Props } from '@/shared/model'
 import type { PageRoom } from '../../room'
 import type { Draft } from '../PageRoute'
 import { Source } from '../doc/ComponentPage'
@@ -16,6 +18,13 @@ import { useCanvasDoc } from './doc'
 export default function CanvasPage({ draft, room }: { draft: Draft, room: PageRoom | null }) {
   const data = draft.data!
   const doc = useCanvasDoc(room, data.slots.main ?? '')
+  const props = draft.draft.props ?? data.slots.props ?? {}, words = JSON.stringify(props[SYS.canvas] ?? null)
+  const look = useMemo(() => canvasLook(JSON.parse(words)), [words])
+  const setLook = (next: CanvasLook) => {
+    const { [SYS.canvas]: _, ...rest } = props, set = lookWords(next)
+    draft.update('props', (set ? { ...rest, [SYS.canvas]: set } : rest) as Props)
+    void draft.save()
+  }
   const [full, setFull] = useState(false)
   const [source, setSource] = useState(false)
   const place = useRef<HTMLDivElement>(null)
@@ -54,7 +63,7 @@ export default function CanvasPage({ draft, room }: { draft: Draft, room: PageRo
         </div>
       )}
       <div ref={place} className="h-[68dvh] sm:h-[max(28rem,calc(100dvh-13.25rem))] border-y border-line" />
-      {createPortal(<ReactFlowProvider><Board doc={doc} full={full} setFull={setFull} onSave={() => void draft.save()} /></ReactFlowProvider>, host)}
+      {createPortal(<ReactFlowProvider><Board doc={doc} look={look} onLook={setLook} full={full} setFull={setFull} onSave={() => void draft.save()} /></ReactFlowProvider>, host)}
     </>
   )
 }

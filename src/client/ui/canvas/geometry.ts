@@ -1,8 +1,5 @@
-import type { CanvasNode } from '@/shared/canvas'
+import { CANVAS_GRID as GRID, type CanvasNode } from '@/shared/canvas'
 import type { Box, Point } from '@/shared/canvas-lines'
-
-/** Cards line up on this grid when moved by hand. */
-export const GRID = 10
 
 const centre = (b: Box): Point => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
 export const centredOn = (p: Point, size: { width: number, height: number }): Box =>

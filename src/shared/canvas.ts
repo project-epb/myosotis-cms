@@ -199,3 +199,27 @@ export function canvasRefs(c: Canvas): { pages: string[], views: string[], files
 /** The words on a canvas, for search: notes, group names and edge labels. */
 export const canvasText = (c: Canvas) =>
   [...c.nodes.map(n => n.type === 'text' ? n.text : n.type === 'group' ? n.label ?? '' : ''), ...c.edges.map(e => e.label ?? '')].filter(Boolean).join('\n')
+
+/** What a canvas's own settings say. They belong to the canvas, not to the reader. */
+export interface CanvasLook {
+  /** Absent: the reader's own. */
+  theme?: 'light' | 'dark'
+  pattern: 'dots' | 'lines' | 'none'
+  /** Cards moved or resized by hand stop on the grid. */
+  snap: boolean
+}
+
+/** The grid that shows on a canvas, and that cards stop on. */
+export const CANVAS_GRID = 20
+
+/** From the words in `sys.canvas`. What is absent or unknown is the default. */
+export function canvasLook(words: unknown): CanvasLook {
+  const has = (w: string) => Array.isArray(words) && words.includes(w)
+  return { theme: has('dark') ? 'dark' : has('light') ? 'light' : undefined, pattern: has('lines') ? 'lines' : has('plain') ? 'none' : 'dots', snap: !has('no-snap') }
+}
+
+/** The words for a look; undefined when all of it is the default. */
+export function lookWords({ theme, pattern, snap }: CanvasLook): string[] | undefined {
+  const words = [...theme ? [theme] : [], ...pattern === 'lines' ? ['lines'] : pattern === 'none' ? ['plain'] : [], ...snap ? [] : ['no-snap']]
+  return words.length ? words : undefined
+}
