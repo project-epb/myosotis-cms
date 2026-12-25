@@ -8,6 +8,8 @@ import { FilePicker, fileMarkdown } from '../FileBrowser'
 import { ViewPicker } from '../collection/ViewPicker'
 import { Button, Modal, cx, useMediaQuery } from '../primitives'
 import { MarkdownEditor, type IncludeClick, type MarkdownEditorHandle, type MentionClick, type SlashCommand } from './MarkdownEditor'
+import type { IncludeParts } from '@/shared/include'
+import type { IncludeForm } from '@/shared/include-form'
 import { IncludePanel, paramsOf } from './IncludePanel'
 import { adminIncludeLoader } from '../../compose'
 import { MentionMenu } from './MentionMenu'
@@ -102,7 +104,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const [repointing, setRepointing] = useState<MentionClick | null>(null)
   const [include, setInclude] = useState<IncludeClick | null>(null)
   // 「换一个页面」 from an include's panel: the picker then rewrites that include.
-  const [repointingInclude, setRepointingInclude] = useState<IncludeClick | null>(null)
+  const [repointingInclude, setRepointingInclude] = useState<{ m: IncludeClick, next: IncludeParts, form: IncludeForm } | null>(null)
   const navigate = useNavigate()
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
@@ -258,10 +260,15 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
             else insert(`:page{#${createPageOptimistic(pageId, kind, title)}}`)
           }} />
       )}
-      <PagePicker open={including} onClose={() => { setIncluding(false); setRepointingInclude(null) }} title={repointingInclude ? '换一个嵌入的页面' : '嵌入页面'} placeholder="搜索要嵌入的页面"
+      <PagePicker open={including} onClose={() => {
+        setIncluding(false)
+        // No other page after all: what was typed in the panel is still kept.
+        if (repointingInclude) editor.current?.editInclude(repointingInclude.m, repointingInclude.next, repointingInclude.form)
+        setRepointingInclude(null)
+      }} title={repointingInclude ? '换一个嵌入的页面' : '嵌入页面'} placeholder="搜索要嵌入的页面"
         onPick={id => {
           setIncluding(false)
-          if (repointingInclude) { editor.current?.editInclude(repointingInclude, { ...repointingInclude.parts, ref: id }); setRepointingInclude(null) }
+          if (repointingInclude) { editor.current?.editInclude(repointingInclude.m, { ...repointingInclude.next, ref: id }, repointingInclude.form); setRepointingInclude(null) }
           else {
             const m = editor.current?.insertInclude(id)
             // Its parameters are asked for right away; a page without any is just inserted.
@@ -273,7 +280,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         canWrite={!!room?.canWrite}
         onClose={() => setInclude(null)}
         onOpen={id => { setInclude(null); navigate(`/p/${id}`) }}
-        onRepoint={m => { setInclude(null); setRepointingInclude(m); setIncluding(true) }}
+        onRepoint={(m, next, form) => { setInclude(null); setRepointingInclude({ m, next, form }); setIncluding(true) }}
         onSave={(m, next, form) => { setInclude(null); editor.current?.editInclude(m, next, form) }}
         onDelete={m => { setInclude(null); editor.current?.editInclude(m, null) }}
       />

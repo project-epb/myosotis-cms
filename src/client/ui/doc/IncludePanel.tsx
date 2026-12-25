@@ -20,17 +20,17 @@ export function paramsOf(t: IncludeTarget): Params | null {
   return t.model === 'tsx' ? tsxParams(t.body) ?? { params: [], children: false } : markdownParams(t.body)
 }
 
-const FORMS: { form: IncludeForm, name: string }[] = [{ form: 'inline', name: '行内' }, { form: 'block', name: '独立' }, { form: 'container', name: '包住正文' }]
+const FORMS: { form: IncludeForm, name: string }[] = [{ form: 'inline', name: '行内' }, { form: 'block', name: '独占' }, { form: 'container', name: '含内容' }]
 
 /** Why an include cannot be written in a form; null when it can. The one it has is never refused. */
 function refusal(form: IncludeForm, { place }: IncludeClick, target: IncludeTarget | null): string | null {
   if (form === place.form) return null
   const page = target && !('error' in target) ? target : null
-  if (form !== 'container' && place.content.trim()) return '它带着正文，要先删掉正文才能改成别的写法'
+  if (form !== 'container' && place.content.trim()) return '它含有内容，要先删掉内容才能改成别的写法'
   if (form === 'container' && page) {
     // A component that declares no Props may still take children.
     const takes = page.model === 'tsx' ? tsxParams(page.body)?.children ?? true : paramsOf(page)?.children
-    if (!takes) return '这个页面不接收正文，不能包住正文'
+    if (!takes) return '这个页面不接收内容'
   }
   if (form === 'inline' && page?.model === 'markdown' && !fitsInline(page.body)) return '这个页面不止一段文字，不能行内嵌入'
   if (place.forms.includes(form)) return null
@@ -39,7 +39,7 @@ function refusal(form: IncludeForm, { place }: IncludeClick, target: IncludeTarg
 
 /**
  * The panel of a clicked include chip: the page it embeds, the form it is written in and its parameters, read from that page
- * (shared/params.ts). Placed like the mention menu, under the chip and following it; a tap outside closes it.
+ * (shared/params.ts). Placed like the mention menu, under the chip and following it; a tap outside saves and closes it.
  * Saving writes the include back (shared/include-form.ts).
  */
 export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, onSave, onDelete }: {
@@ -47,7 +47,8 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
   canWrite: boolean
   onClose: () => void
   onOpen: (id: string) => void
-  onRepoint: (m: IncludeClick) => void
+  /** Picks another page for it; `next` and `form` are what the panel holds, to be written with it. */
+  onRepoint: (m: IncludeClick, next: IncludeParts, form: IncludeForm) => void
   onSave: (m: IncludeClick, next: IncludeParts, form: IncludeForm) => void
   onDelete: (m: IncludeClick) => void
 }) {
@@ -84,12 +85,16 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
     return () => { removeEventListener('scroll', place, true); removeEventListener('resize', place) }
   }, [include, target])
 
+  const leave = useRef(onClose)
+  // Selecting text in a field may end outside the panel; the browser reports that as a click out there.
+  const pressedOutside = useRef(false)
   useEffect(() => {
     if (!include) return
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    // Not while an input method is composing: there Escape drops what is being composed.
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); leave.current() } }
     document.addEventListener('keydown', key, true)
     return () => document.removeEventListener('keydown', key, true)
-  }, [include, onClose])
+  }, [include])
 
   if (!include) return null
   const { parts } = include
@@ -101,12 +106,18 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
   const extra: Param[] = Object.keys(values).filter(k => !declared.some(p => p.name === k)).map(name => ({ name, optional: true, description: '页面没有声明这个参数' }))
   const fields = [...declared, ...extra]
   const hint = (p: Param) => p.default !== undefined ? `默认：${p.default}` : p.optional ? '选填' : ''
-  const save = () => onSave(include, { ...parts, props: Object.fromEntries(fields.map(p => [p.name, values[p.name] ?? '']).filter(([, v]) => v !== '')) }, form)
+  const next: IncludeParts = { ...parts, props: Object.fromEntries(fields.map(p => [p.name, values[p.name] ?? '']).filter(([, v]) => v !== '')) }
+  // Compared by what they say: the order they were written in may differ, and closing must not rewrite that.
+  const said = (props: Record<string, string>) => JSON.stringify(Object.entries(props).filter(([, v]) => v !== '').sort(([a], [b]) => a < b ? -1 : 1))
+  const changed = canWrite && (form !== include.place.form || said(next.props) !== said(parts.props))
+  // Every way out but 「取消」 keeps what was typed: a stray click must not cost it, and one undo takes it back.
+  leave.current = () => changed ? onSave(include, next, form) : onClose()
   const refusals = FORMS.map(f => ({ ...f, no: refusal(f.form, include, target) }))
   const notes = [...new Set(refusals.flatMap(f => f.no ?? []))]
 
   return createPortal(
-    <div data-layer className="fixed inset-0 z-[60]" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div data-layer className="fixed inset-0 z-[60]" onMouseDown={e => { pressedOutside.current = e.target === e.currentTarget }}
+      onClick={e => { if (e.target === e.currentTarget && pressedOutside.current) leave.current() }}>
       <div ref={box} role="dialog" aria-label="嵌入的参数" className="fixed w-80 max-w-[calc(100vw-1rem)] max-h-[70vh] overflow-auto rounded-lg border border-line bg-surface shadow-xl shadow-black/10 motion-safe:animate-drop-in"
         style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
         <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 border-b border-line">
@@ -114,10 +125,10 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
           <span className={cx('flex-1 min-w-0 truncate text-sm font-medium', target && 'error' in target && 'text-danger')}>
             {!target ? '…' : 'error' in target ? target.error : node?.title || '未命名'}{node && <ModelSuffix node={node} />}
           </span>
-          {id && <button type="button" title="打开页面" onClick={() => onOpen(id)} className="text-muted hover:text-ink"><ArrowUpRight size={15} /></button>}
-          {canWrite && <button type="button" title="换一个页面" onClick={() => onRepoint(include)} className="text-muted hover:text-ink"><Replace size={15} /></button>}
+          {id && <button type="button" title="打开页面" onClick={() => { leave.current(); onOpen(id) }} className="text-muted hover:text-ink"><ArrowUpRight size={15} /></button>}
+          {canWrite && <button type="button" title="换一个页面" onClick={() => onRepoint(include, changed ? next : parts, form)} className="text-muted hover:text-ink"><Replace size={15} /></button>}
         </div>
-        <form className="p-3 space-y-3" onSubmit={e => { e.preventDefault(); if (canWrite) save() }}>
+        <form className="p-3 space-y-3" onSubmit={e => { e.preventDefault(); leave.current() }}>
           <div className="space-y-1">
             <div role="radiogroup" aria-label="写法" className="flex rounded-md border border-line p-0.5 text-xs">
               {refusals.map(f => (
@@ -125,7 +136,7 @@ export function IncludePanel({ include, canWrite, onClose, onOpen, onRepoint, on
                   className={cx('flex-1 h-6 rounded', form === f.form ? 'bg-sunken text-ink font-medium' : 'text-muted enabled:hover:text-ink disabled:opacity-40')}>{f.name}</button>
               ))}
             </div>
-            {form !== include.place.form && <p className="text-xs text-muted">点「保存」后生效。</p>}
+            {form !== include.place.form && <p className="text-xs text-muted">保存后生效，点外面也会保存。</p>}
             {canWrite && notes.map(n => <p key={n} className="text-xs text-muted">{n}。</p>)}
           </div>
           {target && !('error' in target) && !fields.length && <p className="text-xs text-muted">这个页面没有声明参数。Markdown 页面用 <code>:param[名字]</code>，React 组件用 <code>interface Props</code> 声明。</p>}
