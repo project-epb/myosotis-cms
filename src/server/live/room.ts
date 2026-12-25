@@ -176,6 +176,8 @@ export class PageRoom extends YServer<RoomEnv> {
 
   private async write(w: RoomWrite): Promise<SaveResult> {
     await this.flushNow()
+    // Read before the text, never between reading it and changing it: someone may type during the wait.
+    const [row] = await this.db.select({ contentModel: t.page.contentModel }).from(t.page).where(eq(t.page.id, this.name))
     const current = this.text.toString()
     let next = current
     if (w.edits) next = applyEdits(current, w.edits)
@@ -190,7 +192,7 @@ export class PageRoom extends YServer<RoomEnv> {
     }
     const author = { userId: w.userId, source: w.source }
     let changed: TextRange[] = []
-    this.document.transact(() => { changed = applyTextDiff(this.text, next) }, new ServerWrite(author))
+    this.document.transact(() => { changed = applyTextDiff(this.text, next, row?.contentModel === 'canvas') }, new ServerWrite(author))
     // Saved at once, not after the idle wait: the caller gets the new base back.
     this.pending = null
     if (this.timer) { clearTimeout(this.timer); this.timer = null }
