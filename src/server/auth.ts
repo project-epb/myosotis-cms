@@ -23,7 +23,7 @@ export interface AuthOptions {
   /** Decided per request by the caller (see core/instance.ts); sign-in is always on. */
   allowSignUp?: boolean
   github?: { clientId: string, clientSecret: string }
-  /** Who DEV_LOGIN signs in; the endpoint exists only on the dev server. */
+  /** Who DEBUG_ONLY_NOAUTH_LOGIN signs in; the endpoint exists only on the dev server. */
   devLogin?: () => Promise<string | null>
 }
 

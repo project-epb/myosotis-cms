@@ -9,7 +9,7 @@ import { oauthProviderClient } from '@better-auth/oauth-provider/client'
  */
 export const authClient = createAuthClient({ plugins: [passkeyClient(), oauthProviderClient()] })
 
-/** Signs in as the instance owner on a dev server with DEV_LOGIN on; false anywhere else. */
+/** Signs in as the instance owner on a dev server with DEBUG_ONLY_NOAUTH_LOGIN on; false anywhere else. */
 export const devSignIn = async () => import.meta.env.DEV && (await fetch('/api/auth/dev/sign-in', { method: 'POST' })).ok
 
 /** This page was reached from /oauth2/authorize: signing in continues the authorization instead of opening the app. */
