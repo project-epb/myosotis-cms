@@ -14,6 +14,7 @@ import type { BodyFont } from '@/shared/model'
 import { compileCss, styleText } from '@/shared/css'
 import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
+import { boardColumns, boardGroup } from '@/shared/board'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
@@ -151,6 +152,20 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
   for (const r of rows) { const h = await hrefOf(r.id); if (h) links.set(r.id, h) }
   const defs = (v?.columns ?? []).map(id => schema.properties.find(p => p.id === id)).filter((d): d is NonNullable<typeof d> => !!d && !d.internal)
   const mentions = await mentionTargets(db, hrefOf, [...readable.values()].flatMap(props => defs.map(d => props[d.name])))
+  // The title link covers the card (::after); links inside property values sit above it, since links cannot nest.
+  const titled = (r: { id: string, title: string }) => links.get(r.id) ? `<a class="site-card-title" href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : `<span class="site-card-title">${esc(r.title || '未命名')}</span>`
+  // An internal property's options and values stay off the site: such a board shows as a table, like one without its property.
+  const group = v?.type === 'board' ? boardGroup(v, schema) : undefined
+  if (group && !group.internal) {
+    return `<div class="site-board">${boardColumns(rows, group).map(c => {
+      const cards = c.rows.map(r => {
+        const props = readable.get(r.id) ?? {}
+        return `<div class="site-card">${titled(r)}${defs.map(d => { const html = cell(props[d.name], links, mentions); return html && d.type === 'checkbox' ? `${html} ${esc(d.name)}` : html }).filter(Boolean).map(html => `<span class="site-card-prop">${html}</span>`).join('')}</div>`
+      }).join('')
+      // Paged, a column holds only this page's share of its members, so no count.
+      return `<div class="site-board-col"><div class="site-board-head">${c.option ? `<span class="site-chip opt-${esc(c.option.color)}">${esc(c.option.name)}</span>` : '未设置'}${total <= SITE_ROWS ? ` ${c.rows.length}` : ''}</div>${cards}</div>`
+    }).join('')}</div>${more}`
+  }
   if (v?.type === 'gallery') {
     return `<div class="site-gallery">${rows.map(r => {
       const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
@@ -158,9 +173,7 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
         : v.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => fileUrl(id, 800)) : '')
         : v.cover ? (listOf(r.props[v.cover])[0] ? fileUrl(listOf(r.props[v.cover])[0], 800) : '') : ''
       const props = readable.get(r.id) ?? {}
-      // The title link covers the card (::after); links inside property values sit above it, since links cannot nest.
-      const title = links.get(r.id) ? `<a class="site-card-title" href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : `<span class="site-card-title">${esc(r.title || '未命名')}</span>`
-      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span>${title}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
+      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span>${titled(r)}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
     }).join('')}</div>${more}`
   }
   return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => {
@@ -237,6 +250,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--myo-line);white-space:nowrap}.site-table th{color:var(--myo-muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
 .site-pager{display:flex;gap:1rem;justify-content:center;font-family:var(--font-sans);font-size:14px;color:var(--myo-muted)}.site-pager span{color:var(--myo-muted)}
 .site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--myo-line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--myo-ink);background:var(--myo-surface)}.site-card-cover{aspect-ratio:4/5;background:var(--myo-sunken)}.site-card-cover img{width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500;color:inherit;text-decoration:none}a.site-card-title::after{content:'';position:absolute;inset:0}.site-card-prop a{position:relative;z-index:1}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--myo-ink-soft)}
+.site-board{display:flex;align-items:flex-start;gap:.75rem;overflow-x:auto;padding-bottom:.5rem;font-family:var(--font-sans);line-height:1.5}.site-board .site-card{padding-bottom:.3rem}.site-board-col{flex:0 0 15rem;display:flex;flex-direction:column;gap:.5rem;padding:.5rem;border-radius:8px;background:var(--myo-sunken)}.site-board-head{font-size:13px;color:var(--myo-muted)}.site-chip{display:inline-block;padding:1px 6px;margin-right:.25rem;border-radius:4px;color:var(--myo-ink)}
 .safe-mode-bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:60;background:#7a4a12;color:#fff;font:13px var(--font-sans);padding:6px 16px;border-radius:999px}.safe-mode-bar button{color:inherit;background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--myo-muted)}
 .site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--myo-ink);text-decoration:underline}}`

@@ -70,6 +70,19 @@ export function RowsSkeleton({ rows = 6 }: { rows?: number }) {
   )
 }
 
+export function BoardSkeleton() {
+  return (
+    <div className="flex gap-3 overflow-hidden pt-3" aria-busy="true">
+      {[3, 5, 2, 4].map((cards, i) => (
+        <div key={i} className="w-66 shrink-0 self-start rounded-lg bg-sunken p-2 space-y-2">
+          <Bone className="h-5 w-1/3 mb-3" />
+          {Array.from({ length: cards }, (_, j) => <div key={j} className="rounded-md border border-line bg-surface p-3 space-y-2"><Bone className="h-4 w-2/3" /><Bone className="h-3 w-1/3" /></div>)}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function GallerySkeleton() {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 sm:gap-4 pt-3" aria-busy="true">

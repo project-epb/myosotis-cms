@@ -11,7 +11,7 @@ import { canRegister, instanceInfo, updateInstance } from './core/instance'
 import { approve, codePolicy, codeStatus, instanceOwnerId, runnable, setTsxMode, stylesOn } from './core/code'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
-  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, listRevisions, loadPage,
+  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, rollback, savePage, sealLatest, sha1,
 } from './core/pages'
 import { NO_PAGE } from '@/shared/page-meta'
@@ -492,7 +492,7 @@ api.get('/workspaces/:ws/search', async c => {
 // ---- pages ----
 
 api.post('/pages', async c => {
-  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, model?: 'tsx' | 'css' | 'canvas' }>()
+  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, model?: 'tsx' | 'css' | 'canvas', properties?: Props }>()
   // Clients may pick the id (ULID) so a new page can open before the server answers.
   if (body.id !== undefined) {
     if (!isPageId(body.id)) throw new HttpError(400, '页面 id 格式不对')
@@ -501,13 +501,20 @@ api.post('/pages', async c => {
   }
   if (body.parentId) await requirePage(c, body.parentId, EDIT)
   else await assertRole(c.var.db, body.workspaceId ?? '', c.var.userId, ['owner', 'member'])
+  if (body.properties) await assertMemberProps(c.var.db, body.parentId, body.properties)
   // A canvas starts empty; component and style pages start from a template (a component's is written with its model, so the owner's own new page is approved).
   const model = body.kind === 'page' ? contentModelOf({ [SYS.contentModel]: body.model ?? null }) : 'markdown'
   const main = model === 'tsx' ? COMPONENT_TEMPLATE : model === 'css' ? CSS_TEMPLATE : undefined
-  const special = model !== 'markdown' ? { main, props: { [SYS.contentModel]: model } } : {}
-  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', ...special })
+  const props = model === 'markdown' ? body.properties : { ...body.properties, [SYS.contentModel]: model }
+  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', main, props })
   return c.json({ id })
 })
+
+/** Values a new page starts with may only be for properties its collection defines; page settings (sys.*) never are. */
+async function assertMemberProps(db: DB, parentId: string | null, props: Props) {
+  const schema = parentId ? await getCollectionSchema(db, parentId) : null
+  if (Object.keys(props).some(id => !schema?.properties.some(p => p.id === id))) throw new HttpError(400, '集合里没有这个属性')
+}
 
 async function pagePayload(c: C, id: string) {
   const db = c.var.db
