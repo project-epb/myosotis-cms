@@ -180,7 +180,6 @@ app.get('/api/code/:id', c => {
     return runnable(c.var.db, c.env, reader, id, new URL(c.req.url).origin, share?.pageId === id, preview)
   })
 })
-// `myo:query`: a collection's members filtered, sorted and sliced on the server for the same reader.
 // What components know of a page (`usePage`). One the reader may not see answers as if it did not exist, so nobody
 // learns which private pages there are.
 app.get('/api/meta/:id', c => {
@@ -197,6 +196,7 @@ app.get('/api/meta/:id', c => {
     }
   })
 })
+// `myo:query`: a collection's members filtered, sorted and sliced on the server for the same reader.
 app.get('/api/query/:id', async c => {
   const id = c.req.param('id')
   let q: { view?: string, where?: ExtraCriteria['where'], sort?: ExtraCriteria['sort'], limit?: number, offset?: number }
