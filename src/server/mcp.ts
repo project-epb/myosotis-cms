@@ -18,7 +18,7 @@ import { recentChanges } from './core/log'
 import { lineDiff, listVersions, versionsById, type Version } from './core/history'
 import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
-import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
+import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
 import { boardGroup } from '@/shared/board'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { MAX_SIZE, listFiles, shareFile, uploadFile } from './core/files'
@@ -41,7 +41,7 @@ const instructions = (origin: string) => `Myosotis (myo) is a self-hosted knowle
 Concepts
 - Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. list_workspaces shows the ones it reaches. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
 - Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is kept as a version; page_history reads them, and recent_changes tells who changed what lately.
-- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery, board). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_properties, update_property, remove_property, update_view and remove_view change them.
+- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (${VIEW_TYPES.join(', ')}). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_properties, update_property, remove_property, update_view and remove_view change them.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
 - Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and property values, adds select options and edits views, full also changes access, moves, trashes and edits collection properties.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
@@ -621,9 +621,6 @@ function filtersIn(schema: CollectionSchema, filters: FilterIn[]): ViewFilter[] 
 
 const sortsIn = (schema: CollectionSchema, sorts: SortIn[]): ViewSort[] =>
   sorts.map(s => ({ property: termOf(schema, s.property, true).id, direction: s.direction ?? 'asc' }))
-
-/** What a new view is called, as in the editor. */
-const VIEW_NAME: Record<ViewDef['type'], string> = { table: '表格', gallery: '画廊', board: '看板' }
 
 /** A view as the API speaks it: properties and options by name. */
 function viewOut(schema: CollectionSchema, v: ViewDef) {
@@ -1354,7 +1351,7 @@ function buildOps(ctx: Ctx): Op[] {
       collection_id: z.string(),
       view: z.string().optional().describe('Id or name of the view to change; omit to create one'),
       name: z.string().min(1).optional(),
-      type: z.enum(['table', 'gallery', 'board']).optional(),
+      type: z.enum(VIEW_TYPES).optional(),
       filters: viewTerms.filters.optional().describe('All must hold'),
       sorts: viewTerms.sorts.optional(),
       columns: z.array(z.string()).optional(),

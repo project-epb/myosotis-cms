@@ -5,7 +5,7 @@ import { api, movePage, newId, patchProps, type ViewData, type ViewRow } from '.
 import { neighbours, reorder } from '../dnd'
 import { refreshTree, createPageOptimistic } from '../../store'
 import { BOARD_ROWS, boardGroup } from '@/shared/board'
-import { COVER_FROM_BODY, type Props, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, VIEW_NAME, VIEW_TYPES, type Props, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
 import { PageBody, useDraftRoom } from '../doc/BodyEditor'
@@ -29,8 +29,6 @@ import type { Staleness } from './StaleNote'
 const PAGE = 100
 /** A reread (a change a pushed row cannot carry) refetches what is shown, up to this many rows. */
 const MAX_REREAD = 500
-const VIEW_NAME: Record<ViewDef['type'], string> = { table: '表格', gallery: '画廊', board: '看板' }
-const VIEW_TYPES = Object.keys(VIEW_NAME) as ViewDef['type'][]
 
 export function CollectionPage({ draft }: { draft: Draft }) {
   const colId = draft.data!.page.id

@@ -31,10 +31,14 @@ export type FilterOp = 'is' | 'is_not' | 'contains' | 'empty' | 'not_empty' | 'g
 export interface ViewFilter { property: string, op: FilterOp, value?: unknown }
 export interface ViewSort { property: string, direction: 'asc' | 'desc' }
 
+/** The kinds of view, in the order offered, and what each is called; a new view takes that name. */
+export const VIEW_TYPES = ['table', 'gallery', 'board'] as const
+export const VIEW_NAME: Record<ViewDef['type'], string> = { table: '表格', gallery: '画廊', board: '看板' }
+
 export interface ViewDef {
   id: string
   name: string
-  type: 'table' | 'gallery' | 'board'
+  type: typeof VIEW_TYPES[number]
   filters: ViewFilter[]
   sorts: ViewSort[]
   /** Visible property ids in order; sys.title is always shown first. */
