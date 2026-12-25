@@ -14,7 +14,7 @@
 2. 「读者正在看的页面」是最外层的页面：模板被嵌进角色页时，其中的 `:prop` 是角色页的属性。
 3. `:prop` 按类型显示：文字保留换行和页面提及，链接、关联显示为链接，单选多选为选项名，勾选为 ✓，日期为起止日期，文件按图片显示，多个值用「、」隔开。没填的显示默认值，没有默认值则为空。后台直接查看时，页面没有这个属性就显示属性名标签。
 4. 标为内部的属性、读者无权查看的关联页面都不给出，与 CMS 接口一致。
-5. 组件里用两个 Hook 取页面信息，形状相同，为 `{ id, title, slug, icon, cover, description, updatedAt, properties }`：`useViewingPage()` 是读者正在看的页面，取代 `viewingPage`；`usePage(id)` 是指定的页面，`usePage([id, …])` 一次读几页，按传入的顺序得到数组，读不到的位置是空信息。把页面当组件用仍是 `import … from 'myo:page/<ID>'`。`properties` 的值同 CMS 接口，只是文字里的页面提及变成标题文字。
+5. 组件里用两个 Hook 取页面信息，形状相同，为 `{ id, title, slug, icon, cover, description, kind, contentModel, createdAt, updatedAt, properties }`：`useViewingPage()` 是读者正在看的页面，取代 `viewingPage`；`usePage(id)` 是指定的页面，`usePage([id, …])` 一次读几页，按传入的顺序得到数组，读不到的位置是空信息。把页面当组件用仍是 `import … from 'myo:page/<ID>'`。`properties` 的值同 CMS 接口，只是文字里的页面提及变成标题文字。
    Why：连写几个 `usePage` 会一个读完才读下一个，传数组则同时读。两个函数分管「正在看的」和「指定的」，空 id 就不会被当成正在看的页面：宿敌没填时，图上不会把自己画两遍。Hook 能在属性变化时只更新用到它的组件。
    Rejected：另设只取属性的 Hook——多一套名字，解构 `properties` 已经够短。
 6. 没填的属性不出现在 `properties` 里，而不是 `null`。
