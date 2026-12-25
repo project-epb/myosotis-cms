@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Code2, Paintbrush, Plus, Table2 } from 'lucide-react'
+import { Code2, Paintbrush, Plus, Table2, Workflow } from 'lucide-react'
 import { api } from '../../api'
 import { refreshTree, useChildren, loadMore, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
@@ -19,11 +19,41 @@ import { useInstance } from '../../instance'
 import { contentModelOf, SYS } from '@/shared/model'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 
+// React Flow and the canvas come with the first one opened.
+const CanvasPage = lazy(() => import('../canvas/CanvasPage'))
+
 export function DocPage({ draft }: { draft: Draft }) {
   const data = draft.data!
   const room = useDraftRoom(draft)
   const model = contentModelOf(draft.draft.props ?? data.slots.props)
   const tsx = model === 'tsx'
+  const head = (
+    <>
+      <PageIconAndActions draft={draft} />
+      <TitleInput draft={draft} />
+      <div className={model === 'canvas' ? 'mt-1 mb-4' : 'mt-2 mb-6'}><PublishRow draft={draft} /></div>
+      {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
+    </>
+  )
+  const foot = (
+    <>
+      <ChildPages key={data.page.id} pageId={data.page.id} />
+      <Backlinks pageId={data.page.id} />
+    </>
+  )
+  if (model === 'canvas') return (
+    <div className="min-h-full" data-myo-tree={data.page.id}>
+      <PageStyles draft={draft} />
+      <TopBar draft={draft} room={room} />
+      <ConflictBanner draft={draft} />
+      <PageCover draft={draft} />
+      <div className="px-5 sm:px-10 pt-3">{head}</div>
+      <Suspense fallback={<div className="h-[68dvh] sm:h-[max(28rem,calc(100dvh-13.25rem))] border-y border-line" />}>
+        <CanvasPage key={data.page.id} draft={draft} room={room} />
+      </Suspense>
+      <div className="max-w-3xl mx-auto px-5 sm:px-10 pb-32">{foot}</div>
+    </div>
+  )
   return (
     <div className="min-h-full" data-myo-tree={data.page.id}>
       <PageStyles draft={draft} />
@@ -31,14 +61,10 @@ export function DocPage({ draft }: { draft: Draft }) {
       <ConflictBanner draft={draft} />
       <PageCover draft={draft} />
       <article className={`${tsx ? 'max-w-6xl' : 'max-w-3xl'} mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32`}>
-        <PageIconAndActions draft={draft} />
-        <TitleInput draft={draft} />
-        <div className="mt-2 mb-6"><PublishRow draft={draft} /></div>
-        {data.collection && <PropertyPanel draft={draft} collection={data.collection} />}
+        {head}
         {tsx ? <ComponentWorkbench draft={draft} room={room} /> : model === 'css' ? <StyleWorkbench draft={draft} room={room} /> : <PageBody draft={draft} room={room} />}
         {model === 'markdown' && <StartAs draft={draft} room={room} body={room?.ready ? room.value : data.slots.main ?? ''} />}
-        <ChildPages key={data.page.id} pageId={data.page.id} />
-        <Backlinks pageId={data.page.id} />
+        {foot}
       </article>
     </div>
   )
@@ -59,23 +85,29 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
       await draft.reload()
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   })
-  // The model is saved before the template goes into the body: the owner's body write then counts as approved.
-  const [become, busyModel] = useOnce(async (model: 'tsx' | 'css') => {
+  // The model is saved before the template goes into the body: the owner's body write then counts as approved. A canvas starts empty.
+  const [become, busyModel] = useOnce(async (model: 'tsx' | 'css' | 'canvas') => {
     try {
       draft.update('props', { ...(draft.draft.props ?? data.slots.props ?? {}), [SYS.contentModel]: model })
       await draft.save()
-      if (room?.ready && !room.value.trim()) room.text.insert(0, model === 'tsx' ? COMPONENT_TEMPLATE : CSS_TEMPLATE)
+      if (model !== 'canvas' && room?.ready && !room.value.trim()) room.text.insert(0, model === 'tsx' ? COMPONENT_TEMPLATE : CSS_TEMPLATE)
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   })
   const editable = data.access >= 2 && data.page.kind === 'page'
   if ((!data.convertible && !editable) || body.trim() || hasKids) return null
   return (
-    <div className="mt-6 flex items-center gap-2 text-[13px] text-muted">
+    <div className="mt-6 flex flex-wrap items-center gap-2 text-[13px] text-muted">
       <span>开始使用</span>
       {data.convertible && (
         <button disabled={busy} onClick={() => void convert()}
           className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
           <Table2 size={13} /> 转换为集合
+        </button>
+      )}
+      {editable && room?.ready && (
+        <button disabled={busyModel} onClick={() => void become('canvas')}
+          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
+          <Workflow size={13} /> 创建白板
         </button>
       )}
       {editable && room?.ready && (

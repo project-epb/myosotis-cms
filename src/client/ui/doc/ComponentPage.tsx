@@ -54,7 +54,7 @@ function ImportCard({ id, onOpen }: { id: string, onOpen: (id: string) => void }
       {node ? <NodeIcon node={node} /> : null}
       <div className="min-w-0">
         <div className="truncate text-ink">{node ? node.title || '未命名' : '…'}{node && <ModelSuffix node={node} />}</div>
-        {node && <div className="text-xs text-muted">{node.contentModel === 'tsx' ? 'React 组件' : node.contentModel === 'css' ? '样式（组件里还不能导入）' : node.kind === 'collection' ? '集合' : 'Markdown 页面'}</div>}
+        {node && <div className="text-xs text-muted">{node.contentModel === 'tsx' ? 'React 组件' : node.contentModel === 'css' ? '样式（组件里还不能导入）' : node.contentModel === 'canvas' ? '白板' : node.kind === 'collection' ? '集合' : 'Markdown 页面'}</div>}
       </div>
       <button type="button" title="打开页面" onClick={() => onOpen(id)} className="ml-2 text-muted hover:text-ink"><ArrowUpRight size={15} /></button>
       <a href={`/p/${id}`} target="_blank" rel="noreferrer" title="在新标签页打开" className="text-muted hover:text-ink"><ExternalLink size={14} /></a>
@@ -84,8 +84,8 @@ function importHover(open: () => (id: string) => void) {
   })
 }
 
-/** The source of a component or style page, edited together. */
-export function Source({ room, language = 'tsx' }: { room: PageRoom, language?: 'tsx' | 'css' }) {
+/** The source of a component, style or canvas page, edited together. */
+export function Source({ room, language = 'tsx' }: { room: PageRoom, language?: 'tsx' | 'css' | 'canvas' }) {
   const host = useRef<HTMLDivElement>(null)
   const userId = useMe()?.id ?? ''
   const { text, awareness } = room
@@ -99,12 +99,12 @@ export function Source({ room, language = 'tsx' }: { room: PageRoom, language?: 
       extensions: [
         yCollab(text, relabelOwn(awareness, userId)),
         keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
-        language === 'css' ? [css(), autocompletion()] : [javascript({ jsx: true, typescript: true }), importHover(() => id => go.current(`/p/${id}`))],
+        language === 'css' ? [css(), autocompletion()] : language === 'canvas' ? javascript() : [javascript({ jsx: true, typescript: true }), importHover(() => id => go.current(`/p/${id}`))],
         lineNumbers(), bracketMatching(), closeBrackets(),
         syntaxHighlighting(TSX_HIGHLIGHT),
         EditorView.lineWrapping,
         EditorView.editable.of(room.canWrite),
-        EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', 'aria-label': language === 'css' ? 'CSS 源码' : 'TSX 源码' }),
+        EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', 'aria-label': { tsx: 'TSX 源码', css: 'CSS 源码', canvas: '白板源码' }[language] }),
         EditorView.theme({
           '&': { minHeight: '24rem', fontSize: '13.5px', background: 'var(--myo-sunken)', borderRadius: '8px' },
           '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },

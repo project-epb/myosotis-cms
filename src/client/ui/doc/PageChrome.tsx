@@ -5,10 +5,11 @@ import { Link, useNavigate } from 'react-router'
 import { StatusIcon, WARN } from '../StatusIcon'
 import { useLoading } from '../skeletons'
 import type { Staleness } from '../collection/StaleNote'
-import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import, Paintbrush } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, Trash2, FolderInput, AlertTriangle, Globe, Lock, X, Users, ChevronDown, Link2, Copy, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Import, Paintbrush, Download } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { nodeOf, refreshTree, setLocalTitle, useNode, useTreeVersion, useWorkspaces } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props, contentModelOf, modelSuffix } from '@/shared/model'
+import { parseCanvas, toCanvasFile } from '@/shared/canvas'
 import { botNameOf } from '@/shared/log'
 import { staleAll } from '../../pageCache'
 import type { Draft } from '../PageRoute'
@@ -37,6 +38,16 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
     void navigator.clipboard.writeText(`${location.origin}/p/${page.id}`)
     setCopied(true)
     setTimeout(() => { setMenu(false); setCopied(false) }, 700)
+  }
+
+  const isCanvas = contentModelOf(draft.draft.props ?? draft.data!.slots.props) === 'canvas'
+  const exportCanvas = () => {
+    setMenu(false)
+    const url = URL.createObjectURL(new Blob([toCanvasFile(parseCanvas(room?.ready ? room.value : draft.data!.slots.main ?? ''))], { type: 'application/json' }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${((draft.draft.props?.[SYS.title] as string) || '未命名').replace(/[\\/:*?"<>|]/g, '_')}.canvas` })
+    a.click()
+    // Revoked later: some browsers start the download after the click has returned.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
   }
 
   const [remove, removing] = useOnce(async () => {
@@ -87,6 +98,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
             <button onClick={() => { setMenu(false); setStyling(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Paintbrush size={14} /> 样式…</button>
             <button onClick={() => { setMenu(false); setMoving(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><FolderInput size={14} /> 移动到…</button>
             {canImport && <button onClick={() => { setMenu(false); navigate(`/settings/workspace/import?parent=${page.id}`) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Import size={14} /> 导入…</button>}
+            {isCanvas && <button onClick={exportCanvas} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left"><Download size={14} /> 导出 .canvas 文件</button>}
             <button onClick={() => { setMenu(false); setConfirmDelete(true) }} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left text-danger"><Trash2 size={14} /> 删除</button>
           </Popover>
         </div>
