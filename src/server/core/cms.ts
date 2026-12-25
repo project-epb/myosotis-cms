@@ -135,6 +135,8 @@ export interface CmsPageOptions {
   markers?: boolean
   /** Leave out included style pages: they are switched off for this instance (see stylesOn). */
   noStyles?: boolean
+  /** Where the slice of `children` starts (default 0). */
+  childrenOffset?: number
   /** Give each style page compiled as well, for a site to use as it is. */
   scopedStyles?: boolean
 }
@@ -206,8 +208,8 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     ...set.map(s => ({ id: s.id, css: s.css, via: s.from === id ? 'page' as const : 'inherited' as const })),
     ...[...styles].map(([sid, css]) => ({ id: sid, css, via: 'include' as const })),
   ]
-  // The first slice of children; `pages/:id/children` pages through the rest.
-  const kids = await cmsChildren(db, r, id, { limit: CMS_PAGE, offset: 0 })
+  // One slice of children; `pages/:id/children` pages through the rest.
+  const kids = await cmsChildren(db, r, id, { limit: CMS_PAGE, offset: opts.childrenOffset ?? 0 })
   const back = await backlinks(db, id)
   const bl = await lookup(db, r, [...back.links.map(x => x.id), ...back.relations.flatMap(x => x.pages.map(p => p.id))])
   return {
