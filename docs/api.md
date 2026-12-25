@@ -86,6 +86,12 @@ holding the body. It is missing when the sheet has a syntax error. `css` is the 
 reviewed or not: run component code only as the instance serves it to its own
 component runtime.
 
+For a canvas page `contentModel` is `canvas`, and `markdown` is a `json` code block holding a standard
+[JSON Canvas](https://jsoncanvas.org/spec/1.0/) document (`.canvas`), which you can draw your own way;
+`html` shows it as a code block too, and with `?ast=1` its text is `ast.children[0].value`. A `file` node names
+content of the instance as `page:<id>`, `view:<id>` or `file:<id>`: look the id up in `refs`, which says what the
+reader may see, for cards as for the pages mentioned inside notes. A note's `text` is markdown.
+
 The title you render should be the page's only `<h1>`. A body that uses `#`
 headings comes out one level down (`#` as `<h2>`, `##` as `<h3>`, `#####` and
 `######` both as `<h6>`); a body whose top heading is `##` or below comes out as
@@ -235,7 +241,9 @@ meanwhile fails with its current values and a new `base` to retry with. A files
 property takes file ids, with or without the `file:` prefix.
 
 `update_pages` edits by exact find-and-replace, so an agent does not have to
-rewrite a whole page to change a line. Changes made through a token appear in the
+rewrite a whole page to change a line. A canvas page (`content_model` `canvas` in
+`create_pages`) has one JSON object per line, so cards and lines are changed the same way; a whole
+canvas body is checked and refused with the line number when an item is not valid. Changes made through a token appear in the
 page history as "AI · token name", and editors with the page open see them
 straight away.
 
