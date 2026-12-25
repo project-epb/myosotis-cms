@@ -175,8 +175,14 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
   // ---- adding ----
 
   const middle = (): Point => { const r = box.current!.getBoundingClientRect(); return flow.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, { snapToGrid: false }) }
-  const add = (item: CanvasNode, step?: string) => { edit({ add: [item] }, step); setPicked({ nodes: [item.id], edges: [] }) }
-  const spot = (size: { width: number, height: number }, at = middle()) => freeSpot(centredOn(at, size), [...boxes.values()])
+  const add = (item: CanvasNode, step?: string) => {
+    edit({ add: [item] }, step)
+    setPicked({ nodes: [item.id], edges: [] })
+    // The nearest free place may be out of sight.
+    const p = flow.flowToScreenPosition({ x: item.x + item.width / 2, y: item.y + item.height / 2 }), r = box.current!.getBoundingClientRect()
+    if (p.x < r.left || p.x > r.right || p.y < r.top || p.y > r.bottom) void flow.setCenter(item.x + item.width / 2, item.y + item.height / 2, { zoom: flow.getZoom(), duration: 200 })
+  }
+  const spot = (size: { width: number, height: number }, at = middle()) => freeSpot(centredOn(at, size), canvas.nodes.filter(n => n.type !== 'group').map(n => boxes.get(n.id)!))
   const addNote = (at?: Point) => {
     const id = newId('n_')
     add({ id, type: 'text', text: '', ...(at ? centredOn(at, NOTE) : spot(NOTE)) }, `note:${id}`)
@@ -245,6 +251,9 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
   const latest = useRef({ writing, openPage: (_: string, __: React.MouseEvent) => {} })
   latest.current.writing = writing
   latest.current.openPage = (id, e) => {
+    // The page opened is what the keys are for now: Escape closes it at once.
+    setPicked(NOTHING)
+    setEngaged(false)
     if (full) setFull(false)
     memberLink(id).onClick(e)
     if (!e.defaultPrevented) { e.preventDefault(); navigate(`/p/${id}`) }
@@ -282,16 +291,16 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
     return () => window.removeEventListener('keydown', down, true)
   }, [inUse])
 
-  // ---- full screen keeps the middle where it was ----
+  // ---- the middle stays in the middle when the canvas changes size: full screen, a side panel opening beside it ----
 
   const width = useViewportStore(s => s.width), height = useViewportStore(s => s.height)
-  const keep = useRef<{ at: Point, width: number, height: number } | null>(null)
-  const toggleFull = () => { keep.current = { at: middle(), width, height }; setFull(!full) }
+  const was = useRef({ width, height })
   useLayoutEffect(() => {
-    const k = keep.current
-    if (!k || (k.width === width && k.height === height)) return
-    keep.current = null
-    void flow.setCenter(k.at.x, k.at.y, { zoom: flow.getZoom() })
+    const { width: w, height: h } = was.current
+    was.current = { width, height }
+    if (!w || !h || !width || !height || (w === width && h === height)) return
+    const { x, y, zoom } = flow.getViewport()
+    void flow.setViewport({ x: x + (width - w) / 2, y: y + (height - h) / 2, zoom })
   }, [width, height])
 
   const pointOf = (e: { clientX: number, clientY: number }) => flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }, { snapToGrid: false })
@@ -353,7 +362,7 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
         {error && <div role="alert" className="absolute z-10 top-3 inset-x-3 mx-auto w-fit rounded-lg border border-line bg-surface shadow-lg shadow-black/5 px-3 py-2 text-[13px] text-danger" onClick={() => setError('')}>{error}</div>}
         {canWrite && <AddBar coarse={coarse} onNote={() => addNote()} onPage={() => setPicking('page')} onView={() => setPicking('view')} onImage={() => setPicking('image')} onGroup={addGroup}
           undo={doc.canUndo ? doc.undo : undefined} redo={doc.canRedo ? doc.redo : undefined} />}
-        <ViewBar coarse={coarse} full={full} onFull={toggleFull} onFit={fit} onZoom={by => void (by > 0 ? flow.zoomIn({ duration: 150 }) : flow.zoomOut({ duration: 150 }))} />
+        <ViewBar coarse={coarse} full={full} onFull={() => setFull(!full)} onFit={fit} onZoom={by => void (by > 0 ? flow.zoomIn({ duration: 150 }) : flow.zoomOut({ duration: 150 }))} />
       </div>
       <PagePicker open={picking === 'page'} onClose={() => setPicking(null)} onPick={id => void addPage(id)} title="放一个页面" />
       <ViewPicker open={picking === 'view'} onClose={() => setPicking(null)} onPick={id => { setPicking(null); add({ id: newId('n_'), type: 'file', file: `view:${id}`, ...spot(VIEW) }) }} />

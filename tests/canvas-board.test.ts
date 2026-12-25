@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { carried, facing, inside, routes, type Box } from '../src/client/ui/canvas/geometry'
+import { carried, facing, freeSpot, inside, routes, type Box } from '../src/client/ui/canvas/geometry'
 import { NoteText, setText } from '../src/client/ui/canvas/noteText'
 import * as Y from 'yjs'
 import type { CanvasEdge, CanvasNode } from '../src/shared/canvas'
@@ -19,6 +19,16 @@ describe('groups', () => {
   test('of the same size and place do not hold each other', () => {
     const nodes = [group('g', 0, 0, 100, 100), group('h', 0, 0, 100, 100)]
     expect(carried(['g'], nodes)).toEqual(['g'])
+  })
+})
+
+describe('a new card', () => {
+  const at = { x: 0, y: 0, width: 100, height: 100 }
+  test('stays where it was put when nothing is there, else goes to the nearest free place', () => {
+    expect(freeSpot(at, [card('far', 200, 0)])).toEqual(at)
+    const there = [card('a', 0, 0, 100, 400)], spot = freeSpot(at, there)
+    expect(spot.x >= 120 || spot.x <= -120).toBe(true)
+    expect(spot.y).toBe(0)
   })
 })
 

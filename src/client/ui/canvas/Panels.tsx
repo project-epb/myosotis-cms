@@ -96,8 +96,10 @@ function Beside({ box, docked, children }: { box: Box, docked: boolean, children
   }, [])
   const { w, h } = size ?? { w: 0, h: 0 }
   const above = y + box.y * zoom - h - 14, below = y + (box.y + box.height) * zoom + 14
-  const top = above >= 8 ? above : below + h <= height - 70 ? below : 8
   const left = Math.max(8, Math.min(width - w - 8, x + (box.x + box.width / 2) * zoom - w / 2))
+  const fits = above >= 8 ? above : below + h <= height - 70 ? below : 8
+  // The view's own buttons keep their corner.
+  const top = fits < 52 && left + w > width - 150 ? 56 : fits
   return <div ref={ref} className={cx(PANEL, 'absolute z-10 w-max', docked && 'left-3 top-3 max-w-[calc(100%-7.5rem)]')} style={docked ? undefined : { left, top, opacity: size ? undefined : 0 }}>{children}</div>
 }
 

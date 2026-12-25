@@ -37,11 +37,19 @@ export function bounds(boxes: Box[]): Box {
   return { x, y, width: Math.max(...boxes.map(b => b.x + b.width)) - x, height: Math.max(...boxes.map(b => b.y + b.height)) - y }
 }
 
-/** The first of `box` and the places below and to the right of it where no card would be covered exactly. */
+const GAP = 20
+/** The place nearest to `box` where it covers nothing in `taken`; looked for in ever wider rings. */
 export function freeSpot(box: Box, taken: Box[]): Box {
-  let { x, y } = box
-  while (taken.some(t => Math.abs(t.x - x) < 2 * GRID && Math.abs(t.y - y) < 2 * GRID)) { x += 3 * GRID; y += 3 * GRID }
-  return { ...box, x, y }
+  const free = (b: Box) => taken.every(t => b.x >= t.x + t.width + GAP || t.x >= b.x + b.width + GAP || b.y >= t.y + t.height + GAP || t.y >= b.y + b.height + GAP)
+  for (let ring = 0; ring < 100; ring++) {
+    let best: { b: Box, d: number } | null = null
+    for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j += Math.abs(i) === ring || !ring ? 1 : 2 * ring) {
+      const dx = i * 2 * GAP, dy = j * 2 * GAP, d = Math.hypot(dx, dy), b = { ...box, x: box.x + dx, y: box.y + dy }
+      if ((!best || d < best.d) && free(b)) best = { b, d }
+    }
+    if (best) return best.b
+  }
+  return box
 }
 
 /** The side of `a` that looks at `b`, the longer way round measured by the cards' own size. */
