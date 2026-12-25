@@ -10,6 +10,8 @@ import type { Row } from '@/shared/view'
 import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
+import { canvasRefs, parseCanvas } from '@/shared/canvas'
+import { mentionedIds } from '@/shared/refs'
 import {
   COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
   type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
@@ -108,7 +110,8 @@ async function storeContents(db: DB, slots: SlotsPayload): Promise<SlotShas> {
 
 async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: unknown) {
   let candidates: string[] = []
-  if (role === 'main') candidates = extractRefs(value as string).files
+  // Contents are shared by hash and carry no model; a canvas body is the one whose lines are JSON objects.
+  if (role === 'main') candidates = (value as string).trimStart().startsWith('{') ? canvasRefs(parseCanvas(value as string)).files : extractRefs(value as string).files
   else if (role === 'props') {
     // props carry no type info, so any string that is a known file id counts as a reference.
     for (const v of Object.values(value as Props)) {
@@ -425,9 +428,12 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   // Mentions, includes and TSX imports all count as links: a template lists the pages that use it.
   const body = slots.main ?? ''
   const model = contentModelOf(slots.props)
-  const refs = model === 'tsx' ? { pages: tsxImports(body), includes: [] } : model === 'css' ? { pages: [], includes: [] } : extractRefs(body)
+  const refs = model === 'tsx' ? { pages: tsxImports(body), includes: [] } : model === 'css' ? { pages: [], includes: [] }
+    : model === 'canvas' ? { pages: canvasRefs(parseCanvas(body)).pages, includes: [] } : extractRefs(body)
+  // A member's text properties are written like prose (「哥哥：:page{#…}」), so pages named there are links too.
+  const inProps = [...defs.values()].flatMap(d => d.type === 'text' && typeof props[d.id] === 'string' ? mentionedIds(props[d.id] as string) : [])
   const style = ownStyle(props)?.id
-  const links = [...new Set([...refs.pages, ...refs.includes, ...(style ? [style] : [])])].map(to => ({ fromPage: pageId, toPage: to }))
+  const links = [...new Set([...refs.pages, ...refs.includes, ...inProps, ...(style ? [style] : [])])].map(to => ({ fromPage: pageId, toPage: to }))
   // Search text: the body and text-like property values, with bare mentions spelled out as the target's
   // current title (readers search for the name they see), directive ids and file targets dropped. A React
   // component or style page's body is source code: it stays out, and its description stands in, so searches find the
