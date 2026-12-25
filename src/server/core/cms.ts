@@ -9,6 +9,7 @@ import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
 import { extractRefs, mentionIconOf, renderHtml } from '@/shared/markdown'
 import { composedTree } from './compose'
+import { compileCss, styleText } from '@/shared/css'
 import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props, type ViewFilter } from '@/shared/model'
 
 // The read model for websites: what a reader (anonymous, or a token) may see inside one workspace.
@@ -134,6 +135,8 @@ export interface CmsPageOptions {
   markers?: boolean
   /** Leave out included style pages: they are switched off for this instance (see stylesOn). */
   noStyles?: boolean
+  /** Give each style page compiled as well, for a site to use as it is. */
+  scopedStyles?: boolean
 }
 
 /** mdast without source positions: smaller, and nothing a renderer needs. */
@@ -147,6 +150,12 @@ const fileOut = (f: typeof t.file.$inferSelect, origin: string) => ({
   id: f.id, url: `${origin}/files/${f.id}`, name: f.name, mime: f.mime, size: f.size,
   ...(f.width ? { width: f.width, height: f.height } : {}),
 })
+
+/** Style page `s` confined to the elements naming it in `data-myo-css`, as the text of a <style>; nothing for one that does not parse. */
+function scoped(s: { id: string, css: string }) {
+  const out = compileCss(s.css, { page: s.id, unlayered: true })
+  return 'css' in out ? { scoped: styleText(out.css) } : {}
+}
 
 /**
  * A public page. The body comes as markdown plus `refs`, everything it points at (pages, files, views),
@@ -209,8 +218,8 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     contentModel: model,
     markdown: body,
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
-    // Style pages in effect, as written, later ones winning: how to apply them is up to the site.
-    ...(sheets.length ? { styles: sheets } : {}),
+    // Style pages in effect, later ones winning: as written, and confined to the elements naming them in `data-myo-css`.
+    ...(sheets.length ? { styles: opts.scopedStyles ? sheets.map(s => ({ ...s, ...scoped(s) })) : sheets } : {}),
     ...(html !== undefined ? { html } : {}),
     ...(opts.ast ? { ast: stripPositions(tree) } : {}),
     children: kids.children, childrenTotal: kids.total,

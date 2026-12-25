@@ -9,6 +9,10 @@ describe('compileCss', () => {
     expect(out(':root{--a:1}.x{color:red}')).toBe('@layer myo-page{@scope ([data-myo-css~="P1"]){:scope{--a:1}.x{color:red}}}')
   })
 
+  test('stays confined without a layer, for other sites', () => {
+    expect(compileCss('.x{color:red}', { page: 'P1', unlayered: true })).toEqual({ css: '@scope ([data-myo-css~="P1"]){.x{color:red}}' })
+  })
+
   test('refuses whatever a browser would read as closing the scope', () => {
     for (const css of [
       '.a{color:red}}body{display:none}',

@@ -144,10 +144,11 @@ async function runtimeReader(c: C, pageId: string, what: 'code' | 'query'): Prom
   }
   return { reader: await readerFor(c.var.db, { kind: 'anon' }, ws) }
 }
-// A preview is sandboxed, so its requests come from another origin; the ticket, not a cookie, is what they present.
-const forPreview: MiddlewareHandler = async (c, next) => { await next(); if (c.req.query('preview')) c.res.headers.set('access-control-allow-origin', '*') }
-app.use('/api/code/*', forPreview)
-app.use('/api/query/*', forPreview)
+// Components also run on other sites and in sandboxed previews. `*` without allow-credentials: a browser never hands
+// another origin an answer made with a cookie, so those read as a visitor, or by their preview ticket.
+const anyOrigin: MiddlewareHandler = async (c, next) => { await next(); c.res.headers.set('access-control-allow-origin', '*') }
+app.use('/api/code/*', anyOrigin)
+app.use('/api/query/*', anyOrigin)
 app.get('/api/code/:id', async c => {
   const id = c.req.param('id')
   const { reader, preview } = await runtimeReader(c, id, 'code')
@@ -226,7 +227,7 @@ const cmsCached = (c: { var: { db: DB, readerKey: string }, req: { url: string, 
 }
 cms.get('/pages/:id', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
-  return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', expand: c.req.query('expand') !== '0', noStyles: !stylesOn(c.env) }))
+  return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', expand: c.req.query('expand') !== '0', noStyles: !stylesOn(c.env), scopedStyles: true }))
 }))
 /** Every CMS list comes a slice at a time: `limit` 1–CMS_MAX (default CMS_PAGE), `offset`. */
 const pagingOf = (c: { req: { query(n: string): string | undefined } }) => ({
