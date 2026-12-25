@@ -143,7 +143,7 @@ function Columns({ rows, schema, view, className, onMove, manual, onAdd, group }
                         <span className="min-w-0 break-words">{r.title || <span className="text-muted">未命名</span>}</span>
                       </div>
                       {defs.filter(d => filled(d, r.props[d.id])).map(d => (
-                        <div key={d.id} title={d.name} className="mt-1 flex items-center overflow-hidden whitespace-nowrap text-[12.5px] text-ink-soft"><PropValueView def={d} value={r.props[d.id]} compact />{d.type === 'checkbox' && <span className="ml-1.5">{d.name}</span>}</div>
+                        <div key={d.id} title={d.name} className="mt-1 flex items-center overflow-hidden whitespace-nowrap text-[12.5px] leading-5 text-ink-soft"><PropValueView def={d} value={r.props[d.id]} compact />{d.type === 'checkbox' && <span className="ml-1.5">{d.name}</span>}</div>
                       ))}
                     </Link>
                   </div>
