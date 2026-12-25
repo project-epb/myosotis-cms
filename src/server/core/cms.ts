@@ -114,7 +114,8 @@ export const filled = (properties: Record<string, unknown>) =>
 
 /** What components know of a page (`useViewingPage`, `usePage`): properties left empty are left out, so defaults apply. */
 export const pageMeta = (p: PageMeta & { refs: { pages: Record<string, { title?: string }> } }): PageMeta => ({
-  id: p.id, title: p.title, slug: p.slug, icon: p.icon, cover: p.cover, description: p.description, updatedAt: p.updatedAt,
+  id: p.id, title: p.title, slug: p.slug, icon: p.icon, cover: p.cover, description: p.description,
+  kind: p.kind, contentModel: p.contentModel, createdAt: p.createdAt, updatedAt: p.updatedAt,
   // A component has no refs to look mentions up in, so text reads as text.
   properties: Object.fromEntries(Object.entries(filled(p.properties)).map(([k, v]) => [k, typeof v === 'string' ? plainMentions(v, id => p.refs.pages[id]?.title) : v])),
 })
@@ -128,7 +129,7 @@ export async function cmsMeta(db: DB, r: Reader, id: string, origin: string, for
   const props = slots.props ?? {}
   const l = await lookup(db, r, relationIds(props, schema))
   const properties = resolveProps(props, schema, l, origin, await fileRows(db, fileIds(props, schema)))
-  return pageMeta({ id, title: page.title, slug: page.slug, updatedAt: page.updatedAt, ...media(props, origin), properties, refs: { pages: pageRefsOut(mentionIds(props, schema), l, origin) } })
+  return pageMeta({ id, title: page.title, slug: page.slug, kind: page.kind, contentModel: contentModelOf(props), createdAt: page.createdAt, updatedAt: page.updatedAt, ...media(props, origin), properties, refs: { pages: pageRefsOut(mentionIds(props, schema), l, origin) } })
 }
 
 /** Root → parent chain for breadcrumbs. Ancestors the reader may not see are flagged without title. */
@@ -241,7 +242,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   return {
     id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...media(props, origin),
     parent: loaded.page.parentId, ancestors: await ancestors(db, r, loaded.page.parentId, origin), collection: col?.id ?? null,
-    updatedAt: loaded.page.updatedAt,
+    createdAt: loaded.page.createdAt, updatedAt: loaded.page.updatedAt,
     properties: resolveProps(props, schema, l, origin, files),
     contentModel: model,
     markdown: body,
