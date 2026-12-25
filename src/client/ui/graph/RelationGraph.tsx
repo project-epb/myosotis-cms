@@ -11,15 +11,15 @@ import { fileUrl, isImageRef, refUrl } from '@/shared/model'
 import type { GraphEdge, GraphNode, PageGraph } from '@/shared/graph'
 import { NodeIcon, ModelSuffix } from '../doc/PageMedia'
 import { Button, IconButton, cx, useMediaQuery } from '../primitives'
-import { layOut, placeNames, spring, type Body, type Flight, type Layout, type NameSpots } from './layout'
+import { layOut, placeNames, type Body, type Layout, type NameSpots } from './layout'
 
 // The hues of the select options (styles.css), neighbours in this order told apart easily.
 const HUES = ['#4f7fb0', '#d0813a', '#5f9361', '#8a67b0', '#c0698f', '#c9a227', '#c25a4a', '#9a6b4a']
 const RADIUS = [34, 22, 18, 16]
 const TITLE = [16, 13, 12.5, 12]
 const TITLE_MAX = 132
-/** How long the view takes to follow when the graph changes, and the most steps (1/60 s) until the last page comes out. */
-const VIEW_MS = 620, LAST_OUT = 48
+/** How long the picture takes to unfold, and how much later each further layer sets off. */
+const UNFOLD_MS = 620, LAYER_MS = 70
 /** Zoom from which the names on the lines can be read, and from which those with no room of their own show as well (graph.css). */
 const NAMES_ZOOM = 0.8, ALL_NAMES_ZOOM = 1.3
 const NAME_SIZE = 11
@@ -37,6 +37,7 @@ function textWidth(text: string, size: number, max: number) {
   return Math.min(max, ruler.measureText(text).width)
 }
 const nameWidth = (names: string[]) => textWidth(names.join('、'), NAME_SIZE, NAME_SIZE * 11) + NAME_SIZE
+const easeOut = (t: number) => 1 - (1 - t) ** 3
 
 /** The view that shows all of `bodies` in `el`, above `bottom` pixels kept free. */
 function viewOf(bodies: Body[], el: HTMLElement, bottom: number, maxZoom: number) {
@@ -106,31 +107,22 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
     sim.on('tick', place).on('end', settle)
     setPicked(null)
     setHovered(null)
-    fit(bodies, { duration: before.size && !still ? VIEW_MS : 0 })
+    fit(bodies, { duration: before.size && !still ? UNFOLD_MS : 0 })
     if (still) { place(); return () => { sim.stop() } }
-
-    // The layout is known by now. The pages come out of the ones they are linked to, one after another, and spring to it.
-    const moving = new Map(bodies.map(b => [b.id, { ...b, ...start.get(b.id)!, vx: 0, vy: 0 }]))
-    const fresh = bodies.filter(b => !before.has(b.id))
-    const gap = Math.min(3, LAST_OUT / fresh.length)
-    const flights: Flight[] = bodies.map(b => ({
-      body: moving.get(b.id)!, target: { x: b.x, y: b.y }, wait: before.has(b.id) ? 0 : fresh.indexOf(b) * gap,
-      from: moving.get(graph.nodes.find(n => n.depth < b.depth && next.get(b.id)?.includes(n.id))?.id ?? ''),
-    }))
+    const t0 = performance.now()
     el.toggleAttribute('data-unfolding', true)
     const done = () => { cancelAnimationFrame(frame.current); el.toggleAttribute('data-unfolding', false) }
-    const t0 = performance.now()
-    let step = 0
-    const show = () => {
-      // In real time also where the screen is slower or faster than 60 Hz; a tab left in the background does not catch up.
-      const due = Math.min(step + 6, (performance.now() - t0) / 1000 * 60)
-      let busy = true
-      while (busy && step < due) busy = spring(flights, step++)
-      if (!busy || step > 300) { done(); return place() }
-      setAt(new Map(flights.map(({ body: b }) => [b.id, { x: b.x, y: b.y }])))
-      frame.current = requestAnimationFrame(show)
+    const total = UNFOLD_MS + LAYER_MS * graph.nodes.at(-1)!.depth
+    const step = () => {
+      const t = performance.now() - t0
+      if (t >= total) { done(); return place() }
+      setAt(new Map(bodies.map(b => {
+        const from = start.get(b.id)!, k = easeOut(Math.min(1, Math.max(0, (t - b.depth * LAYER_MS) / UNFOLD_MS)))
+        return [b.id, { x: from.x + (b.x - from.x) * k, y: from.y + (b.y - from.y) * k }]
+      })))
+      frame.current = requestAnimationFrame(step)
     }
-    show()
+    step()
     return () => { done(); sim.stop() }
   }, [graph, still, fit])
 
