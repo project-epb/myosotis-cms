@@ -1,7 +1,5 @@
-import type { CanvasEdge, CanvasNode, CanvasSide } from '@/shared/canvas'
-
-export interface Point { x: number, y: number }
-export interface Box extends Point { width: number, height: number }
+import type { CanvasNode } from '@/shared/canvas'
+import type { Box, Point } from '@/shared/canvas-lines'
 
 /** Cards line up on this grid when moved by hand. */
 export const GRID = 10
@@ -50,44 +48,4 @@ export function freeSpot(box: Box, taken: Box[]): Box {
     if (best) return best.b
   }
   return box
-}
-
-/** The side of `a` that looks at `b`, the longer way round measured by the cards' own size. */
-export function facing(a: Box, b: Box): CanvasSide {
-  const p = centre(a), q = centre(b), dx = q.x - p.x, dy = q.y - p.y
-  return Math.abs(dx) / (a.width + b.width) >= Math.abs(dy) / (a.height + b.height) ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top')
-}
-
-export interface End extends Point { side: CanvasSide }
-/** Distance between two lines that join the same two cards. */
-const SPREAD = 28
-
-function end(b: Box, side: CanvasSide, offset: number): End {
-  const flat = side === 'top' || side === 'bottom'
-  // Kept off the corners, however many lines there are.
-  const reach = Math.max(0, (flat ? b.width : b.height) / 2 - 8), d = Math.max(-reach, Math.min(reach, offset)), c = centre(b)
-  return flat ? { side, x: c.x + d, y: side === 'top' ? b.y : b.y + b.height } : { side, x: side === 'left' ? b.x : b.x + b.width, y: c.y + d }
-}
-
-/**
- * Where each line starts and ends. A side it does not name is the one looking at the other card, and lines
- * joining the same two cards lie beside each other. A line to a card that is not there has no place.
- */
-export function routes(edges: CanvasEdge[], boxes: Map<string, Box>): Map<string, { from: End, to: End }> {
-  const sides = edges.flatMap(e => {
-    const a = boxes.get(e.fromNode), b = boxes.get(e.toNode)
-    return a && b ? [{ e, a, b, from: e.fromSide ?? facing(a, b), to: e.toSide ?? facing(b, a) }] : []
-  })
-  // Lines overlap only when they use the same sides, whichever way they point.
-  const bundles = new Map<string, typeof sides>()
-  for (const s of sides) {
-    const key = [`${s.e.fromNode} ${s.from}`, `${s.e.toNode} ${s.to}`].sort().join('|')
-    bundles.set(key, [...bundles.get(key) ?? [], s])
-  }
-  const out = new Map<string, { from: End, to: End }>()
-  for (const bundle of bundles.values()) bundle.forEach(({ e, a, b, from, to }, i) => {
-    const offset = (i - (bundle.length - 1) / 2) * SPREAD
-    out.set(e.id, { from: end(a, from, offset), to: end(b, to, offset) })
-  })
-  return out
 }

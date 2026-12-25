@@ -1,12 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useViewportStore } from '@xyflow/react'
-import { ArrowUpRight, Ban, FileText, FolderInput, Frame, ImagePlus, Maximize2, Minimize2, Minus, Palette, Pencil, Plus, Redo2, Scan, Spline, StickyNote, Table2, Trash2, Undo2, X } from 'lucide-react'
-import type { CanvasEdge, CanvasNode } from '@/shared/canvas'
+import { ArrowUpRight, Ban, FileText, FolderInput, Frame, ImagePlus, Palette, Pencil, Redo2, Spline, StickyNote, Table2, Trash2, Undo2, X } from 'lucide-react'
+import { canvasColor, type CanvasEdge, type CanvasNode } from '@/shared/canvas'
+import { PANEL } from '../flow/ViewBar'
 import { Button, Spinner, cx, useOnce } from '../primitives'
-import { cssColor, useBoard, useSlowText } from './boardApi'
-import type { Box, Point } from './geometry'
-
-const PANEL = 'rounded-xl border border-line bg-surface shadow-lg shadow-black/5'
+import { useBoard, useSlowText } from './boardApi'
+import type { Box, Point } from '@/shared/canvas-lines'
 
 // ---- fixed bars ----
 
@@ -36,19 +35,6 @@ export function AddBar({ coarse, onNote, onPage, onView, onImage, onGroup, undo,
         {step(Undo2, '撤销', undo)}
         {step(Redo2, '重做', redo)}
       </div>
-    </div>
-  )
-}
-
-export function ViewBar({ coarse, full, onFull, onFit, onZoom }: { coarse: boolean, full: boolean, onFull: () => void, onFit: () => void, onZoom: (by: 1 | -1) => void }) {
-  const button = (label: string, onClick: () => void, icon: ReactNode) =>
-    <button type="button" title={label} aria-label={label} onClick={onClick} className={cx('flex items-center justify-center rounded-lg text-ink-soft hover:bg-sunken hover:text-ink', coarse ? 'size-10' : 'size-7')}>{icon}</button>
-  return (
-    <div className={cx(PANEL, 'absolute z-10 right-3 top-3 flex items-center p-0.5')}>
-      {!coarse && button('缩小', () => onZoom(-1), <Minus size={15} />)}
-      {!coarse && button('放大', () => onZoom(1), <Plus size={15} />)}
-      {button('看到全部', onFit, <Scan size={15} />)}
-      {button(full ? '退出全屏' : '全屏', onFull, full ? <Minimize2 size={14} /> : <Maximize2 size={14} />)}
     </div>
   )
 }
@@ -112,7 +98,7 @@ function Swatches({ value, onPick }: { value: string | undefined, onPick: (c: st
   return (
     <div className="flex items-center">
       {button('默认颜色', !value, undefined, <Ban size={16} className="text-muted" />)}
-      {COLORS.map(([c, name]) => button(name, value === c, c, <span className="size-4 rounded-full" style={{ background: cssColor(c) }} />))}
+      {COLORS.map(([c, name]) => button(name, value === c, c, <span className="size-4 rounded-full" style={{ background: canvasColor(c) }} />))}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { memo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Handle, NodeResizer, Position, useViewportStore, type Node, type NodeProps } from '@xyflow/react'
 import { ExternalLink, FileX2, Link2 } from 'lucide-react'
-import { canvasTarget, type CanvasNode, type FileNode, type GroupNode, type LinkNode, type TextNode } from '@/shared/canvas'
+import { canvasColor, canvasTarget, type CanvasNode, type FileNode, type GroupNode, type LinkNode, type TextNode } from '@/shared/canvas'
 import { fileUrl, isImageRef, refUrl } from '@/shared/model'
 import { fetchPage } from '../../pageCache'
 import { usePageCard } from '../../pageCards'
@@ -11,7 +11,7 @@ import { EmbeddedView } from '../collection/EmbeddedView'
 import { ModelSuffix, NodeIcon } from '../doc/PageMedia'
 import { Markdown } from '../Markdown'
 import { cx } from '../primitives'
-import { cssColor, useBoard, useSlowText } from './boardApi'
+import { useBoard, useSlowText } from './boardApi'
 import NoteEditor from './NoteEditor'
 
 export type CardNode = Node<{ item: CanvasNode, writing: boolean, canWrite: boolean }, 'card'>
@@ -24,7 +24,7 @@ const NOTE_ROOM = 22
 
 /** Any item that is not a line. React Flow gives it the item's place and size; it fills them. */
 export const Card = memo(function Card({ data: { item, writing, canWrite }, selected }: NodeProps<CardNode>) {
-  const color = cssColor(item.color)
+  const color = canvasColor(item.color)
   const image = item.type === 'file' && canvasTarget(item.file)?.kind === 'file'
   const [minWidth, minHeight] = MIN[item.type]
   return (

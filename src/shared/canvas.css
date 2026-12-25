@@ -1,0 +1,49 @@
+/* How a canvas looks, in the editor (client/ui/canvas) and in the static drawing of the public site (server/core/canvas.ts).
+   `--c` is the colour of an item that has one. */
+@layer myo {
+  :root { --canvas-1: #c25a4a; --canvas-2: #d0813a; --canvas-3: #c9a227; --canvas-4: #5f9361; --canvas-5: #3f939c; --canvas-6: #8a67b0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --canvas-1: #d97a6a; --canvas-2: #dd9a5a; --canvas-3: #d4b650; --canvas-4: #82b284; --canvas-5: #62b3bc; --canvas-6: #a98ace; }
+  }
+  .canvas { background: color-mix(in srgb, var(--myo-paper) 65%, var(--myo-sunken)); }
+
+  /* ---- cards ---- */
+
+  .canvas-card {
+    border: 1px solid var(--myo-line-strong); border-radius: 5px; background: var(--myo-surface); color: var(--myo-ink);
+    box-shadow: 0 1px 2px rgb(60 45 20 / .06), 0 4px 10px -4px rgb(60 45 20 / .16);
+  }
+  @media (prefers-color-scheme: dark) { .canvas-card { box-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 4px 12px -4px rgb(0 0 0 / .5); } }
+  .canvas-card.canvas-tinted { border-color: color-mix(in srgb, var(--c) 45%, var(--myo-line-strong)); }
+  .canvas-text.canvas-tinted { background: color-mix(in srgb, var(--c) 16%, var(--myo-surface)); }
+  .canvas-file.canvas-tinted { background: color-mix(in srgb, var(--c) 9%, var(--myo-surface)); }
+  .canvas-photo { padding: 5px; }
+  .canvas-card:has(> .canvas-gone) { border-style: dashed; background: color-mix(in srgb, var(--myo-surface) 60%, transparent); box-shadow: none; }
+
+  .canvas-note-text { padding: 10px 14px; }
+  .canvas-note-text, .canvas-note-text.prose-myo { font-size: 14.5px; line-height: 1.6; }
+  .canvas-note-text > :first-child { margin-top: 0; }
+  .canvas-note-text > :last-child { margin-bottom: 0; }
+  .canvas-note-text :is(p, ul, ol, blockquote, pre) { margin-top: .5em; margin-bottom: .5em; }
+  .canvas-note-text > :is(p, ul, ol, blockquote, pre):first-child { margin-top: 0; }
+  .canvas-note-text > :is(p, ul, ol, blockquote, pre):last-child { margin-bottom: 0; }
+  .canvas-note-text :is(h1, h2, h3, h4) { font-size: 1.1em; line-height: 1.45; margin: .7em 0 .3em; }
+  .canvas-note-text > :is(h1, h2, h3, h4):first-child { margin-top: 0; }
+  .canvas-note-text ul:has(> li > input[type="checkbox"]) { list-style: none; padding-left: 0; }
+  .canvas-note-text li > input[type="checkbox"] { margin-right: .5em; }
+
+  .canvas-group.canvas-card { --c: var(--myo-muted); border: 1.5px dashed color-mix(in srgb, var(--c) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--c) 7%, transparent); box-shadow: none; }
+  .canvas-group-name { position: absolute; bottom: 100%; left: 2px; margin-bottom: 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; padding: 1px 9px; font-size: 15px; font-weight: 500; line-height: 24px; color: color-mix(in srgb, var(--c) 65%, var(--myo-ink)); background: color-mix(in srgb, var(--c) 16%, var(--myo-paper)); }
+
+  /* ---- lines ---- */
+
+  .canvas-line { --thread: color-mix(in srgb, var(--c, var(--myo-muted)) 85%, var(--myo-ink)); }
+  .canvas-thread { stroke: var(--thread); stroke-width: 1.6; fill: none; }
+  .canvas-line-arrow { fill: var(--thread); }
+  .canvas-line-pin { fill: var(--myo-paper); stroke: var(--thread); stroke-width: 1.6; }
+  .canvas-line-label {
+    position: absolute; max-width: 16rem; padding: 1px 8px; border-radius: 4px; border: 1px solid var(--myo-line-strong);
+    background: var(--myo-surface); color: var(--myo-ink-soft); font-size: 13px; line-height: 20px; text-align: center; overflow-wrap: anywhere;
+  }
+  .canvas-line-label.canvas-tinted { border-color: color-mix(in srgb, var(--c) 45%, var(--myo-line-strong)); background: color-mix(in srgb, var(--c) 12%, var(--myo-surface)); color: color-mix(in srgb, var(--c) 45%, var(--myo-ink)); }
+}

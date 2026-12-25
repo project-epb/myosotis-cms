@@ -13,10 +13,6 @@ export interface BoardApi {
 export const BoardContext = createContext<BoardApi>(null!)
 export const useBoard = () => useContext(BoardContext)
 
-/** `color` of the format as CSS: a preset (canvas.css has their light and dark shades) or a hex color. */
-export const cssColor = (color: string | undefined) =>
-  /^[1-6]$/.test(color ?? '') ? `var(--canvas-${color})` : /^#[0-9a-f]{3,8}$/i.test(color ?? '') ? color : undefined
-
 /** How long typing pauses before it is written to the page. */
 export const PAUSE_MS = 800
 

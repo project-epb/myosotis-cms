@@ -4,12 +4,12 @@ import {
   BaseEdge, EdgeLabelRenderer, Handle, Position, ReactFlow, ReactFlowProvider, getViewportForBounds, useOnViewportChange, useReactFlow,
   type Edge, type EdgeProps, type Node, type NodeProps,
 } from '@xyflow/react'
-import '@xyflow/react/dist/base.css'
 import './graph.css'
-import { Maximize, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { fileUrl, isImageRef, refUrl } from '@/shared/model'
 import type { GraphEdge, GraphNode, PageGraph } from '@/shared/graph'
 import { NodeIcon, ModelSuffix } from '../doc/PageMedia'
+import { PANEL, ViewBar } from '../flow/ViewBar'
 import { Button, IconButton, cx, useMediaQuery } from '../primitives'
 import { layOut, placeNames, spring, type Body, type Flight, type NameSpots } from './layout'
 
@@ -194,16 +194,15 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
         <ZoomLevel box={box} />
       </ReactFlow>
       {collections.length > 0 && (
-        <ul className="absolute top-1 left-2.5 sm:left-4 max-w-[calc(100%-1.25rem)] flex flex-wrap gap-x-3.5 gap-y-1 px-1.5 py-1 rounded-md bg-paper/90 text-xs text-muted pointer-events-none">
+        <ul className="absolute top-3 left-2.5 sm:left-4 max-w-[calc(100%-5.5rem)] sm:max-w-[calc(100%-9rem)] flex flex-wrap gap-x-3.5 gap-y-1 px-1.5 py-1 rounded-md bg-paper/90 text-xs text-muted pointer-events-none">
           {collections.map(([id, title]) => (
             <li key={id} className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: hues.current.get(id) }} />{title || '未命名'}</li>
           ))}
         </ul>
       )}
-      <IconButton title="显示全部" aria-label="显示全部" onClick={() => fit(laid.current, { all: true, duration: still ? 0 : 400 })}
-        className="absolute right-3 bottom-7 size-8 border border-line bg-surface"><Maximize size={14} /></IconButton>
+      <ViewBar onFit={() => fit(laid.current, { all: true, duration: still ? 0 : 400 })} />
       {page && (
-        <div key={page.id} className="absolute inset-x-3 bottom-7 mx-auto w-fit min-w-64 max-w-[min(24rem,calc(100%-6.5rem))] rounded-xl border border-line bg-surface shadow-xl shadow-black/5 p-3 motion-safe:animate-sheet-in">
+        <div key={page.id} className={cx(PANEL, 'absolute inset-x-3 bottom-7 mx-auto w-fit min-w-64 max-w-[min(24rem,100%-1.5rem)] p-3 motion-safe:animate-sheet-in')}>
           <div className="flex items-center gap-2 pr-6">
             <NodeIcon node={page} size={18} />
             <span className="min-w-0 flex font-medium text-[15px]"><span className="truncate">{page.title || '未命名'}</span><ModelSuffix node={page} /></span>

@@ -158,6 +158,10 @@ export function canvasBody(input: string): { body: string } | { error: string } 
   return { body: items.map(i => JSON.stringify(i) + '\n').join('') }
 }
 
+/** `color` as CSS: a preset (canvas.css has their light and dark shades) or the hex color; nothing for anything else. */
+export const canvasColor = (color: string | undefined): string | undefined =>
+  !color ? undefined : /^[1-6]$/.test(color) ? `var(--canvas-${color})` : /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : undefined
+
 /** What a `file` node points at in this instance, or null for a path from another program. */
 export function canvasTarget(file: string): { kind: 'page' | 'view' | 'file', id: string } | null {
   const m = /^(page|view|file):([0-9A-Za-z_-]+)$/.exec(file)

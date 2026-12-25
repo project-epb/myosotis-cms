@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ReactFlowProvider } from '@xyflow/react'
-import '@xyflow/react/dist/base.css'
+import '@/shared/canvas.css'
 import './canvas.css'
 import { ArrowLeft } from 'lucide-react'
 import type { PageRoom } from '../../room'

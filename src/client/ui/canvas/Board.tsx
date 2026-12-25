@@ -2,20 +2,22 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useNavigate } from 'react-router'
 import { Background, BackgroundVariant, ConnectionMode, Position, ReactFlow, useReactFlow, useViewportStore, type Connection, type EdgeChangeset, type FinalConnectionState, type NodeChangeset } from '@xyflow/react'
 import { canvasBody, type CanvasEdge, type CanvasNode, type CanvasSide } from '@/shared/canvas'
+import { lineShape, routes, type Box, type Point } from '@/shared/canvas-lines'
 import { fileUrl } from '@/shared/model'
 import { newId, uploadFile } from '../../api'
 import { fetchPage } from '../../pageCache'
 import { ViewPicker } from '../collection/ViewPicker'
 import { FilePicker } from '../FileBrowser'
 import { PagePicker } from '../PagePicker'
+import { ViewBar } from '../flow/ViewBar'
 import { useMemberLink } from '../peek'
 import { cx, useMediaQuery } from '../primitives'
 import { BoardContext, type BoardApi } from './boardApi'
 import { Card, type CardNode } from './Cards'
 import type { useCanvasDoc } from './doc'
-import { GRID, bounds, boxOf, carried, centredOn, freeSpot, routes, type Box, type Point } from './geometry'
-import { Line, lineShape, type LineEdge } from './Line'
-import { AddBar, CardBar, EmptyHint, LinePanel, LinkBanner, ViewBar } from './Panels'
+import { GRID, bounds, boxOf, carried, centredOn, freeSpot } from './geometry'
+import { Line, type LineEdge } from './Line'
+import { AddBar, CardBar, EmptyHint, LinePanel, LinkBanner } from './Panels'
 
 const NODE_TYPES = { card: Card }, EDGE_TYPES = { line: Line }
 const NOTE = { width: 240, height: 90 }, PAGE = { width: 240, height: 90 }, PAGE_WITH_COVER = { width: 220, height: 230 }, VIEW = { width: 640, height: 380 }, GROUP = { width: 480, height: 320 }
@@ -111,7 +113,7 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
       if (!place) return []
       const selected = chosen.has(item.id), key = JSON.stringify([place, selected]), was = edgeCache.current.get(item.id)
       const entry = was?.key === key && was.item === item ? was : {
-        key, item, edge: { id: item.id, type: 'line' as const, source: item.fromNode, target: item.toNode, sourceHandle: place.from.side, targetHandle: place.to.side, selected, zIndex: 0, data: { item, ...place } },
+        key, item, edge: { id: item.id, type: 'line' as const, source: item.fromNode, target: item.toNode, sourceHandle: place.from.side, targetHandle: place.to.side, selected, zIndex: 0, data: { item, route: place } },
       }
       next.set(item.id, entry)
       return [entry.edge]
@@ -360,12 +362,12 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
             onWrite={only && (only.type === 'text' || only.type === 'group') ? () => setWriting(only.id) : undefined}
             onOpen={only?.type === 'file' && only.file.startsWith('page:') ? e => api.openPage(only.file.slice(5), e) : undefined} />
         )}
-        {canWrite && idle && line && <LinePanel key={line.id} docked={coarse} item={line.data!.item} at={lineShape(line.data!)} focus={fresh === line.id && !coarse} onPaint={paint} onRemove={remove} />}
+        {canWrite && idle && line && <LinePanel key={line.id} docked={coarse} item={line.data!.item} at={lineShape(line.data!.item, line.data!.route).at(0.5)} focus={fresh === line.id && !coarse} onPaint={paint} onRemove={remove} />}
         {linking && <LinkBanner onCancel={() => setLinking(null)} />}
         {error && <div role="alert" className="absolute z-10 top-3 inset-x-3 mx-auto w-fit rounded-lg border border-line bg-surface shadow-lg shadow-black/5 px-3 py-2 text-[13px] text-danger" onClick={() => setError('')}>{error}</div>}
         {canWrite && <AddBar coarse={coarse} onNote={() => addNote()} onPage={() => setPicking('page')} onView={() => setPicking('view')} onImage={() => setPicking('image')} onGroup={addGroup}
           undo={doc.canUndo ? doc.undo : undefined} redo={doc.canRedo ? doc.redo : undefined} />}
-        <ViewBar coarse={coarse} full={full} onFull={() => setFull(!full)} onFit={fit} onZoom={by => void (by > 0 ? flow.zoomIn({ duration: 150 }) : flow.zoomOut({ duration: 150 }))} />
+        <ViewBar full={full} onFull={() => setFull(!full)} onFit={fit} />
       </div>
       <PagePicker open={picking === 'page'} onClose={() => setPicking(null)} onPick={id => void addPage(id)} title="放一个页面" />
       <ViewPicker open={picking === 'view'} onClose={() => setPicking(null)} onPick={id => { setPicking(null); add({ id: newId('n_'), type: 'file', file: `view:${id}`, ...spot(VIEW) }) }} />
