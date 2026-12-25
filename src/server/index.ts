@@ -262,6 +262,7 @@ const pagingOf = (c: { req: { query(n: string): string | undefined } }) => ({
 })
 cms.get('/pages/:id/children', c => cmsCached(c, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
+  if (!(await permitted(c.var.db, r, [c.req.param('id')])).has(c.req.param('id'))) throw new HttpError(404, 'Not found')
   return c.json(await cmsChildren(c.var.db, r, c.req.param('id'), pagingOf(c)))
 }))
 cms.get('/collections/:id', c => cmsCached(c, async () => {
