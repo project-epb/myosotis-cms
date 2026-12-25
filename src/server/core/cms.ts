@@ -1,4 +1,5 @@
 import { pageStylesQuery } from './styles'
+import { composes } from '@/shared/include'
 import { mentionedIds } from '@/shared/mentions'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from '../db'
@@ -192,11 +193,14 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const body = loaded.slots.main ?? ''
   const model = contentModelOf(props)
   const styles = new Map<string, string>()
+  // Known before the body is composed: a related page the reader may not see must not leave its id in the tree.
+  const related = model === 'markdown' && composes(body) ? (schema?.properties ?? []).filter(p => p.type === 'relation').flatMap(p => listOf(props[p.id])) : []
+  const readable = related.length ? await permitted(db, r, related) : new Set<string>()
   // A TSX page renders as its own component, a style page as its source; neither body is Markdown.
   const tree = model === 'tsx'
     ? { type: 'root', children: [{ type: 'containerDirective', name: 'component', attributes: { id, props: '{}' }, children: [] }] }
     : model === 'css' ? { type: 'root', children: [{ type: 'code', lang: 'css', value: body }] }
-    : await composedTree(db, r, id, body, opts.expand !== false, opts.markers, styles, { schema, props })
+    : await composedTree(db, r, id, body, opts.expand !== false, opts.markers, styles, { schema, props, readable })
   const refs = extractRefs(tree)
   const l = await lookup(db, r, [...refs.pages, ...relationIds(props, schema)])
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))

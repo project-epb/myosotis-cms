@@ -151,3 +151,10 @@ test(':prop is the page being read, also inside a template, and never a param of
   const out = await expandTree(parseMd('::include{#t 生力="传入"}'), { root: 'root', load, properties })
   expect(renderHtml(out, { page: () => null, file: id => id })).toContain('传入/0/光、暗/无//')
 })
+
+test(':prop leaves out related pages the reader may not see, id included', async () => {
+  const properties = { schema: { properties: [{ id: 'r', name: '宿敌', type: 'relation' as const }] }, props: { r: ['open', 'secret'] }, readable: new Set(['open']) }
+  const out = await expandTree(parseMd(':prop[宿敌]'), { root: 'root', load: async () => ({ error: '' }), properties })
+  expect(JSON.stringify(out)).toContain('open')
+  expect(JSON.stringify(out)).not.toContain('secret')
+})
