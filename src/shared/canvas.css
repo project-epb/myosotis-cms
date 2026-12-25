@@ -8,7 +8,7 @@
   .canvas {
     background: color-mix(in srgb, var(--myo-paper) 65%, var(--myo-sunken)); color: var(--myo-ink);
     --canvas-dot: color-mix(in srgb, var(--myo-muted) 45%, transparent);
-    --canvas-rule: light-dark(rgb(140 134 122 / .13), rgb(141 136 127 / .09)); --canvas-rule-strong: light-dark(rgb(140 134 122 / .26), rgb(141 136 127 / .19));
+    --canvas-rule: light-dark(rgb(140 134 122 / .105), rgb(141 136 127 / .07)); --canvas-rule-strong: light-dark(rgb(140 134 122 / .065), rgb(141 136 127 / .045));
   }
   /* A theme fixed for this canvas, whatever the reader's own is. */
   .canvas[data-theme="light"] { color-scheme: light; }
