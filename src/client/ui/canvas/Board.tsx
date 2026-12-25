@@ -310,8 +310,8 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
         onDragStart={e => e.preventDefault()}
         onDoubleClick={e => {
           const t = e.target as Element
-          // In a group is as good as beside it, except on its name.
-          const blank = t.closest('.react-flow__pane') || (t.closest('.canvas-group') && !t.closest('[data-name]'))
+          // The pane itself: cards are inside it too. In a group is as good as beside it, except on its name.
+          const blank = t.matches('.react-flow__pane') || (t.closest('.canvas-group') && !t.closest('[data-name]'))
           if (canWrite && blank && !writing) addNote(pointOf(e))
         }}
         onDragOver={e => { if (canWrite) e.preventDefault() }}

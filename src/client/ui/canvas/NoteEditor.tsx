@@ -61,7 +61,10 @@ export default function NoteEditor({ item, room }: { item: TextNode, /** Height 
     for (const f of files) editor.current?.insert(fileMarkdown(await uploadFile(f)) + '\n')
   }
   return (
-    <div ref={box} onBlur={() => write.current()} className="canvas-note-text nodrag nopan nowheel nokey cursor-text h-full overflow-y-auto scroll-thin">
+    <div ref={box} onBlur={() => write.current()}
+      // Before the editor hears it: for a moment after each keystroke it would keep Escape for a menu not even open.
+      onKeyDownCapture={e => { if (e.key === 'Escape' && !e.nativeEvent.isComposing && !document.querySelector('.cm-tooltip-autocomplete')) { e.preventDefault(); e.stopPropagation(); board.write(null) } }}
+      className="canvas-note-text nodrag nopan nowheel nokey cursor-text h-full overflow-y-auto scroll-thin">
       {note && <MarkdownEditor ref={editor} text={note.text.text} awareness={note.awareness} userId={userId} scaled autoFocus placeholder="写点什么…  [[ 链接页面" onFiles={files => void insertFiles(files)} />}
     </div>
   )
