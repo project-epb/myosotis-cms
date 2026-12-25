@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Fingerprint } from 'lucide-react'
-import { authClient } from '../auth'
+import { authClient, devSignIn } from '../auth'
 import { ApiError } from '../api'
 import { Button, Modal } from './primitives'
 import { useMe } from '../me'
@@ -19,7 +19,8 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 const emit = () => listeners.forEach(l => l())
 
 /** Asks the person to sign in again; resolves true once they have. */
-function reauthenticate(): Promise<boolean> {
+async function reauthenticate(): Promise<boolean> {
+  if (await devSignIn()) return true
   pending?.(false)
   return new Promise(resolve => { pending = resolve; emit() })
 }

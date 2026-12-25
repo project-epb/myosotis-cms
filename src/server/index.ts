@@ -66,6 +66,8 @@ interface Env {
   /** "true" runs no user code anywhere; nothing overrides it. */
   SAFE_MODE?: string
   ENABLE_CSS_PAGES?: string
+  /** "true" signs the browser in as the instance owner without credentials. The dev server only. */
+  DEV_LOGIN?: string
 }
 
 type Vars = { db: DB, userId: string }
@@ -115,7 +117,7 @@ app.use('*', async (c, next) => {
 type AuthC = { req: { url: string }, env: Env, var: { db: DB } }
 const github = (env: Env) => env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } : undefined
 const authFor = (c: AuthC, allowSignUp = false) =>
-  createAuth(c.var.db, { secret: c.env.BETTER_AUTH_SECRET, origin: new URL(c.req.url).origin, allowSignUp, github: github(c.env) })
+  createAuth(c.var.db, { secret: c.env.BETTER_AUTH_SECRET, origin: new URL(c.req.url).origin, allowSignUp, github: github(c.env), devLogin: c.env.DEV_LOGIN === 'true' ? () => instanceOwnerId(c.var.db) : undefined })
 
 app.on(['GET', 'POST', 'PATCH', 'DELETE'], '/api/auth/*', async c => {
   const path = new URL(c.req.url).pathname

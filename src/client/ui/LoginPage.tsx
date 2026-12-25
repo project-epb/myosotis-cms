@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Fingerprint } from 'lucide-react'
 import { iconUrl, loadInstance, useInstance } from '../instance'
-import { authClient, inOAuthFlow } from '../auth'
+import { authClient, devSignIn, inOAuthFlow } from '../auth'
 import { clearCopies } from '../localCopy'
 import { Button } from './primitives'
 
@@ -64,6 +64,12 @@ export function LoginPage() {
     if (code === 'AUTH_CANCELLED' || code === 'ERROR_CEREMONY_ABORTED') return
     await finish(r, 'Passkey 登录失败')
   }
+
+  useEffect(() => {
+    // An OAuth authorization is carried on by better-auth's own sign-in calls, which this is not.
+    if (register || inOAuthFlow()) return
+    void devSignIn().then(ok => { if (ok) void finish({ data: null, error: null }, '') })
+  }, [register]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Offers saved passkeys in the email field's autofill.
   useEffect(() => {
