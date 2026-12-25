@@ -2,7 +2,7 @@
 // embeds them: no iframe. Shared by the admin, the public site and share pages; built into
 // public/myo-components/ with React and the myo:* modules as sibling ES modules, so every component, and
 // every esm.sh package mapped through the page's import map, uses this one React.
-import { Component, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { init as lexerReady, parse as parseImports } from 'es-module-lexer'
@@ -198,11 +198,26 @@ function Slot({ html, inline }: { html: string, inline: boolean }) {
     return () => unmountAll(el)
   }, [html])
   const Tag = inline ? 'span' : 'div'
-  return <Tag ref={ref as never} style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} />
+  return <>
+    <Tag ref={ref as never} style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} />
+    {html.includes('data-myo-prop=') && <SlotProperties of={ref} />}
+  </>
+}
+
+/** Fills the `:prop` markers in a slot: `html` has them as they were when the component was mounted. */
+function SlotProperties({ of }: { of: RefObject<HTMLElement | null> }) {
+  const own = JSON.stringify(useViewingPage().properties)
+  useLayoutEffect(() => fillProperties(of.current!, own), [of, own])
+  return null
 }
 
 /** Error boxes on screen, to try again once what failed can be read. */
 const broken = new Set<Boundary>()
+
+function retryBroken() {
+  for (const b of broken) b.setState({ error: null })
+  broken.clear()
+}
 
 class Boundary extends Component<{ children: ReactNode, inline: boolean }, { error: unknown }> {
   state = { error: null as unknown }
@@ -235,8 +250,8 @@ function pageAround(el: Element) {
   const outer = el.parentElement?.closest('[data-myo-component],[data-myo-preview]')
   return (outer && pages.get(outer)) ?? context().page
 }
-/** The container each was mounted for (mountAll). */
-const owners = new WeakMap<Element, Element>()
+/** The container each was mounted for (mountAll), and its place among those there. */
+const owners = new WeakMap<Element, { container: Element, place: number }>()
 
 /** Mounted components by element; null while one is still loading. */
 const roots = new Map<Element, Root | null>()
@@ -275,8 +290,11 @@ async function viewOf(url: string): Promise<View> {
 }
 
 function render(el: HTMLElement, View: View, props: Record<string, unknown>, children: string) {
-  // Unmounted while loading (the host replaced its HTML): mount nothing.
-  if (!el.isConnected || roots.get(el) !== null) return
+  // Unmounted while loading: mount nothing.
+  if (roots.get(el) !== null) return
+  // The host has replaced its HTML and not called mountAll() yet. Forgotten, so that it is mounted afresh there:
+  // moved over as it is, it would stay empty.
+  if (!el.isConnected) { roots.delete(el); return }
   const root = createRoot(el)
   roots.set(el, root)
   const inline = isInline(el)
@@ -292,7 +310,7 @@ const mounts = new WeakMap<Element, Mount>()
 async function mount(el: HTMLElement) {
   const id = el.dataset.myoComponent ?? ''
   pages.set(el, pageAround(el))
-  forgetFailed()
+  if (forgetFailed()) retryBroken()
   const outer = enclosing(el)
   if (outer.includes(id) || outer.length >= MAX_NESTING) {
     roots.set(el, null)
@@ -315,6 +333,7 @@ async function mount(el: HTMLElement) {
 function failed(el: Element, id: string, e: unknown) {
   console.error(`[myo] component ${id}:`, e)
   if (el.isConnected) problemBefore(el, (e as Error).message)
+  else roots.delete(el) // As in render().
 }
 
 /**
@@ -324,10 +343,10 @@ function failed(el: Element, id: string, e: unknown) {
  */
 export function refresh(ids: string[] | null, onRemount?: (el: Element, changed: string[]) => void) {
   if (safeMode()) return
-  if (forgetFailed()) {
-    for (const b of broken) b.setState({ error: null })
-    broken.clear()
-  }
+  // Whether or not something is known to have failed: React shows an error box a while after the request failed, and a
+  // mount in between has forgotten the failure by then.
+  forgetFailed()
+  retryBroken()
   refreshPages()
   for (const el of [...roots.keys()]) {
     const m = mounts.get(el)
@@ -352,11 +371,29 @@ async function remount(el: HTMLElement, m: Mount, onRemount?: (el: Element, chan
   onRemount?.(el, [...loader.sources].filter(([id, s]) => m.loader.sources.get(id) !== s).map(([id]) => id))
 }
 
+/** Where content was written (shared/markdown.ts), which any edit above it changes. */
+const PLACE = ['data-myo-at', 'data-myo-from']
+const unplaced = (html: string) => html.replace(/ data-myo-(at|from)="[^"]*"/g, '')
+
 /** Whether `el`, not mounted yet, asks for just what `old` was made from. */
 function sameMount(old: Element, el: HTMLElement) {
   const m = mounts.get(old)
   return !!m && old.tagName === el.tagName && m.id === el.dataset.myoComponent && JSON.stringify(m.props) === (el.dataset.props || '{}')
-    && m.children === el.innerHTML && pages.get(old)?.id === pageAround(el).id
+    && unplaced(m.children) === unplaced(el.innerHTML) && pages.get(old)?.id === pageAround(el).id
+}
+
+/** Puts `old`, mounted, where `el` is. Where it and the content passed to it were written may have changed. */
+function moveOver(old: Element, el: HTMLElement) {
+  for (const a of el.attributes) old.setAttribute(a.name, a.value)
+  mounts.get(old)!.children = el.innerHTML
+  const placed = PLACE.map(a => `[${a}]`).join()
+  const now = el.querySelectorAll(placed), then = old.querySelectorAll(placed)
+  // A component may show only some of its content, or none; then there is no telling which is which.
+  if (now.length === then.length) then.forEach((x, i) => PLACE.forEach(a => {
+    const v = now[i].getAttribute(a)
+    if (v !== null) x.setAttribute(a, v)
+  }))
+  el.replaceWith(old)
 }
 
 /**
@@ -366,21 +403,27 @@ function sameMount(old: Element, el: HTMLElement) {
  */
 export function mountAll(container: Element) {
   if (safeMode()) return
-  const gone = [...roots.keys()].filter(el => !el.isConnected && owners.get(el) === container)
+  // In the order they stood in: of several identical ones, each keeps its own state. `roots` is not in that order.
+  const gone = [...roots.keys()].filter(el => !el.isConnected && owners.get(el)?.container === container)
+    .sort((a, b) => owners.get(a)!.place - owners.get(b)!.place)
+  let place = 0
   for (const el of container.querySelectorAll<HTMLElement>('[data-myo-component]')) {
     // The content of one just replaced by its old self is no longer here.
-    if (roots.has(el) || !container.contains(el)) continue
+    if (!container.contains(el)) continue
+    if (roots.has(el)) {
+      if (owners.get(el)?.container === container) owners.set(el, { container, place: place++ })
+      continue
+    }
     const outer = el.parentElement?.closest('[data-myo-component]')
     if (outer && container.contains(outer)) continue
     const at = gone.findIndex(old => sameMount(old, el))
     if (at >= 0) {
       const [old] = gone.splice(at, 1)
-      // Where it was written may have changed (data-myo-at).
-      for (const a of el.attributes) old.setAttribute(a.name, a.value)
-      el.replaceWith(old)
+      moveOver(old, el)
+      owners.set(old, { container, place: place++ })
       continue
     }
-    owners.set(el, container)
+    owners.set(el, { container, place: place++ })
     void mount(el)
   }
   drop(el => gone.some(old => old.contains(el)))
