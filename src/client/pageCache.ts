@@ -4,7 +4,10 @@ import { applyIncludes } from './compose'
 import { applyImageSizes } from './imageSizes'
 import { dropCopy, readCopies, writeCopy } from './localCopy'
 import { onLive } from './live'
-import { viewIdsIn, viewsFromCopy } from './viewCache'
+import { canvasRefs, parseCanvas } from '@/shared/canvas'
+import { contentModelOf } from '@/shared/model'
+import { applyCards } from './pageCards'
+import { cachedView, storeView, viewIdsIn, viewsFromCopy } from './viewCache'
 import { currentWorkspace, listRead, nodeOf, rememberPage } from './store'
 
 // Pages read this session, so opening one again (or one just hovered) renders at once. A cached page is "fresh" for a short while after it
@@ -51,12 +54,15 @@ async function readPage(id: string): Promise<{ data: PageData, extra: PageExtra 
   return { data, extra }
 }
 
-function bring(id: string, data: PageData, extra: PageExtra, here: boolean, copy: boolean) {
+/** `at`: when it was read; 0 for this browser's copy, which is shown but never fresh. */
+function bring(id: string, data: PageData, extra: PageExtra, here: boolean, at: number) {
   if (here) {
     applyIncludes(extra.includes, [...extra.nodes, ...data.ancestors, ...extra.lists.flatMap(l => l.nodes)])
     applyImageSizes(Object.keys(extra.files), extra.files, true)
+    if (contentModelOf(data.slots.props) === 'canvas') applyCards(canvasRefs(parseCanvas(data.slots.main ?? '')).pages, extra.cards)
+    for (const v of extra.views) if (v.data && (at || !cachedView(v.id))) storeView(v.id, v.data, at)
   }
-  rememberPage(id, data.ancestors, here ? extra : undefined, copy)
+  rememberPage(id, data.ancestors, here ? extra : undefined, !at)
 }
 
 /**
@@ -73,7 +79,7 @@ export async function startFromCopy(id: string) {
   await viewsFromCopy(bodies.flatMap(viewIdsIn))
   if (answered) return
   extras.set(id, copy.extra)
-  bring(id, copy.data, copy.extra, true, true)
+  bring(id, copy.data, copy.extra, true, 0)
   put(id, copy.data, false)
 }
 
@@ -81,12 +87,12 @@ export async function startFromCopy(id: string) {
 export function fetchPage(id: string): Promise<PageData> {
   let req = inflight.get(id)
   if (!req) {
-    const mark = changes.get(id) ?? 0
+    const mark = changes.get(id) ?? 0, at = Date.now()
     req = readPage(id)
       .then(({ data, extra }) => {
         put(id, data, (changes.get(id) ?? 0) === mark)
         // A page of another workspace is about to switch to it, which drops all of this.
-        bring(id, data, extra, data.page.workspaceId === currentWorkspace(), false)
+        bring(id, data, extra, data.page.workspaceId === currentWorkspace(), at)
         extras.set(id, extra)
         void writeCopy(copyKey(id), { data, extra } satisfies Copy)
         return data

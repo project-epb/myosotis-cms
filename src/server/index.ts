@@ -501,7 +501,7 @@ api.post('/pages', async c => {
   }
   if (body.parentId) await requirePage(c, body.parentId, EDIT)
   else await assertRole(c.var.db, body.workspaceId ?? '', c.var.userId, ['owner', 'member'])
-  // Component and style pages start from a template (a component's is written with its model, so the owner's own new page is approved).
+  // A canvas starts empty; component and style pages start from a template (a component's is written with its model, so the owner's own new page is approved).
   const model = body.kind === 'page' ? contentModelOf({ [SYS.contentModel]: body.model ?? null }) : 'markdown'
   const main = model === 'tsx' ? COMPONENT_TEMPLATE : model === 'css' ? CSS_TEMPLATE : undefined
   const special = model !== 'markdown' ? { main, props: { [SYS.contentModel]: model } } : {}
