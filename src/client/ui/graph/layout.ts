@@ -12,6 +12,8 @@ export interface Body extends SimulationNodeDatum {
 export type Layout = Simulation<Body, undefined>
 
 const TICKS = 240
+/** Steps of untangling one layout may take, about a line looked at each: a fraction of a second. */
+const WORK = 2e7
 const GAP = 14
 
 /** Keeps the ends of a line far enough apart for the names on it, past the title below the upper one. */
@@ -72,42 +74,56 @@ function clear(links: Link[]): Force<Body, undefined> {
   return force
 }
 
-/** How badly the lines are tangled: one for each two that cross, two for each that runs over a page. With `moved`, only what these take part in. */
-function tangle(bodies: Body[], links: Link[], moved?: [Body, Body]): number {
-  const takesPart = (l: Link) => !moved || moved.includes(l.source) || moved.includes(l.target)
-  const left = (a: Body, b: Body, c: Body) => (b.x - a.x) * (c.y - a.y) > (b.y - a.y) * (c.x - a.x)
+/**
+ * How badly the lines are tangled: one for each two that cross, two for each that runs over a page. With `a` and `b`,
+ * only what these take part in. Plain loops: untangling calls it for every two pages, again and again.
+ */
+function tangle(bodies: Body[], links: Link[], a?: Body, b?: Body): number {
   let sum = 0
-  links.forEach((l, i) => {
-    const { source: a, target: b } = l, mine = takesPart(l)
-    if (mine) links.forEach((m, j) => {
-      const { source: c, target: d } = m
+  for (let i = 0; i < links.length; i++) {
+    const p = links[i].source, q = links[i].target, dx = q.x - p.x, dy = q.y - p.y
+    const mine = !a || p === a || q === a || p === b || q === b
+    if (mine) for (let j = a ? 0 : i + 1; j < links.length; j++) {
+      const c = links[j].source, d = links[j].target
+      if (p === c || p === d || q === c || q === d) continue
       // Two that both take part would count twice.
-      if (j <= i && takesPart(m) || a === c || a === d || b === c || b === d) return
-      if (left(a, b, c) !== left(a, b, d) && left(c, d, a) !== left(c, d, b)) sum++
-    })
-    const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy || 1
-    for (const c of mine ? bodies : moved!) {
-      if (c === a || c === b) continue
-      const t = ((c.x - a.x) * dx + (c.y - a.y) * dy) / len2
-      if (t > 0 && t < 1 && Math.hypot(a.x + t * dx - c.x, a.y + t * dy - c.y) < c.r + 10) sum += 2
+      if (j < i && (c === a || d === a || c === b || d === b)) continue
+      if (dx * (c.y - p.y) > dy * (c.x - p.x) === dx * (d.y - p.y) > dy * (d.x - p.x)) continue
+      const ex = d.x - c.x, ey = d.y - c.y
+      if (ex * (p.y - c.y) > ey * (p.x - c.x) !== ex * (q.y - c.y) > ey * (q.x - c.x)) sum++
     }
-  })
+    const len2 = dx * dx + dy * dy || 1
+    for (let k = 0, n = mine ? bodies.length : 2; k < n; k++) {
+      const c = mine ? bodies[k] : k ? b! : a!
+      if (c === p || c === q) continue
+      const t = ((c.x - p.x) * dx + (c.y - p.y) * dy) / len2, reach = c.r + 10
+      if (t > 0 && t < 1 && (p.x + t * dx - c.x) ** 2 + (p.y + t * dy - c.y) ** 2 < reach * reach) sum += 2
+    }
+  }
   return sum
 }
 
-/** Lets pages change places two by two as long as that untangles lines. The centre, first in the list, stays. */
-function swap(bodies: Body[], links: Link[], rounds: number) {
+/**
+ * Lets pages change places two by two as long as that untangles lines. The centre, first in the list, stays.
+ * Stops where the work would go past `left`, and returns what remains of it.
+ */
+function swap(bodies: Body[], links: Link[], left: number): number {
   const trade = (a: Body, b: Body) => { [a.x, a.y, b.x, b.y] = [b.x, b.y, a.x, a.y] }
-  for (let better = true; better && rounds > 0; rounds--) {
+  const degree = new Map(bodies.map(b => [b, links.filter(l => l.source === b || l.target === b).length]))
+  for (let better = true, rounds = 3; better && rounds > 0; rounds--) {
     better = false
     for (let i = 1; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
-      const a = bodies[i], b = bodies[j], before = tangle(bodies, links, [a, b])
+      const a = bodies[i], b = bodies[j]
+      left -= (degree.get(a)! + degree.get(b)! + 2) * (links.length + bodies.length)
+      if (left < 0) return left
+      const before = tangle(bodies, links, a, b)
       if (!before) continue
       trade(a, b)
-      if (tangle(bodies, links, [a, b]) < before) better = true
+      if (tangle(bodies, links, a, b) < before) better = true
       else trade(a, b)
     }
   }
+  return left
 }
 
 /**
@@ -130,18 +146,20 @@ export function layOut(bodies: Body[], edges: PageGraph['edges'], origin: { x: n
   centre.fx = origin.x
   centre.fy = origin.y
 
-  // Fewer for a large graph: the work grows with the square of the pages and of the lines.
   const starts = keep || bodies.length > 80 ? 1 : bodies.length > 40 ? 2 : 5
+  // Untangling grows with the square of the pages times that of the lines and holds up the window meanwhile. It is
+  // counted, not timed, so that the same graph looks the same on every machine.
+  let work = bodies.length > 80 ? 0 : WORK
   let random = 1, least = Infinity, best: { x: number, y: number }[] = []
   // Not Math.random: the same graph must look the same each time it is opened.
   const next = () => (random = random * 48271 % 2147483647) / 2147483647
-  for (let n = 0; n < starts && least; n++) {
+  for (let n = 0; n < starts && least && (!n || work > 0); n++) {
     if (n) for (const b of bodies) {
       const angle = next() * 2 * Math.PI, far = 80 + 160 * b.depth * next()
       Object.assign(b, { x: origin.x + Math.cos(angle) * far, y: origin.y + Math.sin(angle) * far, vx: 0, vy: 0 })
     }
     simulate(120, 1).tick(120)
-    swap(bodies, links, bodies.length > 80 ? 0 : 3)
+    work = swap(bodies, links, work)
     simulate(60, 0.3).tick(60)
     const tangled = tangle(bodies, links)
     if (tangled < least) { least = tangled; best = bodies.map(({ x, y }) => ({ x, y })) }
@@ -187,14 +205,15 @@ const NAME_HEIGHT = 16
 
 /**
  * Gives each name a spot clear of pages and of other names, the lines nearest the centre first. Where there is
- * none, `must` takes the one that hides the least; otherwise the name goes without.
+ * none the name goes without; with `over`, up to a quarter of it may lie over a page, but never over another name.
  */
-export function placeNames(bodies: Body[], edges: PageGraph['edges'], width: (names: string[]) => number, { scale = 1, must = false } = {}): Map<PageGraph['edges'][number], NameSpots> {
+export function placeNames(bodies: Body[], edges: PageGraph['edges'], width: (names: string[]) => number, { scale = 1, over = false } = {}): Map<PageGraph['edges'][number], NameSpots> {
   const byId = new Map(bodies.map(b => [b.id, b]))
   const taken = bodies.flatMap(b => [
     { x: b.x, y: b.y, w: b.r, h: b.r },
     { x: b.x, y: b.y + b.r + b.below / 2, w: b.half, h: b.below / 2 },
   ])
+  const placed: typeof taken = []
   const near = (e: PageGraph['edges'][number]) => byId.get(e.from)!.depth + byId.get(e.to)!.depth
   return new Map([...edges].sort((a, b) => near(a) - near(b)).map(e => {
     const a = byId.get(e.from)!, b = byId.get(e.to)!
@@ -206,12 +225,14 @@ export function placeNames(bodies: Body[], edges: PageGraph['edges'], width: (na
       for (const s of SPOTS) {
         const k = far ? s : 1 - s, d = (a.r + (len - a.r - b.r) * k) / len
         const x = a.x + (b.x - a.x) * d, y = a.y + (b.y - a.y) * d
-        const hidden = taken.reduce((sum, t) => sum + Math.max(0, t.w + w - Math.abs(t.x - x)) * Math.max(0, t.h + h - Math.abs(t.y - y)), 0)
+        const covered = (list: typeof taken) => list.reduce((sum, t) => sum + Math.max(0, t.w + w - Math.abs(t.x - x)) * Math.max(0, t.h + h - Math.abs(t.y - y)), 0)
+        if (covered(placed)) continue
+        const hidden = covered(taken)
         if (hidden < best.hidden) best = { k, x, y, hidden }
         if (!hidden) break
       }
-      if (best.hidden && !must) return null
-      taken.push({ x: best.x, y: best.y, w, h })
+      if (best.hidden > (over ? w * h : 0)) return null
+      placed.push({ x: best.x, y: best.y, w, h })
       return best.k
     }
     return [e, { to: spot(e.labels, true), from: spot(e.back, false) }]

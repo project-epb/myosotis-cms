@@ -63,7 +63,7 @@ export function GraphPage() {
             <RelationGraph graph={graph} onCentre={to => navigate(`/p/${to}/graph?depth=${depth}`)} />
           </Suspense>
         )}
-        {!error && graph?.truncated && <div className="absolute bottom-1 left-4 text-[11px] text-muted pointer-events-none">相关的页面太多，只画了离得最近的 {graph.nodes.length} 个</div>}
+        {!error && graph?.truncated && <div className="absolute bottom-1 left-2.5 px-1.5 py-0.5 rounded-md bg-paper/90 text-[11px] text-muted pointer-events-none">相关的页面太多，只画了离得最近的 {graph.nodes.length} 个</div>}
       </div>
     </div>
   )

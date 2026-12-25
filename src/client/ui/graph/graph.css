@@ -39,6 +39,6 @@
   display: block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 0 0.4em; border-radius: 1em; background: var(--myo-paper); color: var(--myo-muted); font-size: 11px; line-height: 1.5;
 }
-.myo-graph:not([data-close]) .graph-names:not(.is-lit) .has-no-room { opacity: 0; }
+.myo-graph:not([data-close]) .has-no-room { opacity: 0; }
 /* Shown at any zoom when a neighbour is picked, so they grow back to a readable size. */
 .graph-names.is-lit .graph-name span { color: var(--myo-accent); scale: var(--grow); }

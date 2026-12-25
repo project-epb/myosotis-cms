@@ -156,7 +156,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
   // With one picked or under the pointer, only its own names show, larger when zoomed out: they get spots of their own.
   const litSpots = useMemo(() => focus && around ? placeNames(
     layout.current!.nodes().filter(b => around.has(b.id)), graph.edges.filter(e => e.from === focus || e.to === focus), nameWidth,
-    { scale: nameScale(picked ? zoomPicked.current : flow.getZoom()), must: true },
+    { scale: nameScale(picked ? zoomPicked.current : flow.getZoom()), over: true },
   ) : null, [graph, picked, focus, around, flow])
   const edges: LineEdge[] = useMemo(() => graph.edges.map(e => {
     const lit = !!focus && (e.from === focus || e.to === focus)
