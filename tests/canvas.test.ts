@@ -40,6 +40,11 @@ describe('canvas edits', () => {
     expect(parseCanvas(next).problems).toHaveLength(1)
     expect(parseCanvas(next).nodes.map(n => n.x)).toEqual([9])
   })
+  test('a line with the id of a card is unreadable and never replaces or removes the card', () => {
+    const body = bodyOf(note('1'), line('1', '1', '1', '甲'))
+    expect(parseCanvas(body)).toMatchObject({ nodes: [{ id: '1' }], edges: [], problems: [{ line: 2 }] })
+    expect(change(body, { put: [note('1', 5)] })).toBe(bodyOf(note('1', 5), line('1', '1', '1', '甲')))
+  })
 })
 
 describe('concurrent edits through Yjs', () => {
@@ -100,6 +105,18 @@ describe('whole bodies from outside', () => {
     expect(canvasBody(JSON.stringify({ ...line('e', 'a', 'b'), toSide: 'middle' }))).toHaveProperty('error')
     expect(canvasBody(JSON.stringify({ ...note('a'), width: 0 }))).toHaveProperty('error')
     expect(canvasBody(JSON.stringify({ ...line('e', 'a', 'b'), label: { text: 'x' } }))).toHaveProperty('error')
+  })
+  test('an id used twice loses nothing: lines of a .canvas file are renamed, cards refused', () => {
+    const doc = { nodes: [note('1'), note('2')], edges: [line('1', '1', '2', '甲'), line('1', '2', '1', '乙')] }
+    const r = canvasBody(JSON.stringify(doc))
+    if ('error' in r) throw new Error(r.error)
+    const c = parseCanvas(r.body)
+    expect(c.nodes.map(n => n.id)).toEqual(['1', '2'])
+    expect(c.edges.map(e => [e.fromNode, e.toNode, e.label])).toEqual([['1', '2', '甲'], ['2', '1', '乙']])
+    expect(new Set([...c.nodes, ...c.edges].map(i => i.id)).size).toBe(4)
+    expect(canvasBody(JSON.stringify({ nodes: [note('1'), note('1', 5)] }))).toHaveProperty('error')
+    expect(canvasBody(bodyOf(note('1'), note('1', 5)))).toHaveProperty('error')
+    expect(canvasBody(bodyOf(note('1'), line('1', '1', '1')))).toHaveProperty('error')
   })
   test('one item alone is a line, not a document', () => {
     expect(canvasBody(JSON.stringify(note('a')))).toEqual({ body: bodyOf(note('a')) })

@@ -47,6 +47,8 @@
   .canvas .react-flow__edge { cursor: pointer; }
   .canvas .react-flow__edge:hover .canvas-thread { stroke-width: 2.4; }
   .canvas-line-selected .canvas-thread, .canvas .react-flow__edge:focus-visible .canvas-thread { stroke-width: 2.6; }
+  /* The words on a line lie over the cards it runs between, as on the public site; only a selected card is above them (Board). */
+  .canvas .react-flow__edgelabel-renderer { z-index: 10000; }
   .canvas-line-label { pointer-events: all; cursor: pointer; }
   .canvas-line-label.canvas-selected { border-color: var(--myo-accent); outline: 2px solid color-mix(in srgb, var(--myo-accent) 55%, transparent); }
 }

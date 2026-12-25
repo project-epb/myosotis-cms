@@ -14,7 +14,7 @@ import { StaleNote, type Staleness } from './StaleNote'
 const FRAME = 48, ROW = 41
 
 /** `::view{#id}` inside a body, loaded when it comes near the visible area. Read-only; the collection page is where views are edited. */
-export function EmbeddedView({ viewId }: { viewId: string }) {
+export function EmbeddedView({ viewId, onGone }: { viewId: string, /** It does not exist, or the reader may not see it. */ onGone?: () => void }) {
   const [data, setData] = useState<ViewData | null>(() => cachedView(viewId))
   const [error, setError] = useState('')
   const [stale, setStale] = useState<Staleness>(null)
@@ -29,6 +29,7 @@ export function EmbeddedView({ viewId }: { viewId: string }) {
     fetchView(viewId).then(d => { if (live) { setData(d); setError(''); setStale(null) } }).catch(e => {
       const gone = e instanceof ApiError && e.status === 404
       if (live) setStale('failed')
+      if (live && gone) onGone?.()
       // A failed refresh keeps the rows already shown, unless the view is gone.
       if (live && (gone || !cachedView(viewId))) setError(gone ? '视图不存在或已删除' : '视图加载失败')
     })

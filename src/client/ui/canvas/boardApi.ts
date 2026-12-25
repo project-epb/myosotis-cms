@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Edit } from './doc'
 
 /** What cards and lines may ask of the canvas they are on. The object stays the same while the canvas is open. */
@@ -27,6 +27,10 @@ export function useSlowText(value: string, write: (v: string) => void) {
     const t = setTimeout(flush, PAUSE_MS)
     return () => clearTimeout(t)
   }, [typed])
-  useEffect(() => flush, [])
+  // A layout effect is cleaned up before the ordinary one that closes the page's room, after which writing is lost.
+  useLayoutEffect(() => {
+    window.addEventListener('pagehide', flush)
+    return () => { window.removeEventListener('pagehide', flush); flush() }
+  }, [])
   return { value: typed ?? value, onChange: (e: React.ChangeEvent<HTMLInputElement>) => setTyped(e.target.value), onBlur: flush }
 }

@@ -74,10 +74,16 @@ function FileCard({ item, active, canWrite }: { item: FileNode, active: boolean,
   if (!target) return <Gone text="找不到这个文件" detail={item.file} />
   if (target.kind === 'page') return <PageCard id={target.id} item={item} canWrite={canWrite} />
   if (target.kind === 'file') return <Photo id={target.id} width={item.width} />
+  return <ViewCard id={target.id} active={active} />
+}
+
+function ViewCard({ id, active }: { id: string, active: boolean }) {
+  const [gone, setGone] = useState(false)
+  if (gone) return <Gone text="不存在或无权查看" />
   return (
     <div className={cx('canvas-view h-full overflow-auto scroll-thin', active && 'nowheel')}>
       {/* The first press picks the card up; its links work once it is selected. */}
-      <div className={cx(!active && 'pointer-events-none')}><EmbeddedView viewId={target.id} /></div>
+      <div className={cx(!active && 'pointer-events-none')}><EmbeddedView viewId={id} onGone={() => setGone(true)} /></div>
     </div>
   )
 }

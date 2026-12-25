@@ -78,6 +78,9 @@ function readLines(body: string): Line[] {
     out.push({ start, end, item, problem })
     start = end
   }
+  // A line named like a card is not a newer version of it. Taken for one, either would hide the other, and the next edit delete it.
+  const cards = new Set(out.flatMap(l => l.item && !isEdge(l.item) ? [l.item.id] : []))
+  for (const l of out) if (l.item && isEdge(l.item) && cards.has(l.item.id)) { l.item = null; l.problem = 'id 和一张卡片重复' }
   return out
 }
 
@@ -132,7 +135,7 @@ export const toCanvasFile = (c: Pick<Canvas, 'nodes' | 'edges'>) => JSON.stringi
 
 /**
  * A whole body from outside (an import, an agent's write), as lines: accepts a `.canvas` document as well.
- * Unlike an open page's body, one that has a bad item is refused.
+ * Unlike an open page's body, one that has a bad item, or an id twice, is refused.
  */
 export function canvasBody(input: string): { body: string } | { error: string } {
   if (!input.trim()) return { body: '' }
@@ -141,18 +144,29 @@ export function canvasBody(input: string): { body: string } | { error: string } 
     const o: unknown = JSON.parse(input)
     if (o && typeof o === 'object' && !Array.isArray(o) && !('id' in o)) doc = o
   } catch { /* lines */ }
+  const seen = new Set<string>()
   if (!doc) {
-    const { problems: [p] } = parseCanvas(input)
-    return p ? { error: `第 ${p.line} 行：${p.reason}` } : { body: input.endsWith('\n') ? input : input + '\n' }
+    for (const [i, { item, problem }] of readLines(input).entries()) {
+      if (problem) return { error: `第 ${i + 1} 行：${problem}` }
+      if (item && seen.has(item.id)) return { error: `第 ${i + 1} 行：id「${item.id}」前面已经用过` }
+      if (item) seen.add(item.id)
+    }
+    return { body: input.endsWith('\n') ? input : input + '\n' }
   }
-  const items: unknown[] = []
+  const items: CanvasItem[] = []
   for (const key of ['nodes', 'edges'] as const) {
     const list = doc[key] ?? []
     if (!Array.isArray(list)) return { error: `${key} 须是数组` }
     for (const [i, o] of list.entries()) {
       const problem = itemProblem(o)
       if (problem) return { error: `${key} 第 ${i + 1} 项：${problem}` }
-      items.push(o)
+      const item = o as CanvasItem
+      let { id } = item
+      if (seen.has(id) && !isEdge(item)) return { error: `${key} 第 ${i + 1} 项：id「${id}」前面已经用过` }
+      // Some programs number cards and lines apart. Nothing refers to a line by its id, so it can take another.
+      while (seen.has(id)) id += '_'
+      seen.add(id)
+      items.push({ ...item, id })
     }
   }
   return { body: items.map(i => JSON.stringify(i) + '\n').join('') }

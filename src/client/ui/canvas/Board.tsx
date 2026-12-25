@@ -26,6 +26,8 @@ const NOTE = { width: 240, height: 90 }, PAGE = { width: 240, height: 90 }, PAGE
 const PHOTO = 320
 /** Room between a new group's edge and the cards it is drawn around. */
 const GROUP_ROOM = 30
+/** Above the words on lines (canvas.css), so that a selected card's edges can be reached. */
+const OVER_WORDS = 20_000
 /** The bars along the top and bottom, and names of groups at the very top, stay clear of the cards. */
 const FIT = { padding: { top: 56, right: 32, bottom: 76, left: 32 }, maxZoom: 1 } as const
 const NOTHING: { nodes: string[], edges: string[] } = { nodes: [], edges: [] }
@@ -89,7 +91,7 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
     const groups = canvas.nodes.filter(n => n.type === 'group').sort((a, b) => b.width * b.height - a.width * a.height).map(n => n.id)
     const out = canvas.nodes.map((item, i): CardNode => {
       const { id } = item, b = boxes.get(id)!, selected = chosen.has(id), isWriting = writing === id
-      const zIndex = item.type === 'group' ? groups.indexOf(id) - groups.length : i + 1 + (selected ? canvas.nodes.length : 0)
+      const zIndex = item.type === 'group' ? groups.indexOf(id) - groups.length : i + 1 + (selected ? OVER_WORDS : 0)
       // On a touch screen a finger on a card moves the canvas until the card is selected.
       const draggable = canWrite && !isWriting && !linking && (!coarse || selected)
       const key = [b.x, b.y, b.width, b.height, selected, isWriting, zIndex, draggable, canWrite].join()
@@ -251,6 +253,16 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
     document.addEventListener('pointerdown', down, true)
     return () => document.removeEventListener('pointerdown', down, true)
   }, [writing])
+
+  // On a phone the whole canvas in view makes the text of a note a few pixels high: come close enough to read it.
+  useEffect(() => {
+    const item = writing && coarse ? doc.read(writing) : undefined
+    if (!item || !('type' in item)) return
+    const zoom = Math.max(1, flow.getZoom()), view = box.current!.getBoundingClientRect(), w = view.width / zoom, h = view.height / zoom
+    // A group's name stands above its corner. What is larger than the canvas shows its beginning.
+    const at = item.type === 'group' ? { x: item.x, y: item.y - 40, width: 240, height: 40 } : item
+    void flow.setCenter(at.x + Math.min(at.width, w - 32) / 2, at.y + Math.min(at.height, h - 120) / 2, { zoom, duration: 200 })
+  }, [writing, coarse])
 
   const latest = useRef({ writing, openPage: (_: string, __: React.MouseEvent) => {} })
   latest.current.writing = writing
