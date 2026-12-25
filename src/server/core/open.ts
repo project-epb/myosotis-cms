@@ -1,11 +1,13 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import { contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
+import { canvasRefs, parseCanvas } from '@/shared/canvas'
+import { SYS, contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
 import { MAX_EXPANSIONS, includedIds, type IncludeTarget } from '@/shared/include'
 import { imageIds, mentionedIds } from '@/shared/refs'
-import type { DB } from '../db'
+import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { NONE, VIEW, accessWhere, pageReaderQuery, personReader, resolvePageReader, type Reader } from './access'
 import { codePolicyFrom, instanceOwnerQuery, stylesOn, type CodeEnv } from './code'
+import { queryViews } from './collections'
 import { filesInfo } from './files'
 import { DEFAULT_NAME } from './instance'
 import { HttpError, assemblePage, pageQueries, type LoadedPage } from './pages'
@@ -21,6 +23,8 @@ import { listWorkspaces, workspaceCss } from './workspaces'
 const CHILD_PAGE = 100, MEMBER_PAGE = 50
 /** Entries brought along for one page; the client asks for the rest itself. */
 const MAX_NODES = 300
+/** Views brought along for a canvas, and rows of each; the client asks for the rest itself. Rows as in its viewCache.ts. */
+const MAX_VIEWS = 10, VIEW_ROWS = 50
 
 export async function boot(db: DB, env: CodeEnv, userId: string, at: { ws?: string, page?: string }, github: boolean) {
   const keys = { name: 'name', icon: 'icon', tsx: 'tsxMode', prefs: prefsKey(userId) }
@@ -80,28 +84,48 @@ export interface PageExtra {
   includes: Record<string, IncludeTarget>
   /** Size and type of the body's images. */
   files: Awaited<ReturnType<typeof filesInfo>>
+  /** Canvas pages: what a page's card shows besides its tree entry, for the visible ones that have any. */
+  cards: Record<string, { cover?: string, description?: string }>
+  /** Canvas pages: first rows of the views on it. */
+  views: Awaited<ReturnType<typeof queryViews>>
 }
 
 /** What showing an opened page needs besides the page: only its content says which, so the client would have to wait to ask. */
 export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: TreeEntry[], styles: PageStyle[] }, want: { kids: boolean, chain: boolean }): Promise<PageExtra> {
-  const body = contentModelOf(p.slots.props) === 'markdown' ? p.slots.main ?? '' : ''
+  const model = contentModelOf(p.slots.props)
+  const body = model === 'markdown' ? p.slots.main ?? '' : ''
+  const onCanvas = canvasRefs(parseCanvas(model === 'canvas' ? p.slots.main ?? '' : ''))
   const parents = new Map<string, number>()
   const limitOf = (kind: string) => kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE
   if (want.chain) for (const a of p.ancestors) parents.set(a.id, limitOf(a.kind))
   // A collection's page shows its rows, not its children; the sidebar unfolds it only at the top level.
   if (want.kids && (p.page.kind === 'page' || !p.ancestors.length)) parents.set(p.page.id, limitOf(p.page.kind))
-  const [lists, files, includes] = await Promise.all([
+  const [lists, files, includes, views] = await Promise.all([
     Promise.all([...parents].map(([parent, limit]) => treeList(db, r, { parent, limit }))),
-    filesInfo(db, p.page.workspaceId, imageIds(body)),
+    filesInfo(db, p.page.workspaceId, [...imageIds(body), ...onCanvas.files]),
     loadIncludes(db, r, body),
+    onCanvas.views.length && r.userId ? queryViews(db, r.userId, onCanvas.views.slice(0, MAX_VIEWS).map(id => ({ id, limit: VIEW_ROWS }))) : [],
   ])
   const have = new Set([...p.ancestors, ...lists.flatMap(l => l.nodes)].map(n => n.id))
   const bodies = [body, ...Object.values(includes).flatMap(i => 'body' in i && i.model === 'markdown' ? [i.body] : [])]
-  const ids = [...new Set([p.page.id, ...Object.keys(includes), ...relatedIds(p.slots.props), ...p.styles.map(s => s.id), ...bodies.flatMap(mentionedIds)])]
+  const ids = [...new Set([p.page.id, ...Object.keys(includes), ...relatedIds(p.slots.props), ...p.styles.map(s => s.id), ...bodies.flatMap(mentionedIds), ...onCanvas.pages])]
     .filter(id => isPageId(id) && !have.has(id)).slice(0, MAX_NODES)
   const nodes = await treeEntries(db, r, ids)
   const found = new Set(nodes.map(n => n.id))
-  return { lists, nodes, missing: ids.filter(id => !found.has(id)), includes, files }
+  const visible = new Set([...have, ...found])
+  const cards = await cardProps(db, onCanvas.pages.filter(id => visible.has(id)).slice(0, MAX_NODES))
+  return { lists, nodes, missing: ids.filter(id => !found.has(id)), includes, files, cards, views }
+}
+
+/** Covers and descriptions of pages the reader may see. */
+async function cardProps(db: DB, ids: string[]) {
+  const keys = { [SYS.cover]: 'cover', [SYS.description]: 'description' } as const
+  const rows = (await Promise.all(chunk(ids, 1.1).map(c =>
+    db.select({ id: t.propValue.pageId, key: t.propValue.propertyId, value: t.propValue.valueJson }).from(t.propValue)
+      .where(and(inArray(t.propValue.pageId, c), inArray(t.propValue.propertyId, Object.keys(keys))))))).flat()
+  const out: PageExtra['cards'] = {}
+  for (const { id, key, value } of rows) (out[id] ??= {})[keys[key as keyof typeof keys]] = JSON.parse(value)
+  return out
 }
 
 /** Pages a member's relation properties point at. */

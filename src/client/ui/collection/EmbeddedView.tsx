@@ -37,7 +37,7 @@ export function EmbeddedView({ viewId }: { viewId: string }) {
   useEffect(() => {
     const el = box.current
     if (!el || !loaded) return
-    const ro = new ResizeObserver(() => rememberHeight(viewId, Math.round(el.getBoundingClientRect().height)))
+    const ro = new ResizeObserver(() => rememberHeight(viewId, el.offsetHeight))
     ro.observe(el)
     return () => ro.disconnect()
   }, [loaded, viewId])
