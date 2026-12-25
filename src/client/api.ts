@@ -62,7 +62,12 @@ export interface PageExtra {
   lists: ListAnswer[], nodes: TreeNode[], missing: string[]
   includes: Record<string, IncludeTarget>
   files: Record<string, { width: number | null, height: number | null, mime: string }>
+  cards: Record<string, PageCard>
+  views: { id: string, status: number, data?: ViewData }[]
 }
+
+/** What a page's card on a canvas shows besides its tree entry. */
+export interface PageCard { cover?: string, description?: string }
 
 export interface TreeNode {
   id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
@@ -70,7 +75,7 @@ export interface TreeNode {
   memberAccess: number, isPublic: boolean,
   icon: string | null, bodyLen: number, updatedAt: number,
   /** `tsx`: a React component page. */
-  contentModel: 'markdown' | 'tsx' | 'css',
+  contentModel: 'markdown' | 'tsx' | 'css' | 'canvas',
   /** The signed-in person's level (0–3); live messages leave it out, the tree keeps the last known one. */
   access?: number
   /** Live children, whoever may see them, up to CHILDREN_CAP; live messages leave it out, the tree keeps the last known one. */

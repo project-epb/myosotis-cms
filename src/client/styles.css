@@ -1,7 +1,8 @@
 /* Our own look sits in layer `myo`, under the workspace's global CSS and the style pages a body includes
    (shared/css.ts): theirs win whatever the selector. Rules for page content and theme variables belong in it;
-   rules that must beat CodeMirror's injected, unlayered styles stay outside. */
-@layer theme, base, components, utilities, myo, myo-workspace, myo-tree, myo-page;
+   rules that must beat CodeMirror's injected, unlayered styles stay outside. `xyflow` is React Flow's own, loaded
+   with a canvas: named here so it stays below ours. */
+@layer theme, base, xyflow, components, utilities, myo, myo-workspace, myo-tree, myo-page;
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
@@ -45,36 +46,21 @@
 }
 
 @layer myo {
+/* `light-dark()` follows the `color-scheme` where a variable is used, so an element that sets its own (a canvas with a
+   fixed theme) shows everything in it that way. Themed colours belong in it, not in a prefers-color-scheme block. */
 :root {
-  --myo-paper: #f6f3ec;
-  --myo-surface: #fdfbf7;
-  --myo-sunken: #efebe2;
-  --myo-ink: #2c2a26;
-  --myo-ink-soft: #4a4740;
-  --myo-muted: #8c867a;
-  --myo-line: #e6e0d4;
-  --myo-line-strong: #d6cebf;
-  --myo-accent: #4f6f8f;
-  --myo-accent-soft: #e3e9ef;
-  --myo-danger: #b04a3c;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --myo-paper: #1c1c1e;
-    --myo-surface: #232325;
-    --myo-sunken: #18181a;
-    --myo-ink: #e7e3db;
-    --myo-ink-soft: #c9c4ba;
-    --myo-muted: #8d887f;
-    --myo-line: #333336;
-    --myo-line-strong: #444448;
-    --myo-accent: #8fb0cf;
-    --myo-accent-soft: #2a3440;
-    --myo-danger: #e08070;
-    color-scheme: dark;
-  }
+  --myo-paper: light-dark(#f6f3ec, #1c1c1e);
+  --myo-surface: light-dark(#fdfbf7, #232325);
+  --myo-sunken: light-dark(#efebe2, #18181a);
+  --myo-ink: light-dark(#2c2a26, #e7e3db);
+  --myo-ink-soft: light-dark(#4a4740, #c9c4ba);
+  --myo-muted: light-dark(#8c867a, #8d887f);
+  --myo-line: light-dark(#e6e0d4, #333336);
+  --myo-line-strong: light-dark(#d6cebf, #444448);
+  --myo-accent: light-dark(#4f6f8f, #8fb0cf);
+  --myo-accent-soft: light-dark(#e3e9ef, #2a3440);
+  --myo-danger: light-dark(#b04a3c, #e08070);
+  color-scheme: light dark;
 }
 
 html, body, #root { height: 100%; }
@@ -238,7 +224,7 @@ body {
 /* Mention icons: the target's own icon, else a glyph (lucide file-text / file / table-2) drawn with a mask. */
 .prose-myo .mention-icon { display: inline-block; width: 1.05em; height: 1.05em; margin-right: 0.2em; vertical-align: -0.15em; line-height: 1; text-align: center; font-size: 0.95em; border-radius: 2px; object-fit: contain; }
 .prose-myo img.mention-icon { margin-top: 0; margin-bottom: 0; }
-.prose-myo .mention-glyph-page, .prose-myo .mention-glyph-page-empty, .prose-myo .mention-glyph-collection, .prose-myo .mention-glyph-component, .prose-myo .mention-glyph-style {
+.prose-myo .mention-glyph-page, .prose-myo .mention-glyph-page-empty, .prose-myo .mention-glyph-collection, .prose-myo .mention-glyph-component, .prose-myo .mention-glyph-style, .prose-myo .mention-glyph-canvas {
   background: currentColor; opacity: 0.75;
   -webkit-mask: var(--glyph) center / contain no-repeat; mask: var(--glyph) center / contain no-repeat;
 }
@@ -247,6 +233,7 @@ body {
 .prose-myo .mention-glyph-collection { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18'/%3E%3C/svg%3E"); }
 .prose-myo .mention-glyph-component { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z'/%3E%3C/svg%3E"); }
 .prose-myo .mention-glyph-style { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m14.622 17.897-10.68-2.913'/%3E%3Cpath d='M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z'/%3E%3Cpath d='M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15'/%3E%3C/svg%3E"); }
+.prose-myo .mention-glyph-canvas { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='8' height='8' x='3' y='3' rx='2'/%3E%3Cpath d='M7 11v4a2 2 0 0 0 2 2h4'/%3E%3Crect width='8' height='8' x='13' y='13' rx='2'/%3E%3C/svg%3E"); }
 
 /* Admin only (the public site shares this stylesheet): external links get a trailing arrow and open in a new tab. */
 .prose-myo.admin-prose a[href^="http"]:not(.bookmark)::after { content: "↗"; font-family: var(--font-sans); font-size: 0.75em; margin-left: 0.15em; opacity: 0.6; vertical-align: 0.25em; }
@@ -306,12 +293,8 @@ body {
 .prose-myo .unsupported-inline { color: var(--myo-muted); border-bottom: 1px dashed var(--myo-line-strong); cursor: help; }
 
 /* shiki: both themes arrive as CSS variables; pick by colour scheme */
-.prose-myo pre.shiki { background: var(--shiki-light-bg); color: var(--shiki-light); }
-.prose-myo pre.shiki span { color: var(--shiki-light); }
-@media (prefers-color-scheme: dark) {
-  .prose-myo pre.shiki { background: var(--shiki-dark-bg); color: var(--shiki-dark); }
-  .prose-myo pre.shiki span { color: var(--shiki-dark); }
-}
+.prose-myo pre.shiki { background: light-dark(var(--shiki-light-bg), var(--shiki-dark-bg)); color: light-dark(var(--shiki-light), var(--shiki-dark)); }
+.prose-myo pre.shiki span { color: light-dark(var(--shiki-light), var(--shiki-dark)); }
 .prose-myo pre[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); margin-bottom: 0.6em; }
 /* pele diagrams follow the paper palette */
 .prose-myo figure.diagram { margin: 1.5em 0; overflow-x: auto; --pele-bg: transparent; --pele-fg: var(--myo-ink); --pele-muted: var(--myo-muted); --pele-line: var(--myo-ink-soft); --pele-surface: var(--myo-surface); --pele-surface-alt: var(--myo-sunken); --pele-border: var(--myo-line-strong); --pele-accent: var(--myo-accent); --pele-font: var(--font-sans); }

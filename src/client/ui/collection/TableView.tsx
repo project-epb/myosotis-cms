@@ -7,7 +7,7 @@ import { SYS, type CollectionSchema, type PropertyDef, type PropValue, type View
 import { PropEditor, PropValueView } from '../props/PropEditor'
 import { Button, inOtherLayer, useMediaQuery, cx } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, reorder, startDrag, touchDragProps } from '../dnd'
-import { useMemberLink } from '../peek'
+import { usePageLink } from '../peek'
 import { NewPropertyMenu, PropIcon, PropertyMenu, addProperty, type CollectionHost } from '../props/PropertyMenu'
 
 const DRAG_KIND = 'row'
@@ -30,7 +30,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
   openFilters?: () => void
 }) {
   const onMove = locked ? undefined : onMoveRow
-  const memberLink = useMemberLink()
+  const pageLink = usePageLink()
   const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
   const [overCol, setOverCol] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
   const coarse = useMediaQuery('(pointer: coarse)')
@@ -132,7 +132,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
                       <GripVertical size={14} />
                     </span>
                   )}
-                  <Link {...memberLink(r.id)} draggable={false} className="text-left font-medium hover:text-accent truncate max-w-80 block">{r.title || <span className="text-muted">未命名</span>}</Link>
+                  <Link {...pageLink(r.id)} draggable={false} className="text-left font-medium hover:text-accent truncate max-w-80 block">{r.title || <span className="text-muted">未命名</span>}</Link>
                 </div>
               </td>
               {defs.map(d => (

@@ -58,5 +58,8 @@ export default defineConfig(({ command }) => ({
   define: { 'import.meta.env.BUILD_VERSION': JSON.stringify(buildVersion(command)) },
   plugins: [componentRuntime(), react(), tailwindcss(), cloudflare()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  // The first versions with light-dark(). For older ones the build rewrites it into variables settled at :root, and a
+  // canvas with a fixed theme would keep the reader's colours.
+  build: { cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'] },
   server: { port: 5188 },
 }))

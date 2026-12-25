@@ -6,6 +6,7 @@ import { useCurrentWorkspace } from '../../store'
 import type { Draft } from '../PageRoute'
 import { Button } from '../primitives'
 import { Source } from './ComponentPage'
+import { HelpButton } from './SyntaxHelp'
 
 /** A style page: its CSS source, how to include it, and the first syntax error (spec: 2026-12-24-css-pages). */
 export function StyleWorkbench({ draft, room }: { draft: Draft, room: PageRoom | null }) {
@@ -36,6 +37,7 @@ export function StyleWorkbench({ draft, room }: { draft: Draft, room: PageRoom |
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         <Button size="sm" variant="outline" onClick={() => void copy()}>{copied ? <Check size={14} /> : <Copy size={14} />} 复制引入写法</Button>
         <span className="text-muted">{!enabled ? '此实例关闭了样式页，写了也不会生效' : global ? '这是工作区的全局 CSS，保存后全站生效' : '只作用于引入它的正文'}</span>
+        <HelpButton model="css" />
       </div>
       {problem && <p role="alert" className="text-[13px] text-danger">第 {problem.line} 行：{problem.error}。改好之前，整份样式都不会加载。</p>}
       {room?.ready ? <Source room={room} language="css" /> : <pre className="min-h-[24rem] bg-sunken rounded-lg p-3 text-[13px] font-mono whitespace-pre-wrap">{source}</pre>}

@@ -1,7 +1,7 @@
 import { modelSuffix } from '@/shared/model'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType, keymap, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
+import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -114,9 +114,10 @@ class MentionWidget extends WidgetType {
 }
 
 const svg = (paths: string[]) => `<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths.map(d => `<path d="${d}"/>`).join('')}</svg>`
-// lucide puzzle, paintbrush and file-text, as in the sidebar.
+// lucide puzzle, paintbrush, workflow and file-text, as in the sidebar.
 const PUZZLE = svg(['M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z'])
 const PAINTBRUSH = svg(['m14.622 17.897-10.68-2.913', 'M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z', 'M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15'])
+const WORKFLOW = svg(['M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M7 11v4a2 2 0 0 0 2 2h4', 'M15 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z'])
 const FILE_TEXT = svg(['M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z', 'M14 2v5a1 1 0 0 0 1 1h5', 'M10 9H8', 'M16 13H8', 'M16 17H8'])
 
 /** An include head (`::include{#job lv="3"}`) as a chip: the page's icon and title, then the props written. */
@@ -141,7 +142,7 @@ class IncludeWidget extends WidgetType {
     const icon = document.createElement('span')
     icon.className = 'cm-include-icon'
     if (node?.icon && !/^(file:|https?:)/.test(node.icon)) icon.textContent = node.icon
-    else icon.innerHTML = node?.contentModel === 'tsx' ? PUZZLE : node?.contentModel === 'css' ? PAINTBRUSH : FILE_TEXT
+    else icon.innerHTML = node?.contentModel === 'tsx' ? PUZZLE : node?.contentModel === 'css' ? PAINTBRUSH : node?.contentModel === 'canvas' ? WORKFLOW : FILE_TEXT
     el.appendChild(icon)
     el.appendChild(document.createTextNode(title === null ? `找不到「${ref}」` : title === undefined ? '…' : title || '未命名'))
     const suffix = node ? modelSuffix(node) : ''
@@ -426,7 +427,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   onInclude?: (m: IncludeClick) => void
   placeholder?: string
   slash?: SlashCommand[]
-}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, placeholder, slash }, ref) {
+  /** The editor sits in something scaled and clipped (a canvas): its menus are placed in the page instead. */
+  scaled?: boolean
+  /** Takes the focus when it opens, with the caret at the end. */
+  autoFocus?: boolean
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, placeholder, slash, scaled, autoFocus }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
@@ -449,6 +454,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
       placeholderExt(placeholder ?? ''),
+      scaled ? tooltips({ position: 'fixed', parent: document.body }) : [],
       theme,
       EditorView.updateListener.of(u => {
         const m = clicked.current
@@ -514,6 +520,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
     ]
     const v = new EditorView({ parent: host.current!, state: EditorState.create({ doc: text.toString(), extensions }) })
     view.current = v
+    if (autoFocus) { v.dispatch({ selection: { anchor: v.state.doc.length } }); v.focus() }
     return () => { v.destroy(); view.current = null }
     // Built once per document; every later change, local or remote, flows through yCollab.
     // eslint-disable-next-line react-hooks/exhaustive-deps

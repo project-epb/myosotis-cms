@@ -35,7 +35,7 @@ export function fileMarkdown(f: { id: string, name: string, mime: string }) {
  * `manage` adds the housekeeping filters (未使用 / 孤儿), the orphan sweep and per-file usage counts.
  * `reloadKey` refetches from the first page when it changes; `onUpload` resolving refetches as well.
  */
-export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTotal, scrollClassName }: {
+export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTotal, scrollClassName, images }: {
   onOpen: (f: FileItem) => void
   onUpload: (files: File[]) => Promise<unknown>
   manage?: boolean
@@ -45,9 +45,11 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
   onTotal?: (t: FileTotal) => void
   /** Wraps the grid and paging in a scroll area (the picker), instead of letting them flow with the page. */
   scrollClassName?: string
+  /** Offers images only. */
+  images?: boolean
 }) {
   const [q, setQ] = useState('')
-  const [kind, setKind] = useState<Kind>('')
+  const [kind, setKind] = useState<Kind>(images ? 'image' : '')
   const [sort, setSort] = useState('new')
   const [data, setData] = useState<FileList | null>(null)
   const fileLoad = useLoading(!data)
@@ -113,7 +115,7 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="按文件名搜索" className="flex-1 min-w-0 bg-transparent outline-none text-sm" />
         </div>
         <div className="inline-flex rounded-md bg-sunken p-0.5">
-          {KINDS.filter(k => manage || !k.manage).map(k => (
+          {KINDS.filter(k => images ? k.value === 'image' : manage || !k.manage).map(k => (
             <button key={k.value} onClick={() => setKind(k.value)} className={cx('h-7 px-2.5 rounded text-xs', kind === k.value ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}>{k.label}</button>
           ))}
         </div>
@@ -122,7 +124,7 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
         </select>
         {manage && kind === 'orphan' && <Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); await api('/api/orphans/sweep', { body: {} }); await load(0); setBusy(false) }}><RefreshCw size={13} /> 立即扫描</Button>}
         <Button size="sm" variant="solid" disabled={busy} onClick={() => input.current?.click()}>{busy ? <Spinner /> : <Upload size={14} />} 上传</Button>
-        <input ref={input} type="file" multiple hidden onChange={e => { void upload([...(e.target.files ?? [])]); e.target.value = '' }} />
+        <input ref={input} type="file" accept={images ? 'image/*' : undefined} multiple hidden onChange={e => { void upload([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
       {scrollClassName ? <div className={scrollClassName}>{grid}</div> : grid}
     </>
@@ -133,16 +135,18 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
  * The editor's 「图片 / 文件」 picker: clicking a file picks it; uploaded files are handed to `onUpload`, which
  * inserts them once stored (the server answers an identical upload with the file it already has).
  */
-export function FilePicker({ open, onClose, onPick, onUpload }: {
+export function FilePicker({ open, onClose, onPick, onUpload, images }: {
   open: boolean
+  /** Offers images only. */
+  images?: boolean
   onClose: () => void
   onPick: (f: FileItem) => void
   onUpload: (files: File[]) => Promise<unknown>
 }) {
   return (
-    <Modal open={open} onClose={onClose} title="插入图片 / 文件" wide top>
+    <Modal open={open} onClose={onClose} title={images ? '插入图片' : '插入图片 / 文件'} wide top>
       <div className="px-5 max-sm:px-3 pb-4 pt-1">
-        <FileBrowser onOpen={onPick} onUpload={onUpload} dense scrollClassName="max-h-[60dvh] max-sm:max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain scroll-thin -mx-1 px-1 pb-1" />
+        <FileBrowser onOpen={onPick} onUpload={onUpload} images={images} dense scrollClassName="max-h-[60dvh] max-sm:max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain scroll-thin -mx-1 px-1 pb-1" />
       </div>
     </Modal>
   )

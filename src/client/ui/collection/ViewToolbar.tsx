@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ArrowUpDown, Columns3, Filter, Plus, X, Image } from 'lucide-react'
+import { ArrowUpDown, Columns3, Filter, Plus, X, Image, SquareKanban } from 'lucide-react'
+import { boardGroup } from '@/shared/board'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, type CollectionSchema, type FilterOp, type PropertyDef, type ViewDef, type ViewFilter } from '@/shared/model'
 import { Button, OptionChip, Popover, cx } from '../primitives'
 
@@ -84,6 +85,15 @@ export function ViewToolbar({ view, schema, onChange, panel, onPanel }: { view: 
                 <option value={COVER_FROM_BODY}>正文第一张图</option>
                 <option value={COVER_FROM_PAGE}>页面封面</option>
                 {schema.properties.filter(p => p.type === 'files').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </div>
+          )}
+          {view.type === 'board' && (
+            <div className="px-2 py-1.5 mb-1 border-b border-line">
+              <div className="text-xs text-muted mb-1 flex items-center gap-1"><SquareKanban size={12} /> 分列</div>
+              <select className={cx(sel, 'w-full')} value={boardGroup(view, schema)?.id ?? ''} onChange={e => onChange({ ...view, group: e.target.value })}>
+                {!boardGroup(view, schema) && <option value="">选择单选属性…</option>}
+                {schema.properties.filter(p => p.type === 'select').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
           )}

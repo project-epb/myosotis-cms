@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { CircleHelp, ImageDown, X } from 'lucide-react'
 import { api, uploadFile, type FileRow } from '../../api'
 import { Markdown } from '../Markdown'
@@ -16,7 +16,7 @@ import { MentionMenu } from './MentionMenu'
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
 import { createPageOptimistic, useNode, wsApi } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
-import { useInPeek } from '../peek'
+import { useInPeek, usePageLink } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
 import { useMe } from '../../me'
 import type { PageProperties } from '@/shared/page-properties'
@@ -108,7 +108,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const [include, setInclude] = useState<IncludeClick | null>(null)
   // 「换一个页面」 from an include's panel: the picker then rewrites that include.
   const [repointingInclude, setRepointingInclude] = useState<{ m: IncludeClick, next: IncludeParts, form: IncludeForm } | null>(null)
-  const navigate = useNavigate()
+  const pageLink = usePageLink()
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
   const [creating, setCreating] = useState<null | ChildKind>(null)
@@ -250,7 +250,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         mention={mention}
         canWrite={!!room?.canWrite}
         onClose={() => setMention(null)}
-        onOpen={id => { setMention(null); navigate(`/p/${id}`) }}
+        onOpen={id => { setMention(null); pageLink(id).onClick() }}
         onRepoint={m => { setMention(null); setRepointing(m); setPicker(true) }}
         onLabel={(m, label) => { setMention(null); editor.current?.editMention(m, { label }) }}
         onDelete={m => { setMention(null); editor.current?.editMention(m, null) }}
@@ -282,7 +282,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         include={include}
         canWrite={!!room?.canWrite}
         onClose={() => setInclude(null)}
-        onOpen={id => { setInclude(null); navigate(`/p/${id}`) }}
+        onOpen={id => { setInclude(null); pageLink(id).onClick() }}
         onRepoint={(m, next, form) => { setInclude(null); setRepointingInclude({ m, next, form }); setIncluding(true) }}
         onSave={(m, next, form) => { setInclude(null); editor.current?.editInclude(m, next, form) }}
         onDelete={m => { setInclude(null); editor.current?.editInclude(m, null) }}

@@ -1,0 +1,58 @@
+/* Editing a canvas. How its cards and lines look is in shared/canvas.css, which the public site uses as well.
+   React Flow's own rules are in layer `xyflow`, below these. */
+@layer myo {
+  .canvas::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 20; transition: box-shadow .15s; }
+  /* Shows that the wheel now moves the canvas, not the page. */
+  .canvas-in-use::after { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--myo-accent) 45%, transparent); }
+  .canvas[data-linking] .react-flow__node { cursor: crosshair; }
+
+  /* ---- cards ---- */
+
+  .canvas .react-flow__node { cursor: default; }
+  .canvas[data-writable] .react-flow__node.draggable { cursor: grab; }
+  .canvas[data-writable] .react-flow__node.dragging { cursor: grabbing; }
+  .canvas .react-flow__node:focus-visible { outline: 2px solid var(--myo-accent); outline-offset: 3px; border-radius: 6px; }
+  .canvas-card { height: 100%; transition: box-shadow .15s; }
+  .react-flow__node.dragging .canvas-card { box-shadow: 0 2px 4px light-dark(rgb(60 45 20 / .08), rgb(0 0 0 / .3)), 0 14px 26px -8px light-dark(rgb(60 45 20 / .3), rgb(0 0 0 / .8)); }
+  .canvas-card.canvas-selected { border-color: var(--myo-accent); outline: 2px solid color-mix(in srgb, var(--myo-accent) 55%, transparent); outline-offset: 0; }
+
+  /* A press on a picture picks the card up. */
+  .canvas-note-text img:not(.mention-icon) { pointer-events: none; }
+
+  .canvas-page-cover { padding: 6px; }
+  .canvas-page { color: inherit; text-decoration: none; }
+
+  /* The card is the view's frame. */
+  .canvas-view > div > .not-prose { border: 0; background: none; }
+  .canvas-view { border-radius: 4px; }
+  .canvas:not([data-in-use]) .canvas-view, .canvas-view:not(.nowheel) { overflow: hidden; }
+
+  /* ---- where lines start, and corners to resize by ---- */
+
+  .canvas-pin.react-flow__handle { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--myo-surface); background: var(--myo-accent); opacity: 0; transition: opacity .12s; }
+  /* Easier to hit than it looks. */
+  .canvas-pin::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+  .react-flow__node:hover > .canvas-pin, .react-flow__node.selected > .canvas-pin, .canvas-pin.connectingto, .canvas-pin.connectingfrom { opacity: 1; }
+  .canvas:is(:not([data-writable]), [data-linking]) .canvas-pin { visibility: hidden; }
+  @media (pointer: coarse) { .canvas .canvas-pin { visibility: hidden; } }
+  .canvas-resize-line.react-flow__resize-control { border-color: transparent; }
+  .canvas-resize-line.react-flow__resize-control:is(.left, .right) { width: 9px; }
+  .canvas-resize-line.react-flow__resize-control:is(.top, .bottom) { height: 9px; }
+  .canvas-resize-corner.react-flow__resize-control { width: 10px; height: 10px; border: 1.5px solid var(--myo-accent); border-radius: 3px; background: var(--myo-surface); }
+  @media (pointer: coarse) { .canvas-resize-corner.react-flow__resize-control { width: 20px; height: 20px; border-radius: 6px; } }
+
+  /* ---- lines ---- */
+
+  .canvas .react-flow__edge { cursor: pointer; }
+  .canvas .react-flow__edge:hover .canvas-thread { stroke-width: 2.4; }
+  .canvas-line-selected .canvas-thread, .canvas .react-flow__edge:focus-visible .canvas-thread { stroke-width: 2.6; }
+  /* The words on a line lie over the cards it runs between, as on the public site; only a selected card is above them (Board). */
+  .canvas .react-flow__edgelabel-renderer { z-index: 10000; }
+  .canvas-line-label { pointer-events: all; cursor: pointer; }
+  .canvas-line-label.canvas-selected { border-color: var(--myo-accent); outline: 2px solid color-mix(in srgb, var(--myo-accent) 55%, transparent); }
+}
+
+/* Beats CodeMirror's injected, unlayered styles: a page body's writing room is not a note's. */
+.canvas .canvas-note-text .cm-content { padding: 0; min-height: 0; }
+.canvas .canvas-note-text .cm-scroller { line-height: inherit; }
+.canvas .canvas-note-text .cm-editor { font-size: inherit; }

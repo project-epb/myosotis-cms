@@ -391,7 +391,7 @@ export const page = sqliteTable('page', {
   /** UTF-8 bytes of the latest body, ignoring surrounding whitespace; 0 marks an empty page. */
   bodyLen: integer('body_len').notNull().default(0),
   /** Mirror of sys.contentModel, so the tree can show a component page as one. */
-  contentModel: text('content_model', { enum: ['markdown', 'tsx', 'css'] }).notNull().default('markdown'),
+  contentModel: text('content_model', { enum: ['markdown', 'tsx', 'css', 'canvas'] }).notNull().default('markdown'),
   /**
    * This page's rowid in page_fts, assigned once from meta.fts_seq. FTS5 finds a row by rowid directly but
    * scans the whole index for a column match (`where page_id = ?`), so writes and deletes go by this.
@@ -491,6 +491,8 @@ export const viewOwner = sqliteTable('view_owner', {
 export const pageLink = sqliteTable('page_link', {
   fromPage: text('from_page').notNull(),
   toPage: text('to_page').notNull(),
+  /** Written only in internal text properties, so websites must not hear of it. */
+  internal: integer({ mode: 'boolean' }).notNull().default(false),
 }, t => [primaryKey({ columns: [t.fromPage, t.toPage] }), index('page_link_to_idx').on(t.toPage)])
 
 // ---- files ----

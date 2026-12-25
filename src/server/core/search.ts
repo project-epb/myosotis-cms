@@ -1,13 +1,16 @@
 import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
+import type { ContentModel } from '@/shared/model'
 import { VIEW, accessWhere, type Reader } from './access'
 
-export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, contentModel: 'markdown' | 'tsx', snippet: string, inTitle: boolean, /** Characters in the body (a TSX page's source), properties not counted. */ bodyLength: number, updatedAt: number }
+export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, contentModel: ContentModel, snippet: string, inTitle: boolean, /** Characters in the body (a TSX page's source, a canvas's JSON), properties not counted. */ bodyLength: number, updatedAt: number }
 export interface SearchOptions {
   limit?: number
   offset?: number
   /** Only pages below this one (its descendants, not itself). */
   under?: string
+  /** For a website: pages are not found by what only their internal properties link to. */
+  site?: boolean
 }
 
 const SNIPPET_RADIUS = 40
@@ -28,7 +31,8 @@ function lead(body: string) {
 
 /**
  * Substring search over page_fts (trigram) inside the reader's workspace. The query splits on spaces into terms
- * that must all appear, each in the title or the body ("服装设计师 穿越"). Ranking: the exact title first, then
+ * that must all appear, each in the title, the body ("服装设计师 穿越") or the title of a page linked from it: a
+ * mention shows that title, which the index leaves out since not every reader of the one may see the other. Ranking: the exact title first, then
  * pages with more terms in their title, titles starting with the first term, then how often the terms occur in
  * the body (capped per term, so a long page does not win on length alone), newer first.
  * Access is filtered in SQL so `total` counts exactly what the reader may see.
@@ -43,7 +47,10 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
       select id from page where parent_id = ${opts.under} and deleted_at is null
       union all select c.id from page c join sub on c.parent_id = sub.id where c.deleted_at is null
     ) select id from sub)` : sql``
-  const every = sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\' or f.body like ${pat(t)} escape '\\')`), sql` and `)
+  // Titles first, then the links to them (CROSS JOIN again), so few link rows are read.
+  const linked = (t: string) => sql`p.id in (select l.from_page from page x cross join page_link l on l.to_page = x.id
+    where x.title like ${pat(t)} escape '\\' and x.deleted_at is null and ${accessWhere(r, VIEW, 'x')}${opts.site ? sql` and l.internal = 0` : sql``})`
+  const every = sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\' or f.body like ${pat(t)} escape '\\' or ${linked(t)})`), sql` and `)
   const where = sql`p.deleted_at is null and ${every} and ${accessWhere(r, VIEW, 'p')}${scope}`
   const inTitle = sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\')`), sql` + `)
   // Occurrences in the body by how much shorter it gets without the term; lower() for ASCII case.
@@ -52,14 +59,14 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
   // it scans the whole index once per page, enough to stall D1 for every other request.
   const joined = sql`page p cross join page_fts f on f.rowid = p.fts_rowid`
   const [{ n }] = await db.all<{ n: number }>(sql`select count(*) as n from ${joined} where ${where}`)
-  const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: number, contentModel: 'markdown' | 'tsx', updatedAt: number, body: string, inTitle: number }>(sql`
+  const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: number, contentModel: ContentModel, updatedAt: number, body: string, inTitle: number }>(sql`
     select p.id as id, p.title as title, p.slug as slug, p.kind as kind, p.parent_id as parentId, p.icon as icon, p.is_public as isPublic, p.content_model as contentModel, p.updated_at as updatedAt,
       f.body as body, (${inTitle}) as inTitle
     from ${joined}
     where ${where}
     order by lower(p.title) = lower(${q}) desc, inTitle desc, p.title like ${pat(terms[0]).slice(1)} escape '\\' desc, (${often}) desc, p.updated_at desc
     limit ${opts.limit ?? 30} offset ${opts.offset ?? 0}`)
-  // Body sizes for the hits only: the index holds a rewritten body (and a TSX page's description), not the body.
+  // Body sizes for the hits only: the index holds a rewritten body (a TSX page's description, a canvas's words), not the body.
   const sizes = new Map<string, number>()
   if (rows.length) {
     const sized = await db.all<{ id: string, n: number }>(sql`select p.id as id, length(c.body) as n from page p

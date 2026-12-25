@@ -1,0 +1,1 @@
+ALTER TABLE `page_link` ADD `internal` integer DEFAULT false NOT NULL;

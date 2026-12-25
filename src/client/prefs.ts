@@ -25,6 +25,9 @@ function applyFont() {
   document.documentElement.style.setProperty('--body-font', css)
 }
 
+/** The value now, for event handlers; a component that shows it uses usePrefs. */
+export const getPrefs = () => prefs
+
 export function applyPrefs(next: Prefs) {
   prefs = next
   listeners.forEach(l => l())

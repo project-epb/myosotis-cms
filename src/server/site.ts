@@ -1,11 +1,13 @@
-import { and, eq, isNull } from 'drizzle-orm'
-import type { DB } from './db'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { chunk, type DB } from './db'
 import * as t from './db/schema'
 import { HttpError, loadPage, pageTitles } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
 import { CMS_PAGE, cmsCollection, cmsPage, filled, pageMeta } from './core/cms'
 import type { PageMeta } from '@/shared/page-meta'
+import { CANVAS_CSS, esc } from './core/canvas'
+import canvasLook from '@/shared/canvas.css?raw'
 import { findViewCollection, queryRows } from './core/collections'
 import { stylesOn, type CodeEnv } from './core/code'
 import { openPreview, previewProblems } from './core/preview'
@@ -13,6 +15,7 @@ import type { BodyFont } from '@/shared/model'
 import { compileCss, styleText } from '@/shared/css'
 import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
+import { boardColumns, boardGroup } from '@/shared/board'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
@@ -21,7 +24,6 @@ import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, listOf, refUrl, file
 // agree about what is public.
 
 const CACHE_SECONDS = 60
-const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 /** The admin build's stylesheet, found once in index.html; the dev server serves the source instead. */
 let stylesheet: string | null = null
@@ -53,10 +55,22 @@ async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader, font: ws.font, mentionIcons: ws.mentionIcons, css: await workspaceCss(db, ws) }
 }
 
+const hrefIn = (space: Space, pageId: string, slug: string | null | undefined) =>
+  `/s/${encodeURIComponent(space.seg)}${pageId === space.homeId ? '' : `/${encodeURIComponent(slug ?? pageId)}`}`
+
 async function pageHref(db: DB, space: Space, pageId: string) {
-  if (pageId === space.homeId) return `/s/${encodeURIComponent(space.seg)}`
+  if (pageId === space.homeId) return hrefIn(space, pageId, null)
   const [p] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, pageId))
-  return `/s/${encodeURIComponent(space.seg)}/${encodeURIComponent(p?.slug ?? pageId)}`
+  return hrefIn(space, pageId, p?.slug)
+}
+
+/** Paths of those of `ids` that are public pages of the workspace, all at once: a canvas may link hundreds. */
+async function publicHrefs(db: DB, space: Space, ids: string[]) {
+  const out = new Map<string, string>()
+  for (const c of chunk([...await permitted(db, space.reader, ids)], 1)) {
+    for (const p of await db.select({ id: t.page.id, slug: t.page.slug }).from(t.page).where(inArray(t.page.id, c))) out.set(p.id, hrefIn(space, p.id, p.slug))
+  }
+  return out
 }
 
 /** A public page's path on its workspace's site (/s/…), or null when the page is not public. */
@@ -68,12 +82,11 @@ export async function publicPath(db: DB, pageId: string) {
 }
 
 type HrefOf = (pageId: string) => Promise<string | null>
+type HrefsOf = (pageIds: string[]) => Promise<Map<string, string>>
 
 /** Rewrite CMS links (myo:page/<id>) to reader URLs; pages without one become plain text. */
-async function relink(hrefOf: HrefOf, html: string) {
-  const ids = [...new Set([...html.matchAll(/href="myo:page\/([^"]+)"/g)].map(m => m[1]))]
-  const href = new Map<string, string | null>()
-  for (const id of ids) href.set(id, await hrefOf(id))
+async function relink(hrefsOf: HrefsOf, html: string) {
+  const href = await hrefsOf([...new Set([...html.matchAll(/href="myo:page\/([^"]+)"/g)].map(m => m[1]))])
   return html.replace(/<a href="myo:page\/([^"]+)"([^>]*)>([\s\S]*?)<\/a>/g, (_, id, rest, inner) =>
     href.get(id) ? `<a href="${esc(href.get(id))}"${rest}>${inner}</a>` : `<span class="page-mention-unlinked">${inner}</span>`)
 }
@@ -140,6 +153,20 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
   for (const r of rows) { const h = await hrefOf(r.id); if (h) links.set(r.id, h) }
   const defs = (v?.columns ?? []).map(id => schema.properties.find(p => p.id === id)).filter((d): d is NonNullable<typeof d> => !!d && !d.internal)
   const mentions = await mentionTargets(db, hrefOf, [...readable.values()].flatMap(props => defs.map(d => props[d.name])))
+  // The title link covers the card (::after); links inside property values sit above it, since links cannot nest.
+  const titled = (r: { id: string, title: string }) => links.get(r.id) ? `<a class="site-card-title" href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : `<span class="site-card-title">${esc(r.title || '未命名')}</span>`
+  // An internal property's options and values stay off the site: such a board shows as a table, like one without its property.
+  const group = v?.type === 'board' ? boardGroup(v, schema) : undefined
+  if (group && !group.internal) {
+    return `<div class="site-board">${boardColumns(rows, group).map(c => {
+      const cards = c.rows.map(r => {
+        const props = readable.get(r.id) ?? {}
+        return `<div class="site-card">${titled(r)}${defs.map(d => { const html = cell(props[d.name], links, mentions); return html && d.type === 'checkbox' ? `${html} ${esc(d.name)}` : html }).filter(Boolean).map(html => `<span class="site-card-prop">${html}</span>`).join('')}</div>`
+      }).join('')
+      // Paged, a column holds only this page's share of its members, so no count.
+      return `<div class="site-board-col"><div class="site-board-head">${c.option ? `<span class="site-chip opt-${esc(c.option.color)}">${esc(c.option.name)}</span>` : '未设置'}${total <= SITE_ROWS ? ` ${c.rows.length}` : ''}</div>${cards}</div>`
+    }).join('')}</div>${more}`
+  }
   if (v?.type === 'gallery') {
     return `<div class="site-gallery">${rows.map(r => {
       const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
@@ -147,9 +174,7 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
         : v.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => fileUrl(id, 800)) : '')
         : v.cover ? (listOf(r.props[v.cover])[0] ? fileUrl(listOf(r.props[v.cover])[0], 800) : '') : ''
       const props = readable.get(r.id) ?? {}
-      // The title link covers the card (::after); links inside property values sit above it, since links cannot nest.
-      const title = links.get(r.id) ? `<a class="site-card-title" href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : `<span class="site-card-title">${esc(r.title || '未命名')}</span>`
-      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span>${title}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
+      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span>${titled(r)}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
     }).join('')}</div>${more}`
   }
   return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => {
@@ -226,6 +251,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--myo-line);white-space:nowrap}.site-table th{color:var(--myo-muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
 .site-pager{display:flex;gap:1rem;justify-content:center;font-family:var(--font-sans);font-size:14px;color:var(--myo-muted)}.site-pager span{color:var(--myo-muted)}
 .site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--myo-line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--myo-ink);background:var(--myo-surface)}.site-card-cover{aspect-ratio:4/5;background:var(--myo-sunken)}.site-card-cover img{width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500;color:inherit;text-decoration:none}a.site-card-title::after{content:'';position:absolute;inset:0}.site-card-prop a{position:relative;z-index:1}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--myo-ink-soft)}
+.site-board{display:flex;align-items:flex-start;gap:.75rem;overflow-x:auto;padding-bottom:.5rem;font-family:var(--font-sans);line-height:1.5}.site-board .site-card{padding-bottom:.3rem}.site-board-col{flex:0 0 15rem;display:flex;flex-direction:column;gap:.5rem;padding:.5rem;border-radius:8px;background:var(--myo-sunken)}.site-board-head{display:flex;align-items:center;gap:.25rem;min-height:1.5rem;font-size:13px;color:var(--myo-muted)}.site-chip{display:inline-block;padding:1px 6px;margin-right:.25rem;border-radius:4px;color:var(--myo-ink)}
 .safe-mode-bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:60;background:#7a4a12;color:#fff;font:13px var(--font-sans);padding:6px 16px;border-radius:999px}.safe-mode-bar button{color:inherit;background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--myo-muted)}
 .site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--myo-ink);text-decoration:underline}}`
@@ -246,7 +272,7 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
   return renderPage(db, assets, url, pageId, space.reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, safe },
     // Links reach public pages of this workspace only.
-    hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
+    hrefsOf: ids => publicHrefs(db, space, ids),
     siteTitle: space.title, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
     index: !!space.settings.index,
     canonical: space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null,
@@ -264,7 +290,7 @@ export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token:
   if (!space) throw new HttpError(404, 'Not found')
   return renderPage(db, assets, url, share.pageId, space.reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, share: token, safe },
-    hrefOf: async id => (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
+    hrefsOf: ids => publicHrefs(db, space, ids),
     siteTitle: space.title, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
   })
 }
@@ -276,7 +302,7 @@ export async function renderPreview(db: DB, assets: Fetcher, url: URL, ticket: s
   if (!space) throw new HttpError(404, 'Not found')
   return renderPage(db, assets, url, pageId, reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, preview: ticket, safe: env.SAFE_MODE === 'true' },
-    hrefOf: async id => id === pageId ? url.pathname : (await permitted(db, space.reader, [id])).has(id) ? pageHref(db, space, id) : null,
+    hrefsOf: async ids => new Map([...await publicHrefs(db, space, ids), [pageId, url.pathname]]),
     siteTitle: space.title, home: null, index: false, canonical: null, font: space.font, mentionIcons: space.mentionIcons, css: stylesOn(env) ? { workspace: space.css } : null,
     preview: { problems: await previewProblems(db, env, reader, pageId) },
   })
@@ -301,7 +327,7 @@ function componentScripts(host: ComponentHost, page: PageMeta) {
 interface RenderMode {
   /** Present when components may mount. */
   components: ComponentHost
-  hrefOf: HrefOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
+  hrefsOf: HrefsOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
   /** The workspace's typography settings. */
   font: BodyFont, mentionIcons: boolean
   /** A preview: never stored by anyone, and its problems go to the browser's console. */
@@ -320,34 +346,35 @@ function userStyles(css: RenderMode['css'], pageId: string, styles: { id: string
 
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind }).from(t.page).where(eq(t.page.id, pageId))
+  const hrefOf: HrefOf = async id => (await mode.hrefsOf([id])).get(id) ?? null
 
   // `?page=` turns the pages of a collection's rows, or of any other page's list of children.
   const n = Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1)
-  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true, mentionIcons: mode.mentionIcons, childrenOffset: meta.kind === 'page' ? (n - 1) * CMS_PAGE : 0 })
-  let body = await relink(mode.hrefOf, page.html ?? '')
+  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true, drawCanvas: true, mentionIcons: mode.mentionIcons, childrenOffset: meta.kind === 'page' ? (n - 1) * CMS_PAGE : 0 })
+  let body = await relink(mode.hrefsOf, page.html ?? '')
   // Embedded views become static tables / galleries.
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
     const colId = await findViewCollection(db, m[1])
     const col = colId ? await loadPage(db, colId) : null
-    body = body.replace(m[0], col && (mode.force || (await permitted(db, reader, [colId!])).has(colId!)) ? await renderView(db, reader, mode.hrefOf, colId!, col.slots.views?.find(v => v.id === m[1]), null) : '')
+    body = body.replace(m[0], col && (mode.force || (await permitted(db, reader, [colId!])).has(colId!)) ? await renderView(db, reader, hrefOf, colId!, col.slots.views?.find(v => v.id === m[1]), null) : '')
   }
-  if (meta.kind === 'collection') body += await renderView(db, reader, mode.hrefOf, pageId, undefined, n)
+  if (meta.kind === 'collection') body += await renderView(db, reader, hrefOf, pageId, undefined, n)
 
   const crumbs: string[] = []
   for (let cur = (await db.select({ p: t.page.parentId }).from(t.page).where(eq(t.page.id, pageId)))[0]?.p; cur;) {
     const [p] = await db.select({ id: t.page.id, title: t.page.title, parentId: t.page.parentId, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, cur))
     if (!p) break
-    const h = p.isPublic ? await mode.hrefOf(p.id) : null
+    const h = p.isPublic ? await hrefOf(p.id) : null
     crumbs.unshift(h ? `<a href="${esc(h)}">${esc(p.title || '未命名')}</a>` : p.isPublic ? esc(p.title || '未命名') : '…')
     cur = p.parentId
   }
-  const linked = async (items: { id: string, title: string }[]) => (await Promise.all(items.map(async i => { const h = await mode.hrefOf(i.id); return h ? `<li><a href="${esc(h)}">${esc(i.title || '未命名')}</a></li>` : '' }))).filter(Boolean)
+  const linked = async (items: { id: string, title: string }[]) => (await Promise.all(items.map(async i => { const h = await hrefOf(i.id); return h ? `<li><a href="${esc(h)}">${esc(i.title || '未命名')}</a></li>` : '' }))).filter(Boolean)
   const childLinks = await linked(page.children)
   const back = await linked((page.backlinks as ({ id: string, title: string } | null)[]).filter((b): b is { id: string, title: string } => !!b))
   const propsHtml = Object.entries(filled(page.properties))
   const relLinks = new Map<string, string>()
-  for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) { const h = await mode.hrefOf(String((x as { id: string }).id)); if (h) relLinks.set(String((x as { id: string }).id), h) }
-  const propMentions = await mentionTargets(db, mode.hrefOf, propsHtml.map(([, v]) => v))
+  for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) { const h = await hrefOf(String((x as { id: string }).id)); if (h) relLinks.set(String((x as { id: string }).id), h) }
+  const propMentions = await mentionTargets(db, hrefOf, propsHtml.map(([, v]) => v))
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
   const description = page.contentModel !== 'markdown' ? (page.description ?? '') : page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
@@ -360,7 +387,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
-<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
+<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}${page.contentModel === 'canvas' ? canvasLook + CANVAS_CSS : ''}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
 ${body.includes('data-myo-component') ? componentScripts(mode.components, pageMeta(page)) : ''}</head><body>
 ${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
 <main class="site">

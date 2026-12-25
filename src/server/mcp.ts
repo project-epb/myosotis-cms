@@ -18,12 +18,14 @@ import { recentChanges } from './core/log'
 import { lineDiff, listVersions, versionsById, type Version } from './core/history'
 import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
-import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
-import syntaxDoc from '../../docs/markdown-syntax.md?raw'
+import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
+import { boardGroup } from '@/shared/board'
 import { MAX_SIZE, listFiles, shareFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
 import { contentModelOf, type ContentModel } from '@/shared/model'
+import { canvasBody, canvasRefs, parseCanvas } from '@/shared/canvas'
+import { SYNTAX, SYNTAX_TOPICS } from '@/shared/syntax'
 import { approvalOf } from './core/code'
 import { publicPath } from './site'
 import { previewProblems, signPreview } from './core/preview'
@@ -39,18 +41,20 @@ const instructions = (origin: string) => `Myosotis (myo) is a self-hosted knowle
 Concepts
 - Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. list_workspaces shows the ones it reaches. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
 - Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is kept as a version; page_history reads them, and recent_changes tells who changed what lately.
-- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_properties, update_property, remove_property, update_view and remove_view change them.
+- Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (${VIEW_TYPES.join(', ')}). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_properties, update_property, remove_property, update_view and remove_view change them.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
+- Links between pages: page links in bodies and in the text properties of members, and page cards on canvases, all count as backlinks and are drawn in the page's relation graph (${origin}/p/<page id>/graph, for people). In a text property the words before a colon name the relation, "Brother: :page{#<id>}"; a relation property is named by the property.
 - Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and property values, adds select options and edits views, full also changes access, moves, trashes and edits collection properties.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
 - Addresses: a page opens in the admin at ${origin}/p/<page id> (the link to give a person who will edit it); a public page reads on its workspace's site at ${origin}/s/<workspace alias or id>/<slug or page id>. read_page returns both as url and public_url.
 - Files: uploaded images and attachments of a workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_uploads, then write the returned ref into a page. Keep existing references intact.
 
-Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing. Essentials:
+Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing a markdown body. The other content models have a reference of their own: read_syntax with topics ["tsx"], ["css"] or ["canvas"], only when you write such a page. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
 - Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
-- React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_pages takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved. Follow the rules for components in read_syntax; above all, timers, listeners and subscriptions go in useEffect with a cleanup, never at the top level of the module.
-- Style pages (content_model "css"): the body is plain CSS. ::include{#<id>} adds it to the body it is written in (or to every page embedding that template); its selectors reach only that body. Give content classes with :::div{.card} … ::: or :span[…]{.x}, and use the --myo-* variables (see read_syntax), which follow the light and dark theme.
+- React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_pages takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved. Follow the rules in read_syntax topic "tsx"; above all, timers, listeners and subscriptions go in useEffect with a cleanup, never at the top level of the module.
+- Style pages (content_model "css"): the body is plain CSS. ::include{#<id>} adds it to the body it is written in (or to every page embedding that template); its selectors reach only that body. Give content classes with :::div{.card} … ::: or :span[…]{.x}, and use the --myo-* variables (listed in read_syntax topic "css"), which follow the light and dark theme.
+- Canvas pages (content_model "canvas"): a whiteboard. The body is one JSON object per line, each a node or an edge of JSON Canvas 1.0: notes, cards of pages, views and images, groups, and lines with labels between them. Add, move or relabel things with "edits" that replace whole lines. read_syntax topic "canvas" has the fields and how to lay cards out without overlaps. A canvas cannot be embedded in another page.
 - Embed a page (a template or React component) by id: ::include{#<id> param="value"}, or inline :include{…}. It is read with each reader's own access: a public page embedding a template shows visitors a warning instead unless the template is public too. Make templates used on public pages public.
 - In a template, :param[name]{default="…"} is what the include passes and ::slot the content it wraps. :prop[name]{default="…"} is a property of the page being read itself, by property name: one infobox template serves every member of a collection. Components get the same from useViewingPage() of 'myo:context', and other pages from usePage(id).
 
@@ -87,6 +91,13 @@ function outlineOf(md: string) {
   }
   const text = lead.filter(Boolean).join('\n')
   return { outline: headings, lead: text.length > LEAD_MAX ? text.slice(0, LEAD_MAX) + '…' : text, body_length: charCount(md) }
+}
+
+/** A whole canvas body as it is stored, one item per line; a bad item refuses it, naming its line. */
+function canvasIn(input: string) {
+  const r = canvasBody(input)
+  if ('error' in r) throw new ToolError(`Not a valid canvas body, nothing was saved. ${r.error}. read_syntax with topics ["canvas"] describes the format.`)
+  return r.body
 }
 
 /** How to embed a page and what it takes (spec: page components, 11), for agents as for the editor's panel. */
@@ -625,6 +636,7 @@ function viewOut(schema: CollectionSchema, v: ViewDef) {
     sorts: v.sorts.map(s => ({ property: term(s.property), direction: s.direction })),
     columns: v.columns.flatMap(id => defs.has(id) ? [defs.get(id)!.name] : []),
     ...(v.type === 'gallery' ? { cover: v.cover ? COVER_OUT[v.cover] ?? defs.get(v.cover)?.name ?? null : null } : {}),
+    ...(v.type === 'board' ? { group_by: boardGroup(v, schema)?.name ?? null } : {}),
   }
 }
 
@@ -661,7 +673,7 @@ function versionOut(v: Version, currentId: string | null) {
 /** Page settings kept among the properties, by the names read_page and update_pages use. */
 const SETTING_NAMES: Record<string, string> = {
   [SYS.title]: 'title', [SYS.slugs]: 'slugs', [SYS.access]: 'access', [SYS.public]: 'public', [SYS.icon]: 'icon', [SYS.cover]: 'cover',
-  [SYS.description]: 'description', [SYS.contentModel]: 'content_model', [SYS.style]: 'style', [SYS.styleScope]: 'style_scope',
+  [SYS.description]: 'description', [SYS.contentModel]: 'content_model', [SYS.style]: 'style', [SYS.styleScope]: 'style_scope', [SYS.canvas]: 'canvas_look',
 }
 
 /** Like `readable`, for a value written under an older definition: an option deleted since still shows as something. */
@@ -741,10 +753,10 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_syntax', {
-    description: 'The markdown dialect for page bodies (links, directives, callouts, columns, views, media), and how to write React component and style pages. Read it before writing a body.',
-    inputSchema: {},
+    description: 'How to write a page body, one reference per content model. Ask for the ones you are about to write, not all of them.',
+    inputSchema: { topics: z.array(z.enum(SYNTAX_TOPICS)).min(1).optional().describe('"markdown" (the default when left out): links, directives, callouts, columns, views, media, embedding pages. "tsx": React component pages. "css": style pages and theme variables. "canvas": whiteboards') },
     annotations: { readOnlyHint: true },
-  }, () => run(async () => syntaxDoc))
+  }, ({ topics = ['markdown'] }: { topics?: (typeof SYNTAX_TOPICS)[number][] }) => run(async () => [...new Set(topics)].map(t => SYNTAX[t]).join('\n')))
 
   const fileOut = (f: { id: string, name: string, mime: string, size: number, width?: number | null, height?: number | null }) =>
     ({ id: f.id, ref: `file:${f.id}`, name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: `${ctx.origin}/files/${f.id}` })
@@ -870,7 +882,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_page', {
-    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx"), and the "base" to pass to update_pages. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the params it takes (from its :param directives or its TSX Props interface) and whether it takes content.',
+    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx", one JSON object per line when it is "canvas"), and the "base" to pass to update_pages. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the params it takes (from its :param directives or its TSX Props interface) and whether it takes content. For a canvas with lines that hold no valid item, "unreadable_lines": they stay in the body but are not shown until repaired.',
     inputSchema: { page_id: z.string(), outline: z.boolean().optional().describe('Headings, lead and body_length instead of the whole body') },
     annotations: { readOnlyHint: true },
   }, ({ page_id, outline }) => run(async () => {
@@ -881,6 +893,7 @@ function buildOps(ctx: Ctx): Op[] {
     const schema = col ? await getCollectionSchema(db, col.id) : null
     const body = p.slots.main ?? ''
     const model = contentModelOf(p.slots.props)
+    const canvas = model === 'canvas' ? parseCanvas(body) : null
     const [last] = p.page.latestRevId ? await db.select({ at: t.revision.updatedAt, by: t.user.name }).from(t.revision)
       .leftJoin(t.user, eq(t.user.id, t.revision.userId)).where(eq(t.revision.id, p.page.latestRevId)) : []
     return {
@@ -897,11 +910,12 @@ function buildOps(ctx: Ctx): Op[] {
         views: (p.slots.views ?? []).map(v => viewOut(p.slots.schema ?? { properties: [] }, v)),
       } : {}),
       content_model: model,
-      ...(p.page.kind === 'collection' ? {} : { embed: embedOut(page_id, model, body) }),
+      ...(p.page.kind === 'collection' || canvas ? {} : { embed: embedOut(page_id, model, body) }),
+      ...(canvas?.problems.length ? { unreadable_lines: canvas.problems } : {}),
       ...(model === 'tsx' ? { code_review: { approved: (await approvalOf(db, page_id))?.contentSha1 === p.shas.main } } : {}),
       ...(outline
         ? (model !== 'markdown' ? { body_length: charCount(body) } : outlineOf(body))
-        : { markdown: body, mentions: await mentionTitles(ctx, reader, [...extractRefs(body).pages, ...textMentions(schema, p.slots.props ?? {})]) }),
+        : { markdown: body, mentions: await mentionTitles(ctx, reader, [...(canvas ? canvasRefs(canvas) : extractRefs(body)).pages, ...textMentions(schema, p.slots.props ?? {})]) }),
       ...await inbound(ctx, reader, page_id),
       base: p.shas,
     }
@@ -1020,7 +1034,7 @@ function buildOps(ctx: Ctx): Op[] {
         icon: z.string().optional().describe('An emoji, an image URL, or file:<id>'),
         cover: z.string().optional().describe('An image URL or file:<id>'),
         description: z.string().optional().describe('One-line plain-text summary sites use as the meta description'),
-        content_model: z.enum(['markdown', 'tsx', 'css']).optional().describe('"tsx" makes a React component page, "css" a style page: markdown is then its source'),
+        content_model: z.enum(['markdown', 'tsx', 'css', 'canvas']).optional().describe('"tsx" makes a React component page, "css" a style page: markdown is then its source. "canvas" makes a whiteboard: markdown is then its items, one JSON object per line (or a whole .canvas document)'),
       })).min(1).max(CREATE_MAX),
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
       workspace: z.string().optional().describe('Workspace id or alias; for parent_id null; needed when your token reaches several (list_workspaces)'),
@@ -1034,7 +1048,10 @@ function buildOps(ctx: Ctx): Op[] {
     const ready = await eachItem(pages, 1, p => ({ title: p.title }), async p => {
       await assertFilesKnown(db, edit?.schema, p.properties)
       const props = applyItemProps(edit, {}, p.properties, props => { setLook(props, p); assertMedia(props) })
-      return { props: { ...props, ...(p.content_model && p.content_model !== 'markdown' ? { [SYS.contentModel]: p.content_model } : {}) } }
+      return {
+        main: p.content_model === 'canvas' ? canvasIn(p.markdown ?? '') : p.markdown ?? '',
+        props: { ...props, ...(p.content_model && p.content_model !== 'markdown' ? { [SYS.contentModel]: p.content_model } : {}) },
+      }
     })
     if (edit?.changed) await saveSchema(ctx, parent_id!, edit, '新增选项')
     // Siblings sort by this key; made up front and rising, so the pages keep the order given.
@@ -1043,14 +1060,14 @@ function buildOps(ctx: Ctx): Op[] {
     return batchOut(await eachItem(pages, SAVES, p => ({ title: p.title }), async (p, i) => {
       const r = ready[i]
       if ('error' in r) throw r.error
-      const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title: p.title, main: p.markdown ?? '', props: r.value.props as Props, sortKey: keys[i], source: ctx.source })
+      const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title: p.title, main: r.value.main as string, props: r.value.props as Props, sortKey: keys[i], source: ctx.source })
       // The base update_pages needs, so a new page can be edited without reading it back first.
       return { id, url: adminUrl(ctx, id), base: (await loadPage(db, id)).shas }
     }))
   }))
 
   server.registerTool('update_pages', {
-    description: `Edit up to ${UPDATE_MAX} pages in one call, each on its own: one failing does not stop the others. Pass each page's "base" unchanged from read_page, or from query_collection when its body is not replaced. Change the body with "edits" (exact find-and-replace, preferred: applied to the body as it is now, so they succeed while others edit elsewhere in it) or "markdown" (replaces the whole body; fails if the body changed since "base"), not both. Properties merge by name (null clears one). "slugs" replaces the page addresses (unique within the workspace). Only given fields change. Results come in the order given, with the new "base"; a conflicting page gives its current values and a "base" to retry with.`,
+    description: `Edit up to ${UPDATE_MAX} pages in one call, each on its own: one failing does not stop the others. Pass each page's "base" unchanged from read_page, or from query_collection when its body is not replaced. Change the body with "edits" (exact find-and-replace, preferred: applied to the body as it is now, so they succeed while others edit elsewhere in it) or "markdown" (replaces the whole body; fails if the body changed since "base"), not both. In a canvas, let each edit replace whole lines; "markdown" there is checked, and refused with the line number when an item is not valid. Properties merge by name (null clears one). "slugs" replaces the page addresses (unique within the workspace). Only given fields change. Results come in the order given, with the new "base"; a conflicting page gives its current values and a "base" to retry with.`,
     inputSchema: {
       pages: z.array(z.object({
         page_id: z.string(),
@@ -1099,7 +1116,7 @@ function buildOps(ctx: Ctx): Op[] {
       const col = p.page.parentId ? await collectionOf(p.page.parentId) : null
       await assertFilesKnown(db, col?.edit.schema, properties)
       const slots: Record<string, unknown> = {}
-      if (markdown !== undefined) slots.main = markdown
+      if (markdown !== undefined) slots.main = contentModelOf(p.slots.props) === 'canvas' ? canvasIn(markdown) : markdown
       if (title !== undefined || slugs !== undefined || icon !== undefined || cover !== undefined || description !== undefined || changesAccess || (properties && Object.keys(properties).length)) {
         const props = applyItemProps(col?.edit ?? null, p.slots.props ?? {}, properties, (_, added) => {
           if (added && col?.refused) throw col.refused
@@ -1310,7 +1327,7 @@ function buildOps(ctx: Ctx): Op[] {
   }
 
   server.registerTool('remove_property', {
-    description: 'Delete a collection property and drop it from every view\'s columns, filters and sorts. Members\' values are not rewritten; the collection\'s history keeps the definition. Needs full access.',
+    description: 'Delete a collection property and drop it from every view\'s columns, filters, sorts and board columns. Members\' values are not rewritten; the collection\'s history keeps the definition. Needs full access.',
     inputSchema: { collection_id: z.string(), property: z.string() },
     annotations: { destructiveHint: true },
   }, ({ collection_id, property }) => run(async () => {
@@ -1320,7 +1337,7 @@ function buildOps(ctx: Ctx): Op[] {
     const def = propByName(schema, property)
     const views = (col.slots.views ?? []).map(v => ({
       ...v, columns: v.columns.filter(c => c !== def.id), filters: v.filters.filter(f => f.property !== def.id), sorts: v.sorts.filter(s => s.property !== def.id),
-      ...(v.cover === def.id ? { cover: undefined } : {}),
+      ...(v.cover === def.id ? { cover: undefined } : {}), ...(v.group === def.id ? { group: undefined } : {}),
     }))
     await savePage(db, collection_id, {
       userId: ctx.userId, base: { schema: col.shas.schema, views: col.shas.views }, source: ctx.source, comment: `删除属性「${def.name}」`, forceNew: true,
@@ -1330,26 +1347,27 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_view', {
-    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover, or null. Needs edit access.`,
+    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover, or null. "group_by" (board): the select property whose options are the board's columns; default the first one. Needs edit access.`,
     inputSchema: {
       collection_id: z.string(),
       view: z.string().optional().describe('Id or name of the view to change; omit to create one'),
       name: z.string().min(1).optional(),
-      type: z.enum(['table', 'gallery']).optional(),
+      type: z.enum(VIEW_TYPES).optional(),
       filters: viewTerms.filters.optional().describe('All must hold'),
       sorts: viewTerms.sorts.optional(),
       columns: z.array(z.string()).optional(),
       cover: z.string().nullable().optional(),
+      group_by: z.string().optional(),
     },
-  }, ({ collection_id, view, name, type, filters, sorts, columns, cover }) => run(async () => {
+  }, ({ collection_id, view, name, type, filters, sorts, columns, cover, group_by }) => run(async () => {
     await assertLevel(ctx, collection_id, EDIT, 'Changing views')
     const col = await loadCollection(db, collection_id)
     const schema = col.slots.schema ?? { properties: [] }
     const views = col.slots.views ?? []
     const before = view ? viewByRef(views, view) : null
-    const finalType = type ?? before?.type ?? 'table'
+    const finalType: ViewDef['type'] = type ?? before?.type ?? 'table'
     const fresh = (base: string) => { let n = base; for (let i = 2; views.some(x => x.name === n); i++) n = `${base} ${i}`; return n }
-    const v: ViewDef = before ? structuredClone(before) : { id: newViewId(), name: name ?? fresh(finalType === 'gallery' ? '画廊' : '表格'), type: finalType, filters: [], sorts: [], columns: schema.properties.map(p => p.id) }
+    const v: ViewDef = before ? structuredClone(before) : { id: newViewId(), name: name ?? fresh(VIEW_NAME[finalType]), type: finalType, filters: [], sorts: [], columns: schema.properties.map(p => p.id) }
     if (name !== undefined && views.some(x => x.name === name && x.id !== v.id)) throw new ToolError(`A view named "${name}" already exists.`)
     if (name !== undefined) v.name = name
     v.type = finalType
@@ -1372,6 +1390,16 @@ function buildOps(ctx: Ctx): Op[] {
       // A view becoming a gallery gets a cover, as one made in the editor; an existing gallery keeps having none.
       v.cover = schema.properties.find(p => p.type === 'files')?.id ?? COVER_FROM_BODY
     }
+    if (group_by !== undefined) {
+      if (finalType !== 'board') throw new ToolError('"group_by" is for board views.')
+      const d = propByName(schema, group_by)
+      if (d.type !== 'select') throw new ToolError(`"group_by" takes a select property; "${group_by}" is ${d.type}.`)
+      v.group = d.id
+    } else if (finalType === 'board' && before?.type !== 'board' && !v.group) {
+      v.group = schema.properties.find(p => p.type === 'select')?.id
+    }
+    // The columns show the grouping value already.
+    if (!before && !columns) v.columns = v.columns.filter(id => id !== v.group)
     if (before && JSON.stringify(v) === JSON.stringify(before)) throw new ToolError('Nothing to change.')
     await savePage(db, collection_id, {
       userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source, forceNew: true,
@@ -1502,7 +1530,9 @@ function buildOps(ctx: Ctx): Op[] {
 function buildServer(ctx: Ctx) {
   const server = new McpServer({ name: 'myo-cms', version: '1.0.0' }, { instructions: instructions(ctx.origin), jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
   server.registerResource('syntax', 'myo://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
-    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: syntaxDoc }] }))
+    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: SYNTAX.markdown }] }))
+  for (const t of SYNTAX_TOPICS) if (t !== 'markdown') server.registerResource(`syntax-${t}`, `myo://docs/syntax/${t}`, { title: { tsx: 'React 组件', css: '样式页', canvas: '白板' }[t], description: `How to write pages with content_model "${t}"`, mimeType: 'text/markdown' },
+    async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: SYNTAX[t] }] }))
   for (const o of buildOps(ctx)) if (!o.httpOnly) server.registerTool(o.name, o.config, o.cb)
   return server
 }
@@ -1514,7 +1544,7 @@ export function v1Catalog(origin: string) {
   return {
     description: 'Myosotis operations. `POST /api/v1/<name>` with a JSON body of the parameters and `Authorization: Bearer <token>`. The same operations are available over MCP at `/mcp`.',
     instructions: instructions(origin),
-    syntax: `${origin}/api/docs/syntax`,
+    syntax: Object.fromEntries(SYNTAX_TOPICS.map(t => [t, `${origin}/api/docs/syntax/${t}`])),
     operations: ops.map(o => ({ name: o.name, description: o.config.description, readOnly: !!o.config.annotations?.readOnlyHint, parameters: z.toJSONSchema(z.object(o.config.inputSchema)) })),
   }
 }

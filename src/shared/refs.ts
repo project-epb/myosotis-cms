@@ -1,7 +1,10 @@
-/** Page ids a body mentions: `:page{#id}`, `:page[text]{#id}` and `[text](page:id)`. */
-const MENTION_RE = /:page(?:\[[^\]\n]*\])?\{#([^}\s]+)\}|\]\(page:([^)\s]+)\)/g
+import { MENTION_RE } from './mentions'
+
+/** `:page{#id}` and `:page[text]{#id}`, or a link `[text](page:id)`. */
+const LINK_RE = new RegExp(`${MENTION_RE.source}|\\]\\(page:([^)\\s]+)\\)`, 'g')
 const IMAGE_RE = /!\[[^\]]*\]\(file:([0-9A-Z]+)/g
 
-export const mentionedIds = (md: string) => [...new Set([...md.matchAll(MENTION_RE)].map(m => m[1] ?? m[2]))]
+/** Page ids a body mentions, in either way. */
+export const mentionedIds = (md: string) => [...new Set([...md.matchAll(LINK_RE)].map(m => m[2] ?? m[3]))]
 /** Uploaded files a body shows as images. */
 export const imageIds = (md: string) => [...new Set([...md.matchAll(IMAGE_RE)].map(m => m[1]))]

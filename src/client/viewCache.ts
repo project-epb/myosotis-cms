@@ -71,7 +71,8 @@ function flush() {
         const { data, status } = got[n]
         if (!data) { if (status === 404 || status === 403) { views.delete(q.id); void dropCopy(copyKey(q.id)) } q.reject(new ApiError(status, '视图加载失败', null)); return }
         storeView(q.id, data, at)
-        void writeCopy(copyKey(q.id), { ...data, rows: data.rows.slice(0, FIRST) } satisfies ViewData)
+        // A board is kept whole: with some of its cards missing its columns would be wrong.
+        void writeCopy(copyKey(q.id), data.view?.type === 'board' ? data : { ...data, rows: data.rows.slice(0, FIRST) } satisfies ViewData)
         q.resolve(data)
       }))
       .catch(e => part.forEach(q => q.reject(e)))

@@ -31,16 +31,22 @@ export type FilterOp = 'is' | 'is_not' | 'contains' | 'empty' | 'not_empty' | 'g
 export interface ViewFilter { property: string, op: FilterOp, value?: unknown }
 export interface ViewSort { property: string, direction: 'asc' | 'desc' }
 
+/** The kinds of view, in the order offered, and what each is called; a new view takes that name. */
+export const VIEW_TYPES = ['table', 'gallery', 'board'] as const
+export const VIEW_NAME: Record<ViewDef['type'], string> = { table: '表格', gallery: '画廊', board: '看板' }
+
 export interface ViewDef {
   id: string
   name: string
-  type: 'table' | 'gallery'
+  type: typeof VIEW_TYPES[number]
   filters: ViewFilter[]
   sorts: ViewSort[]
   /** Visible property ids in order; sys.title is always shown first. */
   columns: string[]
   /** gallery: a files property id, or COVER_FROM_BODY for the first image in the body */
   cover?: string
+  /** board: the select property whose options are the columns. Absent, or no longer a select: the view asks for one. */
+  group?: string
 }
 
 export const COVER_FROM_BODY = 'sys.body_image'
@@ -72,15 +78,17 @@ export const SYS = {
   cover: 'sys.cover',
   /** Plain-text summary for sites: meta description, listings. */
   description: 'sys.description',
-  /** How the main slot is read: `markdown` (absent), `tsx`, a React component's source, or `css`, a style page's. */
+  /** How the main slot is read: `markdown` (absent), `tsx`, a React component's source, `css`, a style page's, or `canvas`, a whiteboard's items (see canvas.ts). */
   contentModel: 'sys.contentModel',
   /** A style page (id) applied to this page and, unless the scope says otherwise, everything below it. */
   style: 'sys.style',
   /** `page`: the style stops at this page. Absent: it reaches the subtree. */
   styleScope: 'sys.styleScope',
+  /** How a canvas looks and helps with placing, as words (canvasLook in canvas.ts). */
+  canvas: 'sys.canvas',
 } as const
 
-export type ContentModel = 'markdown' | 'tsx' | 'css'
+export type ContentModel = 'markdown' | 'tsx' | 'css' | 'canvas'
 /**
  * What a component or style page's title is followed by in the admin, to tell it from ordinary pages. Never part of the title;
  * none when the author wrote it there already.
@@ -89,7 +97,7 @@ export const modelSuffix = (p: { title: string, contentModel?: string }) => {
   const s = p.contentModel === 'tsx' || p.contentModel === 'css' ? `.${p.contentModel}` : ''
   return s && !p.title.toLowerCase().endsWith(s) ? s : ''
 }
-export const contentModelOf = (props: Props | undefined): ContentModel => { const m = props?.[SYS.contentModel]; return m === 'tsx' || m === 'css' ? m : 'markdown' }
+export const contentModelOf = (props: Props | undefined): ContentModel => { const m = props?.[SYS.contentModel]; return m === 'tsx' || m === 'css' || m === 'canvas' ? m : 'markdown' }
 
 /** The page's own style setting. */
 export const ownStyle = (props: Props | undefined): { id: string, pageOnly: boolean } | null => {

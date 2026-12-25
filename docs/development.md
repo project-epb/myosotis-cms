@@ -41,8 +41,9 @@ the code is left out of every build. To see the login page again, turn it off.
 - **Checks**: `bun run typecheck`, then try the change in `bun run dev`. `bun test`
   covers the logic with unit tests (`tests/`).
 - **Markdown syntax**: extensions are parsed in `src/shared/markdown.ts`.
-  [`markdown-syntax.md`](markdown-syntax.md) is what the editor's help, the MCP
-  resource and `/api/docs/syntax` serve, so update it along with the code.
+  [`docs/syntax/`](syntax/) has one reference per content model, which the editors' help,
+  `read_syntax` and `/api/docs/syntax` serve, so update it along with the code. Agents read a whole
+  file at a time: keep each to what its content model needs.
 - **Component runtime**: `src/components/` builds into `public/myo-components/` (ignored)
   whenever Vite starts: the runtime, React, and the `myo:*` modules as ES modules sharing
   one React. Restart the dev server after editing them. Page composition (`::include`,

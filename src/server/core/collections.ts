@@ -2,6 +2,7 @@ import { and, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, assemblePage, getCollectionSchema, loadPage, pageQueries, pageTitles, type LoadedPage } from './pages'
+import { BOARD_ROWS } from '@/shared/board'
 import { SYS, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
 import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type Reader } from './access'
 
@@ -151,7 +152,8 @@ export interface ViewQuery { viewId?: string, filters?: ViewFilter[], sorts?: Vi
 
 /**
  * One page of a collection as a view shows it, limited to what the reader may see: the named view's filters and
- * sorts, or the given ones (a view being edited). `all` counts the members without filters.
+ * sorts, or the given ones (a view being edited). `all` counts the members without filters. A named board view comes
+ * whole, up to BOARD_ROWS, whatever `limit` says: who embeds it does not know its type before the answer.
  */
 export async function queryView(db: DB, reader: Reader, collectionId: string, q: ViewQuery, loaded?: LoadedPage) {
   const col = loaded ?? await loadPage(db, collectionId)
@@ -161,8 +163,9 @@ export async function queryView(db: DB, reader: Reader, collectionId: string, q:
   const view = q.viewId ? views.find(v => v.id === q.viewId) : views[0]
   if (q.viewId && !view) throw new HttpError(404, 'view 不存在')
   const filters = q.filters ?? view?.filters ?? [], sorts = q.sorts ?? view?.sorts ?? []
+  const limit = q.viewId && view?.type === 'board' ? BOARD_ROWS : q.limit
   const [{ rows, total }, members] = await Promise.all([
-    queryRows(db, collectionId, schema, { reader, filters, sorts, limit: q.limit, offset: q.offset }),
+    queryRows(db, collectionId, schema, { reader, filters, sorts, limit, offset: q.offset }),
     filters.length ? countMembers(db, collectionId, reader) : null,
   ])
   const all = members ?? total

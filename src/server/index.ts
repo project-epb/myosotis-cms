@@ -11,7 +11,7 @@ import { canRegister, instanceInfo, updateInstance } from './core/instance'
 import { approve, codePolicy, codeStatus, instanceOwnerId, runnable, setTsxMode, stylesOn } from './core/code'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
-  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, listRevisions, loadPage,
+  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
   loadRevision, movePage, rollback, savePage, sealLatest, sha1,
 } from './core/pages'
 import { NO_PAGE } from '@/shared/page-meta'
@@ -27,13 +27,14 @@ import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, li
 import { logAction, recentChanges } from './core/log'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
+import { pageGraph } from './core/graph'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { boot, openPage, pageExtra } from './core/open'
 import { importUrl, receiveUpload } from './core/ingest'
 import { CMS_MAX, CMS_PAGE, type ExtraCriteria, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug, cmsMeta } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
-import syntaxDoc from '../../docs/markdown-syntax.md?raw'
+import { SYNTAX, SYNTAX_TOPICS } from '@/shared/syntax'
 import { openPreview, previewCovers } from './core/preview'
 import { renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
@@ -492,7 +493,7 @@ api.get('/workspaces/:ws/search', async c => {
 // ---- pages ----
 
 api.post('/pages', async c => {
-  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, model?: 'tsx' | 'css' }>()
+  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, model?: 'tsx' | 'css' | 'canvas', properties?: Props }>()
   // Clients may pick the id (ULID) so a new page can open before the server answers.
   if (body.id !== undefined) {
     if (!isPageId(body.id)) throw new HttpError(400, '页面 id 格式不对')
@@ -501,12 +502,20 @@ api.post('/pages', async c => {
   }
   if (body.parentId) await requirePage(c, body.parentId, EDIT)
   else await assertRole(c.var.db, body.workspaceId ?? '', c.var.userId, ['owner', 'member'])
-  // Component and style pages start from a template (a component's is written with its model, so the owner's own new page is approved).
-  const main = body.kind !== 'page' ? undefined : body.model === 'tsx' ? COMPONENT_TEMPLATE : body.model === 'css' ? CSS_TEMPLATE : undefined
-  const special = main ? { main, props: { [SYS.contentModel]: body.model! } } : {}
-  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', ...special })
+  if (body.properties) await assertMemberProps(c.var.db, body.parentId, body.properties)
+  // A canvas starts empty; component and style pages start from a template (a component's is written with its model, so the owner's own new page is approved).
+  const model = body.kind === 'page' ? contentModelOf({ [SYS.contentModel]: body.model ?? null }) : 'markdown'
+  const main = model === 'tsx' ? COMPONENT_TEMPLATE : model === 'css' ? CSS_TEMPLATE : undefined
+  const props = model === 'markdown' ? body.properties : { ...body.properties, [SYS.contentModel]: model }
+  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', main, props })
   return c.json({ id })
 })
+
+/** Values a new page starts with may only be for properties its collection defines; page settings (sys.*) never are. */
+async function assertMemberProps(db: DB, parentId: string | null, props: Props) {
+  const schema = parentId ? await getCollectionSchema(db, parentId) : null
+  if (Object.keys(props).some(id => !schema?.properties.some(p => p.id === id))) throw new HttpError(400, '集合里没有这个属性')
+}
 
 async function pagePayload(c: C, id: string) {
   const db = c.var.db
@@ -664,6 +673,12 @@ api.get('/pages/:id/backlinks', async c => {
     links: back.links.filter(l => seen.has(l.id)),
     relations: back.relations.map(r => ({ ...r, pages: r.pages.filter(p => seen.has(p.id)) })).filter(r => r.pages.length),
   })
+})
+// The pages around this one and how they are linked (spec: 2026-12-26-relation-graph).
+api.get('/pages/:id/graph', async c => {
+  const { reader } = await requirePage(c, c.req.param('id'), VIEW)
+  const depth = Math.min(3, Math.max(1, Math.floor(Number(c.req.query('depth'))) || 2))
+  return c.json(await pageGraph(c.var.db, reader, c.req.param('id'), depth))
 })
 api.get('/pages/:id/revisions', async c => { await requirePage(c, c.req.param('id'), VIEW); return c.json(await listRevisions(c.var.db, c.req.param('id'))) })
 api.get('/revisions/:id', async c => {
@@ -941,8 +956,11 @@ api.post('/rematerialize', async c => {
   return c.json(await rematerializeAll(c.var.db, offset, limit))
 })
 
-// Body syntax reference as markdown, for people and agents alike (same file the editor's help shows).
-app.get('/api/docs/syntax', c => c.text(syntaxDoc, 200, { 'content-type': 'text/markdown; charset=utf-8' }))
+// Body syntax references as markdown, for people and agents alike (the files the editors' help shows).
+app.get('/api/docs/syntax/:topic?', c => {
+  const topic = SYNTAX_TOPICS.find(t => t === (c.req.param('topic') ?? 'markdown'))
+  return topic ? c.text(SYNTAX[topic], 200, { 'content-type': 'text/markdown; charset=utf-8' }) : c.notFound()
+})
 
 app.route('/api', api)
 

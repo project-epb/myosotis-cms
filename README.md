@@ -18,9 +18,10 @@ English · [简体中文](README.zh-CN.md)
 
 ## Features
 
-- **Pages and databases.** Nest pages as deep as you like. A database is a page too: give it properties (select, number, date, relation, files…) and show it as a table or a gallery, with filters and sorts. Embed any view in any page.
+- **Pages and databases.** Nest pages as deep as you like. A database is a page too: give it properties (select, number, date, relation, files…) and show it as a table, a gallery or a board, with filters and sorts. Embed any view in any page.
 - **Markdown-first.** Callouts, toggles, columns, tabs, page mentions, code highlighting and diagrams, all in plain text with a toolbar and live preview. Paste or drop files to upload them.
-- **Fully versioned.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it. Give a page several slugs and the old ones redirect.
+- **Canvases.** Arrange notes, pages, database views and images freely and connect them with labelled lines: story clues, family trees, plans. Several people can edit at once, and public canvases show on your site. Imports and exports `.canvas` files ([JSON Canvas](https://jsoncanvas.org/)).
+- **Fully versioned.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it, and a graph shows how a page and those around it are related. Give a page several slugs and the old ones redirect.
 - **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Notion-style page access (private, members, published to the web) is inherited down the tree, workspaces keep unrelated projects apart, and responses revalidate with ETags.
 - **AI-native.** An MCP server and a matching HTTP API let agents search, read and edit with find-and-replace instead of rewriting whole pages. Edits made with a token are labelled in the history, and they appear live in any editor that has the page open.
 - **Share without a website.** Public pages get a server-rendered site of their own, and any page can have a private share link.
@@ -61,7 +62,7 @@ create my account right away.
 - [API, tokens and MCP](docs/api.md)
 - [Migrating from Notion](docs/notion-migration.md)
 - [Migrating from WordPress](docs/wordpress-migration.md)
-- [Markdown syntax](docs/markdown-syntax.md) (Chinese for now, like the interface)
+- Syntax of [markdown pages](docs/syntax/markdown.md), [canvases](docs/syntax/canvas.md), [style pages](docs/syntax/css.md) and [React components](docs/syntax/tsx.md) (Chinese for now, like the interface)
 
 ## Background
 

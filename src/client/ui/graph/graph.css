@@ -1,0 +1,44 @@
+/* The relation graph. Colours come from the theme and each node's --hue, so both themes are one set of rules. */
+.graph-node { position: relative; display: block; width: 100%; height: 100%; cursor: pointer; outline: none; transition: opacity 180ms ease-out; }
+.react-flow__handle.graph-middle { inset: 50% auto auto 50%; width: 0; height: 0; min-width: 0; min-height: 0; transform: none; visibility: hidden; }
+.graph-circle {
+  display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%;
+  background: color-mix(in srgb, var(--hue) 13%, var(--myo-surface));
+  border: 1.5px solid color-mix(in srgb, var(--hue) 55%, var(--myo-surface));
+  transition: border-color 150ms, box-shadow 150ms;
+}
+.graph-circle img { width: 100%; height: 100%; object-fit: cover; }
+.graph-circle svg { color: color-mix(in srgb, var(--hue) 75%, var(--myo-ink)); }
+.graph-title {
+  position: absolute; top: calc(100% + 4px); left: 50%; translate: -50%; width: max-content;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--title); line-height: 1.4; color: var(--myo-ink-soft);
+  /* Lines pass behind a title; the halo keeps it readable without a box around it. */
+  -webkit-text-stroke: 4px var(--myo-paper); paint-order: stroke fill;
+}
+.is-centre .graph-circle { border-width: 2px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--hue) 14%, transparent); }
+.is-centre .graph-title { top: calc(100% + 9px); font-family: var(--font-body); font-weight: 600; color: var(--myo-ink); }
+@media (hover: hover) { .graph-node:hover .graph-circle { border-color: var(--hue); } }
+.graph-node:focus-visible .graph-circle, .graph-node.is-picked .graph-circle { border-color: var(--myo-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--myo-accent) 28%, transparent); }
+.graph-node.is-picked .graph-title { color: var(--myo-ink); font-weight: 600; }
+.graph-node.is-dim { opacity: 0.22; }
+
+.react-flow__edge-path.graph-line { stroke: var(--myo-line-strong); stroke-width: 1.25; transition: opacity 180ms ease-out, stroke 150ms; }
+.react-flow__edge-path.graph-line.is-lit { stroke: var(--myo-accent); stroke-width: 1.75; }
+.react-flow__edge-path.graph-line.is-outer:not(.is-lit) { opacity: 0.55; }
+.react-flow__edge-path.graph-line.is-dim:not(.is-lit) { opacity: 0.2; }
+
+.graph-names { opacity: 0; transition: opacity 180ms ease-out; }
+.myo-graph[data-near] .graph-names:not(.is-dim), .graph-names.is-lit { opacity: 1; }
+/* Between two other pages the names wait until one is pointed at or picked, or the reader zooms in: all at once they bury the lines. */
+.myo-graph:not([data-close]) .graph-names.is-outer:not(.is-lit) { opacity: 0; }
+/* They come in once the pages have found their places. */
+.myo-graph[data-unfolding] .graph-names { opacity: 0; }
+.graph-name { position: absolute; transform: translate(var(--x), var(--y)) translate(-50%, -50%); }
+.graph-name span {
+  display: block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0 0.4em; border-radius: 1em; background: var(--myo-paper); color: var(--myo-muted); font-size: 11px; line-height: 1.5;
+}
+.myo-graph:not([data-close]) .has-no-room { opacity: 0; }
+/* Shown at any zoom when a neighbour is picked, so they grow back to a readable size. */
+.graph-names.is-lit .graph-name span { color: var(--myo-accent); scale: var(--grow); }

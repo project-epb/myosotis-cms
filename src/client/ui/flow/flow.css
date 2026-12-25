@@ -1,0 +1,14 @@
+/* React Flow as this app shows it: the canvas and the relation graph. Its own rules are in layer `xyflow`, below ours
+   (styles.css). The variables go on .react-flow: it sets each `-default` itself, so one set around it is never seen. */
+@layer myo {
+  .react-flow {
+    --xy-background-color: transparent;
+    --xy-background-pattern-dots-color-default: color-mix(in srgb, var(--myo-line-strong) 75%, transparent);
+    --xy-connectionline-stroke: var(--myo-accent);
+    --xy-connectionline-stroke-width: 2;
+    --xy-selection-background-color: color-mix(in srgb, var(--myo-accent) 8%, transparent);
+    --xy-selection-border: 1px solid var(--myo-accent);
+    --xy-attribution-background-color: transparent;
+  }
+  .react-flow__attribution { opacity: .6; }
+}
