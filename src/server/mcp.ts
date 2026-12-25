@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { chunk, type DB } from './db'
 import * as t from './db/schema'
-import { HttpError, assertMedia, backlinks, createPage, deletePage, getCollectionSchema, loadPage, movePage, pageTitles, parentCollection, savePage } from './core/pages'
+import { HttpError, assertMedia, backlinks, createPage, deletePage, getCollectionSchema, loadPage, loadRevision, movePage, pageTitles, parentCollection, savePage } from './core/pages'
 import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, readerFor, tokenCovers, workspaceOf, type Actor, type Reader } from './core/access'
 import { assertAliasFree, releaseAlias, resolveWorkspace, setAlias, updateWorkspace } from './core/workspaces'
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
@@ -14,7 +14,11 @@ import { monotonicFactory, ulid } from 'ulid'
 import { queryRows } from './core/collections'
 import { CONVERT_BATCH, convertProperty, convertValues, pendingConversion } from './core/convert'
 import { search } from './core/search'
-import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
+import { recentChanges } from './core/log'
+import { lineDiff, listVersions, versionsById, type Version } from './core/history'
+import { ancestorChains } from './core/tree'
+import { botNameOf } from '@/shared/log'
+import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
 import syntaxDoc from '../../docs/markdown-syntax.md?raw'
 import { MAX_SIZE, listFiles, shareFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
@@ -34,7 +38,7 @@ const instructions = (origin: string) => `Myosotis (myo) is a self-hosted knowle
 
 Concepts
 - Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. list_workspaces shows the ones it reaches. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
-- Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is a revision; nothing is lost and the owner can roll back.
+- Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is kept as a version; page_history reads them, and recent_changes tells who changed what lately.
 - Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (table, gallery). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_properties, update_property, remove_property, update_view and remove_view change them.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
 - Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and property values, adds select options and edits views, full also changes access, moves, trashes and edits collection properties.
@@ -55,6 +59,8 @@ Working rules
 - Operations that take a list (update_pages, create_pages, create_uploads, move_pages, trash_pages, add_properties): put the whole job in one call instead of one call per item; for a single item, pass a list of one. Except for add_properties, each item succeeds or fails on its own: check every result's "ok" and retry only the failed ones.
 - Before changing pages, read them and pass their "base" unchanged: read_page for a body, query_collection for the properties, icons and covers of a collection's members (its rows carry "base"; no need to read each page). A conflict means someone edited meanwhile: look at what changed, merge, retry.
 - Prefer "edits" (exact find-and-replace) over rewriting the whole markdown; keep the author's wording unless asked to rewrite.
+- "The page I just edited" and the like: recent_changes with who "people" (your own edits, made for the same person, are under "bots").
+- To bring something back, find the version with page_history ("until" for a date), read what is gone since (compare "current"), and put back only what was asked for with update_pages. Restoring a whole page at once is done by a person, on the page's history in the admin.
 - Use existing select options; create new ones only when asked to (create_missing_options).
 - After changing how a page looks (styles, components, layout), check it with preview_page if you have a browser tool.
 - Your permissions follow your token's level and your own access; a "not found" may mean the page is not visible to you.`
@@ -632,6 +638,64 @@ function viewByRef(views: ViewDef[], ref: string) {
   return named[0]
 }
 
+// ---- history ----
+
+/** A moment given by the caller. The zone is required: a bare date would silently mean UTC. */
+function momentIn(name: string, value: string) {
+  const at = /^\d{4}-\d\d-\d\dT\d\d:\d\d.*(Z|[+-]\d\d:?\d\d)$/i.test(value) ? Date.parse(value) : NaN
+  if (Number.isNaN(at)) throw new ToolError(`"${name}" must be a date and time with a time zone, like 2026-01-02T23:59:59+08:00.`)
+  return at
+}
+
+const iso = (at: number) => new Date(at).toISOString()
+
+function versionOut(v: Version, currentId: string | null) {
+  return {
+    version_id: v.id, saved_at: iso(v.updatedAt),
+    // Saves close together share a version, so it may cover a stretch of time.
+    ...(v.updatedAt !== v.createdAt ? { first_saved_at: iso(v.createdAt) } : {}),
+    by: v.user, via: botNameOf(v.source), ...(v.comment ? { comment: v.comment } : {}), body_change: v.delta, current: v.id === currentId,
+  }
+}
+
+/** Page settings kept among the properties, by the names read_page and update_pages use. */
+const SETTING_NAMES: Record<string, string> = {
+  [SYS.title]: 'title', [SYS.slugs]: 'slugs', [SYS.access]: 'access', [SYS.public]: 'public', [SYS.icon]: 'icon', [SYS.cover]: 'cover',
+  [SYS.description]: 'description', [SYS.contentModel]: 'content_model', [SYS.style]: 'style', [SYS.styleScope]: 'style_scope',
+}
+
+/** Like `readable`, for a value written under an older definition: an option deleted since still shows as something. */
+function readableThen(def: PropertyDef, v: PropValue | undefined, titles: Map<string, string>, origin: string): unknown {
+  if (v === undefined || v === null || (def.type !== 'select' && def.type !== 'multi_select')) return readable(def, v, titles, origin)
+  const names = listOf(v).map(id => def.options?.find(o => o.id === id)?.name ?? `(unknown option ${id})`)
+  return def.type === 'select' ? names[0] ?? null : names
+}
+
+/** One version's settings and property values, read with the collection's definitions of today. */
+function propsThen(schema: CollectionSchema | null, props: Props, titles: Map<string, string>, origin: string) {
+  const settings: Record<string, unknown> = {}, properties: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(props)) {
+    const def = schema?.properties.find(p => p.id === k)
+    if (SETTING_NAMES[k]) settings[SETTING_NAMES[k]] = v
+    else if (def) properties[def.name] = readableThen(def, v, titles, origin)
+    else if (!k.startsWith('sys.')) properties[`(deleted property ${k})`] = v
+  }
+  return { settings, properties }
+}
+
+function changedKeys(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const out: Record<string, { from: unknown, to: unknown }> = {}
+  for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const from = before[k] ?? null, to = after[k] ?? null
+    if (JSON.stringify(from) !== JSON.stringify(to)) out[k] = { from, to }
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
+const definitionsText = (s: SlotsPayload) => s.schema ? JSON.stringify(s.schema.properties.map(defOut), null, 1) : ''
+const viewsText = (s: SlotsPayload) => s.views ? JSON.stringify(s.views.map(v => viewOut(s.schema ?? { properties: [] }, v)), null, 1) : ''
+const TOO_DIFFERENT = '(too different to compare line by line; read the version with "full": true)'
+
 // ---- server ----
 
 type OpResult = { content: { type: 'text', text: string }[], isError?: boolean }
@@ -840,6 +904,98 @@ function buildOps(ctx: Ctx): Op[] {
         : { markdown: body, mentions: await mentionTitles(ctx, reader, [...extractRefs(body).pages, ...textMentions(schema, p.slots.props ?? {})]) }),
       ...await inbound(ctx, reader, page_id),
       base: p.shas,
+    }
+  }))
+
+  server.registerTool('recent_changes', {
+    description: 'What changed lately in a workspace, newest first: when, which page (id, title, path, state), the action (create, edit, rollback, move, delete, restore, purge, access), who, and how many characters the body grew or shrank by. "by" is the person; "via" names the token or connected app the change came through, null when they made it themselves in the admin. Tokens act for a person, so your own edits carry that person\'s name too. Saves close together are one entry. "version_id" can be passed to page_history to see the change. Pass "next" back as "cursor" for older entries.',
+    inputSchema: {
+      who: z.enum(['people', 'bots']).optional().describe('Only changes people made in the admin, or only those made through tokens and connected apps'),
+      since: z.string().optional().describe('Only changes from this moment on: date and time with a time zone, like 2026-01-02T00:00:00+08:00'),
+      limit: z.number().int().min(1).max(100).optional().describe('Default 30'),
+      cursor: z.string().optional(),
+      workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)'),
+    },
+    annotations: { readOnlyHint: true },
+  }, ({ who, since, limit, cursor, workspace }: { who?: 'people' | 'bots', since?: string, limit?: number, cursor?: string, workspace?: string }) => run(async () => {
+    if (cursor !== undefined && !/^\d+_\w+$/.test(cursor)) throw new ToolError('"cursor" must be the "next" of an earlier answer.')
+    const from = since === undefined ? undefined : momentIn('since', since)
+    const reader = await spaceReader(ctx, workspace)
+    const { rows, next } = await recentChanges(db, reader, { who: who && (who === 'bots' ? 'bot' : 'other'), since: from, limit: limit ?? 30, before: cursor })
+    const chains = await ancestorChains(db, reader, [...new Set(rows.filter(r => r.state === 'live').map(r => r.pageId))])
+    const parent = (r: typeof rows[number], id: string | null | undefined) => id ? { id, title: r.parents[id] ?? null } : null
+    return {
+      changes: rows.map(r => ({
+        at: iso(r.at), action: r.action, page_id: r.pageId, title: r.title, kind: r.kind,
+        ...(r.state === 'live' ? { path: [...(chains.get(r.pageId) ?? []).map(a => a.title), r.title].join(' / ') } : { state: r.state }),
+        by: r.user, via: botNameOf(r.source), ...(r.comment ? { comment: r.comment } : {}),
+        ...(r.delta === null ? {} : { body_change: r.delta }), ...(r.revId ? { version_id: r.revId } : {}),
+        ...(r.detail?.pages ? { pages: r.detail.pages } : {}),
+        ...(r.action === 'move' ? r.detail?.workspace ? { moved: `${r.detail.workspace} (between workspaces)` } : { from: parent(r, r.detail?.from), to: parent(r, r.detail?.to) } : {}),
+        ...(r.detail?.access ? { access: r.detail.access.map(a => a ?? 'inherit') } : {}),
+        ...(r.detail?.public ? { public: r.detail.public.map(p => p ?? 'inherit') } : {}),
+        ...(r.detail?.share ? { share_link: r.detail.share } : {}),
+      })),
+      next,
+    }
+  }))
+
+  server.registerTool('page_history', {
+    description: 'A page\'s versions. Without version_id: the list, newest first, with who saved each and when ("until" keeps those saved by a moment, so the first is how the page stood then). With version_id: what that version changed, as a unified diff of the body and the settings and properties before and after; compare "current" shows what has changed since that version instead, where "-" lines are what it had and the page no longer has. "full" adds the version\'s whole body and properties. A version may cover several saves made close together. "by" and "via" are as in recent_changes. To bring text back, write it with update_pages.',
+    inputSchema: {
+      page_id: z.string(),
+      until: z.string().optional().describe('For the list: date and time with a time zone, like 2026-01-02T23:59:59+08:00'),
+      limit: z.number().int().min(1).max(100).optional().describe('For the list; default 20'),
+      offset: z.number().int().min(0).optional().describe('For the list'),
+      version_id: z.string().optional(),
+      compare: z.enum(['previous', 'current']).optional().describe('With version_id; default previous'),
+      full: z.boolean().optional().describe('With version_id: also its whole body and properties'),
+    },
+    annotations: { readOnlyHint: true },
+  }, ({ page_id, until, limit, offset, version_id, compare, full }: { page_id: string, until?: string, limit?: number, offset?: number, version_id?: string, compare?: 'previous' | 'current', full?: boolean }) => run(async () => {
+    if (version_id === undefined ? compare !== undefined || full !== undefined : until !== undefined || limit !== undefined || offset !== undefined) {
+      throw new ToolError('"until", "limit" and "offset" are for the list; "compare" and "full" go with "version_id".')
+    }
+    const at = until === undefined ? undefined : momentIn('until', until)
+    await assertRead(ctx, page_id)
+    const now = await loadPage(db, page_id)
+    const currentId = now.page.latestRevId
+    if (version_id === undefined) {
+      const { rows, total } = await listVersions(db, page_id, { until: at, limit: limit ?? 20, offset: offset ?? 0 })
+      return { page_id, title: now.page.title, total, offset: offset ?? 0, versions: rows.map(v => versionOut(v, currentId)) }
+    }
+
+    const version = (await versionsById(db, [version_id])).get(version_id)
+    if (!version || version.pageId !== page_id) throw new NotFound('This page has no such version. page_history without version_id lists them.')
+    const otherId = compare === 'current' ? currentId : version.parentRevId
+    const reader = await pageReader(ctx, page_id)
+    const [{ slots }, other, otherSlots, col] = await Promise.all([
+      loadRevision(db, version_id),
+      otherId ? versionsById(db, [otherId]).then(m => m.get(otherId)) : undefined,
+      otherId ? loadRevision(db, otherId).then(r => r.slots) : {} as SlotsPayload,
+      parentCollection(db, now.page),
+    ])
+    const [before, after] = compare === 'current' ? [slots, otherSlots] : [otherSlots, slots]
+    const schema = col ? await getCollectionSchema(db, col.id) : null
+    const titles = schema ? await relationTitles(db, reader, schema, [before.props ?? {}, after.props ?? {}]) : new Map<string, string>()
+    const was = propsThen(schema, before.props ?? {}, titles, ctx.origin), is = propsThen(schema, after.props ?? {}, titles, ctx.origin)
+    const changes = {
+      body: lineDiff(before.main ?? '', after.main ?? '') ?? TOO_DIFFERENT,
+      settings: changedKeys(was.settings, is.settings), properties: changedKeys(was.properties, is.properties),
+      property_definitions: lineDiff(definitionsText(before), definitionsText(after)) ?? TOO_DIFFERENT,
+      views: lineDiff(viewsText(before), viewsText(after)) ?? TOO_DIFFERENT,
+    }
+    const own = compare === 'current' ? was : is
+    return {
+      page_id, version: versionOut(version, currentId),
+      // Null: the page's first version, shown against an empty page.
+      compared_with: other ? versionOut(other, currentId) : null,
+      changes: Object.fromEntries(Object.entries(changes).filter(([, v]) => v)),
+      ...(full ? { full: {
+        ...own, markdown: slots.main ?? '',
+        ...(slots.schema ? { property_definitions: slots.schema.properties.map(defOut) } : {}),
+        ...(slots.views ? { views: slots.views.map(v => viewOut(slots.schema ?? { properties: [] }, v)) } : {}),
+      } } : {}),
     }
   }))
 

@@ -237,6 +237,12 @@ property takes file ids, with or without the `file:` prefix.
 `update_pages` edits by exact find-and-replace, so an agent does not have to
 rewrite a whole page to change a line. Changes made through a token appear in the
 page history as "AI · token name", and editors with the page open see them
-straight away. The markdown dialect is described in
+straight away.
+
+`recent_changes` lists what changed in a workspace, and `page_history` a page's
+versions: what each one changed, or what has changed since. Times are given with a
+time zone. Both only read; to bring text back, write it with `update_pages`.
+
+The markdown dialect is described in
 [markdown-syntax.md](markdown-syntax.md), which agents read with `read_syntax` or
 as the MCP resource `myo://docs/syntax`.
