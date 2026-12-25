@@ -104,8 +104,6 @@ function ChildPages({ pageId }: { pageId: string }) {
   const loaded = list?.nodes ?? []
   const [shown, setShown] = useState(FEW_CHILDREN)
   const kids = loaded.slice(0, shown)
-  // What is loaded and not shown; with more to load, at least that many. Counting them all would read every row.
-  const left = loaded.length - shown
   const more = () => {
     setShown(shown + MORE_CHILDREN)
     if (shown + MORE_CHILDREN > loaded.length) void loadMore(pageId)
@@ -132,7 +130,7 @@ function ChildPages({ pageId }: { pageId: string }) {
           ))}
         </ul>
       )}
-      {(left > 0 || list?.next) && <button onClick={more} className="mt-1 text-[13px] text-muted hover:text-ink">显示更多子页面{left > 0 && `（还有 ${left}${list?.next ? '+' : ''} 个）`}</button>}
+      {(loaded.length > shown || list?.next) && <button onClick={more} className="mt-1 text-[13px] text-muted hover:text-ink">显示更多子页面</button>}
     </section>
   )
 }
