@@ -492,7 +492,7 @@ api.get('/workspaces/:ws/search', async c => {
 // ---- pages ----
 
 api.post('/pages', async c => {
-  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, model?: 'tsx' | 'css' }>()
+  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, model?: 'tsx' | 'css' | 'canvas' }>()
   // Clients may pick the id (ULID) so a new page can open before the server answers.
   if (body.id !== undefined) {
     if (!isPageId(body.id)) throw new HttpError(400, '页面 id 格式不对')
@@ -502,8 +502,9 @@ api.post('/pages', async c => {
   if (body.parentId) await requirePage(c, body.parentId, EDIT)
   else await assertRole(c.var.db, body.workspaceId ?? '', c.var.userId, ['owner', 'member'])
   // Component and style pages start from a template (a component's is written with its model, so the owner's own new page is approved).
-  const main = body.kind !== 'page' ? undefined : body.model === 'tsx' ? COMPONENT_TEMPLATE : body.model === 'css' ? CSS_TEMPLATE : undefined
-  const special = main ? { main, props: { [SYS.contentModel]: body.model! } } : {}
+  const model = body.kind === 'page' ? contentModelOf({ [SYS.contentModel]: body.model ?? null }) : 'markdown'
+  const main = model === 'tsx' ? COMPONENT_TEMPLATE : model === 'css' ? CSS_TEMPLATE : undefined
+  const special = model !== 'markdown' ? { main, props: { [SYS.contentModel]: model } } : {}
   const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', ...special })
   return c.json({ id })
 })

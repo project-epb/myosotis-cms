@@ -10,7 +10,7 @@ import type { Row } from '@/shared/view'
 import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
-import { canvasRefs, parseCanvas } from '@/shared/canvas'
+import { canvasRefs, canvasText, parseCanvas } from '@/shared/canvas'
 import { mentionedIds } from '@/shared/refs'
 import {
   COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
@@ -110,8 +110,9 @@ async function storeContents(db: DB, slots: SlotsPayload): Promise<SlotShas> {
 
 async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: unknown) {
   let candidates: string[] = []
-  // Contents are shared by hash and carry no model; a canvas body is the one whose lines are JSON objects.
-  if (role === 'main') candidates = (value as string).trimStart().startsWith('{') ? canvasRefs(parseCanvas(value as string)).files : extractRefs(value as string).files
+  // By text alone, whatever the body is: contents are shared by hash and carry no model, and a canvas line that cannot
+  // be read must not lose its image to the sweep. Naming a file without showing it only keeps the file.
+  if (role === 'main') candidates = [...(value as string).matchAll(/file:([0-9A-Z]+)/g)].map(m => m[1])
   else if (role === 'props') {
     // props carry no type info, so any string that is a known file id counts as a reference.
     for (const v of Object.values(value as Props)) {
@@ -360,6 +361,7 @@ const defaultViews = (schema: CollectionSchema): ViewDef[] =>
  */
 export async function blockedFromCollection(db: DB, page: typeof t.page.$inferSelect): Promise<string | null> {
   if (page.kind !== 'page') return '已经是集合了'
+  if (page.contentModel === 'canvas') return '白板不能转换为集合'
   if (await parentCollection(db, page)) return '集合的成员不能转换为集合'
   const [child] = await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.parentId, page.id), isNull(t.page.deletedAt))).limit(1)
   if (child) return '有子页面的页面不能转换为集合'
@@ -428,8 +430,9 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   // Mentions, includes and TSX imports all count as links: a template lists the pages that use it.
   const body = slots.main ?? ''
   const model = contentModelOf(slots.props)
-  const refs = model === 'tsx' ? { pages: tsxImports(body), includes: [] } : model === 'css' ? { pages: [], includes: [] }
-    : model === 'canvas' ? { pages: canvasRefs(parseCanvas(body)).pages, includes: [] } : extractRefs(body)
+  const canvas = model === 'canvas' ? parseCanvas(body) : null
+  const refs = canvas ? { pages: canvasRefs(canvas).pages, includes: [] } : model === 'tsx' ? { pages: tsxImports(body), includes: [] }
+    : model === 'css' ? { pages: [], includes: [] } : extractRefs(body)
   // A member's text properties are written like prose (「哥哥：:page{#…}」), so pages named there are links too.
   const inProps = [...defs.values()].flatMap(d => d.type === 'text' && typeof props[d.id] === 'string' ? mentionedIds(props[d.id] as string) : [])
   const style = ownStyle(props)?.id
@@ -437,9 +440,10 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   // Search text: the body and text-like property values, with bare mentions spelled out as the target's
   // current title (readers search for the name they see), directive ids and file targets dropped. A React
   // component or style page's body is source code: it stays out, and its description stands in, so searches find the
-  // page by what it is, never by matching its code.
+  // page by what it is, never by matching its code. A canvas gives its words, without the JSON
+  // around them and without the titles of pages it names, on a card or in a note: this text is searched by visitors too.
   const textValues = values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => v.valueText as string)
-  const searchable = model !== 'markdown' ? String(props[SYS.description] ?? '') : slots.main ?? ''
+  const searchable = canvas ? canvasText(canvas).replace(/:page\{#[^}\s]+\}/g, '') : model !== 'markdown' ? String(props[SYS.description] ?? '') : body
   const raw = [searchable, ...textValues].join('\n')
   const mentioned = await pageTitles(db, [...raw.matchAll(/:page\{#([^}\s]+)\}/g)].map(m => m[1]))
   const searchBody = raw
