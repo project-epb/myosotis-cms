@@ -11,6 +11,7 @@ import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
 import { extractRefs, firstImageFile } from '@/shared/markdown'
 import { canvasRefs, canvasText, parseCanvas } from '@/shared/canvas'
+import { splitMentions } from '@/shared/mentions'
 import { mentionedIds } from '@/shared/refs'
 import {
   COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
@@ -434,22 +435,20 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const refs = canvas ? { pages: canvasRefs(canvas).pages, includes: [] } : model === 'tsx' ? { pages: tsxImports(body), includes: [] }
     : model === 'css' ? { pages: [], includes: [] } : extractRefs(body)
   // A member's text properties are written like prose (「哥哥：:page{#…}」), so pages named there are links too.
-  const inProps = [...defs.values()].flatMap(d => d.type === 'text' && typeof props[d.id] === 'string' ? mentionedIds(props[d.id] as string) : [])
+  const inProps = (internal: boolean) => [...defs.values()].flatMap(d => d.type === 'text' && !!d.internal === internal && typeof props[d.id] === 'string' ? mentionedIds(props[d.id] as string) : [])
   const style = ownStyle(props)?.id
-  const links = [...new Set([...refs.pages, ...refs.includes, ...inProps, ...(style ? [style] : [])])].map(to => ({ fromPage: pageId, toPage: to }))
-  // Search text: the body and text-like property values, with bare mentions spelled out as the target's
-  // current title (readers search for the name they see), directive ids and file targets dropped. A React
+  const open = new Set([...refs.pages, ...refs.includes, ...inProps(false), ...(style ? [style] : [])])
+  const links = [...new Set([...open, ...inProps(true)])].map(to => ({ fromPage: pageId, toPage: to, internal: !open.has(to) }))
+  // Search text: the body and text-like property values, directive ids and file targets dropped. A React
   // component or style page's body is source code: it stays out, and its description stands in, so searches find the
-  // page by what it is, never by matching its code. A canvas gives its words, without the JSON
-  // around them and without the titles of pages it names, on a card or in a note: this text is searched by visitors too.
+  // page by what it is, never by matching its code. A canvas gives its words, without the JSON around them.
+  // Never spell out the title of a page that is only named by its id: whoever may read this page would find it, in the
+  // snippet too, without being allowed to read that one. search() finds such pages through page_link.
   const textValues = values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => v.valueText as string)
-  const searchable = canvas ? canvasText(canvas).replace(/:page\{#[^}\s]+\}/g, '') : model !== 'markdown' ? String(props[SYS.description] ?? '') : body
-  const raw = [searchable, ...textValues].join('\n')
-  const mentioned = await pageTitles(db, [...raw.matchAll(/:page\{#([^}\s]+)\}/g)].map(m => m[1]))
-  const searchBody = raw
-    // A labelled mention or a page link reads as its label; a bare `{#…}` left behind looks like a broken link.
-    .replace(/:page\[([^\]\n]*)\]\{#[^}\s]*\}/g, '$1').replace(/(?<!!)\[([^\]\n]*)\]\(page:[^)\s]*\)/g, '$1')
-    .replace(/:page\{#([^}\s]+)\}/g, (_, id: string) => mentioned[id]?.title ?? '')
+  const searchable = canvas ? canvasText(canvas) : model !== 'markdown' ? String(props[SYS.description] ?? '') : body
+  // A labelled mention or a page link reads as its label; a bare `{#…}` left behind looks like a broken link.
+  const searchBody = splitMentions([searchable, ...textValues].join('\n')).map(s => 'text' in s ? s.text : s.label).join('')
+    .replace(/(?<!!)\[([^\]\n]*)\]\(page:[^)\s]*\)/g, '$1')
     .replace(/\{#[^}\s]*\}/g, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\(file:[^)\s]*\)/g, '$1')
 
   const ftsRowid = page.ftsRowid ?? await claimFtsRowid(db, pageId)
@@ -467,13 +466,13 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const [curValues, curRelations, curLinks, curSlugs, curViews] = await db.batch([
     db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson, valueText: t.propValue.valueText, valueNum: t.propValue.valueNum }).from(t.propValue).where(eq(t.propValue.pageId, pageId)),
     db.select({ fromPage: t.relation.fromPage, propertyId: t.relation.propertyId, toPage: t.relation.toPage, position: t.relation.position }).from(t.relation).where(eq(t.relation.fromPage, pageId)),
-    db.select({ fromPage: t.pageLink.fromPage, toPage: t.pageLink.toPage }).from(t.pageLink).where(eq(t.pageLink.fromPage, pageId)),
+    db.select({ fromPage: t.pageLink.fromPage, toPage: t.pageLink.toPage, internal: t.pageLink.internal }).from(t.pageLink).where(eq(t.pageLink.fromPage, pageId)),
     db.select({ workspaceId: t.pageSlug.workspaceId, slug: t.pageSlug.slug, pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
     db.select({ viewId: t.viewOwner.viewId, collectionId: t.viewOwner.collectionId }).from(t.viewOwner).where(eq(t.viewOwner.collectionId, pageId)),
   ])
   const dValues = diffRows(curValues, values, r => r.propertyId)
   const dRelations = diffRows(curRelations, relations, r => `${r.propertyId}\n${r.toPage}`)
-  const dLinks = diffRows(curLinks, links.filter((l, i) => links.findIndex(x => x.toPage === l.toPage) === i), r => r.toPage)
+  const dLinks = diffRows(curLinks, links, r => r.toPage)
   const dSlugs = diffRows(curSlugs, slugRows, r => `${r.workspaceId}\n${r.slug}`)
   const dViews = diffRows(curViews, viewRows, r => r.viewId)
   const accessChanged = memberAccess !== page.memberAccess || isPublic !== page.isPublic
@@ -491,7 +490,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
       target: [t.relation.fromPage, t.relation.propertyId, t.relation.toPage], set: { position: sql`excluded.position` },
     })),
     ...chunk(dLinks.gone, 1).map(c => db.delete(t.pageLink).where(and(eq(t.pageLink.fromPage, pageId), inArray(t.pageLink.toPage, c.map(r => r.toPage))))),
-    ...chunk(dLinks.put, 2).map(c => db.insert(t.pageLink).values(c).onConflictDoNothing()),
+    ...chunk(dLinks.put, 3).map(c => db.insert(t.pageLink).values(c).onConflictDoUpdate({ target: [t.pageLink.fromPage, t.pageLink.toPage], set: { internal: sql`excluded.internal` } })),
     ...dSlugs.gone.map(r => db.delete(t.pageSlug).where(and(eq(t.pageSlug.workspaceId, r.workspaceId), eq(t.pageSlug.slug, r.slug), eq(t.pageSlug.pageId, pageId)))),
     // A slug taken by another page keeps its owner (assertSlugsFree rejects that on save); only ours move.
     ...chunk(dSlugs.put, 4).map(c => db.insert(t.pageSlug).values(c).onConflictDoUpdate({
@@ -710,15 +709,16 @@ export async function movePage(db: DB, id: string, to: MoveTo, by: By) {
 
 // ---- references ----
 
+/** `internal` ones come from internal properties: for people who work here, never for websites. */
 export async function backlinks(db: DB, pageId: string) {
-  const links = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind })
+  const links = await db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind, internal: t.pageLink.internal })
     .from(t.pageLink).innerJoin(t.page, eq(t.page.id, t.pageLink.fromPage))
     .where(and(eq(t.pageLink.toPage, pageId), isNull(t.page.deletedAt)))
   const rels = await db.select({ id: t.page.id, title: t.page.title, parentId: t.page.parentId, propertyId: t.relation.propertyId })
     .from(t.relation).innerJoin(t.page, eq(t.page.id, t.relation.fromPage))
     .where(and(eq(t.relation.toPage, pageId), isNull(t.page.deletedAt)))
   // Group inbound relations by (source collection, property) so the UI can label them.
-  const groups = new Map<string, { collectionId: string, collectionTitle: string, propertyId: string, propertyName: string, pages: { id: string, title: string }[] }>()
+  const groups = new Map<string, { collectionId: string, collectionTitle: string, propertyId: string, propertyName: string, internal: boolean, pages: { id: string, title: string }[] }>()
   const schemaCache = new Map<string, CollectionSchema | null>()
   for (const r of rels) {
     const colId = r.parentId!
@@ -726,8 +726,8 @@ export async function backlinks(db: DB, pageId: string) {
     const key = `${colId}/${r.propertyId}`
     if (!groups.has(key)) {
       const [col] = await db.select({ title: t.page.title }).from(t.page).where(eq(t.page.id, colId))
-      const name = schemaCache.get(colId)?.properties.find(p => p.id === r.propertyId)?.name ?? '已删除属性'
-      groups.set(key, { collectionId: colId, collectionTitle: col?.title ?? '', propertyId: r.propertyId, propertyName: name, pages: [] })
+      const def = schemaCache.get(colId)?.properties.find(p => p.id === r.propertyId)
+      groups.set(key, { collectionId: colId, collectionTitle: col?.title ?? '', propertyId: r.propertyId, propertyName: def?.name ?? '已删除属性', internal: !!def?.internal, pages: [] })
     }
     groups.get(key)!.pages.push({ id: r.id, title: r.title })
   }

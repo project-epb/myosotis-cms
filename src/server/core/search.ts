@@ -9,6 +9,8 @@ export interface SearchOptions {
   offset?: number
   /** Only pages below this one (its descendants, not itself). */
   under?: string
+  /** For a website: pages are not found by what only their internal properties link to. */
+  site?: boolean
 }
 
 const SNIPPET_RADIUS = 40
@@ -29,7 +31,8 @@ function lead(body: string) {
 
 /**
  * Substring search over page_fts (trigram) inside the reader's workspace. The query splits on spaces into terms
- * that must all appear, each in the title or the body ("服装设计师 穿越"). Ranking: the exact title first, then
+ * that must all appear, each in the title, the body ("服装设计师 穿越") or the title of a page linked from it: a
+ * mention shows that title, which the index leaves out since not every reader of the one may see the other. Ranking: the exact title first, then
  * pages with more terms in their title, titles starting with the first term, then how often the terms occur in
  * the body (capped per term, so a long page does not win on length alone), newer first.
  * Access is filtered in SQL so `total` counts exactly what the reader may see.
@@ -44,7 +47,10 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
       select id from page where parent_id = ${opts.under} and deleted_at is null
       union all select c.id from page c join sub on c.parent_id = sub.id where c.deleted_at is null
     ) select id from sub)` : sql``
-  const every = sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\' or f.body like ${pat(t)} escape '\\')`), sql` and `)
+  // Titles first, then the links to them (CROSS JOIN again), so few link rows are read.
+  const linked = (t: string) => sql`p.id in (select l.from_page from page x cross join page_link l on l.to_page = x.id
+    where x.title like ${pat(t)} escape '\\' and x.deleted_at is null and ${accessWhere(r, VIEW, 'x')}${opts.site ? sql` and l.internal = 0` : sql``})`
+  const every = sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\' or f.body like ${pat(t)} escape '\\' or ${linked(t)})`), sql` and `)
   const where = sql`p.deleted_at is null and ${every} and ${accessWhere(r, VIEW, 'p')}${scope}`
   const inTitle = sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\')`), sql` + `)
   // Occurrences in the body by how much shorter it gets without the term; lower() for ASCII case.

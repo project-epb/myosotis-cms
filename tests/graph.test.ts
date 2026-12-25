@@ -34,11 +34,20 @@ describe('relation names', () => {
     expect(names(`${A}：${B}`)).toEqual([null, null])
     expect(names(`见 https://example.com/a ${A}`)).toEqual([null])
   })
+  test('brackets, numbers and markup around a name are not part of it', () => {
+    expect(names(`家人（哥哥：${A}；妹妹：${B}）`)).toEqual(['哥哥', '妹妹'])
+    expect(names(`哥哥：${A}（长子）妹妹：${B}`)).toEqual(['哥哥', '妹妹'])
+    expect(names(`哥哥（已故）：${A}`)).toEqual(['哥哥（已故）'])
+    expect(names(`1. Father: ${A}. Mother: ${B}`)).toEqual(['Father', 'Mother'])
+    expect(names(`哥哥：${A}<br>${B}`)).toEqual(['哥哥', null])
+    expect(names(`:span[哥哥：${A}]{.c-red}、妹妹：:span[${B}]{.x}`)).toEqual(['哥哥', '妹妹'])
+  })
   test('every way to write a mention; the colon and words inside one are not a name', () => {
     expect(names(`师父：:page[老：师]{#01A}、[徒弟](page:01B)`)).toEqual(['师父', '师父'])
     expect(names(`[师父：某人](page:01A)`)).toEqual([null])
     expect(names(`:span[旧友]{.c-red}：${A}`)).toEqual(['旧友'])
-    const text = `师父：:page[老师]{#01A}、[徒弟](page:01B)；${A}`
-    expect([...new Set(relationNames(text).map(r => r.id))]).toEqual(mentionedIds(text))
+    const text = `师父：:page[老师\\[1\\]]{#01A}、[徒弟[2]](page:01B)；:page{#01C}`
+    expect(relationNames(text)).toEqual([{ id: '01A', name: '师父' }, { id: '01B', name: '师父' }, { id: '01C', name: null }])
+    expect(mentionedIds(text)).toEqual(['01A', '01B', '01C'])
   })
 })

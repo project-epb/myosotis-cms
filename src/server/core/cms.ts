@@ -269,7 +269,8 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   ]
   // One slice of children; `pages/:id/children` pages through the rest.
   const kids = await cmsChildren(db, r, id, { limit: CMS_PAGE, offset: opts.childrenOffset ?? 0 })
-  const back = await backlinks(db, id)
+  const all = await backlinks(db, id)
+  const back = { links: all.links.filter(x => !x.internal), relations: all.relations.filter(x => !x.internal) }
   const bl = await lookup(db, r, [...back.links.map(x => x.id), ...back.relations.flatMap(x => x.pages.map(p => p.id))])
   return {
     id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...media(props, origin),
@@ -388,7 +389,7 @@ export const CMS_SYS = SYS
 
 /** Full-text search inside one workspace, limited to what the reader may see. */
 export async function cmsSearch(db: DB, r: Reader, q: string, limit = 20, offset = 0) {
-  const res = await search(db, r, q, { limit, offset })
+  const res = await search(db, r, q, { limit, offset, site: true })
   return { total: res.total, hits: res.hits.map(h => ({ id: h.id, title: h.title, slug: h.slug, kind: h.kind, snippet: h.snippet })) }
 }
 

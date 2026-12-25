@@ -491,6 +491,8 @@ export const viewOwner = sqliteTable('view_owner', {
 export const pageLink = sqliteTable('page_link', {
   fromPage: text('from_page').notNull(),
   toPage: text('to_page').notNull(),
+  /** Written only in internal text properties, so websites must not hear of it. */
+  internal: integer({ mode: 'boolean' }).notNull().default(false),
 }, t => [primaryKey({ columns: [t.fromPage, t.toPage] }), index('page_link_to_idx').on(t.toPage)])
 
 // ---- files ----
