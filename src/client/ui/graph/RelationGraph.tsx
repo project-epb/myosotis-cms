@@ -11,15 +11,15 @@ import { fileUrl, isImageRef, refUrl } from '@/shared/model'
 import type { GraphEdge, GraphNode, PageGraph } from '@/shared/graph'
 import { NodeIcon, ModelSuffix } from '../doc/PageMedia'
 import { Button, IconButton, cx, useMediaQuery } from '../primitives'
-import { layOut, placeNames, type Body, type Layout, type NameSpots } from './layout'
+import { layOut, placeNames, spring, type Body, type Flight, type NameSpots } from './layout'
 
 // The hues of the select options (styles.css), neighbours in this order told apart easily.
 const HUES = ['#4f7fb0', '#d0813a', '#5f9361', '#8a67b0', '#c0698f', '#c9a227', '#c25a4a', '#9a6b4a']
 const RADIUS = [34, 22, 18, 16]
 const TITLE = [16, 13, 12.5, 12]
 const TITLE_MAX = 132
-/** How long the picture takes to unfold, and how much later each further layer sets off. */
-const UNFOLD_MS = 620, LAYER_MS = 70
+/** How long the view takes to follow when the graph changes, and the most steps (1/60 s) until the last page comes out. */
+const VIEW_MS = 620, LAST_OUT = 48
 /** Zoom from which the names on the lines can be read, and from which those with no room of their own show as well (graph.css). */
 const NAMES_ZOOM = 0.8, ALL_NAMES_ZOOM = 1.3
 const NAME_SIZE = 11
@@ -37,7 +37,6 @@ function textWidth(text: string, size: number, max: number) {
   return Math.min(max, ruler.measureText(text).width)
 }
 const nameWidth = (names: string[]) => textWidth(names.join('、'), NAME_SIZE, NAME_SIZE * 11) + NAME_SIZE
-const easeOut = (t: number) => 1 - (1 - t) ** 3
 
 /** The view that shows all of `bodies` in `el`, above `bottom` pixels kept free. */
 function viewOf(bodies: Body[], el: HTMLElement, bottom: number, maxZoom: number) {
@@ -55,7 +54,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
   const box = useRef<HTMLDivElement>(null)
   const flow = useReactFlow()
   const still = useMediaQuery('(prefers-reduced-motion: reduce)')
-  // On a touch screen a finger that lands on a page must pan and pinch as well, which dragging pages would take over.
+  // A tap also counts as entering a page, and nothing ever leaves it again.
   const touch = useMediaQuery('(pointer: coarse)')
   const [picked, setPicked] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
@@ -63,7 +62,8 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
   const [at, setAt] = useState<ReadonlyMap<string, { x: number, y: number }>>(new Map())
   const shown = useRef(at)
   shown.current = at
-  const layout = useRef<Layout>(null)
+  /** The pages where they come to rest. */
+  const laid = useRef<Body[]>([])
   const zoomPicked = useRef(1)
   const [spots, setSpots] = useState<ReturnType<typeof placeNames>>(new Map())
   const frame = useRef(0)
@@ -99,31 +99,38 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
       return { id: n.id, depth: n.depth, r, half: Math.max(r, textWidth(n.title || '未命名', TITLE[n.depth], TITLE_MAX) / 2), below: TITLE[n.depth] * 1.4 + (n.depth ? 5 : 10), ...spot }
     })
     const el = box.current!
-    const sim = layOut(bodies, graph.edges, origin, el.clientWidth / el.clientHeight, before.size > 0)
-    layout.current = sim
-    const settle = () => setSpots(placeNames(bodies, graph.edges, nameWidth))
-    settle()
+    layOut(bodies, graph.edges, origin, el.clientWidth / el.clientHeight, before.size > 0)
+    laid.current = bodies
+    setSpots(placeNames(bodies, graph.edges, nameWidth))
     const place = () => setAt(new Map(bodies.map(b => [b.id, { x: b.x, y: b.y }])))
-    sim.on('tick', place).on('end', settle)
     setPicked(null)
     setHovered(null)
-    fit(bodies, { duration: before.size && !still ? UNFOLD_MS : 0 })
-    if (still) { place(); return () => { sim.stop() } }
-    const t0 = performance.now()
+    fit(bodies, { duration: before.size && !still ? VIEW_MS : 0 })
+    if (still) return place()
+
+    // The layout is known by now. The pages come out of the ones they are linked to, one after another, and spring to it.
+    const moving = new Map(bodies.map(b => [b.id, { ...b, ...start.get(b.id)!, vx: 0, vy: 0 }]))
+    const fresh = bodies.filter(b => !before.has(b.id))
+    const gap = Math.min(3, LAST_OUT / fresh.length)
+    const flights: Flight[] = bodies.map(b => ({
+      body: moving.get(b.id)!, target: { x: b.x, y: b.y }, wait: before.has(b.id) ? 0 : fresh.indexOf(b) * gap,
+      from: moving.get(graph.nodes.find(n => n.depth < b.depth && next.get(b.id)?.includes(n.id))?.id ?? ''),
+    }))
     el.toggleAttribute('data-unfolding', true)
     const done = () => { cancelAnimationFrame(frame.current); el.toggleAttribute('data-unfolding', false) }
-    const total = UNFOLD_MS + LAYER_MS * graph.nodes.at(-1)!.depth
-    const step = () => {
-      const t = performance.now() - t0
-      if (t >= total) { done(); return place() }
-      setAt(new Map(bodies.map(b => {
-        const from = start.get(b.id)!, k = easeOut(Math.min(1, Math.max(0, (t - b.depth * LAYER_MS) / UNFOLD_MS)))
-        return [b.id, { x: from.x + (b.x - from.x) * k, y: from.y + (b.y - from.y) * k }]
-      })))
-      frame.current = requestAnimationFrame(step)
+    const t0 = performance.now()
+    let step = 0
+    const show = () => {
+      // In real time also where the screen is slower or faster than 60 Hz; a tab left in the background does not catch up.
+      const due = Math.min(step + 6, (performance.now() - t0) / 1000 * 60)
+      let busy = true
+      while (busy && step < due) busy = spring(flights, step++)
+      if (!busy || step > 300) { done(); return place() }
+      setAt(new Map(flights.map(({ body: b }) => [b.id, { x: b.x, y: b.y }])))
+      frame.current = requestAnimationFrame(show)
     }
-    step()
-    return () => { done(); sim.stop() }
+    show()
+    return done
   }, [graph, still, fit])
 
   useEffect(() => {
@@ -145,7 +152,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
   })
   // With one picked or under the pointer, only its own names show, larger when zoomed out: they get spots of their own.
   const litSpots = useMemo(() => focus && around ? placeNames(
-    layout.current!.nodes().filter(b => around.has(b.id)), graph.edges.filter(e => e.from === focus || e.to === focus), nameWidth,
+    laid.current.filter(b => around.has(b.id)), graph.edges.filter(e => e.from === focus || e.to === focus), nameWidth,
     { scale: nameScale(picked ? zoomPicked.current : flow.getZoom()), must: true },
   ) : null, [graph, picked, focus, around, flow])
   const edges: LineEdge[] = useMemo(() => graph.edges.map(e => {
@@ -153,23 +160,11 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
     return { id: `${e.from}-${e.to}`, type: 'line' as const, source: e.from, target: e.to, data: { edge: e, lit, dim: !!focus && !lit, outer: data.get(e.from)!.page.depth > 0 && data.get(e.to)!.page.depth > 0, from: data.get(e.from)!.r, to: data.get(e.to)!.r, spots: litSpots?.get(e) ?? spots.get(e) } }
   }), [graph, focus, data, spots, litSpots])
 
-  const drag = (n: PageNode, phase: 'start' | 'move' | 'end') => {
-    const sim = layout.current!
-    const b = sim.nodes().find(x => x.id === n.id)!
-    if (phase === 'start') { cancelAnimationFrame(frame.current); box.current!.toggleAttribute('data-unfolding', false); if (!still) sim.alphaDecay(0.07).alphaTarget(0.18).restart() }
-    b.fx = n.position.x + b.r
-    b.fy = n.position.y + b.r
-    if (still) { b.x = b.fx; b.y = b.fy; setAt(m => new Map(m).set(b.id, { x: b.x, y: b.y })) }
-    if (phase !== 'end') return
-    if (still) setSpots(placeNames(sim.nodes(), graph.edges, nameWidth))
-    else sim.alphaTarget(0)
-  }
-
   const pick = (n: PageNode) => {
     if (picked === n.id) return setPicked(null)
     const el = box.current!, now = flow.getViewport()
     const near = new Set([n.id, ...graph.edges.flatMap(e => e.from === n.id ? [e.to] : e.to === n.id ? [e.from] : [])])
-    const bodies = layout.current!.nodes().filter(b => near.has(b.id))
+    const bodies = laid.current.filter(b => near.has(b.id))
     const inSight = bodies.every(b => {
       const x = now.x + b.x * now.zoom, y = now.y + b.y * now.zoom
       return x > 0 && x < el.clientWidth && y > 0 && y < el.clientHeight - CARD
@@ -193,8 +188,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
       <ReactFlow<PageNode, LineEdge>
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         onNodeClick={(_, n) => pick(n)} onNodeMouseEnter={touch ? undefined : (_, n) => setHovered(n.id)} onNodeMouseLeave={() => setHovered(null)} onPaneClick={() => setPicked(null)}
-        onNodeDragStart={(_, n) => drag(n, 'start')} onNodeDrag={(_, n) => drag(n, 'move')} onNodeDragStop={(_, n) => drag(n, 'end')}
-        nodesDraggable={!touch} nodeDragThreshold={6} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false}
+        nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false}
         zoomOnDoubleClick={false} deleteKeyCode={null} selectionKeyCode={null} minZoom={0.2} maxZoom={2.5}
       >
         <ZoomLevel box={box} />
@@ -206,7 +200,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
           ))}
         </ul>
       )}
-      <IconButton title="显示全部" aria-label="显示全部" onClick={() => fit(layout.current!.nodes(), { all: true, duration: still ? 0 : 400 })}
+      <IconButton title="显示全部" aria-label="显示全部" onClick={() => fit(laid.current, { all: true, duration: still ? 0 : 400 })}
         className="absolute right-3 bottom-7 size-8 border border-line bg-surface"><Maximize size={14} /></IconButton>
       {page && (
         <div key={page.id} className="absolute inset-x-3 bottom-7 mx-auto w-fit min-w-64 max-w-[min(24rem,calc(100%-6.5rem))] rounded-xl border border-line bg-surface shadow-xl shadow-black/5 p-3 motion-safe:animate-sheet-in">
