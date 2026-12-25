@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Table2, LayoutGrid } from 'lucide-react'
+import { Table2 } from 'lucide-react'
 import { api, type PageData } from '../../api'
 import { useCollections } from '../../store'
 import { Modal } from '../primitives'
+import { ViewIcon } from './ViewIcon'
 
 /** Pick a collection, then one of its views, to embed as `::view{#id}`. */
 export function ViewPicker({ open, onClose, onPick }: { open: boolean, onClose: () => void, onPick: (viewId: string) => void }) {
@@ -22,7 +23,7 @@ export function ViewPicker({ open, onClose, onPick }: { open: boolean, onClose: 
         {col && !data && <li className="px-3 py-2 text-sm text-muted">加载中…</li>}
         {col && data?.slots.views?.map(v => (
           <li key={v.id}><button onClick={() => onPick(v.id)} className="w-full text-left flex items-center gap-2 px-3 py-1.5 rounded hover:bg-sunken text-sm">
-            {v.type === 'table' ? <Table2 size={14} className="text-muted" /> : <LayoutGrid size={14} className="text-muted" />}{v.name}
+            <ViewIcon type={v.type} className="text-muted" />{v.name}
           </button></li>
         ))}
       </ul>

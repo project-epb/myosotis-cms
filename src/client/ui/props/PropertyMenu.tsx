@@ -147,7 +147,7 @@ export function PropertyMenu({ open, onClose, host, propId, view, onOpenProperty
     if (!def) return
     host.update(({ schema, views }) => ({
       schema: { properties: schema.properties.filter(p => p.id !== def.id) },
-      views: views.map(v => ({ ...v, columns: v.columns.filter(c => c !== def.id), filters: v.filters.filter(f => f.property !== def.id), sorts: v.sorts.filter(s => s.property !== def.id) })),
+      views: views.map(v => ({ ...v, columns: v.columns.filter(c => c !== def.id), filters: v.filters.filter(f => f.property !== def.id), sorts: v.sorts.filter(s => s.property !== def.id), ...(v.group === def.id ? { group: undefined } : {}) })),
     }))
     onClose()
   }

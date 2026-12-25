@@ -42,6 +42,8 @@ export interface TouchDropHandler {
   zone: (el: HTMLElement, x: number, y: number, dragged: string) => string | null
   over: (target: string | null, zone: string | null) => void
   drop: (dragged: string, target: string, zone: string) => void
+  /** Holding the card near an edge scrolls whatever is scrollable under the finger, sideways or down. */
+  edgeScroll?: boolean
 }
 const touchHandlers = new Map<string, TouchDropHandler>()
 export function registerTouchDrop(kind: string, h: TouchDropHandler) {
@@ -51,6 +53,19 @@ export function registerTouchDrop(kind: string, h: TouchDropHandler) {
 
 const LONG_PRESS_MS = 450
 const MOVE_TOLERANCE = 8
+
+const EDGE = 48, MAX_STEP = 14
+const step = (at: number, from: number, to: number) => at < from + EDGE ? -MAX_STEP * Math.min(1, (from + EDGE - at) / EDGE) : at > to - EDGE ? MAX_STEP * Math.min(1, (at - to + EDGE) / EDGE) : 0
+/** One frame of edge scrolling: along each axis, the innermost element under the point that can still move. */
+function scrollEdges(x: number, y: number) {
+  let dx = false, dy = false
+  for (let el = document.elementFromPoint(x, y); el && !(dx && dy); el = el.parentElement) {
+    const root = el === document.scrollingElement, css = getComputedStyle(el), r = el.getBoundingClientRect()
+    if (!dx && !root && /auto|scroll/.test(css.overflowX)) { const was = el.scrollLeft; el.scrollLeft += step(x, Math.max(0, r.left), Math.min(innerWidth, r.right)); dx = el.scrollLeft !== was }
+    if (!dy && (root || /auto|scroll/.test(css.overflowY))) { const was = el.scrollTop; el.scrollTop += root ? step(y, 0, innerHeight) : step(y, Math.max(0, r.top), Math.min(innerHeight, r.bottom)); dy = el.scrollTop !== was }
+  }
+  return dx || dy
+}
 
 /** Props for an element that can be long-pressed and dragged on touch screens. */
 export function touchDragProps(kind: string, id: string, ghostOf?: () => Element | null) {
@@ -63,6 +78,16 @@ export function touchDragProps(kind: string, id: string, ghostOf?: () => Element
       let ghost: HTMLElement | null = null
       let target: { id: string, zone: string } | null = null
       const handler = () => touchHandlers.get(kind)
+      const at = { x: t0.clientX, y: t0.clientY }
+      let frame = 0
+      const aim = () => {
+        const el = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>(`[data-drop-kind="${kind}"]`)
+        const h = handler()
+        const zone = el && el.dataset.dropId !== id && h ? h.zone(el, at.x, at.y, id) : null
+        target = el && zone ? { id: el.dataset.dropId!, zone } : null
+        h?.over(target?.id ?? null, target?.zone ?? null)
+      }
+      const scroll = () => { if (scrollEdges(at.x, at.y)) aim(); frame = requestAnimationFrame(scroll) }
 
       const timer = setTimeout(() => {
         started = true
@@ -74,6 +99,7 @@ export function touchDragProps(kind: string, id: string, ghostOf?: () => Element
         ghost.dataset.offsetY = String(t0.clientY - r.top)
         ghost.dataset.offsetX = String(t0.clientX - r.left)
         document.body.appendChild(ghost)
+        if (handler()?.edgeScroll) frame = requestAnimationFrame(scroll)
       }, LONG_PRESS_MS)
 
       const move = (ev: TouchEvent) => {
@@ -85,14 +111,12 @@ export function touchDragProps(kind: string, id: string, ghostOf?: () => Element
         }
         ev.preventDefault()
         if (ghost) { ghost.style.top = `${t.clientY - Number(ghost.dataset.offsetY)}px`; ghost.style.left = `${t.clientX - Number(ghost.dataset.offsetX)}px` }
-        const el = document.elementFromPoint(t.clientX, t.clientY)?.closest<HTMLElement>(`[data-drop-kind="${kind}"]`)
-        const h = handler()
-        const zone = el && el.dataset.dropId !== id && h ? h.zone(el, t.clientX, t.clientY, id) : null
-        target = el && zone ? { id: el.dataset.dropId!, zone } : null
-        h?.over(target?.id ?? null, target?.zone ?? null)
+        at.x = t.clientX; at.y = t.clientY
+        aim()
       }
       const finish = (drop: boolean) => {
         clearTimeout(timer)
+        cancelAnimationFrame(frame)
         window.removeEventListener('touchmove', move)
         window.removeEventListener('touchend', end)
         window.removeEventListener('touchcancel', cancel)

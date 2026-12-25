@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { Table2, LayoutGrid } from 'lucide-react'
 import { api, ApiError, type ViewData } from '../../api'
 import { cachedView, fetchView, rememberHeight, storeView, viewFresh, viewHeight, viewsFromCopy } from '../../viewCache'
 import { useNear } from '../lazy'
 import { RowsSkeleton } from '../skeletons'
 import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
+import { BoardView } from './BoardView'
+import { ViewIcon } from './ViewIcon'
 import { StaleNote, type Staleness } from './StaleNote'
 
 /** Frame and heading around the placeholder's rows, and one row, in px. */
@@ -65,18 +66,20 @@ export function EmbeddedView({ viewId }: { viewId: string }) {
   return (
     <div ref={box} className="not-prose rounded-lg border border-line bg-surface/60 px-3 pt-2 pb-3">
       <Link to={`/p/${data.collection.id}`} className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink mb-1 mr-2">
-        {data.view.type === 'table' ? <Table2 size={13} /> : <LayoutGrid size={13} />}
+        <ViewIcon type={data.view.type} size={13} />
         {data.collection.title || '未命名集合'} · {data.view.name}
       </Link>
       <StaleNote state={stale} />
       {data.view.type === 'table'
         ? <TableView rows={data.rows} schema={data.schema} view={data.view} collectionId={data.collection.id} readOnly />
-        : <GalleryView rows={data.rows} schema={data.schema} view={data.view} />}
-      {data.rows.length < data.total && (
+        : data.view.type === 'board'
+          ? <BoardView rows={data.rows} schema={data.schema} view={data.view} />
+          : <GalleryView rows={data.rows} schema={data.schema} view={data.view} />}
+      {data.rows.length < data.total && (data.view.type === 'board' ? <p className="mt-1 text-xs text-muted">共 {data.total} 项，看板只显示前 {data.rows.length} 项</p> : (
         <button disabled={more} onClick={() => void loadMore()} className="mt-2 text-xs text-muted hover:text-ink disabled:opacity-60">
           {more ? '加载中…' : `已显示 ${data.rows.length} / ${data.total} 项，加载更多`}
         </button>
-      )}
+      ))}
     </div>
   )
 }
