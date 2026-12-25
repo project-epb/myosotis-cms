@@ -229,5 +229,6 @@ export async function backfillImageSizes(db: DB, bucket: R2Bucket, limit: number
     await db.update(t.file).set({ width: dims?.width ?? 0, height: dims?.height ?? 0 }).where(eq(t.file.id, r.id))
     if (dims) updated++
   }
+  if (updated) await bumpEpoch(db)
   return { processed: rows.length, updated }
 }
