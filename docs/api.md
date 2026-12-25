@@ -159,6 +159,10 @@ tools: `search`, `list_children`, `read_page`, `preview_page`, `create_pages`, `
 `read_syntax`, `search_files`, `create_uploads`, `list_workspaces` and
 `update_workspace`.
 
+`search` takes `kind` (`page` or `collection`). With `"kind": "collection"` and no
+`query` it lists every collection of the workspace with its number of members and its
+properties, so one call tells where something belongs.
+
 Operations with a plural name take a list; for a single item, pass a list of one.
 `update_pages`, `move_pages` and `trash_pages` take up to 40 pages a call,
 `create_pages` 25 and `create_uploads` 10 files. Each item succeeds or fails on

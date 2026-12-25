@@ -3,7 +3,7 @@ import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, assemblePage, getCollectionSchema, loadPage, pageQueries, pageTitles, type LoadedPage } from './pages'
 import { BOARD_ROWS } from '@/shared/board'
-import { SYS, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
+import { SYS, decodeSlot, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
 import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type Reader } from './access'
 
 export type { Row } from '@/shared/view'
@@ -203,6 +203,23 @@ export async function queryViews(db: DB, userId: string, reqs: ViewRequest[]) {
       if (!(e instanceof HttpError)) console.error(e)
       return { id: r.id, status: e instanceof HttpError ? e.status : 500 }
     }
+  }))
+}
+
+/** What a list of collections says of each: its properties in order, and how many members the reader may see. */
+export async function collectionOutlines(db: DB, r: Reader, ids: string[]): Promise<Map<string, { members: number, schema: CollectionSchema }>> {
+  if (!ids.length) return new Map()
+  const [schemas, counts] = await Promise.all([
+    db.select({ id: t.page.id, body: t.content.body }).from(t.page)
+      .innerJoin(t.slot, and(eq(t.slot.revId, t.page.latestRevId), eq(t.slot.role, 'schema')))
+      .innerJoin(t.content, eq(t.content.sha1, t.slot.contentSha1)).where(inArray(t.page.id, ids)),
+    db.select({ id: t.page.parentId, n: count() }).from(t.page)
+      .where(and(inArray(t.page.parentId, ids), isNull(t.page.deletedAt), ...readable(r))).groupBy(t.page.parentId),
+  ])
+  const bodies = new Map(schemas.map(s => [s.id, s.body])), members = new Map(counts.map(c => [c.id, c.n]))
+  return new Map(ids.map(id => {
+    const body = bodies.get(id)
+    return [id, { members: members.get(id) ?? 0, schema: body ? decodeSlot('schema', body) as CollectionSchema : { properties: [] } }]
   }))
 }
 

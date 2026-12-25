@@ -9,6 +9,8 @@ export interface SearchOptions {
   offset?: number
   /** Only pages below this one (its descendants, not itself). */
   under?: string
+  /** Only pages of this kind. With it the query may be empty: every page of the kind, by title. */
+  kind?: 'page' | 'collection'
   /** For a website: pages are not found by what only their internal properties link to. */
   site?: boolean
 }
@@ -39,8 +41,8 @@ function lead(body: string) {
  */
 export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions = {}): Promise<{ total: number, hits: SearchHit[] }> {
   const q = raw.trim()
-  if (!q) return { total: 0, hits: [] }
-  const terms = [...new Set(q.split(/\s+/))].slice(0, MAX_TERMS)
+  if (!q && !opts.kind) return { total: 0, hits: [] }
+  const terms = [...new Set(q.split(/\s+/).filter(Boolean))].slice(0, MAX_TERMS)
   const pat = (t: string) => `%${t.replace(/[\\%_]/g, m => '\\' + m)}%`
   // A subtree by its parent links; workspaces are small enough that walking it per search is cheap.
   const scope = opts.under ? sql` and p.id in (with recursive sub(id) as (
@@ -50,11 +52,13 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
   // Titles first, then the links to them (CROSS JOIN again), so few link rows are read.
   const linked = (t: string) => sql`p.id in (select l.from_page from page x cross join page_link l on l.to_page = x.id
     where x.title like ${pat(t)} escape '\\' and x.deleted_at is null and ${accessWhere(r, VIEW, 'x')}${opts.site ? sql` and l.internal = 0` : sql``})`
-  const every = sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\' or f.body like ${pat(t)} escape '\\' or ${linked(t)})`), sql` and `)
-  const where = sql`p.deleted_at is null and ${every} and ${accessWhere(r, VIEW, 'p')}${scope}`
-  const inTitle = sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\')`), sql` + `)
+  const every = !terms.length ? sql`1` : sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\' or f.body like ${pat(t)} escape '\\' or ${linked(t)})`), sql` and `)
+  const where = sql`p.deleted_at is null and ${every} and ${accessWhere(r, VIEW, 'p')}${opts.kind ? sql` and p.kind = ${opts.kind}` : sql``}${scope}`
+  const inTitle = !terms.length ? sql`0` : sql.join(terms.map(t => sql`(f.title like ${pat(t)} escape '\\')`), sql` + `)
   // Occurrences in the body by how much shorter it gets without the term; lower() for ASCII case.
-  const often = sql.join(terms.map(t => sql`min(${MAX_COUNT}, (length(f.body) - length(replace(lower(f.body), ${t.toLowerCase()}, ''))) / ${t.length})`), sql` + `)
+  const often = () => sql.join(terms.map(t => sql`min(${MAX_COUNT}, (length(f.body) - length(replace(lower(f.body), ${t.toLowerCase()}, ''))) / ${t.length})`), sql` + `)
+  const order = !terms.length ? sql`p.title, p.id`
+    : sql`lower(p.title) = lower(${q}) desc, inTitle desc, p.title like ${pat(terms[0]).slice(1)} escape '\\' desc, (${often()}) desc, p.updated_at desc`
   // Join by rowid, pages first (CROSS JOIN fixes the order in SQLite). page_fts.page_id is unindexed: joining on
   // it scans the whole index once per page, enough to stall D1 for every other request.
   const joined = sql`page p cross join page_fts f on f.rowid = p.fts_rowid`
@@ -64,7 +68,7 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
       f.body as body, (${inTitle}) as inTitle
     from ${joined}
     where ${where}
-    order by lower(p.title) = lower(${q}) desc, inTitle desc, p.title like ${pat(terms[0]).slice(1)} escape '\\' desc, (${often}) desc, p.updated_at desc
+    order by ${order}
     limit ${opts.limit ?? 30} offset ${opts.offset ?? 0}`)
   // Body sizes for the hits only: the index holds a rewritten body (a TSX page's description, a canvas's words), not the body.
   const sizes = new Map<string, number>()

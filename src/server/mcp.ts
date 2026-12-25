@@ -11,7 +11,7 @@ import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, readerFor, tokenCo
 import { assertAliasFree, releaseAlias, resolveWorkspace, setAlias, updateWorkspace } from './core/workspaces'
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
 import { monotonicFactory, ulid } from 'ulid'
-import { queryRows } from './core/collections'
+import { collectionOutlines, queryRows } from './core/collections'
 import { CONVERT_BATCH, convertProperty, convertValues, pendingConversion } from './core/convert'
 import { search } from './core/search'
 import { recentChanges } from './core/log'
@@ -742,14 +742,20 @@ function buildOps(ctx: Ctx): Op[] {
   const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => { ops.push({ name, config, cb, httpOnly }) } }
 
   server.registerTool('search', {
-    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, body_length, last update and a snippet (the opening of the page when its title holds every term, else the matching text; text properties count as part of the page). "under" limits it to the pages below one page. Page with limit/offset.',
-    inputSchema: { query: z.string().min(1), under: z.string().optional().describe('Only search the pages below this page (its descendants)'), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
+    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, body_length, last update and a snippet (the opening of the page when its title holds every term, else the matching text; text properties count as part of the page). "under" limits it to the pages below one page, "kind" to collections or to other pages. With kind "collection" and no query it lists every collection, by title: call it first to find where something belongs. A collection comes with its number of members and its properties (name: type). Page with limit/offset.',
+    inputSchema: { query: z.string().optional().describe('Required unless "kind" is given'), kind: z.enum(['page', 'collection']).optional(), under: z.string().optional().describe('Only search the pages below this page (its descendants)'), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
-  }, ({ query, under, limit, offset, workspace }) => run(async () => {
+  }, ({ query, kind, under, limit, offset, workspace }) => run(async () => {
+    if (!query?.trim() && !kind) throw new ToolError('Give a query, or a kind to list every page of that kind.')
     if (under) { noWorkspaceWithPage(workspace, 'under'); await assertRead(ctx, under) }
     const reader = under ? await pageReader(ctx, under) : await spaceReader(ctx, workspace)
-    const r = await search(db, reader, query, { limit: limit ?? 20, offset: offset ?? 0, under })
-    return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, reader, h.id), snippet: h.snippet, body_length: h.bodyLength, updated_at: new Date(h.updatedAt).toISOString() }))) }
+    const r = await search(db, reader, query ?? '', { limit: limit ?? (query?.trim() ? 20 : 50), offset: offset ?? 0, under, kind })
+    const outlines = await collectionOutlines(db, reader, r.hits.filter(h => h.kind === 'collection').map(h => h.id))
+    const outline = (id: string) => {
+      const o = outlines.get(id)
+      return o ? { members: o.members, properties: Object.fromEntries(o.schema.properties.map(p => [p.name, p.type])) } : {}
+    }
+    return { total: r.total, offset: offset ?? 0, hits: await Promise.all(r.hits.map(async h => ({ id: h.id, title: h.title, kind: h.kind, path: await path(db, reader, h.id), snippet: h.snippet, body_length: h.bodyLength, updated_at: new Date(h.updatedAt).toISOString(), ...outline(h.id) }))) }
   }))
 
   server.registerTool('read_syntax', {
