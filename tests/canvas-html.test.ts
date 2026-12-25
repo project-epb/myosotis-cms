@@ -21,7 +21,7 @@ describe('a canvas drawn for visitors', () => {
     expect(html).not.toContain('href=')
   })
   test('presets and hex colours are used', () => {
-    expect(draw([at('a', 0, 0, { color: '1' })])).toContain('--c:#d44c47')
+    expect(draw([at('a', 0, 0, { color: '1' })])).toContain('--c:var(--canvas-1)')
     expect(draw([at('a', 0, 0, { color: '#0Af' })])).toContain('--c:#0Af')
   })
   test('a page that may not be shown says so, whatever the reason', () => {
@@ -32,7 +32,7 @@ describe('a canvas drawn for visitors', () => {
   })
   test('lines to missing nodes are left out', () => {
     const html = draw([at('a', 0, 0), at('b', 300, 0), { id: 'e1', fromNode: 'a', toNode: 'b', label: '兄妹' }, { id: 'e2', fromNode: 'a', toNode: 'zz', label: '没有' }])
-    expect(html.match(/canvas-line/g)).toHaveLength(1)
+    expect(html.match(/canvas-thread/g)).toHaveLength(1)
     expect(html).not.toContain('没有')
   })
   test('any coordinates give a board of finite size holding every card', () => {

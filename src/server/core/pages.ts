@@ -734,6 +734,18 @@ export async function backlinks(db: DB, pageId: string) {
   return { links, relations: [...groups.values()] }
 }
 
+/** Covers and descriptions, for the cards of a canvas: an entry for each page that has either. It checks no access: pass ids the reader may see. */
+export async function pageLooks(db: DB, ids: string[]) {
+  const key = { [SYS.cover]: 'cover', [SYS.description]: 'description' } as Record<string, 'cover' | 'description'>
+  const out: Record<string, { cover?: string, description?: string }> = {}
+  for (const c of chunk(ids, 1)) {
+    const rows = await db.select({ id: t.propValue.pageId, propertyId: t.propValue.propertyId, value: t.propValue.valueJson }).from(t.propValue)
+      .where(and(inArray(t.propValue.pageId, c), inArray(t.propValue.propertyId, Object.keys(key))))
+    for (const r of rows) (out[r.id] ??= {})[key[r.propertyId]] = JSON.parse(r.value)
+  }
+  return out
+}
+
 /** Titles for mention rendering and relation chips. Deleted pages come back as missing. */
 export async function pageTitles(db: DB, ids: string[]) {
   if (!ids.length) return {}

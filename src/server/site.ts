@@ -7,6 +7,7 @@ import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings
 import { CMS_PAGE, cmsCollection, cmsPage, filled, pageMeta } from './core/cms'
 import type { PageMeta } from '@/shared/page-meta'
 import { CANVAS_CSS, esc } from './core/canvas'
+import canvasLook from '@/shared/canvas.css?raw'
 import { findViewCollection, queryRows } from './core/collections'
 import { stylesOn, type CodeEnv } from './core/code'
 import { openPreview, previewProblems } from './core/preview'
@@ -386,7 +387,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
-<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}${page.contentModel === 'canvas' ? CANVAS_CSS : ''}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
+<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}${page.contentModel === 'canvas' ? canvasLook + CANVAS_CSS : ''}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
 ${body.includes('data-myo-component') ? componentScripts(mode.components, pageMeta(page)) : ''}</head><body>
 ${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
 <main class="site">

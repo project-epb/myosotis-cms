@@ -1,16 +1,16 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import { SYS, contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
+import { contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
 import { MAX_EXPANSIONS, includedIds, type IncludeTarget } from '@/shared/include'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { imageIds, mentionedIds } from '@/shared/refs'
-import { chunk, type DB } from '../db'
+import type { DB } from '../db'
 import * as t from '../db/schema'
 import { NONE, VIEW, accessWhere, pageReaderQuery, personReader, resolvePageReader, type Reader } from './access'
 import { codePolicyFrom, instanceOwnerQuery, stylesOn, type CodeEnv } from './code'
 import { queryViews } from './collections'
 import { filesInfo } from './files'
 import { DEFAULT_NAME } from './instance'
-import { HttpError, assemblePage, pageQueries, type LoadedPage } from './pages'
+import { HttpError, assemblePage, pageLooks, pageQueries, type LoadedPage } from './pages'
 import { DEFAULT_PREFS, prefsKey, type Prefs } from './prefs'
 import { pageStylesQuery, type PageStyle } from './styles'
 import { chainAbove, entryFor, isAncestorOf, treeEntries, treeList, withAccess, type TreeEntry, type TreeList } from './tree'
@@ -85,7 +85,7 @@ export interface PageExtra {
   /** Size and type of the images in the body or on the canvas. */
   files: Awaited<ReturnType<typeof filesInfo>>
   /** Canvas pages: what a page's card shows besides its tree entry, for the visible ones that have any. */
-  cards: Record<string, { cover?: string, description?: string }>
+  cards: Awaited<ReturnType<typeof pageLooks>>
   /** Canvas pages: first rows of the views on it. */
   views: Awaited<ReturnType<typeof queryViews>>
 }
@@ -114,20 +114,8 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
     .filter(id => isPageId(id) && !have.has(id)).slice(0, MAX_NODES)
   const nodes = await treeEntries(db, r, ids)
   const found = new Set(nodes.map(n => n.id))
-  const visible = new Set([...have, ...found])
-  const cards = await cardProps(db, onCanvas.pages.filter(id => visible.has(id)).slice(0, MAX_NODES))
+  const cards = await pageLooks(db, onCanvas.pages.filter(id => have.has(id) || found.has(id)))
   return { lists, nodes, missing: ids.filter(id => !found.has(id)), includes, files, cards, views }
-}
-
-/** Covers and descriptions of pages the reader may see. */
-async function cardProps(db: DB, ids: string[]) {
-  const keys = { [SYS.cover]: 'cover', [SYS.description]: 'description' } as const
-  const rows = (await Promise.all(chunk(ids, 1.1).map(c =>
-    db.select({ id: t.propValue.pageId, key: t.propValue.propertyId, value: t.propValue.valueJson }).from(t.propValue)
-      .where(and(inArray(t.propValue.pageId, c), inArray(t.propValue.propertyId, Object.keys(keys))))))).flat()
-  const out: PageExtra['cards'] = {}
-  for (const { id, key, value } of rows) (out[id] ??= {})[keys[key as keyof typeof keys]] = JSON.parse(value)
-  return out
 }
 
 /** Pages a member's relation properties point at. */

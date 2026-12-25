@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { carried, facing, freeSpot, inside, routes, type Box } from '../src/client/ui/canvas/geometry'
+import { carried, freeSpot, inside } from '../src/client/ui/canvas/geometry'
+import { facing, routes, type Box } from '../src/shared/canvas-lines'
 import { NoteText, setText } from '../src/client/ui/canvas/noteText'
 import * as Y from 'yjs'
 import type { CanvasEdge, CanvasNode } from '../src/shared/canvas'

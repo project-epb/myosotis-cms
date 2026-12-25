@@ -59,10 +59,11 @@ function bring(id: string, data: PageData, extra: PageExtra, here: boolean, at: 
   if (here) {
     applyIncludes(extra.includes, [...extra.nodes, ...data.ancestors, ...extra.lists.flatMap(l => l.nodes)])
     applyImageSizes(Object.keys(extra.files), extra.files, true)
-    if (contentModelOf(data.slots.props) === 'canvas') applyCards(canvasRefs(parseCanvas(data.slots.main ?? '')).pages, extra.cards)
     for (const v of extra.views) if (v.data && (at || !cachedView(v.id))) storeView(v.id, v.data, at)
   }
   rememberPage(id, data.ancestors, here ? extra : undefined, !at)
+  // After the tree has the pages: the answer has no card for one it did not bring, which says nothing about it.
+  if (here && contentModelOf(data.slots.props) === 'canvas') applyCards(canvasRefs(parseCanvas(data.slots.main ?? '')).pages.filter(nodeOf), extra.cards)
 }
 
 /**
