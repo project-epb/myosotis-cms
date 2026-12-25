@@ -9,7 +9,7 @@ import { PropIcon } from '../props/PropertyMenu'
 import { PageIcon } from '../doc/PageMedia'
 import { Button, OptionChip, cx, useMediaQuery } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, startDrag, touchDragProps } from '../dnd'
-import { useMemberLink } from '../peek'
+import { usePageLink } from '../peek'
 
 const DRAG_KIND = 'card'
 /** Key of the column without an option, and the touch zone below a column's last card. */
@@ -60,7 +60,7 @@ const filled = (d: PropertyDef, v: PropValue | undefined) =>
 const DropLine = ({ className }: { className: string }) => <i className={cx('absolute inset-x-0 h-0.5 rounded-full bg-accent', className)} />
 
 function Columns({ rows, schema, view, className, onMove, manual, onAdd, group }: Omit<Parameters<typeof BoardView>[0], 'onPickGroup'> & { group: PropertyDef }) {
-  const memberLink = useMemberLink()
+  const pageLink = usePageLink()
   const coarse = useMediaQuery('(pointer: coarse)')
   const columns = boardColumns(rows, group).map(c => ({ ...c, key: c.option?.id ?? UNSET }))
   const defs = view.columns.map(id => schema.properties.find(p => p.id === id)).filter((d): d is PropertyDef => !!d)
@@ -131,7 +131,7 @@ function Columns({ rows, schema, view, className, onMove, manual, onAdd, group }
                   <div key={r.id} data-card={r.id} className="relative shrink-0">
                     {manual && here?.before === r.id && <DropLine className="-top-[5px]" />}
                     {manual && here?.before === null && r.id === last && <DropLine className="-bottom-[5px]" />}
-                    <Link {...memberLink(r.id)}
+                    <Link {...pageLink(r.id)}
                       draggable={movable && !coarse}
                       {...(movable && coarse ? touchDragProps(DRAG_KIND, r.id) : {})}
                       // The browser takes the drag image after this event: dim the card only once it has.

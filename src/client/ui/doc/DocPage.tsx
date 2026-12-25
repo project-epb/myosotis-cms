@@ -14,6 +14,7 @@ import { PageStyles } from '../UserStyles'
 import { PropertyPanel } from './PropertyPanel'
 import { ComponentWorkbench } from './ComponentPage'
 import { StyleWorkbench } from './StylePage'
+import { usePageLink } from '../peek'
 import { CSS_TEMPLATE } from '@/shared/css-template'
 import { useInstance } from '../../instance'
 import { contentModelOf, SYS } from '@/shared/model'
@@ -174,6 +175,7 @@ interface BacklinkData {
 
 function Backlinks({ pageId }: { pageId: string }) {
   const [data, setData] = useState<BacklinkData | null>(null)
+  const pageLink = usePageLink()
   // Below everything else on the page: read once the reader gets near it. The body needs a moment to take its height first.
   const end = useRef<HTMLDivElement>(null)
   const near = useNear(end, 500)
@@ -186,7 +188,7 @@ function Backlinks({ pageId }: { pageId: string }) {
         <div key={r.collectionId + r.propertyName}>
           <div className="text-xs text-muted mb-1.5">被「{r.collectionTitle}」的「{r.propertyName}」引用</div>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {r.pages.map(p => <Link key={p.id} to={`/p/${p.id}`} className="text-[14px] text-ink-soft hover:text-accent">{p.title || '未命名'}</Link>)}
+            {r.pages.map(p => <Link key={p.id} {...pageLink(p.id)} className="text-[14px] text-ink-soft hover:text-accent">{p.title || '未命名'}</Link>)}
           </div>
         </div>
       ))}
@@ -194,7 +196,7 @@ function Backlinks({ pageId }: { pageId: string }) {
         <div>
           <div className="text-xs text-muted mb-1.5">反向链接</div>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {data.links.map(p => <Link key={p.id} to={`/p/${p.id}`} className="text-[14px] text-ink-soft hover:text-accent">{p.title || '未命名'}</Link>)}
+            {data.links.map(p => <Link key={p.id} {...pageLink(p.id)} className="text-[14px] text-ink-soft hover:text-accent">{p.title || '未命名'}</Link>)}
           </div>
         </div>
       )}

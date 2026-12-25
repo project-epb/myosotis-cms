@@ -9,6 +9,7 @@ import { X } from 'lucide-react'
 import { fileUrl, isImageRef, refUrl } from '@/shared/model'
 import type { GraphEdge, GraphNode, PageGraph } from '@/shared/graph'
 import { NodeIcon, ModelSuffix } from '../doc/PageMedia'
+import { usePageLink } from '../peek'
 import { PANEL, ViewBar } from '../flow/ViewBar'
 import { Button, IconButton, cx, useMediaQuery } from '../primitives'
 import { layOut, placeNames, spring, type Body, type Flight, type Layout, type NameSpots } from './layout'
@@ -53,6 +54,7 @@ export default function RelationGraph(props: { graph: PageGraph, onCentre: (id: 
 function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) => void }) {
   const box = useRef<HTMLDivElement>(null)
   const flow = useReactFlow()
+  const pageLink = usePageLink()
   const still = useMediaQuery('(prefers-reduced-motion: reduce)')
   // On a touch screen a finger that lands on a page must pan and pinch as well, which dragging pages would take over.
   const touch = useMediaQuery('(pointer: coarse)')
@@ -223,7 +225,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
           </div>
           <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={() => setPicked(null)} className="absolute top-2 right-2"><X size={14} /></IconButton>
           <div className="mt-2.5 flex gap-2">
-            <Link to={`/p/${page.id}`} className="inline-flex items-center h-8 px-3 rounded-md text-sm bg-accent text-surface hover:opacity-90">打开</Link>
+            <Link {...pageLink(page.id)} className="inline-flex items-center h-8 px-3 rounded-md text-sm bg-accent text-surface hover:opacity-90">打开</Link>
             {page.depth > 0 && <Button variant="outline" onClick={() => onCentre(page.id)}>以它为中心</Button>}
           </div>
         </div>

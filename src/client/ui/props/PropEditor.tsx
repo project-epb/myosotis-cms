@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
 import { AtSign, Ellipsis, ExternalLink, Plus, Upload, X } from 'lucide-react'
 import { listOf, type DateValue, type PropertyDef, type PropValue, type SelectOption } from '@/shared/model'
 import { OPTION_COLORS, SYS } from '@/shared/model'
@@ -8,12 +7,13 @@ import { titleOf, useNode, useNodes } from '../../store'
 import { OptionChip, Popover, cx } from '../primitives'
 import { OptionFields } from './PropertyMenu'
 import { PagePicker } from '../PagePicker'
+import { usePageLink } from '../peek'
 import { mentionedIds, splitMentions } from '@/shared/mentions'
 
 // One editor per property type. Values are the persisted shapes from shared/model.
 
 export function PropValueView({ def, value, compact }: { def: PropertyDef, value: PropValue | undefined, compact?: boolean }) {
-  const navigate = useNavigate()
+  const pageLink = usePageLink()
   // Relation targets and text mentions: titles come by id, batched with every other cell's.
   useNodes(def.type === 'relation' && Array.isArray(value) ? value as string[] : def.type === 'text' && typeof value === 'string' ? mentionedIds(value) : [])
   if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) {
@@ -37,7 +37,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
         {listOf(value).map(id => {
           const title = titleOf(id)
           return (
-            <a key={id} href={`/p/${id}`} onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(`/p/${id}`) }}
+            <a key={id} href={`/p/${id}`} onClick={e => { e.stopPropagation(); pageLink(id).onClick(e) }}
               className={cx('underline decoration-line-strong underline-offset-2 hover:decoration-accent', title === null && 'text-danger')}>
               {title === null ? '已删除页面' : title === undefined ? '…' : title || '未命名'}
             </a>
@@ -64,7 +64,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
             if ('text' in s) return s.text
             const title = titleOf(s.id)
             return (
-              <a key={i} href={`/p/${s.id}`} onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(`/p/${s.id}`) }}
+              <a key={i} href={`/p/${s.id}`} onClick={e => { e.stopPropagation(); pageLink(s.id).onClick(e) }}
                 title={title === null ? `页面不存在（${s.id}）` : undefined}
                 className={cx('text-accent hover:underline', title === null && 'text-danger')}>{s.label || (title === null ? '已删除页面' : title === undefined ? '…' : title || '未命名')}</a>
             )

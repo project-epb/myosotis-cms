@@ -46,7 +46,7 @@ export function GraphPage() {
           {slow && graph && <Spinner />}
           <div role="group" aria-label="显示几层关系" className="flex rounded-md bg-sunken p-0.5">
             {DEPTHS.map(d => (
-              <button key={d} aria-pressed={d === depth} onClick={() => setParams({ depth: String(d) }, { replace: true })}
+              <button key={d} aria-pressed={d === depth} onClick={() => setParams(now => { now.set('depth', String(d)); return now }, { replace: true })}
                 className={cx('h-6 px-2 rounded text-xs', d === depth ? 'bg-surface text-ink shadow-xs' : 'text-muted hover:text-ink')}>{d} 层</button>
             ))}
           </div>

@@ -13,6 +13,7 @@ import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
 import { Toc } from './doc/Toc'
+import { usePageLink } from './peek'
 import { ChangeMarks, type LiveBody } from './ChangeMarks'
 import { IncludedStyles } from './UserStyles'
 
@@ -55,6 +56,7 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
   const pages = useTreeVersion()
   const { source, styles } = useExpanded(md, pageId, pages, properties)
   const navigate = useNavigate()
+  const pageLink = usePageLink()
   const ref = useRef<HTMLDivElement>(null)
   /** Components have been mounted in it. */
   const mounted = useRef(false)
@@ -106,7 +108,9 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
     const a = (e.target as HTMLElement).closest('a')
     if (!a) return
     const href = a.getAttribute('href') ?? ''
-    if (href.startsWith('/p/')) { e.preventDefault(); navigate(href) }
+    const page = /^\/p\/([^/?#]+)$/.exec(href)
+    if (page) pageLink(page[1]).onClick(e)
+    else if (href.startsWith('/p/')) { e.preventDefault(); navigate(href) }
     else if (href === '#') e.preventDefault()
     else if (/^https?:/.test(href)) { e.preventDefault(); window.open(href, '_blank', 'noopener') }
   }

@@ -23,7 +23,7 @@ export function Preferences() {
         <p className="text-[13px] text-muted mb-3">只影响你自己，在你登录的所有设备上同步。</p>
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="w-16 shrink-0 text-muted">集合成员</span>
+            <span className="w-16 shrink-0 text-muted">页面链接</span>
             {(Object.keys(PEEK_MODE_LABEL) as Prefs['peekMode'][]).map(m => (
               <button key={m} onClick={() => save({ peekMode: m })}
                 className={cx('h-8 px-3 rounded-md border text-sm', prefs.peekMode === m ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-ink-soft hover:border-line-strong')}>{PEEK_MODE_LABEL[m]}</button>

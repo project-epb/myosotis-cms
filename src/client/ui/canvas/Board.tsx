@@ -11,7 +11,7 @@ import { FilePicker } from '../FileBrowser'
 import { PagePicker } from '../PagePicker'
 import { SyntaxHelp } from '../doc/SyntaxHelp'
 import { ViewBar } from '../flow/ViewBar'
-import { useMemberLink } from '../peek'
+import { usePageLink } from '../peek'
 import { cx, useMediaQuery } from '../primitives'
 import { BoardContext, type BoardApi } from './boardApi'
 import { Card, type CardNode } from './Cards'
@@ -50,7 +50,7 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
   const coarse = useMediaQuery('(pointer: coarse)')
   const flow = useReactFlow<CardNode, LineEdge>()
   const navigate = useNavigate()
-  const memberLink = useMemberLink()
+  const pageLink = usePageLink()
   const box = useRef<HTMLDivElement>(null)
 
   const [picked, setPicked] = useState(NOTHING)
@@ -259,7 +259,7 @@ export function Board({ doc, full, setFull, onSave }: { doc: Doc, full: boolean,
     setPicked(NOTHING)
     setEngaged(false)
     if (full) setFull(false)
-    memberLink(id).onClick(e)
+    pageLink(id).onClick(e)
     if (!e.defaultPrevented) { e.preventDefault(); navigate(`/p/${id}`) }
   }
   const api = useMemo<BoardApi>(() => ({ edit, write: setWriting, openPage: (id, e) => latest.current.openPage(id, e), closed: id => {

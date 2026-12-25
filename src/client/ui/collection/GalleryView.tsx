@@ -6,7 +6,7 @@ import { PropValueView } from '../props/PropEditor'
 import { PageIcon } from '../doc/PageMedia'
 import { cx, useMediaQuery } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, startDrag, touchDragProps } from '../dnd'
-import { useMemberLink } from '../peek'
+import { usePageLink } from '../peek'
 
 const DRAG_KIND = 'row'
 
@@ -15,7 +15,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
   /** Present only when manual order applies (no sorts). */
   onMove?: (id: string, target: string, side: 'before' | 'after') => void
 }) {
-  const memberLink = useMemberLink()
+  const pageLink = usePageLink()
   // Touch browsers turn a long press into a native drag; keep long press for scrolling and context.
   const coarse = useMediaQuery('(pointer: coarse)')
   const [over, setOver] = useState<{ id: string, side: 'before' | 'after' } | null>(null)
@@ -37,7 +37,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
           : view.cover ? (listOf(r.props[view.cover])[0] ? `/files/${listOf(r.props[view.cover])[0]}?w=800` : null) : null
         const icon = typeof r.props[SYS.icon] === 'string' ? r.props[SYS.icon] as string : null
         return (
-          <Link key={r.id} {...memberLink(r.id)}
+          <Link key={r.id} {...pageLink(r.id)}
             draggable={!!onMove && !coarse}
             data-drop-kind={DRAG_KIND} data-drop-id={r.id}
             {...(onMove && coarse ? touchDragProps(DRAG_KIND, r.id) : {})}
