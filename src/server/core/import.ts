@@ -69,12 +69,20 @@ export async function importCheck(db: DB, workspaceId: string, ids: string[]) {
   return { existing, collections }
 }
 
-/** Schema of an existing collection plus what the import adds: new properties and new options. Existing ones stay. */
+/**
+ * Schema of an existing collection (none for a new one) plus what the import adds: new properties and new options.
+ * Existing ones stay. A new property whose name is taken gets a number, as names are unique: 「等级 (2)」.
+ */
 function mergeSchema(cur: CollectionSchema | undefined, incoming: CollectionSchema): CollectionSchema {
   const props = (cur?.properties ?? []).map(p => ({ ...p, ...(p.options ? { options: [...p.options] } : {}) }))
   for (const p of incoming.properties) {
     const have = props.find(x => x.id === p.id)
-    if (!have) { props.push(p); continue }
+    if (!have) {
+      let name = p.name
+      for (let i = 2; props.some(x => x.name === name); i++) name = `${p.name} (${i})`
+      props.push({ ...p, name })
+      continue
+    }
     if (have.options && p.options) for (const o of p.options) if (!have.options.some(x => x.id === o.id)) have.options.push(o)
   }
   return { properties: props }
@@ -136,7 +144,7 @@ export async function importPages(db: DB, r: Reader, userId: string, workspaceId
       if (!topLevel) throw new HttpError(403, '只有工作区成员可以导入到顶层')
     }
     await createPage(db, {
-      id: p.id, userId, parentId, workspaceId, kind: p.kind, title: p.title, main, props, schema: p.schema, views: p.views,
+      id: p.id, userId, parentId, workspaceId, kind: p.kind, title: p.title, main, props, schema: p.schema && mergeSchema(undefined, p.schema), views: p.views,
       // Roots go to the end of where they are imported; the bundle orders everything below them.
       sortKey: p.parentId ? p.sortKey : undefined, source: 'import',
     })
