@@ -214,11 +214,11 @@ export function PropertyMenu({ open, onClose, host, propId, view, onOpenProperty
     </>
   } else {
     body = <>
-      <div className="flex items-center gap-1.5 p-1">
+      <div className="flex items-start gap-1.5 p-1">
         <span className="size-8 shrink-0 inline-flex items-center justify-center rounded-md border border-line text-muted"><PropIcon type={def?.type ?? 'title'} /></span>
         {edit
-          ? <NameInput value={def!.name} onCommit={name => setProp(host, def!.id, p => ({ ...p, name }))} onDone={close} />
-          : <span className="px-1 text-sm truncate">{def?.name ?? '标题'}</span>}
+          ? <NameInput value={def!.name} taken={name => host.schema.properties.some(p => p.id !== def!.id && p.name === name)} onCommit={name => setProp(host, def!.id, p => ({ ...p, name }))} onDone={close} />
+          : <span className="px-1 text-sm leading-8 truncate">{def?.name ?? '标题'}</span>}
       </div>
       {edit && <>
         <Item icon={<Repeat2 size={14} />} onClick={() => setPane('type')} trail={<><span className="text-xs text-muted">{PROP_TYPE_LABEL[def!.type]}</span><ChevronRight size={14} /></>}>更改类型</Item>
@@ -249,10 +249,12 @@ export function PropertyMenu({ open, onClose, host, propId, view, onOpenProperty
   )
 }
 
-function NameInput({ value, onCommit, onDone }: { value: string, onCommit: (name: string) => void, onDone: () => void }) {
+/** `taken`: another property has this name. It is never committed; closing the menu on it keeps the old name. */
+function NameInput({ value, taken, onCommit, onDone }: { value: string, taken: (name: string) => boolean, onCommit: (name: string) => void, onDone: () => void }) {
   const [name, setName] = useState(value)
   useEffect(() => setName(value), [value])
-  const commit = () => { const n = name.trim(); if (n && n !== value) onCommit(n); else setName(value) }
+  const clash = taken(name.trim())
+  const commit = () => { const n = name.trim(); if (clash) return; if (n && n !== value) onCommit(n); else setName(value) }
   // Closing the menu (a click outside) removes the input without a blur: commit what was typed then too.
   const latest = useRef(commit)
   latest.current = commit
@@ -261,9 +263,12 @@ function NameInput({ value, onCommit, onDone }: { value: string, onCommit: (name
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => { const f = requestAnimationFrame(() => { ref.current?.focus(); ref.current?.select() }); return () => cancelAnimationFrame(f) }, [])
   return (
-    <input ref={ref} value={name} onChange={e => setName(e.target.value)} onBlur={commit}
-      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(); onDone() } }}
-      className="flex-1 min-w-0 h-8 rounded-md bg-sunken px-2 text-sm outline-none focus:ring-1 focus:ring-accent/40" />
+    <div className="flex-1 min-w-0">
+      <input ref={ref} value={name} onChange={e => setName(e.target.value)} onBlur={commit} aria-invalid={clash}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (clash) return; commit(); onDone() } }}
+        className={cx('w-full h-8 rounded-md bg-sunken px-2 text-sm outline-none focus:ring-1', clash ? 'ring-1 ring-danger focus:ring-danger' : 'focus:ring-accent/40')} />
+      {clash && <p className="px-1 pt-1 text-xs text-danger">已有同名属性</p>}
+    </div>
   )
 }
 

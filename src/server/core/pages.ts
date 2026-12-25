@@ -293,12 +293,15 @@ export function assertMedia(props: Props) {
   }
 }
 
+/** Names are the keys components, `:prop`, queries and agents read values by: two alike would hide one's values. */
 function validateSchema(schema: CollectionSchema) {
-  const ids = new Set<string>()
+  const ids = new Set<string>(), names = new Set<string>()
   for (const p of schema.properties) {
     if (!p.id || p.id.startsWith('sys.')) throw new HttpError(400, '属性 id 无效')
     if (ids.has(p.id)) throw new HttpError(400, '属性 id 重复')
     ids.add(p.id)
+    if (names.has(p.name)) throw new HttpError(400, `已有同名属性「${p.name}」`)
+    names.add(p.name)
   }
 }
 
