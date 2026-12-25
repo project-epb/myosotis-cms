@@ -181,8 +181,11 @@ body {
 }
 .cm-include-icon { display: inline-flex; color: var(--myo-muted); }
 /* Follows the title with no gap, as part of the name. */
-.cm-include-suffix { margin-left: -0.3em; color: color-mix(in srgb, var(--myo-muted) 70%, transparent); }
+/* A long label beside it wraps; this must not. */
+.cm-include-suffix { white-space: nowrap; flex: none; margin-left: -0.3em; color: color-mix(in srgb, var(--myo-muted) 70%, transparent); }
 .cm-include-props { color: var(--myo-muted); font-family: var(--font-mono); font-size: 0.88em; margin-left: 0.3em; }
+.cm-include-end { color: var(--myo-muted); font-size: 0.8em; }
+.cm-line.cm-include-content { border-left: 2px solid var(--myo-line); padding-left: 0.75em; }
 .cm-include-red { color: var(--myo-danger); background: color-mix(in srgb, var(--myo-danger) 10%, transparent); }
 .cm-image-preview { padding: 0.3rem 0 0.6rem; }
 .cm-image-preview img { max-height: 16rem; max-width: 100%; border-radius: 6px; border: 1px solid var(--myo-line); }

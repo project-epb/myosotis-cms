@@ -92,12 +92,17 @@ export function includeProps(node: Node): Record<string, string> {
 }
 
 /** Children of `:::include` or `:::slot`, without a `[label]` paragraph remark-directive may have put first. */
-function slotChildren(node: Node) {
+export function slotChildren(node: Node) {
   if (node.type !== 'containerDirective') return []
   const kids = node.children ?? []
   const first = kids[0]
   return first?.data && (first.data as Record<string, unknown>).directiveLabel ? kids.slice(1) : kids
 }
+
+const isOneParagraph = (body: Node[]) => body.length === 1 && body[0].type === 'paragraph'
+
+/** Whether a Markdown page can be embedded inline. */
+export const fitsInline = (md: string) => isOneParagraph(parseMd(md).children ?? [])
 
 interface Ctx {
   props: Record<string, string>
@@ -186,7 +191,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
     let body = parseMd(target.body).children ?? []
     if (inline) {
       // Inline, a page can only be a run of text: its single paragraph, unwrapped.
-      if (body.length !== 1 || body[0].type !== 'paragraph') return problem('行内嵌入的页面只能有一段文字')
+      if (!isOneParagraph(body)) return problem('行内嵌入的页面只能有一段文字')
       body = body[0].children ?? []
     }
     if (!fits(body)) return problem('嵌入内容过多，后面的部分没有展开')
@@ -212,7 +217,8 @@ export function composes(md: string) {
 
 /** An include as written, for the editor: its colons, the page it names, its props and its `[label]`. */
 export interface IncludeParts {
-  colons: ':' | '::' | ':::'
+  /** One: inline; two: on its own; three or more: around content. */
+  colons: string
   /** The page id. */
   ref: string
   props: Record<string, string>
@@ -221,7 +227,7 @@ export interface IncludeParts {
 }
 
 /** Matches the head of an include written in a line (inline, leaf or a container's opening). */
-export const INCLUDE_HEAD_RE = /(?<![:\w])(:{1,3})include(?:\[([^\]\n]*)\])?\{[^}\n]*\}/g
+export const INCLUDE_HEAD_RE = /(?<![:\w])(:+)include(?:\[([^\]\n]*)\])?\{[^}\n]*\}/g
 
 /** Page ids the includes of a body name, wherever they are written. Reads heads only, so it may name one inside a code block. */
 export const includedIds = (md: string) =>
@@ -229,14 +235,14 @@ export const includedIds = (md: string) =>
 
 /** The parts of one include head (`::include{#a b="c"}`), parsed as the renderer parses it. */
 export function parseInclude(text: string): IncludeParts | null {
-  const head = /^(:{1,3})include(?:\[([^\]\n]*)\])?\{/.exec(text)
+  const head = /^(:+)include(?:\[([^\]\n]*)\])?\{/.exec(text)
   if (!head) return null
   let found: Node | undefined
   const visit = (n: Node) => { if (!found && n.name === 'include' && n.type.endsWith('Directive')) found = n; else n.children?.forEach(visit) }
   visit(parseMd(text))
   const ref = found && attrsOf(found).id
   if (!found || !ref) return null
-  return { colons: head[1] as IncludeParts['colons'], ref, props: includeProps(found), label: head[2] ?? null }
+  return { colons: head[1], ref, props: includeProps(found), label: head[2] ?? null }
 }
 
 /** An attribute value as written: a directive's head is one line and ends at the first `}`, so both are character references. */
