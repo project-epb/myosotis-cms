@@ -206,10 +206,12 @@ function Waiting({ inline }: { inline: boolean }) {
 /** The page each mounted component is on. */
 const pages = new WeakMap<Element, MyoContext['page']>()
 /** Taken from the component around it, if any: by the time that one mounts more, the global context may name another page. */
-function notePage(el: Element) {
+function pageAround(el: Element) {
   const outer = el.parentElement?.closest('[data-myo-component],[data-myo-preview]')
-  pages.set(el, (outer && pages.get(outer)) ?? context().page)
+  return (outer && pages.get(outer)) ?? context().page
 }
+/** The container each was mounted for (mountAll). */
+const owners = new WeakMap<Element, Element>()
 
 /** Mounted components by element; null while one is still loading. */
 const roots = new Map<Element, Root | null>()
@@ -264,7 +266,7 @@ const mounts = new WeakMap<Element, Mount>()
 
 async function mount(el: HTMLElement) {
   const id = el.dataset.myoComponent ?? ''
-  notePage(el)
+  pages.set(el, pageAround(el))
   const outer = enclosing(el)
   if (outer.includes(id) || outer.length >= MAX_NESTING) {
     roots.set(el, null)
@@ -320,26 +322,53 @@ async function remount(el: HTMLElement, m: Mount, onRemount?: (el: Element, chan
   onRemount?.(el, [...loader.sources].filter(([id, s]) => m.loader.sources.get(id) !== s).map(([id]) => id))
 }
 
-/** Mounts every component container in `container` not nested in another one still to be mounted. */
-export function mountAll(container: Element) {
-  if (safeMode()) return
-  for (const el of container.querySelectorAll<HTMLElement>('[data-myo-component]')) {
-    if (roots.has(el)) continue
-    const outer = el.parentElement?.closest('[data-myo-component]')
-    if (outer && container.contains(outer)) continue
-    void mount(el)
-  }
+/** Whether `el`, not mounted yet, asks for just what `old` was made from. */
+function sameMount(old: Element, el: HTMLElement) {
+  const m = mounts.get(old)
+  return !!m && old.tagName === el.tagName && m.id === el.dataset.myoComponent && JSON.stringify(m.props) === (el.dataset.props || '{}')
+    && m.children === el.innerHTML && pages.get(old)?.id === pageAround(el).id
 }
 
-/** Unmounts the components in `container`, and any whose element is gone (a host replaced its HTML). */
-export function unmountAll(container: Element) {
+/**
+ * Mounts every component container in `container` not nested in another one still to be mounted. When the host has
+ * replaced its HTML, a component that is there again unchanged moves over with its state, and the others go: a host
+ * calls this after each replacement, and unmountAll() only when it is done.
+ */
+export function mountAll(container: Element) {
+  if (safeMode()) return
+  const gone = [...roots.keys()].filter(el => !el.isConnected && owners.get(el) === container)
+  for (const el of container.querySelectorAll<HTMLElement>('[data-myo-component]')) {
+    // The content of one just replaced by its old self is no longer here.
+    if (roots.has(el) || !container.contains(el)) continue
+    const outer = el.parentElement?.closest('[data-myo-component]')
+    if (outer && container.contains(outer)) continue
+    const at = gone.findIndex(old => sameMount(old, el))
+    if (at >= 0) {
+      const [old] = gone.splice(at, 1)
+      // Where it was written may have changed (data-myo-at).
+      for (const a of el.attributes) old.setAttribute(a.name, a.value)
+      el.replaceWith(old)
+      continue
+    }
+    owners.set(el, container)
+    void mount(el)
+  }
+  drop(el => gone.some(old => old.contains(el)))
+}
+
+function drop(which: (el: Element) => boolean) {
   for (const [el, root] of roots) {
-    if (el.isConnected && !container.contains(el)) continue
+    if (!which(el)) continue
     // A mount still loading sees its entry gone and gives up (render()).
     roots.delete(el)
     // Unmounting synchronously inside another root's commit makes React warn.
     if (root) queueMicrotask(() => root.unmount())
   }
+}
+
+/** Unmounts the components in `container`, and any whose element is gone (a host replaced its HTML). */
+export function unmountAll(container: Element) {
+  drop(el => !el.isConnected || container.contains(el))
 }
 
 /**
@@ -352,7 +381,7 @@ export async function preview(el: HTMLElement, source: string): Promise<() => vo
   const target = document.createElement('div')
   target.dataset.myoPreview = context().page.id
   el.appendChild(target)
-  notePage(target)
+  pages.set(target, context().page)
   roots.set(target, null)
   try {
     render(target, await viewOf(await new Loader().module(source, [context().page.id])), {}, '')

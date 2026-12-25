@@ -56,6 +56,8 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
   const { source, styles } = useExpanded(md, pageId, pages, properties)
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
+  /** Components have been mounted in it. */
+  const mounted = useRef(false)
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
   const [zoom, setZoom] = useState<{ thumb: string, full: string } | null>(null)
   const sizesVersion = useImageSizes(md)
@@ -82,12 +84,18 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
     enhanceCodeBlocks(root)
     enhanceTabs(root)
     // Embedded TSX pages mount in place (src/components/runtime.tsx).
-    if (!root.querySelector('[data-myo-component]')) return
+    // Also when the last one was just removed; those that stay keep their state.
+    if (!root.querySelector('[data-myo-component]') && !mounted.current) return
+    mounted.current = true
     let live = true
     setComponentPage(pageId ?? '')
     void loadRuntime().then(r => { if (live) r.mountAll(root) })
-    return () => { live = false; void loadRuntime().then(r => r.unmountAll(root)) }
+    return () => { live = false }
   }, [html, pageId])
+  useEffect(() => {
+    const root = ref.current
+    return () => { if (root && mounted.current) void loadRuntime().then(r => r.unmountAll(root)) }
+  }, [])
 
   const onClick = (e: React.MouseEvent) => {
     const img = (e.target as HTMLElement).closest<HTMLImageElement>('img[data-full]')
