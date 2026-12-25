@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { init as lexerReady, parse as parseImports } from 'es-module-lexer'
 import { api, context, credential, safeMode, type MyoContext } from './context'
-import { ViewingPage, refreshPages, useViewingPage } from './pages'
+import { ViewingPage, forgetFailed, refreshPages, useViewingPage } from './pages'
 import { applySafeModeParam } from '../shared/safe-mode'
 
 // A page may mount before its other scripts read ?safemode=1: honour it here first.
@@ -132,6 +132,8 @@ export function markdownPage(html: string, css = '', cssPages = '') {
   const useOwn = html.includes('data-myo-prop=') ? () => useViewingPage().properties : () => null
   return function MarkdownPage({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) {
     const own = JSON.stringify(useOwn())
+    const latest = useRef(own)
+    latest.current = own
     const ref = useRef<HTMLDivElement>(null)
     const [slot, setSlot] = useState<Element | null>(null)
     const values = JSON.stringify(props)
@@ -140,33 +142,51 @@ export function markdownPage(html: string, css = '', cssPages = '') {
       const el = ref.current!
       el.innerHTML = html
       for (const a of el.querySelectorAll('a[href^="myo:page/"]')) a.setAttribute('href', pageHref(a.getAttribute('href')!))
-      const params = JSON.parse(values) as Record<string, unknown>, properties = JSON.parse(own) as Record<string, unknown> | null
-      for (const span of el.querySelectorAll<HTMLElement>('[data-myo-param],[data-myo-prop]')) {
-        const { myoParam, myoProp } = span.dataset
-        const v = myoParam !== undefined ? params[myoParam] : properties?.[myoProp!]
-        span.style.whiteSpace = 'pre-line' // A value's line breaks show.
-        span.textContent = v === undefined || v === null ? span.dataset.default ?? '' : myoParam !== undefined ? String(v) : propertyText(v)
+      const params = JSON.parse(values) as Record<string, unknown>
+      for (const span of el.querySelectorAll<HTMLElement>('[data-myo-param]')) {
+        const v = params[span.dataset.myoParam!]
+        fill(span, v === undefined || v === null ? [] : [String(v)])
       }
+      // Before mounting: components take the content they wrap as it is then.
+      fillProperties(el, latest.current)
       const target = el.querySelector('[data-myo-slot]')
       // Before mounting, so components in the unused default never run.
       if (filled) target?.replaceChildren()
       setSlot(target)
       mountAll(el)
       return () => unmountAll(el)
-    }, [values, own, filled])
+    }, [values, filled])
+    // Apart from the above, which starts over: a changed property must not reset the components in here.
+    useLayoutEffect(() => fillProperties(ref.current!, own), [own])
     return <>{css && <style>{css}</style>}<div ref={ref} data-myo-css={cssPages || undefined} className="prose prose-myo max-w-none" />{slot && filled ? createPortal(children, slot) : null}</>
   }
 }
 
-/** A property's value as one line of text; the pages it links to by title. */
-function propertyText(v: unknown): string {
-  if (Array.isArray(v)) return v.map(propertyText).filter(Boolean).join('、')
-  if (typeof v === 'boolean') return v ? '✓' : ''
-  if (v && typeof v === 'object') {
-    const o = v as { title?: string, name?: string, start?: string, end?: string }
-    return o.title ?? o.name ?? (o.end ? `${o.start} → ${o.end}` : o.start) ?? ''
+/** Shows `value` in a marker, or its default when there is none. */
+function fill(span: HTMLElement, value: (string | Node)[]) {
+  span.style.whiteSpace = 'pre-line' // A value's line breaks show.
+  span.replaceChildren(...value.length ? value : [span.dataset.default ?? ''])
+}
+
+function fillProperties(el: Element, own: string) {
+  const properties = JSON.parse(own) as Record<string, unknown> | null
+  for (const span of el.querySelectorAll<HTMLElement>('[data-myo-prop]')) fill(span, propertyValue(properties?.[span.dataset.myoProp!]))
+}
+
+/** A property as useViewingPage() gives it, shown as `:prop` shows it elsewhere (shared/page-properties.ts). */
+function propertyValue(v: unknown): (string | Node)[] {
+  if (Array.isArray(v)) return v.map(propertyValue).filter(x => x.length).flatMap((x, i) => i ? ['、', ...x] : x)
+  if (v === undefined || v === null || v === false || v === '') return []
+  if (v === true) return ['✓']
+  const link = (url: string, text: string) => Object.assign(document.createElement('a'), { href: url, textContent: text })
+  if (typeof v === 'object') {
+    const o = v as { id?: string, title?: string, url?: string, name?: string, mime?: string, start?: string, end?: string }
+    if (o.url) return [o.mime?.startsWith('image/') ? Object.assign(document.createElement('img'), { src: o.url, alt: '' }) : link(o.url, o.name ?? o.url)]
+    if (o.id) return [link(context().pageHref + encodeURIComponent(o.id), o.title || '未命名')]
+    return o.start ? [o.end ? `${o.start} → ${o.end}` : o.start] : []
   }
-  return String(v ?? '')
+  const text = String(v)
+  return [/^https?:\/\/\S+$/.test(text) ? link(text, text) : text]
 }
 
 /** Content passed to a component from Markdown (`:::include`), already rendered; may hold more components. */
@@ -181,8 +201,13 @@ function Slot({ html, inline }: { html: string, inline: boolean }) {
   return <Tag ref={ref as never} style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
+/** Error boxes on screen, to try again once what failed can be read. */
+const broken = new Set<Boundary>()
+
 class Boundary extends Component<{ children: ReactNode, inline: boolean }, { error: unknown }> {
   state = { error: null as unknown }
+  componentDidCatch() { broken.add(this) }
+  componentWillUnmount() { broken.delete(this) }
   static getDerivedStateFromError(error: unknown) { return { error } }
   render() {
     if (this.state.error) return <Problem inline={this.props.inline} message={String((this.state.error as Error)?.message ?? this.state.error)} />
@@ -267,6 +292,7 @@ const mounts = new WeakMap<Element, Mount>()
 async function mount(el: HTMLElement) {
   const id = el.dataset.myoComponent ?? ''
   pages.set(el, pageAround(el))
+  forgetFailed()
   const outer = enclosing(el)
   if (outer.includes(id) || outer.length >= MAX_NESTING) {
     roots.set(el, null)
@@ -294,11 +320,15 @@ function failed(el: Element, id: string, e: unknown) {
 /**
  * Pages changed (null: any may have): mounted components that read one of them are made again, state and all, if
  * what they are made from is really different. The new one is ready before the old one goes. `onRemount` hears of
- * each, with the pages that differ. Page information in use (usePage) is read again too, and keeps their state.
+ * each, with the pages that differ. Page information in use (usePage) is read again whatever changed, and keeps their state.
  */
 export function refresh(ids: string[] | null, onRemount?: (el: Element, changed: string[]) => void) {
   if (safeMode()) return
-  refreshPages(ids)
+  if (forgetFailed()) {
+    for (const b of broken) b.setState({ error: null })
+    broken.clear()
+  }
+  refreshPages()
   for (const el of [...roots.keys()]) {
     const m = mounts.get(el)
     if (m && el.isConnected && (!ids || ids.some(id => m.loader.sources.has(id)))) void remount(el as HTMLElement, m, onRemount)

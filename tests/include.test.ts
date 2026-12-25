@@ -158,3 +158,12 @@ test(':prop leaves out related pages the reader may not see, id included', async
   expect(JSON.stringify(out)).toContain('open')
   expect(JSON.stringify(out)).not.toContain('secret')
 })
+
+test('in a page imported into TSX, :prop waits for the page being read at any depth; :param of an include does not', async () => {
+  const load = async () => ({ model: 'markdown' as const, body: ':param[a] :prop[生力]{default="?"}' })
+  const properties = { schema: { properties: [{ id: 'a', name: '生力', type: 'number' as const }] }, props: { a: 5 } }
+  const html = renderHtml(await expandTree(parseMd('::include{#t a="传入"}'), { root: 'root', load, properties, markers: true }), resolver)
+  expect(html).toContain('传入')
+  expect(html).toContain('data-myo-prop="生力"')
+  expect(html).not.toContain('5')
+})

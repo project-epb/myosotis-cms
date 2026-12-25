@@ -23,9 +23,10 @@ export function loadRuntime(): Promise<Runtime> {
 let changed: Set<string> | null = new Set()
 let timer: ReturnType<typeof setTimeout> | undefined
 onLive(m => {
-  if (!runtime || (m.type !== 'reconnect' && m.type !== 'code' && m.type !== 'page')) return
+  if (!runtime) return
   if (m.type === 'reconnect') changed = null
-  else if (m.pageId) changed?.add(m.pageId)
+  // A move changes what pages know of themselves (usePage), not what components are made from.
+  else if (m.pageId && m.type !== 'tree') changed?.add(m.pageId)
   clearTimeout(timer)
   timer = setTimeout(() => {
     const ids = changed && [...changed]
@@ -34,7 +35,10 @@ onLive(m => {
   }, 300)
 })
 
-/** Tell the runtime which page the reader is on (useViewingPage) before mounting anything. */
+/**
+ * Tell the runtime which page the reader is on (useViewingPage). Call it right before mounting, with nothing awaited in
+ * between: the page and its peek panel load together, and each would find the other's.
+ */
 export function setComponentPage(pageId: string) {
   const ws = currentWorkspaceInfo()
   const seg = ws ? encodeURIComponent(ws.alias ?? ws.id) : ''

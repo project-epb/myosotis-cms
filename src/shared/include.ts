@@ -135,7 +135,8 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       // Without [name] it is ordinary text.
       if (!name) return [node]
       const fallback = attrsOf(node).default
-      if (ctx.markers) {
+      // Whose page is being read is not known yet at any depth; what an include passes is.
+      if (node.name === 'prop' ? opts.markers : ctx.markers) {
         return [{ type: 'text', value: fallback ?? '', data: { hName: 'span', hProperties: { [node.name === 'prop' ? 'dataMyoProp' : 'dataMyoParam']: name, ...(typeof fallback === 'string' ? { dataDefault: fallback } : {}) } } }]
       }
       const passed = ctx.props[name]

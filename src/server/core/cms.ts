@@ -1,6 +1,6 @@
 import { pageStylesQuery } from './styles'
 import { composes } from '@/shared/include'
-import { mentionedIds } from '@/shared/mentions'
+import { mentionedIds, plainMentions } from '@/shared/mentions'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import * as t from '../db/schema'
@@ -113,8 +113,10 @@ export const filled = (properties: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(properties).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)))
 
 /** What components know of a page (`useViewingPage`, `usePage`): properties left empty are left out, so defaults apply. */
-export const pageMeta = (p: Omit<PageMeta, 'properties'> & { properties: Record<string, unknown> }): PageMeta => ({
-  id: p.id, title: p.title, slug: p.slug, icon: p.icon, cover: p.cover, description: p.description, updatedAt: p.updatedAt, properties: filled(p.properties),
+export const pageMeta = (p: PageMeta & { refs: { pages: Record<string, { title?: string }> } }): PageMeta => ({
+  id: p.id, title: p.title, slug: p.slug, icon: p.icon, cover: p.cover, description: p.description, updatedAt: p.updatedAt,
+  // A component has no refs to look mentions up in, so text reads as text.
+  properties: Object.fromEntries(Object.entries(filled(p.properties)).map(([k, v]) => [k, typeof v === 'string' ? plainMentions(v, id => p.refs.pages[id]?.title) : v])),
 })
 
 /** pageMeta() of page `id`. `force`: a share link opened it. */
@@ -124,8 +126,9 @@ export async function cmsMeta(db: DB, r: Reader, id: string, origin: string, for
   const col = await parentCollection(db, page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
   const props = slots.props ?? {}
-  const properties = resolveProps(props, schema, await lookup(db, r, relationIds(props, schema)), origin, await fileRows(db, fileIds(props, schema)))
-  return pageMeta({ id, title: page.title, slug: page.slug, updatedAt: page.updatedAt, ...media(props, origin), properties })
+  const l = await lookup(db, r, relationIds(props, schema))
+  const properties = resolveProps(props, schema, l, origin, await fileRows(db, fileIds(props, schema)))
+  return pageMeta({ id, title: page.title, slug: page.slug, updatedAt: page.updatedAt, ...media(props, origin), properties, refs: { pages: pageRefsOut(mentionIds(props, schema), l, origin) } })
 }
 
 /** Root → parent chain for breadcrumbs. Ancestors the reader may not see are flagged without title. */

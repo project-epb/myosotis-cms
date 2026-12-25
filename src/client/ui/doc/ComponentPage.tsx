@@ -127,8 +127,7 @@ function Preview({ source, pageId }: { source: string, pageId: string }) {
     let cleanup: (() => void) | undefined
     let live = true
     const timer = setTimeout(() => {
-      setComponentPage(pageId)
-      void loadRuntime().then(r => r.preview(host.current!, source)).then(c => { if (live) cleanup = c; else c() })
+      void loadRuntime().then(r => { setComponentPage(pageId); return r.preview(host.current!, source) }).then(c => { if (live) cleanup = c; else c() })
     }, 300)
     return () => { live = false; clearTimeout(timer); cleanup?.() }
   }, [source, pageId])

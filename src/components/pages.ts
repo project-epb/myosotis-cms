@@ -1,5 +1,5 @@
 // What components know of pages: useViewingPage() and usePage() of myo:context (spec: 2026-12-25-page-properties).
-import { createContext, use, useContext, useSyncExternalStore } from 'react'
+import { createContext, use, useCallback, useContext, useSyncExternalStore } from 'react'
 import { NO_PAGE, type PageMeta } from '../shared/page-meta'
 import { api, context, credential, type MyoContext } from './context'
 
@@ -9,11 +9,9 @@ import { api, context, credential, type MyoContext } from './context'
  */
 export const ViewingPage = createContext<MyoContext['page'] | null>(null)
 
-/** `page` once read; a reread one replaces the entry, so the old one shows until then. */
-interface Entry { promise: Promise<PageMeta>, page?: PageMeta }
+/** `page` once read. A reread one takes its place, so the old one shows until then. */
+interface Entry { promise: Promise<PageMeta>, page?: PageMeta, failed?: boolean, /** Rereads started: only the newest counts. */ turn: number, users: Set<() => void> }
 const entries = new Map<string, Entry>()
-const listeners = new Set<() => void>()
-const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
 
 async function fetchMeta(id: string): Promise<PageMeta> {
   const res = await fetch(api(`/api/meta/${encodeURIComponent(id)}?${credential()}`), { credentials: 'same-origin' })
@@ -25,30 +23,50 @@ async function fetchMeta(id: string): Promise<PageMeta> {
 function entry(id: string): Entry {
   let e = entries.get(id)
   if (!e) {
-    const made: Entry = { promise: fetchMeta(id) }
-    made.promise.then(page => { made.page = page }, () => {})
+    const made: Entry = { promise: fetchMeta(id), turn: 0, users: new Set() }
+    // A failed one stays: dropping it here would make the waiting component ask again, forever.
+    made.promise.then(page => { made.page ??= page }, () => { made.failed = true })
     entries.set(id, e = made)
   }
   return e
 }
 
-/** Pages changed (null: any may have): those already read are read again. */
-export function refreshPages(ids: string[] | null) {
-  for (const id of ids ?? [...entries.keys()]) {
-    const old = entries.get(id)
-    if (!old) continue
+/** Lets what failed be read again. Called for each new mount. */
+export function forgetFailed(): boolean {
+  let any = false
+  for (const [id, e] of entries) if (e.failed) any = entries.delete(id)
+  return any
+}
+
+/**
+ * Something in the workspace changed: every page in use is read again, and the rest are forgotten. Not just the pages
+ * that changed: what a page shows also depends on its collection's schema and on the titles it links to.
+ */
+export function refreshPages() {
+  for (const [id, e] of entries) {
+    if (!e.users.size) { entries.delete(id); continue }
+    const turn = ++e.turn
     fetchMeta(id).then(page => {
-      if (entries.get(id) !== old || JSON.stringify(page) === JSON.stringify(old.page)) return
-      entries.set(id, { promise: Promise.resolve(page), page })
-      listeners.forEach(l => l())
+      if (e.turn !== turn || JSON.stringify(page) === JSON.stringify(e.page)) return
+      e.page = page
+      e.users.forEach(l => l())
     }, () => { /* Keeps what it has. */ })
   }
 }
 
-const NONE: Entry = { promise: Promise.resolve(NO_PAGE), page: NO_PAGE }
 function useEntry(id: string | null | undefined): PageMeta {
-  const e = useSyncExternalStore(subscribe, () => id ? entry(id) : NONE)
-  return e.page ?? use(e.promise)
+  const subscribe = useCallback((l: () => void) => {
+    if (!id) return () => {}
+    const { users } = entry(id)
+    users.add(l)
+    return () => { users.delete(l) }
+  }, [id])
+  const now = useSyncExternalStore(subscribe, () => {
+    if (!id) return NO_PAGE
+    const e = entry(id)
+    return e.page ?? e.promise
+  })
+  return now instanceof Promise ? use(now) : now
 }
 
 /** The page the reader is looking at, also inside an embedded component. */

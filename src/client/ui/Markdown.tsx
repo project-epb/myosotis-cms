@@ -88,8 +88,11 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
     if (!root.querySelector('[data-myo-component]') && !mounted.current) return
     mounted.current = true
     let live = true
-    setComponentPage(pageId ?? '')
-    void loadRuntime().then(r => { if (live) r.mountAll(root) })
+    void loadRuntime().then(r => {
+      if (!live) return
+      setComponentPage(pageId ?? '')
+      r.mountAll(root)
+    })
     return () => { live = false }
   }, [html, pageId])
   useEffect(() => {
