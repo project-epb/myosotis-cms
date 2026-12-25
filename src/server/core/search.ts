@@ -1,8 +1,9 @@
 import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
+import type { ContentModel } from '@/shared/model'
 import { VIEW, accessWhere, type Reader } from './access'
 
-export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, contentModel: 'markdown' | 'tsx', snippet: string, inTitle: boolean, /** Characters in the body (a TSX page's source), properties not counted. */ bodyLength: number, updatedAt: number }
+export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, contentModel: ContentModel, snippet: string, inTitle: boolean, /** Characters in the body (a TSX page's source, a canvas's JSON), properties not counted. */ bodyLength: number, updatedAt: number }
 export interface SearchOptions {
   limit?: number
   offset?: number
@@ -52,14 +53,14 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
   // it scans the whole index once per page, enough to stall D1 for every other request.
   const joined = sql`page p cross join page_fts f on f.rowid = p.fts_rowid`
   const [{ n }] = await db.all<{ n: number }>(sql`select count(*) as n from ${joined} where ${where}`)
-  const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: number, contentModel: 'markdown' | 'tsx', updatedAt: number, body: string, inTitle: number }>(sql`
+  const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: number, contentModel: ContentModel, updatedAt: number, body: string, inTitle: number }>(sql`
     select p.id as id, p.title as title, p.slug as slug, p.kind as kind, p.parent_id as parentId, p.icon as icon, p.is_public as isPublic, p.content_model as contentModel, p.updated_at as updatedAt,
       f.body as body, (${inTitle}) as inTitle
     from ${joined}
     where ${where}
     order by lower(p.title) = lower(${q}) desc, inTitle desc, p.title like ${pat(terms[0]).slice(1)} escape '\\' desc, (${often}) desc, p.updated_at desc
     limit ${opts.limit ?? 30} offset ${opts.offset ?? 0}`)
-  // Body sizes for the hits only: the index holds a rewritten body (and a TSX page's description), not the body.
+  // Body sizes for the hits only: the index holds a rewritten body (a TSX page's description, a canvas's words), not the body.
   const sizes = new Map<string, number>()
   if (rows.length) {
     const sized = await db.all<{ id: string, n: number }>(sql`select p.id as id, length(c.body) as n from page p

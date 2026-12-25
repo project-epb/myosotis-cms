@@ -28,3 +28,10 @@ export async function composedTree(db: DB, reader: Reader, pageId: string, body:
   if (!expand || !composes(body)) return tree
   return expandTree(tree, { root: pageId, load: includeLoader(db, reader), markers, styles, properties })
 }
+
+/** A canvas's notes parsed, each a tree of its own, with their includes expanded like a body's; the limits are the page's, shared by all notes. */
+export async function composedNotes(db: DB, reader: Reader, pageId: string, notes: string[], expand: boolean, styles: Map<string, string>, properties: PageProperties): Promise<Node[]> {
+  const root: Node = { type: 'root', children: notes.map(parseMd) }
+  if (!expand || !notes.some(composes)) return root.children!
+  return (await expandTree(root, { root: pageId, load: includeLoader(db, reader), styles, properties })).children!
+}

@@ -188,6 +188,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
     if (target.model === 'tsx') {
       return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot, ...(opts.track ? { position: node.position } : {}) }]
     }
+    if (target.model === 'canvas') return problem('白板不能嵌入其他页面')
     let body = parseMd(target.body).children ?? []
     if (inline) {
       // Inline, a page can only be a run of text: its single paragraph, unwrapped.

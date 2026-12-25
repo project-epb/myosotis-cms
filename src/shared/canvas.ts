@@ -38,15 +38,23 @@ export interface Canvas {
 
 const isEdge = (o: object): o is CanvasEdge => 'fromNode' in o
 const NODE_FIELD = { text: 'text', file: 'file', link: 'url', group: null } as const
+const SIDES = ['top', 'right', 'bottom', 'left'], ENDS = ['none', 'arrow']
 
 /** Why `o` is not a node or edge, or null when it is one. Unknown fields are allowed and kept. */
 function itemProblem(o: unknown): string | null {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return '不是一个对象'
   const v = o as Record<string, unknown>
   if (typeof v.id !== 'string' || !v.id) return '缺少 id'
-  if ('fromNode' in v || 'toNode' in v) return typeof v.fromNode === 'string' && typeof v.toNode === 'string' ? null : '连线缺少 fromNode 或 toNode'
+  for (const k of ['color', 'label']) if (v[k] !== undefined && typeof v[k] !== 'string') return `${k} 须是文字`
+  if ('fromNode' in v || 'toNode' in v) {
+    if (typeof v.fromNode !== 'string' || typeof v.toNode !== 'string') return '连线缺少 fromNode 或 toNode'
+    for (const k of ['fromSide', 'toSide']) if (v[k] !== undefined && !SIDES.includes(v[k] as string)) return `${k} 须是 top、right、bottom 或 left`
+    for (const k of ['fromEnd', 'toEnd']) if (v[k] !== undefined && !ENDS.includes(v[k] as string)) return `${k} 须是 none 或 arrow`
+    return null
+  }
   if (typeof v.type !== 'string' || !Object.hasOwn(NODE_FIELD, v.type)) return 'type 须是 text、file、link 或 group'
   for (const k of ['x', 'y', 'width', 'height']) if (typeof v[k] !== 'number' || !Number.isFinite(v[k])) return `${k} 须是数字`
+  for (const k of ['width', 'height']) if ((v[k] as number) <= 0) return `${k} 须大于 0`
   const field = NODE_FIELD[v.type as keyof typeof NODE_FIELD]
   return field && typeof v[field] !== 'string' ? `缺少 ${field}` : null
 }
@@ -163,7 +171,8 @@ export function canvasRefs(c: Canvas): { pages: string[], views: string[], files
     if (n.type === 'file') { const t = canvasTarget(n.file); if (t) out[t.kind].add(t.id) }
     if (n.type === 'text') {
       for (const id of mentionedIds(n.text)) out.page.add(id)
-      for (const m of n.text.matchAll(/\]\(file:([0-9A-Z]+)/g)) out.file.add(m[1])
+      // Images and attachments, and the files a directive names (::video{src="file:…"}).
+      for (const m of n.text.matchAll(/(?:\]\(|=["']?)file:([0-9A-Z]+)/g)) out.file.add(m[1])
     }
   }
   return { pages: [...out.page], views: [...out.view], files: [...out.file] }

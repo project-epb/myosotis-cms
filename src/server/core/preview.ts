@@ -2,8 +2,9 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { compileCss } from '@/shared/css'
 import { includedIds } from '@/shared/include'
 import { extractRefs } from '@/shared/markdown'
+import { canvasRefs, canvasTarget, parseCanvas, type Canvas } from '@/shared/canvas'
 import { contentModelOf, tsxImports, type ContentModel } from '@/shared/model'
-import type { DB } from '../db'
+import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { permitted, readerFor, workspaceOf, type Actor, type Reader } from './access'
 import { approvalOf, codePolicy, stylesOn, type CodeEnv } from './code'
@@ -55,7 +56,8 @@ async function partsOf(db: DB, reader: Reader, rootId: string): Promise<Part[]> 
       const approved = model === 'tsx' ? await approvalOf(db, id) : null
       parts.push({ id, title: page.title || '未命名', model, isPublic: page.isPublic, body, ...(model === 'tsx' ? { approved: approved?.contentSha1 === shas.main ? 'yes' : approved ? 'old' : 'no' } : {}) })
       if (model === 'tsx') found.push(...tsxImports(body))
-      else if (model === 'markdown') found.push(...includedIds(body))
+      // A canvas embedded in another page shows a warning only, so nothing it includes counts there.
+      else if (model === 'markdown' || (model === 'canvas' && id === rootId)) found.push(...includedIds(body))
     }
     next = [...new Set(found)].filter(id => !seen.has(id))
     next.forEach(id => seen.add(id))
@@ -68,6 +70,24 @@ export async function previewCovers(db: DB, reader: Reader, rootId: string, id: 
   if (id === rootId) return true
   const parts = await partsOf(db, reader, rootId)
   return what === 'code' ? parts.some(p => p.id === id) : parts.some(p => p.body.includes(id))
+}
+
+/** On a canvas: lines that cannot be read, lines drawn to nothing, and cards that show visitors nothing. */
+async function canvasProblems(db: DB, reader: Reader, canvas: Canvas): Promise<string[]> {
+  const nodes = new Set(canvas.nodes.map(n => n.id))
+  const cards = [...new Set(canvas.nodes.flatMap(n => { const to = n.type === 'file' ? canvasTarget(n.file) : null; return to?.kind === 'page' ? [to.id] : [] }))]
+  const seen = await permitted(db, reader, cards)
+  const known = new Map<string, { title: string, isPublic: boolean }>()
+  for (const c of chunk([...seen], 1)) for (const p of await db.select({ id: t.page.id, title: t.page.title, isPublic: t.page.isPublic }).from(t.page).where(inArray(t.page.id, c))) known.set(p.id, p)
+  return [
+    ...canvas.problems.map(p => `Line ${p.line} of the body is not shown: ${p.reason}`),
+    ...canvas.edges.flatMap(e => [e.fromNode, e.toNode].filter(id => !nodes.has(id)).map(id => `Edge "${e.id}" is not drawn: there is no node "${id}".`)),
+    ...cards.flatMap(id => {
+      const p = known.get(id)
+      return !p ? [`The card of page ${id} shows nothing: the page was not found, or is not visible to you.`]
+        : p.isPublic ? [] : [`The card of "${p.title || '未命名'}" (${id}) shows visitors nothing: that page is not public.`]
+    }),
+  ]
 }
 
 /** What the preview does not show by itself: what visitors would miss, code awaiting review, style sheets dropped whole. In English, for agents. */
@@ -83,7 +103,12 @@ export async function previewProblems(db: DB, env: CodeEnv, reader: Reader, root
     else if (policy.mode === 'review' && p.approved !== 'yes') out.push(`Component ${name(p)}: this preview runs its current source, but everyone else ${p.approved === 'old' ? 'still gets the last approved one' : 'gets an error'} until the instance owner approves it in the admin.`)
   }
 
-  const viewIds = [...new Set(parts.filter(p => p.model === 'markdown').flatMap(p => extractRefs(p.body).views))]
+  for (const p of parts) if (p.model === 'canvas' && p.id !== rootId) out.push(`${name(p)} is a canvas, which cannot be embedded: a warning is shown in its place.`)
+  const root = parts.find(p => p.id === rootId)
+  const canvas = root?.model === 'canvas' ? parseCanvas(root.body) : null
+  if (canvas) out.push(...await canvasProblems(db, reader, canvas))
+
+  const viewIds = [...new Set([...parts.filter(p => p.model === 'markdown').flatMap(p => extractRefs(p.body).views), ...(canvas ? canvasRefs(canvas).views : [])])]
   for (const viewId of viewIds) {
     const colId = await findViewCollection(db, viewId)
     const [col] = colId ? await db.select({ id: t.page.id, title: t.page.title, isPublic: t.page.isPublic }).from(t.page).where(and(eq(t.page.id, colId), eq(t.page.workspaceId, reader.workspaceId), isNull(t.page.deletedAt))) : []

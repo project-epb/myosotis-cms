@@ -1,4 +1,4 @@
-import { diffChars } from 'diff'
+import { diffChars, diffLines } from 'diff'
 import type * as Y from 'yjs'
 import { joinRanges, type TextRange } from '@/shared/changeRanges'
 import { HttpError } from './pages'
@@ -18,12 +18,17 @@ export function applyEdits(body: string, edits: BodyEdit[]) {
   return out
 }
 
+const startsLine = (s: string, at: number) => at === 0 || s[at - 1] === '\n'
+
 /**
  * Turn `text` into `next` with the smallest inserts and deletes, inside the caller's transaction. Replacing the
  * whole Y.Text instead would wipe out every concurrent edit and every collaborator's cursor anchor.
  * Returns the places changed, as ranges of `next` (empty ones where text was only removed).
+ *
+ * `byLine` for a canvas, whose lines are JSON: whole lines are replaced. Characters inserted inside a line that someone
+ * else replaces at the same moment would outlive it as a fragment and break the line next to them.
  */
-export function applyTextDiff(text: Y.Text, next: string): TextRange[] {
+export function applyTextDiff(text: Y.Text, next: string, byLine = false): TextRange[] {
   const current = text.toString()
   if (current === next) return []
   // Common prefix and suffix are cut first: a typical edit touches one spot, and the diff is O(N·D).
@@ -31,9 +36,13 @@ export function applyTextDiff(text: Y.Text, next: string): TextRange[] {
   while (start < current.length && start < next.length && current[start] === next[start]) start++
   let end = 0
   while (end < current.length - start && end < next.length - start && current[current.length - 1 - end] === next[next.length - 1 - end]) end++
+  if (byLine) {
+    while (!startsLine(current, start)) start--
+    while (end && !(startsLine(current, current.length - end) && startsLine(next, next.length - end))) end--
+  }
   const from = current.slice(start, current.length - end), to = next.slice(start, next.length - end)
   // A rewrite too large to diff quickly replaces the changed middle as one block.
-  const parts = diffChars(from, to, { timeout: 200 }) ?? [{ value: from, removed: true, added: false }, { value: to, added: true, removed: false }]
+  const parts = (byLine ? diffLines(from, to, { timeout: 200 }) : diffChars(from, to, { timeout: 200 })) ?? [{ value: from, removed: true, added: false }, { value: to, added: true, removed: false }]
   let index = start
   const changed: TextRange[] = []
   for (const part of parts) {

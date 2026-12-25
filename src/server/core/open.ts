@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
 import { MAX_EXPANSIONS, includedIds, type IncludeTarget } from '@/shared/include'
+import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { imageIds, mentionedIds } from '@/shared/refs'
 import type { DB } from '../db'
 import * as t from '../db/schema'
@@ -78,13 +79,17 @@ export interface PageExtra {
   missing: string[]
   /** Pages the body includes, directly or through another include. */
   includes: Record<string, IncludeTarget>
-  /** Size and type of the body's images. */
+  /** Size and type of the images in the body or on the canvas. */
   files: Awaited<ReturnType<typeof filesInfo>>
 }
 
 /** What showing an opened page needs besides the page: only its content says which, so the client would have to wait to ask. */
 export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: TreeEntry[], styles: PageStyle[] }, want: { kids: boolean, chain: boolean }): Promise<PageExtra> {
-  const body = contentModelOf(p.slots.props) === 'markdown' ? p.slots.main ?? '' : ''
+  const model = contentModelOf(p.slots.props), main = p.slots.main ?? ''
+  const canvas = model === 'canvas' ? parseCanvas(main) : null
+  const cards = canvas ? canvasRefs(canvas) : { pages: [], files: [] }
+  // A canvas's notes are written like bodies, so what they name is found the same way.
+  const body = canvas ? canvas.nodes.flatMap(n => n.type === 'text' ? [n.text] : []).join('\n\n') : model === 'markdown' ? main : ''
   const parents = new Map<string, number>()
   const limitOf = (kind: string) => kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE
   if (want.chain) for (const a of p.ancestors) parents.set(a.id, limitOf(a.kind))
@@ -92,12 +97,12 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
   if (want.kids && (p.page.kind === 'page' || !p.ancestors.length)) parents.set(p.page.id, limitOf(p.page.kind))
   const [lists, files, includes] = await Promise.all([
     Promise.all([...parents].map(([parent, limit]) => treeList(db, r, { parent, limit }))),
-    filesInfo(db, p.page.workspaceId, imageIds(body)),
+    filesInfo(db, p.page.workspaceId, [...new Set([...cards.files, ...imageIds(body)])]),
     loadIncludes(db, r, body),
   ])
   const have = new Set([...p.ancestors, ...lists.flatMap(l => l.nodes)].map(n => n.id))
   const bodies = [body, ...Object.values(includes).flatMap(i => 'body' in i && i.model === 'markdown' ? [i.body] : [])]
-  const ids = [...new Set([p.page.id, ...Object.keys(includes), ...relatedIds(p.slots.props), ...p.styles.map(s => s.id), ...bodies.flatMap(mentionedIds)])]
+  const ids = [...new Set([p.page.id, ...Object.keys(includes), ...relatedIds(p.slots.props), ...p.styles.map(s => s.id), ...cards.pages, ...bodies.flatMap(mentionedIds)])]
     .filter(id => isPageId(id) && !have.has(id)).slice(0, MAX_NODES)
   const nodes = await treeEntries(db, r, ids)
   const found = new Set(nodes.map(n => n.id))
