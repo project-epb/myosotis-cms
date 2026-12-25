@@ -1,7 +1,7 @@
 import { instanceNow } from './instance'
 import { onLive } from './live'
 import { componentRemounted } from './changes'
-import { currentWorkspaceInfo, nodeOf } from './store'
+import { currentWorkspaceInfo } from './store'
 
 // The component runtime (src/components/runtime.tsx) is a separate ES module in public/; it is loaded only by a
 // page that embeds a component.
@@ -9,7 +9,7 @@ interface Runtime {
   mountAll(container: Element): void
   unmountAll(container: Element): void
   refresh(ids: string[] | null, onRemount?: (el: Element, changed: string[]) => void): void
-  preview(el: HTMLElement, source: string): Promise<() => void>
+  preview(el: HTMLElement, source: string, id: string): Promise<() => void>
 }
 
 const RUNTIME_URL = '/myo-components/runtime.js'
@@ -23,9 +23,10 @@ export function loadRuntime(): Promise<Runtime> {
 let changed: Set<string> | null = new Set()
 let timer: ReturnType<typeof setTimeout> | undefined
 onLive(m => {
-  if (!runtime || (m.type !== 'reconnect' && m.type !== 'code' && m.type !== 'page')) return
+  if (!runtime) return
   if (m.type === 'reconnect') changed = null
-  else if (m.pageId) changed?.add(m.pageId)
+  // A move changes what pages know of themselves (usePage), not what components are made from.
+  else if (m.pageId && m.type !== 'tree') changed?.add(m.pageId)
   clearTimeout(timer)
   timer = setTimeout(() => {
     const ids = changed && [...changed]
@@ -34,14 +35,16 @@ onLive(m => {
   }, 300)
 })
 
-/** Tell the runtime which page the reader is on (myo:context) before mounting anything. */
+/**
+ * Tell the runtime which page the reader is on (useViewingPage). Call it right before mounting, with nothing awaited in
+ * between: the page and its peek panel load together, and each would find the other's.
+ */
 export function setComponentPage(pageId: string) {
   const ws = currentWorkspaceInfo()
-  const n = nodeOf(pageId)
   const seg = ws ? encodeURIComponent(ws.alias ?? ws.id) : ''
   globalThis.__myo = {
     site: { name: ws?.name ?? '', url: ws ? `${location.origin}/s/${seg}` : location.origin },
-    page: { id: pageId, title: n?.title ?? '', slug: null },
+    page: { id: pageId },
     pageHref: '/p/',
     safe: instanceNow().code.safe,
   }

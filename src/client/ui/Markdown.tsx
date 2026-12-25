@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { mentionIconOf, parseMd, renderHtml, type Node } from '@/shared/markdown'
 import { composes, expandTree } from '@/shared/include'
+import { propertyPageIds, type PageProperties } from '@/shared/page-properties'
 import { adminIncludeLoader } from '../compose'
 import { loadRuntime, setComponentPage } from '../components'
 import { fileUrl } from '@/shared/model'
@@ -31,7 +32,7 @@ const NO_STYLES = new Map<string, string>()
  * The body with its includes expanded (shared/include.ts), for page `pageId`. Until the first expansion
  * arrives, and while a newer one is on its way, the last result stands in so the preview does not flicker.
  */
-function useExpanded(md: string, pageId: string | undefined, pages: number): { source: string | Node, styles: Map<string, string> } {
+function useExpanded(md: string, pageId: string | undefined, pages: number, properties: PageProperties | undefined): { source: string | Node, styles: Map<string, string> } {
   const [done, setDone] = useState<{ source: Node, styles: Map<string, string> } | null>(null)
   const active = !!pageId && composes(md)
   useEffect(() => {
@@ -39,22 +40,24 @@ function useExpanded(md: string, pageId: string | undefined, pages: number): { s
     let live = true
     const timer = setTimeout(() => {
       const styles = new Map<string, string>()
-      void expandTree(parseMd(md), { root: pageId!, placeholders: true, load: adminIncludeLoader, styles, track: true })
+      void expandTree(parseMd(md), { root: pageId!, placeholders: true, load: adminIncludeLoader, styles, track: true, properties })
         .then(source => { if (live) setDone({ source, styles }) })
     }, 120)
     return () => { live = false; clearTimeout(timer) }
-  }, [md, pageId, active, pages])
+  }, [md, pageId, active, pages, properties])
   return active && done ? done : { source: md, styles: NO_STYLES }
 }
 
 /** Rendered body. Mentions resolve against the page cache, so renames show up immediately. */
-export function Markdown({ md, className, toc, pageId, live }: { md: string, className?: string, toc?: boolean, pageId?: string, /** The room `md` comes from, to show what agents change in it. */ live?: LiveBody }) {
-  const mentioned = useMemo(() => mentionedIds(md), [md])
+export function Markdown({ md, className, toc, pageId, properties, live }: { md: string, className?: string, toc?: boolean, pageId?: string, /** The page's own, for `:prop`; the same object until they change. */ properties?: PageProperties, /** The room `md` comes from, to show what agents change in it. */ live?: LiveBody }) {
+  const mentioned = useMemo(() => [...mentionedIds(md), ...(properties && composes(md) ? propertyPageIds(properties) : [])], [md, properties])
   useNodes(mentioned)
   const pages = useTreeVersion()
-  const { source, styles } = useExpanded(md, pageId, pages)
+  const { source, styles } = useExpanded(md, pageId, pages, properties)
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
+  /** Components have been mounted in it. */
+  const mounted = useRef(false)
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
   const [zoom, setZoom] = useState<{ thumb: string, full: string } | null>(null)
   const sizesVersion = useImageSizes(md)
@@ -81,12 +84,21 @@ export function Markdown({ md, className, toc, pageId, live }: { md: string, cla
     enhanceCodeBlocks(root)
     enhanceTabs(root)
     // Embedded TSX pages mount in place (src/components/runtime.tsx).
-    if (!root.querySelector('[data-myo-component]')) return
+    // Also when the last one was just removed; those that stay keep their state.
+    if (!root.querySelector('[data-myo-component]') && !mounted.current) return
+    mounted.current = true
     let live = true
-    setComponentPage(pageId ?? '')
-    void loadRuntime().then(r => { if (live) r.mountAll(root) })
-    return () => { live = false; void loadRuntime().then(r => r.unmountAll(root)) }
+    void loadRuntime().then(r => {
+      if (!live) return
+      setComponentPage(pageId ?? '')
+      r.mountAll(root)
+    })
+    return () => { live = false }
   }, [html, pageId])
+  useEffect(() => {
+    const root = ref.current
+    return () => { if (root && mounted.current) void loadRuntime().then(r => r.unmountAll(root)) }
+  }, [])
 
   const onClick = (e: React.MouseEvent) => {
     const img = (e.target as HTMLElement).closest<HTMLImageElement>('img[data-full]')

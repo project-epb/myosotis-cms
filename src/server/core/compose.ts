@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { composes, expandTree, type IncludeLoader, type Node } from '@/shared/include'
 import { parseMd } from '@/shared/markdown'
+import type { PageProperties } from '@/shared/page-properties'
 import type { DB } from '../db'
 import * as t from '../db/schema'
 import { permitted, type Reader } from './access'
@@ -21,9 +22,9 @@ export function includeLoader(db: DB, reader: Reader): IncludeLoader {
   }
 }
 
-/** A Markdown body parsed, with its includes expanded unless `expand` is false. */
-export async function composedTree(db: DB, reader: Reader, pageId: string, body: string, expand = true, markers = false, styles?: Map<string, string>): Promise<Node> {
+/** A Markdown body parsed, with its includes expanded unless `expand` is false. `properties` are the page's own, for `:prop`. */
+export async function composedTree(db: DB, reader: Reader, pageId: string, body: string, expand = true, markers = false, styles?: Map<string, string>, properties?: PageProperties): Promise<Node> {
   const tree = parseMd(body)
   if (!expand || !composes(body)) return tree
-  return expandTree(tree, { root: pageId, load: includeLoader(db, reader), markers, styles })
+  return expandTree(tree, { root: pageId, load: includeLoader(db, reader), markers, styles, properties })
 }

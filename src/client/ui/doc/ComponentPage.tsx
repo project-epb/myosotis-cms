@@ -18,7 +18,7 @@ import type { Draft } from '../PageRoute'
 import { PagePicker } from '../PagePicker'
 import { Button, Modal } from '../primitives'
 import { useMe } from '../../me'
-import { nodeOf, requestNodes, useTreeVersion } from '../../store'
+import { nodeOf, requestNodes, useNode, useTreeVersion } from '../../store'
 import { NodeIcon, ModelSuffix } from './PageMedia'
 import { relabelOwn } from './MarkdownEditor'
 
@@ -120,19 +120,37 @@ export function Source({ room, language = 'tsx' }: { room: PageRoom, language?: 
   return <div ref={host} className="border border-line rounded-lg overflow-hidden" />
 }
 
-/** The source as typed, run by the component runtime; rerun a moment after typing stops. */
-function Preview({ source, pageId }: { source: string, pageId: string }) {
+/** The source as typed, run by the component runtime as if embedded in page `viewing`; rerun a moment after typing stops. */
+function Preview({ source, pageId, viewing }: { source: string, pageId: string, viewing: string }) {
   const host = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let cleanup: (() => void) | undefined
     let live = true
     const timer = setTimeout(() => {
-      setComponentPage(pageId)
-      void loadRuntime().then(r => r.preview(host.current!, source)).then(c => { if (live) cleanup = c; else c() })
+      void loadRuntime().then(r => { setComponentPage(viewing); return r.preview(host.current!, source, pageId) }).then(c => { if (live) cleanup = c; else c() })
     }, 300)
     return () => { live = false; clearTimeout(timer); cleanup?.() }
-  }, [source, pageId])
+  }, [source, pageId, viewing])
   return <div ref={host} className="prose prose-myo max-w-none" />
+}
+
+/** Which page the preview pretends to be embedded in; null is the component's own page. */
+function ViewingPageBar({ pageId, viewing, onChange }: { pageId: string, viewing: string | null, onChange: (id: string | null) => void }) {
+  const [picking, setPicking] = useState(false)
+  const node = useNode(viewing ?? undefined)
+  return (
+    <div className="mb-3 pb-2 border-b border-line flex flex-wrap items-center gap-2 text-[13px] text-muted">
+      <span className="min-w-0 inline-flex items-center gap-1">
+        <span className="shrink-0">正在看的页面：</span>
+        {viewing && node && <NodeIcon node={node} />}
+        <span className="truncate text-ink">{!viewing ? '组件自己' : node ? node.title || '未命名' : node === null ? '页面不存在或无权查看' : '…'}</span>
+      </span>
+      <Button size="sm" variant="outline" onClick={() => setPicking(true)}>换个页面</Button>
+      {viewing && <Button size="sm" onClick={() => onChange(null)}>还原</Button>}
+      <PagePicker open={picking} onClose={() => setPicking(false)} title="模拟嵌入到哪个页面" placeholder="搜索页面…"
+        filter={n => n.id !== pageId} onPick={id => { setPicking(false); onChange(id) }} />
+    </div>
+  )
 }
 
 /** Line diff of the approved body against the current one (LCS; component sources are small). */
@@ -198,6 +216,7 @@ export function ComponentWorkbench({ draft, room }: { draft: Draft, room: PageRo
   const [running, setRunning] = useState(policy.mode === 'dangerously-full-access')
   const [picking, setPicking] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [viewing, setViewing] = useState<string | null>(null)
   useEffect(() => { setRunning(policy.mode === 'dangerously-full-access') }, [policy.mode])
 
   const insertImport = (id: string) => {
@@ -228,7 +247,7 @@ export function ComponentWorkbench({ draft, room }: { draft: Draft, room: PageRo
         {room?.ready ? <Source room={room} /> : <pre className="min-h-[24rem] bg-sunken rounded-lg p-3 text-[13px] font-mono whitespace-pre-wrap">{source}</pre>}
         <div className="rounded-lg border border-line p-4 min-h-[8rem]">
           {blocked ? <p className="text-[13px] text-muted">{blocked}</p>
-            : running ? <Preview source={source} pageId={data.page.id} />
+            : running ? <><ViewingPageBar pageId={data.page.id} viewing={viewing} onChange={setViewing} /><Preview source={source} pageId={data.page.id} viewing={viewing ?? data.page.id} /></>
               : <p className="text-[13px] text-muted">{policy.mode === 'review'
                 ? '审核模式下预览不会自动运行。预览以你的身份运行这段代码，它能做你能做的任何事，包括让自己通过审核：运行前先看过代码。'
                 : '点「运行预览」查看效果。'}</p>}

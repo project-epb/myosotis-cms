@@ -1,12 +1,13 @@
 import { inSafeMode } from '../shared/safe-mode'
+import type { PageMeta } from '../shared/page-meta'
 
 // What the page hosting components tells the runtime (set on globalThis.__myo before it loads): the admin, the
 // public site and share pages each fill it in. Read live, so the admin can update it as the reader navigates.
 
 export interface MyoContext {
   site: { name: string, url: string }
-  /** The page the reader is looking at: viewingPage in myo:context. */
-  page: { id: string, title: string, slug: string | null }
+  /** The page the reader is looking at: useViewingPage() in myo:context. The admin gives its id alone, to be read as it changes. */
+  page: PageMeta | { id: string, properties?: undefined }
   /** Where a page link goes: `/p/` in the admin, the site's base path on the public site. */
   pageHref: string
   /** A share link's token, which lets the runtime read the shared root page. */
@@ -23,7 +24,7 @@ declare global {
 }
 
 export function context(): MyoContext {
-  return globalThis.__myo ?? { site: { name: '', url: location.origin }, page: { id: '', title: '', slug: null }, pageHref: '/p/' }
+  return globalThis.__myo ?? { site: { name: '', url: location.origin }, page: { id: '' }, pageHref: '/p/' }
 }
 
 export function safeMode() {

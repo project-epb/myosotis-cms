@@ -48,6 +48,7 @@ Body syntax: call read_syntax (or read the resource myo://docs/syntax) before wr
 - React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_page takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved. Follow the rules for components in read_syntax; above all, timers, listeners and subscriptions go in useEffect with a cleanup, never at the top level of the module.
 - Style pages (content_model "css"): the body is plain CSS. ::include{#<id>} adds it to the body it is written in (or to every page embedding that template); its selectors reach only that body. Give content classes with :::div{.card} … ::: or :span[…]{.x}, and use the --myo-* variables (see read_syntax), which follow the light and dark theme.
 - Embed a page (a template or React component) by id: ::include{#<id> param="value"}, or inline :include{…}. It is read with each reader's own access: a public page embedding a template shows visitors a warning instead unless the template is public too. Make templates used on public pages public.
+- In a template, :param[name]{default="…"} is what the include passes and ::slot the content it wraps. :prop[name]{default="…"} is a property of the page being read itself, by property name: one infobox template serves every member of a collection. Components get the same from useViewingPage() of 'myo:context', and other pages from usePage(id).
 
 Working rules
 - Search before creating; the page may exist under another title.
@@ -80,11 +81,11 @@ function outlineOf(md: string) {
 
 /** How to embed a page and what it takes (spec: page components, 11), for agents as for the editor's panel. */
 function embedOut(id: string, model: ContentModel, body: string) {
-  if (model === 'css') return { syntax: `::include{#${id}}`, props: [], takes_content: false, note: 'A style page: including it adds its CSS to the page and shows nothing.' }
+  if (model === 'css') return { syntax: `::include{#${id}}`, params: [], takes_content: false, note: 'A style page: including it adds its CSS to the page and shows nothing.' }
   const declared = model === 'tsx' ? tsxParams(body) : markdownParams(body)
   return {
     syntax: `::include{#${id}}`,
-    props: (declared?.params ?? []).map(p => ({
+    params: (declared?.params ?? []).map(p => ({
       name: p.name, required: !p.optional,
       ...(p.default !== undefined ? { default: p.default } : {}), ...(p.options ? { options: p.options } : {}),
       ...(p.type ? { type: p.type } : {}), ...(p.role ? { role: p.role } : {}), ...(p.description ? { description: p.description } : {}),
@@ -663,7 +664,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_page', {
-    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx"), and the "base" to pass to update_page. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the props it takes (from its :prop directives or its TSX Props interface) and whether it takes content.',
+    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx"), and the "base" to pass to update_page. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the params it takes (from its :param directives or its TSX Props interface) and whether it takes content.',
     inputSchema: { page_id: z.string(), outline: z.boolean().optional().describe('Headings, lead and body_length instead of the whole body') },
     annotations: { readOnlyHint: true },
   }, ({ page_id, outline }) => run(async () => {

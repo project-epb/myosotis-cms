@@ -46,7 +46,7 @@ the code is left out of every build. To see the login page again, turn it off.
 - **Component runtime**: `src/components/` builds into `public/myo-components/` (ignored)
   whenever Vite starts: the runtime, React, and the `myo:*` modules as ES modules sharing
   one React. Restart the dev server after editing them. Page composition (`::include`,
-  `:prop`, `::slot`) lives in `src/shared/include.ts`; which TSX may run, in
+  `:param`, `:prop`, `::slot`) lives in `src/shared/include.ts`; which TSX may run, in
   `src/server/core/code.ts`.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) before opening a pull request.

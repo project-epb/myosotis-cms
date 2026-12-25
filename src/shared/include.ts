@@ -1,10 +1,12 @@
+import { propertyNodes, textLines, type PageProperties } from './page-properties'
 import { parseMd } from './markdown'
 
 // Page composition on the parsed tree (see docs/specs/2026-12-21-page-components.md):
 //   ::include{#id a="x"}  /  :::include{#id a="x"} … :::   embed a page, passing props (and a slot)
 //   :include{#id a="x"}  /  :include[label]{#id}           embed a page inline: a one-paragraph Markdown page's
 //                                                          text, or a TSX page whose children are the label
-//   :prop[name]{default="…"}                              a prop of the page being rendered
+//   :param[name]{default="…"}                             a param passed to the page being rendered
+//   :prop[name]{default="…"}                              a property of the page being read (shared/page-properties.ts)
 //   ::slot  /  :::slot … :::                               the content passed to the page, or the default inside
 // Expansion only substitutes: no conditions, loops or expressions. A Markdown page is spliced in place; a TSX
 // page becomes a `component` container directive (attributes id, props as JSON) whose children are the slot.
@@ -19,6 +21,8 @@ export type IncludeTarget = { model: ContentModel, body: string } | { error: str
 export type IncludeLoader = (id: string) => Promise<IncludeTarget>
 
 export interface ExpandOptions {
+  /** The page being read, for `:prop`: the outermost one, also inside what it includes. */
+  properties?: PageProperties
   load: IncludeLoader
   /** The page being rendered: the root of the include path. */
   root: string
@@ -32,7 +36,7 @@ export interface ExpandOptions {
   placeholders?: boolean
   /**
    * Leave the root page's props and slot as markers for the component runtime to fill (a Markdown page imported
-   * into TSX): `<span data-myo-prop="name" data-default="…">` and `<div data-myo-slot>` holding the default content.
+   * into TSX): `<span data-myo-param="name" data-default="…">`, the same with `data-myo-prop`, and `<div data-myo-slot>` holding the default content.
    */
   markers?: boolean
   /**
@@ -59,8 +63,6 @@ function dropPositions(list: Node[]) {
 
 const attrsOf = (node: Node) => (node.attributes ?? {}) as Record<string, string | null | undefined>
 const text = (value: string): Node => ({ type: 'text', value })
-/** A prop's value: plain text, its line breaks kept. */
-const lines = (value: string): Node[] => value.split(/\r?\n/).flatMap((l, i) => i ? [{ type: 'break' }, text(l)] : [text(l)])
 
 /** A warning in place of an include that cannot be expanded; a plain callout, so any renderer shows it. */
 export function includeProblem(message: string): Node {
@@ -77,7 +79,7 @@ function placeholder(label: string, block: boolean): Node {
   return block ? { type: 'paragraph', children: [span] } : span
 }
 
-/** The label text of `:prop[name]`. */
+/** The label text of `:param[name]` or `:prop[name]`. */
 function labelOf(node: Node) {
   return (node.children ?? []).map(c => typeof c.value === 'string' ? c.value : '').join('').trim()
 }
@@ -128,17 +130,21 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
   }
 
   async function one(node: Node, ctx: Ctx): Promise<Node[]> {
-    if (node.type === 'textDirective' && node.name === 'prop') {
+    if (node.type === 'textDirective' && (node.name === 'param' || node.name === 'prop')) {
       const name = labelOf(node)
-      // A bare `:prop` (no [name]) is ordinary text, as before this syntax existed.
+      // Without [name] it is ordinary text.
       if (!name) return [node]
-      if (ctx.markers) {
-        const fallback = attrsOf(node).default
-        return [{ type: 'text', value: fallback ?? '', data: { hName: 'span', hProperties: { dataMyoProp: name, ...(typeof fallback === 'string' ? { dataDefault: fallback } : {}) } } }]
+      const fallback = attrsOf(node).default
+      // Whose page is being read is not known yet at any depth; what an include passes is.
+      if (node.name === 'prop' ? opts.markers : ctx.markers) {
+        return [{ type: 'text', value: fallback ?? '', data: { hName: 'span', hProperties: { [node.name === 'prop' ? 'dataMyoProp' : 'dataMyoParam']: name, ...(typeof fallback === 'string' ? { dataDefault: fallback } : {}) } } }]
       }
-      const value = ctx.props[name] ?? attrsOf(node).default
-      if (typeof value === 'string') return lines(value)
-      return ctx.placeholders ? [placeholder(name, false)] : []
+      const passed = ctx.props[name]
+      const value = node.name === 'prop' ? opts.properties && propertyNodes(opts.properties, name) : passed === undefined ? null : textLines(passed)
+      if (value?.length) return value
+      if (typeof fallback === 'string') return textLines(fallback)
+      // A property left empty is just empty; only one the page does not have is worth pointing out.
+      return ctx.placeholders && !value ? [placeholder(name, false)] : []
     }
     if ((node.type === 'leafDirective' || node.type === 'containerDirective') && node.name === 'slot') {
       // `:::slot` holds the default content, which belongs to the template: its props and includes resolve here.
@@ -200,8 +206,8 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
 
 /** Whether a body uses any composition syntax; most bodies skip expansion entirely. */
 export function composes(md: string) {
-  // remark reads a directive right after a word too ("A:prop[x]"), so no boundary before the colon.
-  return /:(include|prop|slot)\b/.test(md)
+  // remark reads a directive right after a word too ("A:param[x]"), so no boundary before the colon.
+  return /:(include|param|prop|slot)\b/.test(md)
 }
 
 /** An include as written, for the editor: its colons, the page it names, its props and its `[label]`. */

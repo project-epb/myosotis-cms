@@ -17,6 +17,7 @@ import { SyntaxHelp } from './SyntaxHelp'
 import { useInPeek } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
 import { useMe } from '../../me'
+import type { PageProperties } from '@/shared/page-properties'
 import { level } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 
@@ -72,7 +73,10 @@ export function useDraftRoom(draft: Draft, enabled = true) {
 export function PageBody({ draft, room, emptyHint }: { draft: Draft, room: PageRoom | null, emptyHint?: string }) {
   const data = draft.data!
   const me = useMe()
-  return <BodyEditor room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
+  // Rebuilt from its text, so typing elsewhere on the page does not expand the body again.
+  const own = JSON.stringify({ schema: data.collection?.schema ?? null, props: draft.draft.props ?? data.slots.props ?? {} })
+  const properties = useMemo(() => JSON.parse(own) as PageProperties, [own])
+  return <BodyEditor properties={properties} room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
 }
 
 /** What takes clicks of its own in a body being read: two quick ones there are not a double click to edit. */
@@ -84,7 +88,7 @@ const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input,
  * inserts stored files, and clicking a mention chip opens its menu. Until the room is ready
  * the saved body (`saved`) is shown.
  */
-export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: { room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
+export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, properties }: { properties?: PageProperties, room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
   const value = room?.ready ? room.value : saved
   // Pages with content open for reading, empty ones for writing.
   const [mode, setMode] = useBodyMode(!value.trim())
@@ -216,13 +220,13 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId }: {
       <SyntaxHelp open={help} onClose={() => setHelp(false)} />
 
       {mode === 'read' && (value.trim()
-        ? <div onDoubleClick={e => { if (!(e.target as Element).closest(CLICKABLE)) setMode('write') }}><Markdown md={value} toc pageId={pageId} live={room?.ready ? room : undefined} /></div>
+        ? <div onDoubleClick={e => { if (!(e.target as Element).closest(CLICKABLE)) setMode('write') }}><Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} /></div>
         : <button onClick={() => setMode('write')} className="text-muted/70 font-body text-[1.0625rem]">空白页面，点击开始写作</button>)}
       {(mode === 'write' || (mode === 'split' && narrow)) && textarea}
       {mode === 'split' && !narrow && (
         <div className="grid grid-cols-2 gap-8">
           <div className="border-r border-line pr-8">{textarea}</div>
-          <div><Markdown md={value} toc pageId={pageId} live={room?.ready ? room : undefined} /></div>
+          <div><Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} /></div>
         </div>
       )}
 

@@ -52,7 +52,7 @@ workspace come back as missing.
 
 | Endpoint | Returns |
 | --- | --- |
-| `pages/:id` | A page: title, slugs, icon, cover, description, properties, `ancestors` (for breadcrumbs), its first 100 children with `childrenTotal`, backlinks, the markdown body and `refs` |
+| `pages/:id` | A page: title, slugs, icon, cover, description, `kind`, `contentModel`, `createdAt` and `updatedAt` (milliseconds), properties, `ancestors` (for breadcrumbs), its first 100 children with `childrenTotal`, backlinks, the markdown body and `refs` |
 | `pages/:id/children?limit=&offset=` | A page's children in sort order, with `total` |
 | `collections/:id?view=<view id>&limit=&offset=` | A collection's properties and rows, with `total`; with `view`, that view's filters, sorts and columns |
 | `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
@@ -67,7 +67,8 @@ Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
 syntax tree.
 
 `html` and `ast` come with embedded pages (`::include`, inline `:include`)
-already expanded for the reader: templates are spliced in as ordinary nodes. An
+already expanded for the reader: templates are spliced in as ordinary nodes, with
+`:param` (what the include passes) and `:prop` (the page's own properties) filled in. An
 embedded React component page stays a `containerDirective` named `component`
 (a `textDirective` when inline), with attributes `id` and `props` (JSON) and the
 passed content as its children; in `html` it is a `div[data-myo-component]`
@@ -123,13 +124,18 @@ inside; `?html=1` already does. Then:
   // What components read from myo:context. Update it when a client-side router changes the page.
   globalThis.__myo = {
     site: { name: 'My site', url: location.origin },
-    page: { id: '<page id>', title: '<title>', slug: '<slug or null>' },
+    page: { id: '<page id>' },
     pageHref: '/wiki/', // links from components go to this plus a page id
   }
   const { mountAll, unmountAll } = await import('https://cms.example.com/myo-components/runtime.js')
   mountAll(document.querySelector('article'))
 </script>
 ```
+
+With the id alone, a component that asks for the page being read (`useViewingPage()`) fetches it. To save
+that request, give the whole page: `id`, `title`, `slug`, `icon`, `cover`, `description`, `kind`,
+`contentModel`, `createdAt`, `updatedAt` and `properties` from `pages/:id`, leaving out properties that
+are `null`, `''` or `[]`.
 
 Call `unmountAll(element)` before replacing the content of a mounted element. Components read as an
 anonymous visitor, so component pages, the pages they import and the collections they query must be

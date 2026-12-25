@@ -1,5 +1,6 @@
 import { pageStylesQuery } from './styles'
-import { mentionedIds } from '@/shared/mentions'
+import { composes } from '@/shared/include'
+import { mentionedIds, plainMentions } from '@/shared/mentions'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import * as t from '../db/schema'
@@ -9,6 +10,7 @@ import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
 import { extractRefs, mentionIconOf, renderHtml } from '@/shared/markdown'
 import { composedTree } from './compose'
+import type { PageMeta } from '@/shared/page-meta'
 import { compileCss, styleText } from '@/shared/css'
 import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props, type ViewFilter } from '@/shared/model'
 
@@ -106,6 +108,30 @@ function media(props: Props, origin: string) {
 
 const iconOut = (icon: string | null, origin: string) => !icon ? null : icon.startsWith('file:') ? `${origin}/files/${icon.slice(5)}` : icon
 
+/** Property values without the ones left empty. */
+export const filled = (properties: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(properties).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)))
+
+/** What components know of a page (`useViewingPage`, `usePage`): properties left empty are left out, so defaults apply. */
+export const pageMeta = (p: PageMeta & { refs: { pages: Record<string, { title?: string }> } }): PageMeta => ({
+  id: p.id, title: p.title, slug: p.slug, icon: p.icon, cover: p.cover, description: p.description,
+  kind: p.kind, contentModel: p.contentModel, createdAt: p.createdAt, updatedAt: p.updatedAt,
+  // A component has no refs to look mentions up in, so text reads as text.
+  properties: Object.fromEntries(Object.entries(filled(p.properties)).map(([k, v]) => [k, typeof v === 'string' ? plainMentions(v, id => p.refs.pages[id]?.title) : v])),
+})
+
+/** pageMeta() of page `id`. `force`: a share link opened it. */
+export async function cmsMeta(db: DB, r: Reader, id: string, origin: string, force = false) {
+  const { page, slots } = await loadPage(db, id)
+  if (page.deletedAt || page.workspaceId !== r.workspaceId || (!force && !(await permitted(db, r, [id])).has(id))) throw new HttpError(404, 'Not found')
+  const col = await parentCollection(db, page)
+  const schema = col ? await getCollectionSchema(db, col.id) : null
+  const props = slots.props ?? {}
+  const l = await lookup(db, r, relationIds(props, schema))
+  const properties = resolveProps(props, schema, l, origin, await fileRows(db, fileIds(props, schema)))
+  return pageMeta({ id, title: page.title, slug: page.slug, kind: page.kind, contentModel: contentModelOf(props), createdAt: page.createdAt, updatedAt: page.updatedAt, ...media(props, origin), properties, refs: { pages: pageRefsOut(mentionIds(props, schema), l, origin) } })
+}
+
 /** Root → parent chain for breadcrumbs. Ancestors the reader may not see are flagged without title. */
 async function ancestors(db: DB, r: Reader, parentId: string | null, origin: string) {
   const chain: { id: string, title: string, slug: string | null, kind: string, icon: string | null }[] = []
@@ -129,7 +155,7 @@ export interface CmsPageOptions {
   force?: boolean
   /** Put the target's icon before page mentions in `html` (public and shared pages; the CMS API never does). */
   mentionIcons?: boolean
-  /** Expand ::include, :prop and ::slot in `html` and `ast` (default). False returns the body as written. */
+  /** Expand ::include, :param, :prop and ::slot in `html` and `ast` (default). False returns the body as written. */
   expand?: boolean
   /** Leave the page's own props and slot as markers for the component runtime (a Markdown page imported into TSX). */
   markers?: boolean
@@ -173,11 +199,14 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const body = loaded.slots.main ?? ''
   const model = contentModelOf(props)
   const styles = new Map<string, string>()
+  // Known before the body is composed: a related page the reader may not see must not leave its id in the tree.
+  const related = model === 'markdown' && composes(body) ? (schema?.properties ?? []).filter(p => p.type === 'relation').flatMap(p => listOf(props[p.id])) : []
+  const readable = related.length ? await permitted(db, r, related) : new Set<string>()
   // A TSX page renders as its own component, a style page as its source; neither body is Markdown.
   const tree = model === 'tsx'
     ? { type: 'root', children: [{ type: 'containerDirective', name: 'component', attributes: { id, props: '{}' }, children: [] }] }
     : model === 'css' ? { type: 'root', children: [{ type: 'code', lang: 'css', value: body }] }
-    : await composedTree(db, r, id, body, opts.expand !== false, opts.markers, styles)
+    : await composedTree(db, r, id, body, opts.expand !== false, opts.markers, styles, { schema, props, readable })
   const refs = extractRefs(tree)
   const l = await lookup(db, r, [...refs.pages, ...relationIds(props, schema)])
   const mediaIds = [SYS.icon, SYS.cover].map(k => props[k]).filter((v): v is string => typeof v === 'string' && v.startsWith('file:')).map(v => v.slice(5))
@@ -215,7 +244,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   return {
     id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...media(props, origin),
     parent: loaded.page.parentId, ancestors: await ancestors(db, r, loaded.page.parentId, origin), collection: col?.id ?? null,
-    updatedAt: loaded.page.updatedAt,
+    createdAt: loaded.page.createdAt, updatedAt: loaded.page.updatedAt,
     properties: resolveProps(props, schema, l, origin, files),
     contentModel: model,
     markdown: body,
