@@ -113,6 +113,7 @@ export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string,
     return { ...base, model: 'markdown' as const, html: html ?? '', ...(css ? { css, cssPages: styles.map(s => s.id).join(' ') } : {}) }
   }
   if (contentModelOf(slots.props) === 'css') throw new HttpError(400, '组件里还不能导入样式页，请在嵌入组件的页面里用 ::include 引入它')
+  if (contentModelOf(slots.props) === 'canvas') throw new HttpError(400, '白板不能导入组件')
   const policy = await codePolicy(db, env)
   if (policy.safe) throw new HttpError(403, '实例处于安全模式，不运行用户代码')
   if (policy.mode === 'off') throw new HttpError(403, '此实例未启用 TSX')
