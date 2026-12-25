@@ -28,7 +28,7 @@ function room(links: Link[]): Force<Body, undefined> {
 }
 
 /** Pushes overlapping boxes apart along the shorter way out. Not scaled by alpha: what overlaps at the end must still part. */
-function apart(): Force<Body, undefined> {
+function apart(strength = 0.3): Force<Body, undefined> {
   let all: Body[] = []
   const force = () => {
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
@@ -37,7 +37,7 @@ function apart(): Force<Body, undefined> {
       const ox = a.half + b.half + GAP - Math.abs(dx), oy = a.r + b.r + (a.below + b.below) / 2 + GAP - Math.abs(dy)
       if (ox <= 0 || oy <= 0) continue
       // A pinned one does not give way, so the other goes all of it.
-      const share = a.fx != null || b.fx != null ? 0.6 : 0.3
+      const share = a.fx != null || b.fx != null ? strength * 2 : strength
       if (ox < oy) { const p = Math.sign(dx || 1) * ox * share; a.vx! -= p; b.vx! += p }
       else { const p = Math.sign(dy || 1) * oy * share; a.vy! -= p; b.vy! += p }
     }
@@ -148,6 +148,36 @@ export function layOut(bodies: Body[], edges: PageGraph['edges'], origin: { x: n
   }
   bodies.forEach((b, i) => Object.assign(b, best[i], { vx: 0, vy: 0 }))
   return simulate(TICKS, 0.25).force('clear', clear(links)).force('room', room(links)).force('apart', apart()).tick(TICKS)
+}
+
+/** One page on its way: `from` is the page it comes out of, `wait` how many steps it stays there first. */
+export interface Flight { body: Body, target: { x: number, y: number }, from?: Body, wait: number }
+
+/** One step (1/60 s) of the bodies springing to their targets and pushing each other aside on the way. False once all rest there. */
+export function spring(flights: Flight[], step: number): boolean {
+  let moving = false
+  const out = flights.filter(f => {
+    if (step >= f.wait) return true
+    moving = true
+    if (f.from) { f.body.x = f.from.x; f.body.y = f.from.y }
+    return false
+  })
+  for (const { body: b, target } of out) {
+    b.vx = (b.vx! + (target.x - b.x) * 0.035) * 0.8
+    b.vy = (b.vy! + (target.y - b.y) * 0.035) * 0.8
+  }
+  // Softer than in the layout, or the pages, all in one spot at first, would be thrown about. It fades out: a page
+  // with others in its way would never get past them.
+  const push = apart(0.06 * Math.max(0, 1 - step / 80))
+  push.initialize!(out.map(f => f.body), Math.random)
+  push(1)
+  for (const { body: b, target } of out) {
+    if (b.fx != null) continue
+    b.x += b.vx!
+    b.y += b.vy!
+    if (Math.abs(b.vx!) + Math.abs(b.vy!) + Math.abs(target.x - b.x) + Math.abs(target.y - b.y) > 0.6) moving = true
+  }
+  return moving
 }
 
 /** Where along a line, from circle to circle, its names stand: near the end they are about. Null: no room to show one. */
