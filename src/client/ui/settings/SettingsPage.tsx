@@ -10,6 +10,7 @@ import { GROUP_LABEL, SettingsNav, useSettingsTabs, type SettingsTab } from './n
 import { useMe } from '../../me'
 import { Members, PublicSite, WorkspaceGeneral, type WorkspaceDetail } from './workspace'
 import { Trash } from './trash'
+import { Stats } from './stats'
 import { Instance, TsxModeSetting } from './admin'
 import { Apps } from './apps'
 import { Account, Preferences } from './me'
@@ -69,6 +70,7 @@ function WorkspaceTab({ id }: { id: string }) {
   useEffect(() => { setDetail(null); void reload() }, [ws?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   if (id === 'members') return <Members key={ws?.id} />
   if (id === 'trash') return <Trash key={ws?.id} />
+  if (id === 'stats') return <Stats key={ws?.id} />
   if (id === 'import') return <ImportTab key={ws?.id} />
   if (!detail) return null
   if (id === 'site') return <PublicSite ws={detail} onSaved={reload} />

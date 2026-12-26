@@ -26,6 +26,8 @@
   --color-accent: var(--myo-accent);
   --color-accent-soft: var(--myo-accent-soft);
   --color-danger: var(--myo-danger);
+  --color-chart-web: var(--myo-chart-web);
+  --color-chart-bot: var(--myo-chart-bot);
 
   /* Short and small. Exits are a bit faster than entrances and hold their end state (forwards) until the element
      unmounts; layers keep themselves mounted for that with usePresence (ui/primitives.tsx).
@@ -61,6 +63,9 @@
   --myo-accent: light-dark(#4f6f8f, #8fb0cf);
   --myo-accent-soft: light-dark(#e3e9ef, #2a3440);
   --myo-danger: light-dark(#b04a3c, #e08070);
+  /* Edits in charts, by who made them. Checked for colour-blind readers and contrast on paper: change them as a pair. */
+  --myo-chart-web: light-dark(#3677b8, #5795d8);
+  --myo-chart-bot: light-dark(#b87125, #c27d32);
   color-scheme: light dark;
 }
 

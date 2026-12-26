@@ -28,6 +28,7 @@ import { logAction, recentChanges } from './core/log'
 import { discardIfBlank, listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { pageGraph } from './core/graph'
+import { workspaceStats } from './core/stats'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { boot, openPage, pageExtra } from './core/open'
 import { pageCards } from './core/page-text'
@@ -489,6 +490,13 @@ api.get('/workspaces/:ws/changes', async c => {
   const { rows, next } = await recentChanges(c.var.db, r, { who: who === 'bot' || who === 'other' ? who : undefined, before: c.req.query('before') })
   const chains = await ancestorChains(c.var.db, r, [...new Set(rows.filter(e => e.state === 'live').map(e => e.pageId))])
   return c.json({ rows: rows.map(e => ({ ...e, path: (chains.get(e.pageId) ?? []).map(a => a.title) })), next })
+})
+/** Size and activity; `offset` is the reader's Date.getTimezoneOffset(), which days are counted by. */
+api.get('/workspaces/:ws/stats', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner'])
+  const offset = Number(c.req.query('offset') ?? 0)
+  if (!Number.isInteger(offset) || Math.abs(offset) > 14 * 60) throw new HttpError(400, '时差不对')
+  return c.json(await workspaceStats(c.var.db, c.req.param('ws'), offset))
 })
 api.get('/workspaces/:ws/collections', async c => c.json(await collectionEntries(c.var.db, await wsReader(c, c.req.param('ws')))))
 api.get('/workspaces/:ws/search', async c => {

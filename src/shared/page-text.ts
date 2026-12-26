@@ -12,6 +12,8 @@ import { UNKNOWN_PAGE, splitMentions } from './mentions'
 // use, never as a title: a text's readers may not all read the page it names, and titles change.
 
 const OPEN = '\uFDD0', CLOSE = '\uFDD1'
+/** For SQL that has to leave the marks out: how one starts, and its characters with the page id (a ULID) in it. */
+export const MARK_OPEN = OPEN, MARK_LENGTH_STORED = 28
 const MARK_RE = /\uFDD0([^\uFDD1]*)\uFDD1/g
 /** Written text, without the characters that would read as a mark. */
 const own = (s: string) => s.replace(/[\uFDD0\uFDD1]/g, '')
