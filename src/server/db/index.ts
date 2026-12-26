@@ -1,8 +1,12 @@
 import { drizzle } from 'drizzle-orm/d1'
 import * as schema from './schema'
 
-export function getDb(d1: D1Database) {
-  return drizzle(d1, { schema })
+declare const guarded: unique symbol
+/** A D1 binding that refuses writes while the instance is read-only. Made by core/read-only.ts alone, so no code can reach the database without the guard. */
+export interface GuardedD1 { [guarded]: true }
+
+export function getDb(d1: GuardedD1) {
+  return drizzle(d1 as unknown as D1Database, { schema })
 }
 export type DB = ReturnType<typeof getDb>
 

@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { Row } from '@/shared/view'
 import { BUILD } from '@/shared/build'
+import { readOnlyOf, type ReadOnlyEnv } from '../core/read-only'
 
 // One hub per instance: every open admin tab holds a WebSocket here and gets a short message whenever any
 // page changes, whoever changed it (editor, MCP, /api/v1). Hibernating sockets cost nothing while idle.
@@ -34,7 +35,10 @@ export interface TreeNode {
   memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, contentModel: 'markdown' | 'tsx' | 'css' | 'canvas', updatedAt: number
 }
 
-export class LiveHub extends DurableObject {
+/** What a socket was last told of the deployment. */
+interface Told { build: string, readOnly: boolean }
+
+export class LiveHub extends DurableObject<ReadOnlyEnv> {
   async fetch(req: Request): Promise<Response> {
     if (req.headers.get('upgrade') === 'websocket') {
       const pair = new WebSocketPair()
@@ -54,13 +58,16 @@ export class LiveHub extends DurableObject {
   async webSocketMessage(ws: WebSocket, msg: string | ArrayBuffer) {
     // Clients ping to keep proxies from dropping idle connections.
     if (msg === 'ping') ws.send('pong')
-    // Tells each socket the build once, so a page built before the last deploy offers a reload (client/build.ts).
+    // Tells each socket the build once, so a page built before the last deploy offers a reload (client/build.ts), and
+    // whether the deployment is read-only.
     // Asked on connect, and checked on every ping: a deploy does not close open sockets, but the next ping wakes
-    // this object running the new code. Once per socket per build, because clients from before `hello` existed
+    // this object running the new code. Once per socket per deployment, because clients from before `hello` existed
     // take any unknown message as a reason to refetch the tree.
-    if (msg === 'hello' || (msg === 'ping' && (ws.deserializeAttachment() as { build?: string } | null)?.build !== BUILD)) {
-      ws.send(JSON.stringify({ type: 'hello', build: BUILD }))
-      ws.serializeAttachment({ build: BUILD })
+    const now: Told = { build: BUILD, readOnly: !!readOnlyOf(this.env) }
+    const told = ws.deserializeAttachment() as Told | null
+    if (msg === 'hello' || (msg === 'ping' && (told?.build !== now.build || !!told.readOnly !== now.readOnly))) {
+      ws.send(JSON.stringify({ type: 'hello', ...now }))
+      ws.serializeAttachment(now)
     }
   }
 

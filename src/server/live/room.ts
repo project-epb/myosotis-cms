@@ -8,6 +8,7 @@ import { ulid } from 'ulid'
 import { getDb, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, loadPage, savePage, sha1, type SaveResult } from '../core/pages'
+import { WriteGuard, guardD1, type ReadOnlyEnv } from '../core/read-only'
 import { applyEdits, applyTextDiff } from '../core/body'
 import { AGENT_COLOR } from '@/shared/log'
 import { anchorRanges, type TextRange } from '@/shared/changeRanges'
@@ -19,7 +20,7 @@ import type { RoomWrite } from './rooms'
 // writing `main` to D1 behind its back would fork the two, and pouring D1 text back into the document would
 // merge with collaborators' copies of the old one and duplicate the body.
 
-interface RoomEnv { DB: D1Database, LIVE: DurableObjectNamespace, ROOMS: DurableObjectNamespace }
+interface RoomEnv extends ReadOnlyEnv { DB: D1Database, LIVE: DurableObjectNamespace, ROOMS: DurableObjectNamespace }
 
 /** Who a revision is attributed to. */
 interface Author { userId: string, source: string }
@@ -53,7 +54,8 @@ export class PageRoom extends YServer<RoomEnv> {
   private flushing: Promise<unknown> = Promise.resolve()
   private cursorTimer: ReturnType<typeof setTimeout> | null = null
 
-  private get db(): DB { return getDb(this.env.DB) }
+  private readonly guard = new WriteGuard(this.env)
+  private get db(): DB { return getDb(guardD1(this.env.DB, this.guard)) }
   private kv(key: string): string | undefined {
     return this.ctx.storage.sql.exec<{ v: string }>('select v from kv where k = ?', key).toArray()[0]?.v
   }
