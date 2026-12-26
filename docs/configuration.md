@@ -9,6 +9,7 @@
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | secret | A GitHub OAuth App for signing in with GitHub. Its callback URL is `https://<your-instance>/api/auth/callback/github`. Without both, GitHub sign-in is hidden | — |
 | `TSX_MODE` | var | Which React component pages run: `off`; `review`, the last body the instance owner approved; `dangerously-full-access`, the latest body, whoever wrote it. Components run on the page with the reader's session. The instance owner can override it in Settings → 实例, after signing in again | `off` |
 | `SAFE_MODE` | var | `"true"` runs no user code anywhere, whatever `TSX_MODE` says. Nothing in the app can override it: the way back in after a component goes wrong or a session is stolen | — |
+| `READ_ONLY` | secret | While set, nothing can be written anywhere; the value is the reason people see (`true` shows none). Set it as a secret, or the next deploy removes it: see [Read-only for maintenance](deployment.md#read-only-for-maintenance) | — |
 | `ENABLE_CSS_PAGES` | var | `"false"` stops style pages (CSS) from loading anywhere, a workspace's global CSS included; they can still be edited. `SAFE_MODE` does the same | `"true"` |
 
 Set secrets with `bunx wrangler secret put <NAME>`, and variables in the `vars` of
@@ -31,7 +32,7 @@ the resources behind them are yours.
 | `ASSETS` | Static assets | The admin web app |
 
 A daily cron (`0 4 * * *`) marks files no page references any more, so the file
-manager can offer them for deletion.
+manager can offer them for deletion. It skips days when the instance is read-only.
 
 ## In the app
 

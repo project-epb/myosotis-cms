@@ -76,4 +76,70 @@ pipeline the button set up, apply new database migrations before deploying the
 code. Do not skip that step when deploying some other way: new code on an
 unmigrated database fails.
 
+## Read-only for maintenance
+
+While the variable `READ_ONLY` is set, nothing is written to D1 or R2: not by the
+editor, MCP, `/api/v1`, uploads, sign-ins, the daily cron or visitors. Everything
+can still be read, and people who are signed in stay signed in. Nobody can sign in
+or out. The value is the reason shown in the banner, so write it for the people who
+will read it. There is no switch in the app.
+
+Use it before backing up or running a script directly on the database:
+
+1. Make sure nobody is editing, and that no push to the production branch is about
+   to deploy: a build applies database migrations whether the site is read-only or not.
+2. Turn it on. Wrangler asks for the value; type the reason.
+
+   ```sh
+   bunx wrangler secret put READ_ONLY
+   ```
+
+   This deploys at once, without a build. New requests are refused within seconds.
+   Open pages show the banner without a reload: at their next request, usually within
+   half a minute, at the latest once step 3 is over. To check:
+
+   ```sh
+   curl -sI https://your-instance/api/instance | grep -i x-myo-read-only
+   ```
+
+3. **Wait 5 minutes.** Cloudflare lets a Durable Object that is in use keep running
+   the previous version for up to 5 minutes, so a page being edited at that moment
+   may still be saved during that time.
+4. Back up or migrate. `wrangler d1` commands and scripts using them reach the
+   database directly and are not refused. Scripts that go through `/api/v1` are.
+5. Turn it off. Open pages load the current content and can be edited again, without
+   a reload. A page that was open may need up to 5 minutes, for the same reason as above.
+
+   ```sh
+   bunx wrangler secret delete READ_ONLY
+   ```
+
+Turning it on needs a deployed version that has read-only mode. If yours does not,
+update first.
+
+If either command says that the latest version is not currently deployed, a preview
+build of another branch was uploaded last. Deploy the production branch again (retry
+its latest build in the dashboard, or `bun run deploy` from it), then repeat the
+command. Do not use `wrangler versions secret put` instead: it starts from that
+preview version and would put its code online.
+
+Where the variable is set decides whether it lasts:
+
+| Set with | Next automatic deploy | |
+| --- | --- | --- |
+| `wrangler secret put`, or a **secret** in the dashboard | keeps it | Recommended |
+| `vars` in `wrangler.jsonc` | keeps it | Needs a commit and a build to turn on, and again to turn off. Replaces a secret of the same name |
+| A plain-text variable in the dashboard, or `wrangler deploy --var` | **removes it** | The site quietly becomes writable in the middle of the work |
+
+What was typed but not yet saved when the site became read-only is not lost:
+
+- If the page did not change in the database meanwhile, it is saved the next time
+  someone opens the page.
+- If it did change, the page shows what the database holds. The unsaved text is kept
+  as a version in the page's history, just before the current one, and the browser it
+  was typed in shows a notice from which it can be copied.
+
+Public pages cached while the site is read-only may show the content from before the
+migration until read-only is turned off.
+
 Next: [Configuration](configuration.md).

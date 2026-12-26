@@ -43,6 +43,23 @@ if they leave a workspace or lose access, so does the token. Outside its scope i
 reads like an anonymous visitor in the CMS and reaches nothing over MCP and
 `/api/v1`. Send it as `Authorization: Bearer <token>`.
 
+## While the instance is read-only
+
+During [maintenance](deployment.md#read-only-for-maintenance) every read works as usual: the CMS,
+files, and the operations that only read. Writes answer 503, and nothing of them is carried out:
+
+```json
+{ "error": "网站暂时只读：正在迁移数据。可以浏览，不能编辑。这次操作没有生效。", "code": "read_only", "reason": "正在迁移数据" }
+```
+
+`reason` is empty when none was given. Over MCP, tools that write return an error saying the same.
+Do not retry in a loop: wait until editing is back. Every `/api` response carries the header
+`x-myo-read-only` meanwhile, with the reason URI-encoded, or `-` without one.
+
+API tokens keep working for reading. OAuth access tokens do until they expire: the token endpoint
+answers 503 `temporarily_unavailable`, and the refresh token stays valid for afterwards. New
+authorizations and sign-ins through this instance have to wait.
+
 ## CMS
 
 Without a token, the CMS serves public pages only and allows 60 requests a minute
