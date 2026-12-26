@@ -171,9 +171,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
 
       {open && (
         <div data-keep role="group" aria-label="图片信息"
-          className={cx('absolute z-20 cursor-auto overflow-y-auto overscroll-contain border-line bg-surface text-ink text-[13px] p-4 space-y-3 shadow-xl shadow-black/40',
-            'sm:right-3 sm:top-[calc(env(safe-area-inset-top)+3.25rem)] sm:w-72 sm:max-h-[70dvh] sm:rounded-lg sm:border sm:motion-safe:animate-drop-in',
-            'max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[50dvh] max-sm:rounded-t-xl max-sm:border-t max-sm:pb-[calc(env(safe-area-inset-bottom)+1rem)] max-sm:motion-safe:animate-sheet-in')}>
+          className="absolute z-20 right-3 top-[calc(env(safe-area-inset-top)+3.25rem)] w-72 max-w-[calc(100%-1.5rem)] max-h-[70dvh] cursor-auto overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface text-ink text-[13px] p-4 space-y-3 shadow-xl shadow-black/40 motion-safe:animate-drop-in">
           <dl className="space-y-2">
             {alt && <Row label="说明">{alt}</Row>}
             {host && <Row label="来源">{host}</Row>}
