@@ -302,8 +302,9 @@ body {
 .prose-myo pre.diagram-error::after { content: "流程图无法渲染：" attr(data-error); display: block; margin-top: 0.6em; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-danger); white-space: normal; }
 .prose-myo img.callout-icon-img { width: 1.4em; height: 1.4em; object-fit: contain; margin: 0.65em 0 0; border: 0; border-radius: 0; }
 .prose-myo .tabs-live .tab + .tab { border-top: 0; }
-.prose-myo .tab-bar { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--myo-line); padding: 0 0.5rem; overflow-x: auto; font-family: var(--font-sans); }
-.prose-myo .tab-bar button { padding: 0.55em 0.8em; font-size: 0.85em; color: var(--myo-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+/* The line is a shadow, which the active button's border covers. Pulling the buttons over a border with a negative margin makes the bar scroll vertically. */
+.prose-myo .tab-bar { display: flex; gap: 0.25rem; box-shadow: inset 0 -1px var(--myo-line); padding: 0 0.5rem; overflow-x: auto; font-family: var(--font-sans); }
+.prose-myo .tab-bar button { padding: 0.55em 0.8em; font-size: 0.85em; color: var(--myo-muted); border-bottom: 2px solid transparent; white-space: nowrap; }
 .prose-myo .tab-bar button:hover { color: var(--myo-ink); }
 .prose-myo .tab-bar button.active { color: var(--myo-ink); border-bottom-color: var(--myo-ink); }
 .prose-myo .tabs-live .tab { padding-top: 0.6em; }
