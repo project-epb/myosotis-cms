@@ -104,3 +104,11 @@ inherit from where they went. Publish the root once if the site should show
 them. Check a few pages with embedded databases and
 mentions, then open **Settings** to create the tokens your site needs
 ([API](api.md)).
+
+Notion has no galleries in a page, so pictures are often laid out in columns. To turn
+columns holding nothing but pictures into [galleries](syntax/markdown.md), list them first, then
+add `--write`; `--page=<id>` keeps to one page and what is under it. Private pages need a `full` token:
+
+```sh
+MYO_CMS_TOKEN=… bunx tsx scripts/columns-to-gallery.ts https://your-instance [--page=<page id>] [--write]
+```
