@@ -65,13 +65,18 @@ export function extractRefs(md: string | Node): { pages: string[], files: string
   return { pages: [...pages], files: [...files], views: [...views], includes: [...includes] }
 }
 
-export function firstImageFile(tree: Node): string | null {
-  let found: string | null = null
+/** The uploaded pictures of a body, in order, each once. */
+export function imageFiles(tree: Node): string[] {
+  const found = new Set<string>()
   walk(tree, node => {
-    if (!found && node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) found = node.url.slice(5)
+    if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) found.add(node.url.slice(5))
   })
-  return found
+  return [...found]
 }
+
+/** Whether a picture of this size can stand for its page: not an icon, nor a long screenshot or a strip. An unknown size (null or 0) passes. */
+export const canLead = (width: number | null | undefined, height: number | null | undefined) =>
+  !width || !height || (Math.min(width, height) >= 200 && Math.max(width, height) <= 3 * Math.min(width, height))
 
 /**
  * What a page mention shows before its text: the page's own icon (an emoji, or an image URL already resolved),

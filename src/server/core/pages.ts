@@ -9,7 +9,7 @@ import type { BodyEdit } from './body'
 import type { Row } from '@/shared/view'
 import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
-import { extractRefs, firstImageFile, parseMd } from '@/shared/markdown'
+import { canLead, extractRefs, imageFiles, parseMd } from '@/shared/markdown'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { blocksText, canvasBlocks, dropMarks, excerptOf, plainBlocks, propertyText, textBlocks } from '@/shared/page-text'
 import { mentionedIds } from '@/shared/refs'
@@ -404,6 +404,16 @@ function sortText(value: PropValue, def: { type: string, options?: { id: string,
   return { text: null, num: null }
 }
 
+/** Pictures looked at from the top of a body before the page goes without one. */
+const LEAD_CANDIDATES = 50
+/** The first of a body's pictures that can stand for the page. */
+async function leadImage(db: DB, ids: string[]): Promise<string | null> {
+  const first = ids.slice(0, LEAD_CANDIDATES)
+  if (!first.length) return null
+  const sizes = new Map((await db.select({ id: t.file.id, width: t.file.width, height: t.file.height }).from(t.file).where(inArray(t.file.id, first))).map(f => [f.id, f]))
+  return first.find(id => { const f = sizes.get(id); return canLead(f?.width, f?.height) }) ?? null
+}
+
 /**
  * Rebuild everything derived from the page's latest slots. Returns its tree entry, and whether descendants'
  * entries changed too (effective access settings are inherited).
@@ -455,7 +465,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const icon = typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null
   const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
   const contentModel = model
-  const coverFile = tree && firstImageFile(tree)
+  const coverFile = tree && await leadImage(db, imageFiles(tree))
   const slugRows = slugs.map((s, i) => ({ workspaceId: page.workspaceId, slug: s, pageId, position: i }))
   const viewRows = page.kind === 'collection' ? (slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })) : []
 
