@@ -214,7 +214,7 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
   }
   const addPhoto = async (file: { id: string, name: string, mime: string }, at?: Point) => {
     const img = new Image()
-    img.src = fileUrl(file, 800)
+    img.src = fileUrl(file.id, 800)
     await img.decode().catch(() => {})
     const { naturalWidth: w, naturalHeight: h } = img, scale = PHOTO / Math.max(w, h, 1)
     add({ id: newId('n_'), type: 'file', file: fileRef(file), ...spot(w ? { width: Math.round(w * scale), height: Math.round(h * scale) } : { width: PHOTO, height: PHOTO }, at) })

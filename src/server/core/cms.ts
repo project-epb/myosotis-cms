@@ -94,10 +94,10 @@ function fileIds(props: Props, schema: CollectionSchema | null) {
 }
 
 /** sys.icon / sys.cover as the CMS exposes them: emoji text or an absolute image URL. */
-function media(props: Props, origin: string, files?: Map<string, typeof t.file.$inferSelect>) {
+function media(props: Props, origin: string) {
   const icon = typeof props[SYS.icon] === 'string' ? props[SYS.icon] as string : ''
   const cover = typeof props[SYS.cover] === 'string' ? props[SYS.cover] as string : ''
-  const url = (v: string) => refUrl(v, id => fileUrl(files?.get(id) ?? id, undefined, origin))
+  const url = (v: string) => refUrl(v, id => fileUrl(id, undefined, origin))
   return {
     icon: !icon ? null : isImageRef(icon) ? { type: 'image' as const, url: url(icon) } : { type: 'emoji' as const, value: icon },
     cover: cover && isImageRef(cover) ? url(cover) : null,
@@ -195,7 +195,7 @@ function stripPositions(node: unknown): unknown {
 }
 
 const fileOut = (f: typeof t.file.$inferSelect, origin: string) => ({
-  id: f.id, url: fileUrl(f, undefined, origin), name: f.name, mime: f.mime, size: f.size,
+  id: f.id, url: fileUrl(f.id, undefined, origin), name: f.name, mime: f.mime, size: f.size,
   ...(f.width ? { width: f.width, height: f.height } : {}),
   ...(f.face ? { face: f.face } : {}),
 })
@@ -245,7 +245,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
       if (!ref) return l.titles[pid]?.workspaceId === r.workspaceId ? 'hidden' : null
       return { title: ref.title, href: `myo:page/${ref.id}`, icon: opts.mentionIcons ? mentionIconOf(l.titles[pid], fid => fileUrl(fid, 320, origin)) : undefined }
     },
-    file: (fid, w) => fileUrl(files.get(fid) ?? fid, w, origin),
+    file: (fid, w) => fileUrl(fid, w, origin),
     image: fid => { const f = files.get(fid); return f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime } : null },
   }
   // Pages the body and text properties mention.
@@ -275,7 +275,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const back = { links: all.links.filter(x => !x.internal), relations: all.relations.filter(x => !x.internal) }
   const bl = await lookup(db, r, [...back.links.map(x => x.id), ...back.relations.flatMap(x => x.pages.map(p => p.id))])
   return {
-    id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...media(props, origin, files),
+    id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...media(props, origin),
     parent: loaded.page.parentId, ancestors: await ancestors(db, r, loaded.page.parentId, origin), collection: col?.id ?? null,
     createdAt: loaded.page.createdAt, updatedAt: loaded.page.updatedAt,
     properties: resolveProps(props, schema, l, origin, files),

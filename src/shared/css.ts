@@ -1,4 +1,5 @@
 import postcss, { type AtRule, type ChildNode } from 'postcss'
+import { dropExt } from './file-ref'
 
 // Style pages (spec: 2026-12-24-css-pages). An author's CSS is confined with the browser's own @scope: a selector
 // in it can never match outside the scope, whatever it combines (`&`, `:has()`, siblings). Prefixing cannot promise that.
@@ -93,7 +94,7 @@ export function compileCss(source: string, target: CssTarget, origin = ''): Comp
   }
   root.walkAtRules(r => { if (DROPPED.has(r.name.toLowerCase())) r.remove() })
   root.walkDecls(d => {
-    if (/file:/i.test(d.value)) d.value = d.value.replace(FILE_URL_RE, (all, _, file) => file ? `url("${origin}/files/${file}")` : all)
+    if (/file:/i.test(d.value)) d.value = d.value.replace(FILE_URL_RE, (all, _, file) => file ? `url("${origin}/files/${dropExt(file)}")` : all)
   })
   const tree = typeof target === 'object' && 'tree' in target ? target : null
   // Named after the page: two pages open side by side must not share an order.

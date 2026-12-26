@@ -43,6 +43,5 @@ export function fileExt({ mime, name }: FileKind): string {
   return /\.(?=\d*[a-z])([a-z\d]{1,10})$/i.exec(name ?? '')?.[1].toLowerCase() ?? ''
 }
 
-export const withExt = (f: { id: string } & FileKind) => { const ext = fileExt(f); return ext ? `${f.id}.${ext}` : f.id }
 /** The reference to write into content. */
-export const fileRef = (f: { id: string } & FileKind) => `file:${withExt(f)}`
+export const fileRef = (f: { id: string } & FileKind) => { const ext = fileExt(f); return `file:${f.id}${ext && `.${ext}`}` }

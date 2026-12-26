@@ -355,7 +355,7 @@ app.get('/s/*', c => siteNotFound(c))
 // Signed upload links from the create_uploads tool; the ticket is the credential.
 app.put('/api/uploads/:ticket', async c => {
   const f = await receiveUpload(c.var.db, c.env.FILES, c.env.BETTER_AUTH_SECRET, c.req.param('ticket'), c.req.raw)
-  return c.json({ id: f.id, ref: fileRef(f), name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: fileUrl(f, undefined, new URL(c.req.url).origin) })
+  return c.json({ id: f.id, ref: fileRef(f), name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: fileUrl(f.id, undefined, new URL(c.req.url).origin) })
 })
 app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin)))
 app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin)))

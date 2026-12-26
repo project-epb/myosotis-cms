@@ -760,7 +760,7 @@ function buildOps(ctx: Ctx): Op[] {
   }, ({ topics = ['markdown'] }: { topics?: (typeof SYNTAX_TOPICS)[number][] }) => run(async () => [...new Set(topics)].map(t => SYNTAX[t]).join('\n')))
 
   const fileOut = (f: { id: string, name: string, mime: string, size: number, width?: number | null, height?: number | null }) =>
-    ({ id: f.id, ref: fileRef(f), name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: fileUrl(f, undefined, ctx.origin) })
+    ({ id: f.id, ref: fileRef(f), name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: fileUrl(f.id, undefined, ctx.origin) })
 
   server.registerTool('search_files', {
     description: 'Find uploaded files by name. Returns each file\'s ref (file:<id>.<ext>) to write into a page, plus type, size and image dimensions.',

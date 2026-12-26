@@ -34,9 +34,7 @@ describe('writing a reference', () => {
     expect(fileExt({ mime: 'application/octet-stream', name: 'Font.WOFF2' })).toBe('woff2')
     for (const name of [undefined, 'README', '报告 v1.2', 'a.b"c', '.']) expect(fileRef({ id: A, mime: 'application/octet-stream', name })).toBe(`file:${A}`)
   })
-  test('addresses, with and without what is known of the file', () => {
-    expect(fileUrl({ id: A, mime: 'image/png' }, 320, 'https://x')).toBe(`https://x/files/${A}.png?w=320`)
-    expect(fileUrl(A)).toBe(`/files/${A}`)
+  test('addresses have one spelling, whatever the reference says', () => {
     expect(refUrl(`file:${A}.png`, id => fileUrl(id, 800))).toBe(`/files/${A}?w=800`)
   })
 })
@@ -83,8 +81,8 @@ describe('files in a style page', () => {
   const css = (source: string, origin?: string) => { const r = compileCss(source, 'document', origin); return 'css' in r ? r.css : r.error }
   test('get an address, wherever the sheet goes', () => {
     const font = `@font-face{font-family:F;src:url(file:${A}.woff2) format("woff2"),url( 'file:${B}#x' )}`
-    expect(css(font)).toContain(`src:url("/files/${A}.woff2") format("woff2"),url("/files/${B}#x")`)
-    expect(css(font, 'https://cms.x')).toContain(`url("https://cms.x/files/${A}.woff2")`)
+    expect(css(font)).toContain(`src:url("/files/${A}") format("woff2"),url("/files/${B}#x")`)
+    expect(css(font, 'https://cms.x')).toContain(`url("https://cms.x/files/${A}")`)
     const scoped = compileCss(`${font}.a{--b:URL("file:${A}")}`, { page: 'P1' })
     expect('css' in scoped && scoped.css).toContain(`{--b:url("/files/${A}")}`)
     expect('css' in scoped && scoped.css).not.toContain('file:')

@@ -84,11 +84,11 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
         {data?.files.map(f => (
           <button key={f.id} onClick={() => onOpen(f)} title={f.name} className="text-left rounded-lg border border-line bg-surface overflow-hidden hover:border-line-strong hover:shadow-sm transition">
             <div className="relative aspect-square bg-sunken flex items-center justify-center overflow-hidden">
-              {f.mime.startsWith('image/') ? <img src={fileUrl(f, 320)} loading="lazy" alt="" className="w-full h-full object-cover" />
+              {f.mime.startsWith('image/') ? <img src={fileUrl(f.id, 320)} loading="lazy" alt="" className="w-full h-full object-cover" />
                 : f.mime.startsWith('video/') ? (
                   <>
                     {/* The start fragment makes iOS Safari paint the first frame instead of nothing. */}
-                    <video src={`${fileUrl(f)}#t=0.001`} muted playsInline preload="metadata" className="w-full h-full object-cover pointer-events-none" />
+                    <video src={`${fileUrl(f.id)}#t=0.001`} muted playsInline preload="metadata" className="w-full h-full object-cover pointer-events-none" />
                     <span className="absolute inset-0 m-auto size-9 rounded-full bg-black/50 text-white flex items-center justify-center"><Play size={16} className="ml-0.5" fill="currentColor" /></span>
                   </>
                 )

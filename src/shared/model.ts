@@ -1,7 +1,7 @@
 // Shapes stored in revision slots. Everything here is part of the persisted format:
 // renaming a field is a data migration, not a refactor.
 
-import { fileIdOf, withExt, type FileKind } from './file-ref'
+import { fileIdOf } from './file-ref'
 
 export type PropType =
   | 'text' | 'number' | 'checkbox' | 'date' | 'url'
@@ -251,11 +251,10 @@ const THUMBABLE = /^image\/(jpeg|png|webp|heic|tiff)$/
 /** Whether a thumbnail at width `w` is smaller than the file itself. When it is not, use the original's URL. */
 export const thumbShrinks = (f: { mime: string, width?: number | null }, w: number) => THUMBABLE.test(f.mime) && (!f.width || f.width > w)
 /**
- * A file's address, or its thumbnail's at width `w`; with an extension when given the file rather than its id. `base` is the
- * origin for absolute URLs.
+ * A file's address, or its thumbnail's at width `w`. `base` is the origin for absolute URLs. Never with an extension, though
+ * one is accepted: browsers cache by address, and a second spelling is a second download.
  */
-export const fileUrl = (file: string | { id: string } & FileKind, w?: ThumbWidth, base = '') =>
-  `${base}/files/${typeof file === 'string' ? file : withExt(file)}${w ? `?w=${w}` : ''}`
+export const fileUrl = (id: string, w?: ThumbWidth, base = '') => `${base}/files/${id}${w ? `?w=${w}` : ''}`
 
 // Longest real emoji ZWJ sequences (couples with two skin tones) are 10 code points; anything heavier is
 // a combining-mark "bomb" that would spill over its box.

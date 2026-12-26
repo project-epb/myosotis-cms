@@ -95,11 +95,10 @@ function card(n: CanvasNode, box: Box, parts: CanvasParts, place: (n: CanvasNode
   }
   const f = target && parts.file(target.id)
   if (!f) return place(n, '', gone(`找不到这个文件${target ? '' : `<span class="canvas-sub">${esc(n.file)}</span>`}`))
-  const file = { ...f, id: target!.id }
-  if (!f.mime.startsWith('image/')) return place(n, 'canvas-link', `<a href="${fileUrl(file)}" class="canvas-title">${esc(f.name)}</a>`)
+  if (!f.mime.startsWith('image/')) return place(n, 'canvas-link', `<a href="${fileUrl(target!.id)}" class="canvas-title">${esc(f.name)}</a>`)
   // Twice the card's width, for dense screens; the original when no thumbnail is smaller.
   const w: ThumbWidth = box.width <= 160 ? 320 : box.width <= 400 ? 800 : 1600
-  return place(n, 'canvas-photo', `<img src="${fileUrl(file, thumbShrinks(f, w) ? w : undefined)}" alt="${esc(f.name)}" loading="lazy" data-full="${fileUrl(file)}">`)
+  return place(n, 'canvas-photo', `<img src="${fileUrl(target!.id, thumbShrinks(f, w) ? w : undefined)}" alt="${esc(f.name)}" loading="lazy" data-full="${fileUrl(target!.id)}">`)
 }
 
 function webUrl(s: string) {

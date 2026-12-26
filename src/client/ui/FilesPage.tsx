@@ -73,12 +73,12 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
         <div className="bg-sunken flex items-center justify-center min-h-48 p-3">
           {shown.mime.startsWith('image/') ? (
               <button aria-label="查看大图" title="查看大图" className="max-w-full cursor-zoom-in"
-                onClick={() => setView({ images: [{ thumb: fileUrl(shown, 1600), full: fileUrl(shown), alt: '', id: shown.id }], index: 0 })}>
-                <img src={fileUrl(shown, 1600)} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />
+                onClick={() => setView({ images: [{ thumb: fileUrl(shown.id, 1600), full: fileUrl(shown.id), alt: '', id: shown.id }], index: 0 })}>
+                <img src={fileUrl(shown.id, 1600)} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />
               </button>
             )
-            : shown.mime.startsWith('video/') ? <video key={shown.id} src={`${fileUrl(shown)}#t=0.001`} controls playsInline preload="metadata" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full rounded" />
-            : shown.mime.startsWith('audio/') ? <audio key={shown.id} src={fileUrl(shown)} controls preload="metadata" className="w-full" />
+            : shown.mime.startsWith('video/') ? <video key={shown.id} src={`${fileUrl(shown.id)}#t=0.001`} controls playsInline preload="metadata" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full rounded" />
+            : shown.mime.startsWith('audio/') ? <audio key={shown.id} src={fileUrl(shown.id)} controls preload="metadata" className="w-full" />
             : <FileText size={48} className="text-muted" />}
         </div>
         <div className="p-4 space-y-3 text-sm">
@@ -94,7 +94,7 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
           </div>
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(fileMarkdown(shown)); setCopied(true) }}><Copy size={13} /> {copied ? '已复制' : '复制插入代码'}</Button>
-            <a href={fileUrl(shown)} target="_blank" rel="noopener" className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line text-[13px] hover:bg-sunken"><ExternalLink size={13} /> 打开</a>
+            <a href={fileUrl(shown.id)} target="_blank" rel="noopener" className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-line text-[13px] hover:bg-sunken"><ExternalLink size={13} /> 打开</a>
           </div>
           <div>
             <div className="text-xs text-muted mb-1">使用中的页面</div>
