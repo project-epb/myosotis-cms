@@ -201,8 +201,8 @@ const fileOut = (f: typeof t.file.$inferSelect, origin: string) => ({
 })
 
 /** Style page `s` confined to the elements naming it in `data-myo-css`, as the text of a <style>; nothing for one that does not parse. */
-function scoped(s: { id: string, css: string }) {
-  const out = compileCss(s.css, { page: s.id, unlayered: true })
+function scoped(s: { id: string, css: string }, origin: string) {
+  const out = compileCss(s.css, { page: s.id, unlayered: true }, origin)
   return 'css' in out ? { scoped: styleText(out.css) } : {}
 }
 
@@ -284,7 +284,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     markdown: doc ? `\`\`\`json\n${doc}\n\`\`\`\n` : body,
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
     // Style pages in effect, later ones winning: as written, and confined to the elements naming them in `data-myo-css`.
-    ...(sheets.length ? { styles: opts.scopedStyles ? sheets.map(s => ({ ...s, ...scoped(s) })) : sheets } : {}),
+    ...(sheets.length ? { styles: opts.scopedStyles ? sheets.map(s => ({ ...s, ...scoped(s, origin) })) : sheets } : {}),
     ...(html !== undefined ? { html } : {}),
     ...(opts.ast ? { ast: stripPositions(tree) } : {}),
     children: kids.children, childrenTotal: kids.total,

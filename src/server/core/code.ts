@@ -109,7 +109,7 @@ export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string,
     // Rendered here, with the page's own props and slot left as markers the runtime fills from React props.
     const { html, styles = [] } = await cmsPage(db, reader, id, origin, { html: true, force, markers: true, noStyles: !stylesOn(env) })
     // The style pages it includes, compiled for the element that lists them in `data-myo-css`.
-    const css = styles.map(s => compileCss(s.css, { page: s.id })).map(c => 'css' in c ? c.css : '').join('')
+    const css = styles.map(s => compileCss(s.css, { page: s.id }, origin)).map(c => 'css' in c ? c.css : '').join('')
     return { ...base, model: 'markdown' as const, html: html ?? '', ...(css ? { css, cssPages: styles.map(s => s.id).join(' ') } : {}) }
   }
   if (contentModelOf(slots.props) === 'css') throw new HttpError(400, '组件里还不能导入样式页，请在嵌入组件的页面里用 ::include 引入它')

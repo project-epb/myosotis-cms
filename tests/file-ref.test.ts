@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { canvasRefs, canvasTarget, parseCanvas } from '../src/shared/canvas'
+import { compileCss } from '../src/shared/css'
 import { dropExt, fileExt, fileIdInUrl, fileIdOf, fileIdsIn, fileRef } from '../src/shared/file-ref'
 import { FILE_IMAGE_RE, imageAt } from '../src/shared/gallery-edit'
 import { extractRefs, imageFiles, parseMd, renderHtml } from '../src/shared/markdown'
@@ -76,4 +77,20 @@ test('a file counts as used however its content names it', () => {
   expect(fileIdsIn(css)).toEqual([C, A, B])
   expect(fileIdsIn(tsx)).toEqual([A, B])
   expect(fileIdsIn(`{"file":"file:${A}.png"} ![](file:${A})`)).toEqual([A])
+})
+
+describe('files in a style page', () => {
+  const css = (source: string, origin?: string) => { const r = compileCss(source, 'document', origin); return 'css' in r ? r.css : r.error }
+  test('get an address, wherever the sheet goes', () => {
+    const font = `@font-face{font-family:F;src:url(file:${A}.woff2) format("woff2"),url( 'file:${B}#x' )}`
+    expect(css(font)).toContain(`src:url("/files/${A}.woff2") format("woff2"),url("/files/${B}#x")`)
+    expect(css(font, 'https://cms.x')).toContain(`url("https://cms.x/files/${A}.woff2")`)
+    const scoped = compileCss(`${font}.a{--b:URL("file:${A}")}`, { page: 'P1' })
+    expect('css' in scoped && scoped.css).toContain(`{--b:url("/files/${A}")}`)
+    expect('css' in scoped && scoped.css).not.toContain('file:')
+  })
+  test('text and other addresses stay as written', () => {
+    for (const value of [`content:"url(file:${A})"`, 'background:url(/files/x.png)', 'background:url(file:///etc/passwd)', `background:url("a.png?u=file:${A}")`])
+      expect(css(`.a{${value}}`)).toContain(value)
+  })
 })

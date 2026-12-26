@@ -75,8 +75,14 @@ function unclosed(css: string): { error: string, line: number } | null {
   return open.length ? at(open[open.length - 1].i, `有一个 ${css[open[open.length - 1].i]} 没有闭合`) : null
 }
 
-/** Compile a style page for `target`. A sheet that does not parse is refused whole: half of it could mean anything. */
-export function compileCss(source: string, target: CssTarget): CompiledCss {
+/** `url(file:<id>.woff2)`, in quotes or not, or a string, which is passed over: what it says is text. */
+const FILE_URL_RE = /url\(\s*(["']?)file:([0-9A-HJKMNP-TV-Z]{26}[^\s"'()\\]*)\1\s*\)|"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'/gi
+
+/**
+ * Compile a style page for `target`. A sheet that does not parse is refused whole: half of it could mean anything.
+ * `origin` goes before the addresses of files: needed wherever the sheet may end up on another site.
+ */
+export function compileCss(source: string, target: CssTarget, origin = ''): CompiledCss {
   const broken = unclosed(source)
   if (broken) return broken
   let root
@@ -86,6 +92,9 @@ export function compileCss(source: string, target: CssTarget): CompiledCss {
     return { error: PROBLEM[Object.keys(PROBLEM).find(k => reason.startsWith(k)) ?? ''] ?? reason, line: err.line ?? 1 }
   }
   root.walkAtRules(r => { if (DROPPED.has(r.name.toLowerCase())) r.remove() })
+  root.walkDecls(d => {
+    if (/file:/i.test(d.value)) d.value = d.value.replace(FILE_URL_RE, (all, _, file) => file ? `url("${origin}/files/${file}")` : all)
+  })
   const tree = typeof target === 'object' && 'tree' in target ? target : null
   // Named after the page: two pages open side by side must not share an order.
   const treeLayer = tree && `myo-tree.p${tree.tree}-${tree.n}`
