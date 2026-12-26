@@ -156,6 +156,11 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1)
   }
 
+  const mark = (on: boolean) => {
+    setMarking(on)
+    // On a phone the panel lies over the part of the picture where the face usually is.
+    if (on && innerWidth < 640) { setOpen(false); root.current?.focus({ preventScroll: true }) }
+  }
   const copy = () => {
     void navigator.clipboard.writeText(`![${(image.alt || file?.name || '').replace(/[[\]]/g, '')}](${id ? `file:${id}` : image.full})`)
     setCopied(image.full)
@@ -200,7 +205,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
               <Row label="人脸">
                 {noted.face?.length ? (
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input type="checkbox" checked={marking} onChange={e => setMarking(e.target.checked)} className="accent-[var(--myo-accent)]" />在图上标出
+                    <input type="checkbox" checked={marking} onChange={e => mark(e.target.checked)} className="accent-[var(--myo-accent)]" />在图上标出
                   </label>
                 ) : noted.face ? '没有找到' : '还没有识别'}
               </Row>
