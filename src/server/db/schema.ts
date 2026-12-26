@@ -327,6 +327,8 @@ export const workspace = sqliteTable('workspace', {
   mentionIcons: integer('mention_icons', { mode: 'boolean' }).notNull().default(true),
   /** The style page applied to every body in the admin and to the whole public site (spec: 2026-12-24-css-pages). */
   cssPageId: text('css_page_id'),
+  /** Store uploaded pictures as they are, with where, when and with what they were taken (spec: 2026-12-26-strip-exif). */
+  keepExif: integer('keep_exif', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at').notNull(),
 }, t => [uniqueIndex('workspace_alias_unique').on(t.alias)])
 

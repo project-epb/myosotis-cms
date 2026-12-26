@@ -21,7 +21,7 @@ import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
 import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
 import { boardGroup } from '@/shared/board'
-import { MAX_SIZE, listFiles, shareFile, uploadFile } from './core/files'
+import { MAX_SIZE, listFiles, reuseFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
 import { contentModelOf, type ContentModel } from '@/shared/model'
@@ -32,7 +32,7 @@ import { approvalOf } from './core/code'
 import { publicPath } from './site'
 import { previewProblems, signPreview } from './core/preview'
 import type { CodeEnv } from './core/code'
-import { fetchUrl, fileBySha, signUpload } from './core/ingest'
+import { fetchUrl, signUpload } from './core/ingest'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
 // Properties are exchanged by *name* with readable values; ids stay internal, so agents cannot
@@ -776,6 +776,7 @@ function buildOps(ctx: Ctx): Op[] {
       `Add up to ${UPLOAD_MAX} files in one call. Give each either "url" or "name"+"mime"+"size"+"sha256".`,
       'url: an http(s) URL the server downloads (so pages\' images elsewhere can be copied here directly), or a data: URL (only for small files; every character costs you output). The result has the file.',
       'name/mime/size/sha256 (hex SHA-256 of the exact bytes): if that content is already stored, the result has the existing file; otherwise a link valid for 10 minutes. Upload with `curl -T <path> "<upload_url>"`, several in one command; each response is the file.',
+      'Photos are stored without their EXIF (place, time, camera) unless the workspace is set to keep it, so size and hash may differ from what you sent.',
       'Identical content is stored once. Limit 50 MB per file, 10 MB for each url when the call has several. Results come in the order given. Write the returned refs into pages with update_pages, e.g. ![](file:<id>).',
     ].join('\n'),
     inputSchema: {
@@ -793,8 +794,8 @@ function buildOps(ctx: Ctx): Op[] {
     const max = files.filter(f => f.url).length > 1 ? BATCH_URL_SIZE : MAX_SIZE
     // Stored one at a time: two items with the same bytes would otherwise both be inserted, and the second fail.
     let storing: Promise<unknown> = Promise.resolve()
-    const store = (data: ArrayBuffer, name: string, mime: string) => {
-      const p = storing.then(() => uploadFile(db, ctx.files.bucket, ws, data, name, mime))
+    const inTurn = <T>(store: () => Promise<T>) => {
+      const p = storing.then(store)
       storing = p.catch(() => {})
       return p
     }
@@ -802,11 +803,11 @@ function buildOps(ctx: Ctx): Op[] {
       const given = name?.replace(/[\\/]/g, '_')
       if (url) {
         const f = await fetchUrl(url, max)
-        return { file: fileOut(await store(f.data, given ?? f.name, f.mime)) }
+        return { file: fileOut(await inTurn(() => uploadFile(db, ctx.files.bucket, ws, f.data, given ?? f.name, f.mime))) }
       }
       if (!given || !size || !sha256) throw new ToolError('Give either url, or name, mime, size and sha256.')
-      const existing = await fileBySha(db, sha256)
-      if (existing) { await shareFile(db, existing.id, ws); return { existing: true, file: fileOut(existing) } }
+      const existing = await inTurn(() => reuseFile(db, ctx.files.bucket, ws, sha256, given))
+      if (existing) return { existing: true, file: fileOut(existing) }
       const { ticket, exp } = await signUpload(ctx.files.secret, { name: given, mime: mime || 'application/octet-stream', size, sha256, workspaceId: ws })
       const upload_url = `${ctx.origin}/api/uploads/${ticket}`
       return { upload_url, method: 'PUT', expires_at: new Date(exp).toISOString(), curl: `curl -T <path> "${upload_url}"` }

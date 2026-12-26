@@ -425,7 +425,7 @@ api.post('/workspaces', async c => c.json({ id: await createWorkspace(c.var.db, 
 api.get('/workspaces/:ws', async c => {
   const role = await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner', 'member', 'guest'])
   const ws = (await getWorkspace(c.var.db, c.req.param('ws')))!
-  return c.json({ id: ws.id, name: ws.name, icon: ws.icon, alias: ws.alias, font: ws.font, mentionIcons: ws.mentionIcons, cssPageId: ws.cssPageId, site: siteOf(ws), role })
+  return c.json({ id: ws.id, name: ws.name, icon: ws.icon, alias: ws.alias, font: ws.font, mentionIcons: ws.mentionIcons, cssPageId: ws.cssPageId, keepExif: ws.keepExif, site: siteOf(ws), role })
 })
 // Readable by every member whatever the style page's own access: choosing it as the global CSS publishes it.
 api.get('/workspaces/:ws/css', async c => {
@@ -435,7 +435,7 @@ api.get('/workspaces/:ws/css', async c => {
 })
 api.patch('/workspaces/:ws', async c => {
   await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
-  return c.json(await updateWorkspace(c.var.db, c.req.param('ws'), await c.req.json<{ name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null }>()))
+  return c.json(await updateWorkspace(c.var.db, c.req.param('ws'), await c.req.json<{ name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null, keepExif?: boolean }>()))
 })
 api.put('/workspaces/:ws/site', async c => {
   await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])

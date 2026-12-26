@@ -1,7 +1,5 @@
 import { signTicket, verifyTicket } from './ticket'
-import { eq } from 'drizzle-orm'
 import type { DB } from '../db'
-import * as t from '../db/schema'
 import { HttpError } from './pages'
 import { MAX_SIZE, uploadFile } from './files'
 
@@ -100,9 +98,4 @@ export async function receiveUpload(db: DB, bucket: R2Bucket, secret: string, ti
   const data = await req.arrayBuffer()
   if (data.byteLength !== p.size) throw new HttpError(400, `Expected ${p.size} bytes, received ${data.byteLength}`)
   return uploadFile(db, bucket, p.workspaceId, data, p.name, p.mime, p.sha256)
-}
-
-export async function fileBySha(db: DB, sha256: string) {
-  const [row] = await db.select().from(t.file).where(eq(t.file.sha256, sha256.toLowerCase()))
-  return row ?? null
 }
