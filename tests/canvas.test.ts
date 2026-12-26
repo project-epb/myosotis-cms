@@ -129,7 +129,7 @@ test('references come from cards and from inside notes', () => {
     { id: '1', type: 'file', file: `page:${id}`, x: 0, y: 0, width: 1, height: 1 },
     { id: '2', type: 'file', file: 'view:v_abc', x: 0, y: 0, width: 1, height: 1 },
     { id: '3', type: 'file', file: 'Notes/a.md', x: 0, y: 0, width: 1, height: 1 },
-    note('4', 0, `:page{#01MAQ79SF5NCYHRFCMBBDTR5DE} ![](file:${file}) ::video{src="file:01M8GP3KM44RZBFVT3ZH70H8RT"}`),
+    note('4', 0, `:page{#01MAQ79SF5NCYHRFCMBBDTR5DE} ![](upload:${file}) ::video{src="upload:01M8GP3KM44RZBFVT3ZH70H8RT"}`),
   ))
   expect(canvasRefs(c)).toEqual({ pages: [id, '01MAQ79SF5NCYHRFCMBBDTR5DE'], views: ['v_abc'], files: [file, '01M8GP3KM44RZBFVT3ZH70H8RT'] })
 })

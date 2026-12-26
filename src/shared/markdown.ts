@@ -15,7 +15,7 @@ import { THUMB_WIDTHS, iconProblem, isImageRef, refUrl, thumbShrinks, type Thumb
 //   :page{#<id>} / :page[text]{#<id>}   page mention; [text](page:<id>) is accepted as the same thing
 //   ::view{#<id>}                        embedded collection view
 //   :::callout{type=note} … :::          callout container
-//   ![alt](file:<id>){width=40% align=right}   uploaded file, with its size and position
+//   ![alt](upload:<id>){width=40% align=right}   uploaded file, with its size and position
 //   :::gallery{mode height perrow caption} … :::   pictures laid out together (shared/gallery.ts);  ::clear{side}
 //   :span[text]{.c-red .bg-blue}         text colour / background (Notion palette)
 //   :::toggle[summary]{heading=2} … :::  collapsible block, optionally a toggle heading
@@ -282,7 +282,7 @@ function directivesToHast(resolver: RenderResolver) {
           ...(srcSet ? { srcSet, sizes: own ?? BODY_SIZES } : {}),
         } }
       }
-      // [text](file:<id>) downloads; [text](page:<id>) is the same as :page[text]{#<id>}.
+      // [text](upload:<id>) downloads; [text](page:<id>) is the same as :page[text]{#<id>}.
       if (node.type === 'link' && file !== null) node.url = resolver.file(file)
       if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('page:')) {
         const id = node.url.slice(5)

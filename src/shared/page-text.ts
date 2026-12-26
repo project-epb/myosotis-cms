@@ -1,5 +1,6 @@
 import { fromHtml } from 'hast-util-from-html'
 import type { Canvas } from './canvas'
+import { fileIdOf } from './file-ref'
 import { slotChildren } from './include'
 import { directiveAttrsText, parseMd, type Node } from './markdown'
 import { UNKNOWN_PAGE, splitMentions } from './mentions'
@@ -102,7 +103,7 @@ function phrase(nodes: Node[]): { text: string, words: boolean, images: boolean 
         if (labelled(node)) return
         const url = String(node.url)
         if (url.startsWith('page:')) put(mark(url.slice(5)))
-        else if (!url.startsWith('file:')) say(url)
+        else if (fileIdOf(url) === null) say(url)
         return
       }
       case 'textDirective': return directive(node)

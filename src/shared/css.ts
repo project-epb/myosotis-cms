@@ -1,5 +1,5 @@
 import postcss, { type AtRule, type ChildNode } from 'postcss'
-import { dropExt } from './file-ref'
+import { UPLOAD, dropExt } from './file-ref'
 
 // Style pages (spec: 2026-12-24-css-pages). An author's CSS is confined with the browser's own @scope: a selector
 // in it can never match outside the scope, whatever it combines (`&`, `:has()`, siblings). Prefixing cannot promise that.
@@ -76,8 +76,8 @@ function unclosed(css: string): { error: string, line: number } | null {
   return open.length ? at(open[open.length - 1].i, `有一个 ${css[open[open.length - 1].i]} 没有闭合`) : null
 }
 
-/** `url(file:<id>.woff2)`, in quotes or not, or a string, which is passed over: what it says is text. */
-const FILE_URL_RE = /url\(\s*(["']?)file:([0-9A-HJKMNP-TV-Z]{26}[^\s"'()\\]*)\1\s*\)|"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'/gi
+/** `url(upload:<id>.woff2)`, in quotes or not, or a string, which is passed over: what it says is text. */
+const FILE_URL_RE = new RegExp(String.raw`url\(\s*(["']?)${UPLOAD}([0-9A-HJKMNP-TV-Z]{26}[^\s"'()\\]*)\1\s*\)|"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'`, 'gi')
 
 /**
  * Compile a style page for `target`. A sheet that does not parse is refused whole: half of it could mean anything.
@@ -94,7 +94,7 @@ export function compileCss(source: string, target: CssTarget, origin = ''): Comp
   }
   root.walkAtRules(r => { if (DROPPED.has(r.name.toLowerCase())) r.remove() })
   root.walkDecls(d => {
-    if (/file:/i.test(d.value)) d.value = d.value.replace(FILE_URL_RE, (all, _, file) => file ? `url("${origin}/files/${dropExt(file)}")` : all)
+    if (d.value.toLowerCase().includes(UPLOAD)) d.value = d.value.replace(FILE_URL_RE, (all, _, file) => file ? `url("${origin}/files/${dropExt(file)}")` : all)
   })
   const tree = typeof target === 'object' && 'tree' in target ? target : null
   // Named after the page: two pages open side by side must not share an order.

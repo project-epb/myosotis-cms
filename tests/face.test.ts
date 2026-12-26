@@ -57,7 +57,7 @@ describe('where a picture is cropped', () => {
     for (const v of [0.5, 0.4999, 0.50049]) expect(ownCoverPosition({ 'sys.cover_position': storedPosition(v) })).not.toBeNull()
   })
   test('a gallery takes the face of the picture it shows, and the hand-set position only with the cover', () => {
-    const row = { props: { p: ['P'] }, coverFile: 'B', image: 'file:C', imagePosition: 0.2, faces: { B: faceAt(1, 1, 5, tall), P: faceAt(2, 9, 5, tall) } }
+    const row = { props: { p: ['P'] }, coverFile: 'B', image: 'upload:C', imagePosition: 0.2, faces: { B: faceAt(1, 1, 5, tall), P: faceAt(2, 9, 5, tall) } }
     const at = (cover: string) => galleryCover({ id: 'v', name: '', type: 'gallery', columns: [], cover } as never, row)
     expect(at(COVER_FROM_BODY)).toEqual({ url: '/files/B?w=800', position: cropPosition('card', null, row.faces.B) })
     expect(at(COVER_FROM_PAGE)).toEqual({ url: '/files/C?w=800', position: cropPosition('card', 0.2, null) })

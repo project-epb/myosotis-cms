@@ -1,19 +1,22 @@
-// How stored files are written down (spec: 2026-12-27-file-ref-extension): `file:<id>` in content, `/files/<id>` as an
+// How stored files are written down (spec: 2026-12-27-upload-refs): `upload:<id>` in content, `/files/<id>` as an
 // address, either with an extension that only tells the reader what the file is. Compare and look up ids, never the
 // written reference: the extension may be missing or wrong.
+
+/** What a reference starts with; take it from here. Never `file:`, a URI scheme that names files on the reader's own machine (RFC 8089). */
+export const UPLOAD = 'upload:'
 
 /** `<id>.<ext>` as the id alone. What follows (`#t=1`) stays. */
 export const dropExt = (s: string) => s.replace(/^([\w-]+)\.[^?#]*/, '$1')
 
-/** The id in `file:<id>` or `file:<id>.<ext>`; null for anything else. */
-export const fileIdOf = (ref: string) => ref.startsWith('file:') ? dropExt(ref.slice(5)) : null
+/** The id in `upload:<id>` or `upload:<id>.<ext>`; null for anything else. */
+export const fileIdOf = (ref: string) => ref.startsWith(UPLOAD) ? dropExt(ref.slice(UPLOAD.length)) : null
 
 const ID = '[0-9A-HJKMNP-TV-Z]{26}'
 const URL_RE = new RegExp(`^(?:https?://[^/]+)?/files/(${ID})(?:\\.[^/?#]*)?$`)
 /** The id in a file's own address, whole and without a query; null for anything else. */
 export const fileIdInUrl = (url: string) => URL_RE.exec(url)?.[1] ?? null
 
-const ANY_RE = new RegExp(`(?:file:|/files/)(${ID})`, 'g')
+const ANY_RE = new RegExp(`(?:${UPLOAD}|/files/)(${ID})`, 'g')
 /** Every id written as a reference or an address anywhere in a text of any kind, code and comments included. */
 export const fileIdsIn = (text: string) => [...new Set([...text.matchAll(ANY_RE)].map(m => m[1]))]
 
@@ -44,4 +47,4 @@ export function fileExt({ mime, name }: FileKind): string {
 }
 
 /** The reference to write into content. */
-export const fileRef = (f: { id: string } & FileKind) => { const ext = fileExt(f); return `file:${f.id}${ext && `.${ext}`}` }
+export const fileRef = (f: { id: string } & FileKind) => { const ext = fileExt(f); return `${UPLOAD}${f.id}${ext && `.${ext}`}` }

@@ -1,4 +1,4 @@
-import { fileIdOf } from './file-ref'
+import { UPLOAD, fileIdOf } from './file-ref'
 import { mentionedIds } from './refs'
 
 // A canvas page's body: one JSON object per line, each a node or an edge of JSON Canvas 1.0
@@ -14,7 +14,7 @@ export type CanvasColor = string
 
 interface NodeBase { id: string, x: number, y: number, width: number, height: number, color?: CanvasColor }
 export interface TextNode extends NodeBase { type: 'text', text: string }
-/** `file` is `page:<id>`, `view:<view id>` or `file:<id>` (an uploaded image); anything else came from an import. */
+/** `file` is `page:<id>`, `view:<view id>` or `upload:<id>` (an uploaded image); anything else came from an import. */
 export interface FileNode extends NodeBase { type: 'file', file: string, subpath?: string }
 export interface LinkNode extends NodeBase { type: 'link', url: string }
 export interface GroupNode extends NodeBase { type: 'group', label?: string }
@@ -179,10 +179,13 @@ export const canvasColor = (color: string | undefined): string | undefined =>
 
 /** What a `file` node points at in this instance, or null for a path from another program. */
 export function canvasTarget(file: string): { kind: 'page' | 'view' | 'file', id: string } | null {
-  const id = fileIdOf(file), m = /^(page|view|file):([0-9A-Za-z_-]+)$/.exec(id === null ? file : `file:${id}`)
-  return m ? { kind: m[1] as 'page' | 'view' | 'file', id: m[2] } : null
+  const id = fileIdOf(file)
+  if (id !== null) return /^[\w-]+$/.test(id) ? { kind: 'file', id } : null
+  const m = /^(page|view):([\w-]+)$/.exec(file)
+  return m ? { kind: m[1] as 'page' | 'view', id: m[2] } : null
 }
 
+const IN_NOTE_RE = new RegExp(String.raw`(?:\]\(|=["']?)${UPLOAD}([0-9A-Z]+)`, 'g')
 /** Pages, views and files a canvas refers to, from its cards and inside its notes. */
 export function canvasRefs(c: Canvas): { pages: string[], views: string[], files: string[] } {
   const out = { page: new Set<string>(), view: new Set<string>(), file: new Set<string>() }
@@ -190,8 +193,8 @@ export function canvasRefs(c: Canvas): { pages: string[], views: string[], files
     if (n.type === 'file') { const t = canvasTarget(n.file); if (t) out[t.kind].add(t.id) }
     if (n.type === 'text') {
       for (const id of mentionedIds(n.text)) out.page.add(id)
-      // Images and attachments, and the files a directive names (::video{src="file:…"}).
-      for (const m of n.text.matchAll(/(?:\]\(|=["']?)file:([0-9A-Z]+)/g)) out.file.add(m[1])
+      // Images and attachments, and the files a directive names (::video{src="upload:…"}).
+      for (const m of n.text.matchAll(IN_NOTE_RE)) out.file.add(m[1])
     }
   }
   return { pages: [...out.page], views: [...out.view], files: [...out.file] }

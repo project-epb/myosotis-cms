@@ -315,7 +315,7 @@ export const meta = sqliteTable('meta', {
 export const workspace = sqliteTable('workspace', {
   id: text().primaryKey(),
   name: text().notNull(),
-  /** An emoji, an image URL, or `file:<id>`. */
+  /** An emoji, an image URL, or `upload:<id>`. */
   icon: text(),
   /** Short public name for the site URL (/s/<alias>); globally unique, see aliasProblem. */
   alias: text(),

@@ -121,7 +121,7 @@ export async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: 
     // props carry no type info, so any string that is a known file id counts as a reference.
     for (const v of Object.values(value as Props)) {
       if (Array.isArray(v)) candidates.push(...v.filter(x => typeof x === 'string'))
-      // Single-file props such as sys.cover / sys.icon hold `file:<id>`.
+      // Single-file props such as sys.cover / sys.icon hold `upload:<id>`.
       else if (typeof v === 'string') { const id = fileIdOf(v); if (id) candidates.push(id) }
     }
   }

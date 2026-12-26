@@ -74,9 +74,9 @@ export const SYS = {
   access: 'sys.access',
   /** Own "published to the web" setting (boolean); absent means inherit from the parent. */
   public: 'sys.public',
-  /** An emoji, an image URL, or `file:<id>`. */
+  /** An emoji, an image URL, or `upload:<id>`. */
   icon: 'sys.icon',
-  /** An image URL or `file:<id>`. */
+  /** An image URL or `upload:<id>`. */
   cover: 'sys.cover',
   /** Where the cover is cut, set by hand: 0 shows the bottom of the image, 1 the top (Notion's convention). Belongs to that cover, never to an image standing in for it. */
   coverPosition: 'sys.cover_position',
@@ -240,7 +240,7 @@ export function slugsOf(props: Props): string[] {
 }
 
 /** sys.icon / sys.cover values that point at an image rather than an emoji. */
-export const isImageRef = (v: string) => v.startsWith('file:') || /^https?:\/\//.test(v)
+export const isImageRef = (v: string) => fileIdOf(v) !== null || /^https?:\/\//.test(v)
 export const refUrl = (v: string, file: (id: string) => string) => { const id = fileIdOf(v); return id === null ? v : file(id) }
 
 /** Thumbnail widths `/files/:id?w=` serves. Any other width gets the original, so a visitor cannot burn transforms. */

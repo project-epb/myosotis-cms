@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ulid } from 'ulid'
+import { UPLOAD } from '../../src/shared/file-ref'
 
 type Json = any
 const [cacheDir, outPath] = process.argv.slice(2).filter(a => !a.startsWith('--'))
@@ -166,7 +167,7 @@ function rich(segs: Json[] | undefined): string {
     const ce = has('ce')
     if (ce) {
       const key = emoji[ce[1]] ? fileRef(`emoji.${ce[1]}`) : null
-      out += key ? `:emoji[${escapeText(emoji[ce[1]].name)}]{src="file:${key}"}` : `:notion[‣]{type="custom_emoji" id=${attr(ce[1])}}`
+      out += key ? `:emoji[${escapeText(emoji[ce[1]].name)}]{src="${UPLOAD}${key}"}` : `:notion[‣]{type="custom_emoji" id=${attr(ce[1])}}`
       continue
     }
     let text = has('c') ? '`' + raw.replace(/`/g, 'ˋ') + '`' : escapeText(raw).replace(/\n/g, '\\\n')
@@ -189,11 +190,11 @@ function rich(segs: Json[] | undefined): string {
   return out
 }
 const plain = (segs: Json[] | undefined) => (segs ?? []).map(s => s[0]).join('')
-/** Page/callout icon: emoji text, a downloaded custom emoji or upload (`file:…`), or a public URL. */
+/** Page/callout icon: emoji text, a downloaded custom emoji or upload (`upload:…`), or a public URL. */
 function iconValue(icon: string, uploadKey: string): string | undefined {
   const ce = /^notion:\/\/custom_emoji\/[0-9a-f-]+\/([0-9a-f-]+)$/.exec(icon)
-  if (ce) { const k = emoji[ce[1]] ? fileRef(`emoji.${ce[1]}`) : null; return k ? `file:${k}` : undefined }
-  if (/attachment:|secure\.notion-static|prod-files-secure/.test(icon)) { const k = fileRef(uploadKey); return k ? `file:${k}` : undefined }
+  if (ce) { const k = emoji[ce[1]] ? fileRef(`emoji.${ce[1]}`) : null; return k ? `${UPLOAD}${k}` : undefined }
+  if (/attachment:|secure\.notion-static|prod-files-secure/.test(icon)) { const k = fileRef(uploadKey); return k ? `${UPLOAD}${k}` : undefined }
   return icon.startsWith('/') ? 'https://www.notion.so' + icon : icon
 }
 /** Plain text for text properties, keeping page mentions as `:page{#id}` tokens (or the title when outside). */
@@ -228,12 +229,12 @@ function file(b: Json, kind: 'image' | 'video' | 'audio' | 'file' | 'pdf' | 'emb
   let url = src
   if (/attachment:|secure\.notion-static|prod-files-secure/.test(src)) {
     const key = fileRef(b.id)
-    if (key) url = `file:${key}`
+    if (key) url = `${UPLOAD}${key}`
     else { report.missingFiles.push(b.id); return `::notion{type=${attr(kind)} id=${attr(b.id)} src=${attr(src)}}` }
   }
   if (kind === 'image') return `![${caption}](${url})`
   if (kind === 'video') return `::video{src=${attr(url)}${caption ? ` caption=${attr(plain(b.properties?.caption))}` : ''}}`
-  if (kind === 'embed' && !url.startsWith('file:')) return `::embed{src=${attr(url)}}`
+  if (kind === 'embed' && !url.startsWith(UPLOAD)) return `::embed{src=${attr(url)}}`
   return `[${caption || escapeText(name)}](${url})`
 }
 
@@ -534,7 +535,7 @@ const iconProps = (b: Json) => {
   const cover = b.format?.page_cover
   if (cover) {
     const key = /attachment:|secure\.notion-static|prod-files-secure/.test(cover) ? fileRef(b.id) : null
-    p['sys.cover'] = key ? `file:${key}` : cover.startsWith('/') ? 'https://www.notion.so' + cover : cover
+    p['sys.cover'] = key ? `${UPLOAD}${key}` : cover.startsWith('/') ? 'https://www.notion.so' + cover : cover
     if (typeof b.format?.page_cover_position === 'number') p['sys.cover_position'] = b.format.page_cover_position
   }
   return p

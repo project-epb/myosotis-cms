@@ -7,7 +7,7 @@ import { HttpError } from './pages'
 /** What every visitor may know about this instance: shown on the login page and in the tab title. */
 export interface InstanceInfo {
   name: string
-  /** An image URL or `file:<id>`; null uses the built-in icon. */
+  /** An image URL or `upload:<id>`; null uses the built-in icon. */
   icon: string | null
   /** True while the instance has no account yet and the deployer opened registration. */
   canRegister: boolean

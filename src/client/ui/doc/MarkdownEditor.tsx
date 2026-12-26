@@ -1,4 +1,4 @@
-import { fileUrl, modelSuffix } from '@/shared/model'
+import { fileUrl, isImageRef, modelSuffix } from '@/shared/model'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type TransactionSpec } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
@@ -92,7 +92,7 @@ export interface SlashCommand {
 
 const LINE_PREFIX = /^(#{1,6} |[-*+] \[[ x]\] |[-*+] |\d+\. |> )/
 
-// Mentions follow src/shared/mentions.ts; images are `![alt](file:id)`.
+// Mentions follow src/shared/mentions.ts; images are `![alt](upload:id)`.
 // [text](page:<id>), the markdown-link spelling of a mention. Not after `!` (that would be an image).
 const PAGE_LINK_RE = /(?<!!)\[([^\]\n]*)\]\(page:([^)\s]+)\)/g
 const DIRECTIVE_LINE_RE = /^\s*:{2,}/
@@ -158,7 +158,7 @@ class IncludeWidget extends WidgetType {
     el.className = title === null ? 'cm-include cm-include-red' : 'cm-include'
     const icon = document.createElement('span')
     icon.className = 'cm-include-icon'
-    if (node?.icon && !/^(file:|https?:)/.test(node.icon)) icon.textContent = node.icon
+    if (node?.icon && !isImageRef(node.icon)) icon.textContent = node.icon
     else icon.innerHTML = node?.contentModel === 'tsx' ? PUZZLE : node?.contentModel === 'css' ? PAINTBRUSH : node?.contentModel === 'canvas' ? WORKFLOW : FILE_TEXT
     el.appendChild(icon)
     el.appendChild(document.createTextNode(title === null ? `找不到「${ref}」` : title === undefined ? '…' : title || '未命名'))

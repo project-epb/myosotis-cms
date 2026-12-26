@@ -9,6 +9,7 @@ import type { Element, ElementContent, Root, RootContent } from 'hast'
 import { ulid } from 'ulid'
 import { container, derivedSid, escapeLineStart, escapeText, indent, mdUrl, mimeOf, short, wrap, type BundleFile, type BundlePage } from '../notion/html'
 import { SYS, type DateValue, type PropertyDef, type Props, type SelectOption, type ViewDef } from '../model'
+import { UPLOAD } from '../file-ref'
 import { readWxr, type WxrPost } from './wxr'
 
 export interface WordpressReport {
@@ -163,14 +164,14 @@ export function convertWxr(xml: string, uploads: ReadonlySet<string> | null): Wo
 
   // ---------- files ----------
   const files = new Map<string, BundleFile>()
-  /** An upload path → `file:<key>`, preferring the original over a `-<w>x<h>` resized copy. Null when not in the folder. */
+  /** An upload path → `upload:<key>`, preferring the original over a `-<w>x<h>` resized copy. Null when not in the folder. */
   const uploadRef = (rel: string): string | null => {
     if (!uploads) return null
     const original = rel.replace(/-\d+x\d+(\.[A-Za-z0-9]+)$/, '$1')
     const chosen = [original, rel].find(r => uploads.has(r))
     if (!chosen) return null
     if (!files.has(chosen)) files.set(chosen, { key: 'fk_' + short('wp-upload/' + chosen), path: chosen, name: chosen.slice(chosen.lastIndexOf('/') + 1), mime: mimeOf(chosen) })
-    return `file:${files.get(chosen)!.key}`
+    return `${UPLOAD}${files.get(chosen)!.key}`
   }
   const linkUrl = (href: string): string => {
     const t = siteTarget(href)

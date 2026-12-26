@@ -9,7 +9,7 @@ import { setLocalIcon } from '../../store'
 import { Button, Popover, Spinner, cx } from '../primitives'
 
 
-/** A page icon: emoji text, or an image (`file:<id>` or URL). Renders nothing for an empty value. */
+/** A page icon: emoji text, or an image (`upload:<id>` or URL). Renders nothing for an empty value. */
 export function PageIcon({ icon, size = 16, className }: { icon: string | null | undefined, size?: number, className?: string }) {
   if (!icon) return null
   if (isImageRef(icon)) {

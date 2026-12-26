@@ -4,7 +4,7 @@ import { gallerySettings, type GallerySettings } from '../src/shared/gallery'
 import { applyChanges, editorContainers } from '../src/shared/include-form'
 import { parseMd, type Node } from '../src/shared/markdown'
 
-const A = '![](file:A)', B = '![](file:B)', C = '![](file:C)'
+const A = '![](upload:A)', B = '![](upload:B)', C = '![](upload:C)'
 const files = (...md: string[]) => md.map(m => ({ md: m, image: m.startsWith('!') }))
 /** Drops files where `|` stands (or between two), and marks where the cursor ends up. */
 function drop(text: string, ...md: string[]) {
@@ -19,14 +19,14 @@ const count = (md: string, name: string) => { let n = 0; const visit = (x: Node)
 test('several images make a gallery on lines of its own; one does not', () => {
   expect(drop('前|', A, B)).toBe(`前\n\n:::gallery\n${A}\n${B}\n:::|\n`)
   expect(drop('前|后', A, B)).toBe(`前\n\n:::gallery\n${A}\n${B}\n:::|\n\n后`)
-  expect(drop('|', A, '[f](file:F)', B)).toBe(`:::gallery\n${A}\n${B}\n:::\n\n[f](file:F)|\n`)
+  expect(drop('|', A, '[f](upload:F)', B)).toBe(`:::gallery\n${A}\n${B}\n:::\n\n[f](upload:F)|\n`)
   expect(drop('前|', A)).toBeNull()
-  expect(drop('前|', '[f](file:F)', '[g](file:G)')).toBeNull()
+  expect(drop('前|', '[f](upload:F)', '[g](upload:G)')).toBeNull()
 })
 test('inside a gallery images become lines of it, wherever the cursor is', () => {
   for (const [from, to] of [
     [`:::gallery\n${A}|\n:::`, `:::gallery\n${A}\n${C}|\n:::`],
-    [`:::gallery\n![|](file:A)\n:::`, `:::gallery\n${A}\n${C}|\n:::`],
+    [`:::gallery\n![|](upload:A)\n:::`, `:::gallery\n${A}\n${C}|\n:::`],
     [`:::gallery\n|${A}\n:::`, `:::gallery\n${C}|\n${A}\n:::`],
     [`:::gallery\n${A}\n|:::`, `:::gallery\n${A}\n${C}|\n:::`],
     [`:::gal|lery{mode=waterfall}\n${A}\n:::`, `:::gallery{mode=waterfall}\n${C}|\n${A}\n:::`],
@@ -72,17 +72,17 @@ test('taken apart, pictures stay apart from the text around; removed, they go', 
 
 test('an image takes its settings and keeps the rest', () => {
   const to = (doc: string, patch: object, from = doc.indexOf('![')) => { const img = imageAt(doc, from)!; return rewriteImage(doc.slice(img.range.from, img.range.to), img, { ...img, ...patch }) }
-  expect(to('![a](file:A)', { width: '50%', align: 'right' })).toBe('![a](file:A){width=50% align=right}')
-  expect(to('![a](file:A "题"){align=right  width="300px"}', { alt: 'b' })).toBe('![b](file:A "题"){align=right  width="300px"}')
-  expect(to('![a](file:A){width=50% align=right}', { width: null, align: 'center' })).toBe('![a](file:A)')
-  expect(to('![a](file:A){.c}', { width: '25%' })).toBe('![a](file:A){width=25%}')
+  expect(to('![a](upload:A)', { width: '50%', align: 'right' })).toBe('![a](upload:A){width=50% align=right}')
+  expect(to('![a](upload:A "题"){align=right  width="300px"}', { alt: 'b' })).toBe('![b](upload:A "题"){align=right  width="300px"}')
+  expect(to('![a](upload:A){width=50% align=right}', { width: null, align: 'center' })).toBe('![a](upload:A)')
+  expect(to('![a](upload:A){.c}', { width: '25%' })).toBe('![a](upload:A){width=25%}')
   const twice = `${A} 字 ${A}{width=30%}`
   expect(imageAt(twice, twice.lastIndexOf('!['))!.width).toBe('30%')
-  expect(imageAt('`![](file:A)`', 1)).toBeNull()
+  expect(imageAt('`![](upload:A)`', 1)).toBeNull()
 })
 test('a description reads back as it was typed', () => {
   for (const alt of ['正面', '[1] 图', 'a:b *c* _d_', '10:30', 'x\\y', '<b>&amp;', '~~a~~ `b`']) {
-    const out = rewriteImage('![x](file:A)', imageAt('![x](file:A)', 0)!, { alt, width: null, align: 'center' })
+    const out = rewriteImage('![x](upload:A)', imageAt('![x](upload:A)', 0)!, { alt, width: null, align: 'center' })
     expect(imageAt(out, 0)?.alt).toBe(alt)
   }
 })

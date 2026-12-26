@@ -1,6 +1,6 @@
 // Galleries and images as written, for the editor: finds them in a body, and rewrites one without touching what the
 // writer put there besides. Structure comes from the renderer's parser, as for includes (shared/include-form.ts).
-import { fileIdOf } from './file-ref'
+import { UPLOAD, fileIdOf } from './file-ref'
 import { formatImageSettings, gallerySettings, imageAttrsAt, imageSettings, GALLERY_HEIGHT, type GalleryMode, type GallerySettings, type ImageSettings } from './gallery'
 import { quote } from './include'
 import { editorContainers, rewriteInclude, widenAround, type Container, type Range, type Rewrite } from './include-form'
@@ -110,7 +110,7 @@ function onItsOwn(doc: string, at: Range, text: string, cursor: number): Rewrite
 // ---- one image ----
 
 /** An uploaded image as written, on one line: its description, where an escaped bracket does not end it, and its id. */
-export const FILE_IMAGE_RE = /!\[((?:\\.|[^\]\\\n])*)\]\(file:([^)\s.]+)[^)\s]*(?:[^\S\n]+(?:"[^"\n]*"|'[^'\n]*'))?[^\S\n]*\)/g
+export const FILE_IMAGE_RE = new RegExp(String.raw`!\[((?:\\.|[^\]\\\n])*)\]\(${UPLOAD}([^)\s.]+)[^)\s]*(?:[^\S\n]+(?:"[^"\n]*"|'[^'\n]*'))?[^\S\n]*\)`, 'g')
 
 export interface WrittenImage extends ImageSettings { /** With its `{width=… align=…}`. */ range: Range, id: string, alt: string }
 
@@ -133,7 +133,7 @@ export function imageAt(doc: string, from: number): WrittenImage | null {
 /** A description as it is written: only what would read as something else is escaped. */
 function altText(alt: string) {
   const text = alt.replace(/\s+/g, ' ').trim()
-  const read = (s: string) => (parseMd(`![${s}](file:X)`).children?.[0]?.children ?? [])
+  const read = (s: string) => (parseMd(`![${s}](${UPLOAD}X)`).children?.[0]?.children ?? [])
   const plain = text.replace(/[\\[\]]/g, '\\$&'), [only, more] = read(plain)
   return only?.type === 'image' && !more && only.alt === text ? plain : text.replace(/[\\[\]*_`<&~:!]/g, '\\$&')
 }

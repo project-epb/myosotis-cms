@@ -4,7 +4,7 @@ import { compileCss } from '../src/shared/css'
 import { dropExt, fileExt, fileIdInUrl, fileIdOf, fileIdsIn, fileRef } from '../src/shared/file-ref'
 import { FILE_IMAGE_RE, imageAt } from '../src/shared/gallery-edit'
 import { extractRefs, imageFiles, parseMd, renderHtml } from '../src/shared/markdown'
-import { COVER_FROM_PAGE, fileUrl, refUrl } from '../src/shared/model'
+import { COVER_FROM_PAGE, fileUrl, isImageRef, refUrl } from '../src/shared/model'
 import { imageIds } from '../src/shared/refs'
 import { galleryCover } from '../src/shared/view'
 
@@ -12,9 +12,17 @@ const A = '01M8GP3KM44RZBFVT3ZH70H8RS', B = '01M8GP3KM44RZBFVT3ZH70H8RT', C = '0
 
 describe('reading a reference', () => {
   test('the extension is no part of the id, right or wrong', () => {
-    for (const ext of ['', '.png', '.nonsense', '.tar.gz', '.', '.图片']) expect(fileIdOf(`file:${A}${ext}`)).toBe(A)
-    expect(fileIdOf('file:fk_a1.png')).toBe('fk_a1')
+    for (const ext of ['', '.png', '.nonsense', '.tar.gz', '.', '.图片']) expect(fileIdOf(`upload:${A}${ext}`)).toBe(A)
+    expect(fileIdOf('upload:fk_a1.png')).toBe('fk_a1')
     for (const other of ['https://e.x/a.png', `page:${A}`, '🐱']) expect(fileIdOf(other)).toBeNull()
+  })
+  test('a file: address is a file on the reader\'s machine, not one stored here', () => {
+    for (const v of [`file:///Users/me/${A}.png`, `file://host/${A}`]) {
+      expect(fileIdOf(v)).toBeNull()
+      expect(isImageRef(v)).toBe(false)
+      expect(fileIdsIn(`![](${v})`)).toEqual([])
+      expect(renderHtml(`![a](${v}) [b](${v})`, { page: () => null, file: id => `<${id}>` })).not.toContain(A)
+    }
   })
   test('what follows the extension stays', () => {
     expect(dropExt(`${A}.mp4#t=1.5`)).toBe(`${A}#t=1.5`)
@@ -28,36 +36,36 @@ describe('reading a reference', () => {
 
 describe('writing a reference', () => {
   test('the type decides, then the name, else nothing', () => {
-    expect(fileRef({ id: A, mime: 'image/jpeg', name: 'a.PNG' })).toBe(`file:${A}.jpg`)
-    expect(fileRef({ id: A, mime: 'font/woff2' })).toBe(`file:${A}.woff2`)
+    expect(fileRef({ id: A, mime: 'image/jpeg', name: 'a.PNG' })).toBe(`upload:${A}.jpg`)
+    expect(fileRef({ id: A, mime: 'font/woff2' })).toBe(`upload:${A}.woff2`)
     expect(fileExt({ mime: 'text/plain; charset=utf-8' })).toBe('txt')
     expect(fileExt({ mime: 'application/octet-stream', name: 'Font.WOFF2' })).toBe('woff2')
-    for (const name of [undefined, 'README', '报告 v1.2', 'a.b"c', '.']) expect(fileRef({ id: A, mime: 'application/octet-stream', name })).toBe(`file:${A}`)
+    for (const name of [undefined, 'README', '报告 v1.2', 'a.b"c', '.']) expect(fileRef({ id: A, mime: 'application/octet-stream', name })).toBe(`upload:${A}`)
   })
   test('addresses have one spelling, whatever the reference says', () => {
-    expect(refUrl(`file:${A}.png`, id => fileUrl(id, 800))).toBe(`/files/${A}?w=800`)
+    expect(refUrl(`upload:${A}.png`, id => fileUrl(id, 800))).toBe(`/files/${A}?w=800`)
   })
 })
 
 describe('both spellings are one file', () => {
-  const md = `![](file:${A}) ![](file:${A}.png) [f](file:${B}.zip)\n\n::video{src="file:${C}.mp4"}\n`
+  const md = `![](upload:${A}) ![](upload:${A}.png) [f](upload:${B}.zip)\n\n::video{src="upload:${C}.mp4"}\n`
   test('in a body', () => {
     expect(extractRefs(md).files).toEqual([A, B, C])
     expect(imageFiles(parseMd(md))).toEqual([A])
     expect(imageIds(md)).toEqual([A])
   })
   test('when it is shown', () => {
-    const out = renderHtml(`${md}\n:::callout{icon="file:${A}.svg"}\nx\n:::\n\n:emoji[a]{src="file:${B}.gif"}`, { page: () => null, file: (id, w) => `<${id}|${w ?? ''}>` })
+    const out = renderHtml(`${md}\n:::callout{icon="upload:${A}.svg"}\nx\n:::\n\n:emoji[a]{src="upload:${B}.gif"}`, { page: () => null, file: (id, w) => `<${id}|${w ?? ''}>` })
     expect(out).not.toMatch(/\.(png|zip|mp4|svg|gif)/)
   })
   test('in the editor', () => {
-    const source = `![甲](file:${A}.png){width=50%}`
+    const source = `![甲](upload:${A}.png){width=50%}`
     expect(imageAt(source, 0)?.id).toBe(A)
     expect([...source.matchAll(FILE_IMAGE_RE)].map(m => m[2])).toEqual([A])
   })
   test('on a canvas', () => {
     const at = { x: 0, y: 0, width: 1, height: 1 }
-    const c = parseCanvas([{ id: '1', type: 'file', file: `file:${C}.png`, ...at }, { id: '2', type: 'text', text: `![](file:${A}) ![](file:${B}.jpg)`, ...at }].map(n => JSON.stringify(n)).join('\n'))
+    const c = parseCanvas([{ id: '1', type: 'file', file: `upload:${C}.png`, ...at }, { id: '2', type: 'text', text: `![](upload:${A}) ![](upload:${B}.jpg)`, ...at }].map(n => JSON.stringify(n)).join('\n'))
     expect(canvasRefs(c).files).toEqual([C, A, B])
     expect(canvasTarget(`page:${A}.png`)).toBeNull()
   })
@@ -65,30 +73,30 @@ describe('both spellings are one file', () => {
     const face = [0.1, 0.1, 0.2, 0.2] as [number, number, number, number]
     const view = { cover: COVER_FROM_PAGE } as never
     const at = (image: string) => galleryCover(view, { props: {}, image, faces: { [A]: face } })
-    expect(at(`file:${A}.png`)).toEqual(at(`file:${A}`))
+    expect(at(`upload:${A}.png`)).toEqual(at(`upload:${A}`))
   })
 })
 
 test('a file counts as used however its content names it', () => {
-  const css = `/* file:${C} */ @font-face{src:url(file:${A}.woff2)} .a{background:url("/files/${B}.png")}`
+  const css = `/* upload:${C} */ @font-face{src:url(upload:${A}.woff2)} .a{background:url("/files/${B}.png")}`
   const tsx = `export default () => <img src="/files/${A}?w=320" alt={'https://cms.x/files/${B}'} />`
   expect(fileIdsIn(css)).toEqual([C, A, B])
   expect(fileIdsIn(tsx)).toEqual([A, B])
-  expect(fileIdsIn(`{"file":"file:${A}.png"} ![](file:${A})`)).toEqual([A])
+  expect(fileIdsIn(`{"file":"upload:${A}.png"} ![](upload:${A})`)).toEqual([A])
 })
 
 describe('files in a style page', () => {
   const css = (source: string, origin?: string) => { const r = compileCss(source, 'document', origin); return 'css' in r ? r.css : r.error }
   test('get an address, wherever the sheet goes', () => {
-    const font = `@font-face{font-family:F;src:url(file:${A}.woff2) format("woff2"),url( 'file:${B}#x' )}`
+    const font = `@font-face{font-family:F;src:url(upload:${A}.woff2) format("woff2"),url( 'upload:${B}#x' )}`
     expect(css(font)).toContain(`src:url("/files/${A}") format("woff2"),url("/files/${B}#x")`)
     expect(css(font, 'https://cms.x')).toContain(`url("https://cms.x/files/${A}")`)
-    const scoped = compileCss(`${font}.a{--b:URL("file:${A}")}`, { page: 'P1' })
+    const scoped = compileCss(`${font}.a{--b:URL("upload:${A}")}`, { page: 'P1' })
     expect('css' in scoped && scoped.css).toContain(`{--b:url("/files/${A}")}`)
-    expect('css' in scoped && scoped.css).not.toContain('file:')
+    expect('css' in scoped && scoped.css).not.toContain('upload:')
   })
   test('text and other addresses stay as written', () => {
-    for (const value of [`content:"url(file:${A})"`, 'background:url(/files/x.png)', 'background:url(file:///etc/passwd)', `background:url("a.png?u=file:${A}")`])
+    for (const value of [`content:"url(upload:${A})"`, 'background:url(/files/x.png)', 'background:url(file:///etc/passwd)', `background:url("a.png?u=upload:${A}")`])
       expect(css(`.a{${value}}`)).toContain(value)
   })
 })

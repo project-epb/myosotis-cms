@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import { SYS, isImageRef, listOf, ownCoverPosition, type CollectionSchema, type Face, type Props } from '@/shared/model'
-import { fileIdOf } from '@/shared/file-ref'
+import { UPLOAD, fileIdOf } from '@/shared/file-ref'
 import { fillMarks, markedIds } from '@/shared/page-text'
 import type { Row } from '@/shared/view'
 import { VIEW, accessWhere, type Reader } from './access'
@@ -20,7 +20,7 @@ export async function fillTitles(db: DB, r: Reader, texts: string[]): Promise<st
 }
 
 export interface PageImage {
-  /** A `file:<id>` or an address. */
+  /** A `upload:<id>` or an address. */
   image: string | null
   /** A cover's position set by hand (SYS.coverPosition), else null. */
   imagePosition: number | null
@@ -29,7 +29,7 @@ export interface PageImage {
 export const pageImage = (props: Props | undefined, coverFile: string | null): PageImage => {
   const cover = props?.[SYS.cover]
   return typeof cover === 'string' && isImageRef(cover) ? { image: cover, imagePosition: ownCoverPosition(props) }
-    : { image: coverFile && `file:${coverFile}`, imagePosition: null }
+    : { image: coverFile && `${UPLOAD}${coverFile}`, imagePosition: null }
 }
 
 const fileOf = (image: string | null | undefined) => image ? fileIdOf(image) : null

@@ -3,11 +3,12 @@ import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, createPage, getCollectionSchema, loadPage, materialize, savePage } from './pages'
 import { EDIT, FULL, memberRole, pageLevel, type Reader } from './access'
+import { UPLOAD } from '@/shared/file-ref'
 import { SYS, type CollectionSchema, type Props, type ViewDef } from '@/shared/model'
 
 // Bulk imports. Bundles come from scripts/notion/convert.ts (crawler) or src/shared/notion/html.ts (HTML export):
 // ids are pre-assigned so relations and mentions can point forward (Notion-derived, or fresh from
-// shared/notion/fresh); files use placeholder keys (`file:<key>` in bodies, `<key>` in files props) that are
+// shared/notion/fresh); files use placeholder keys (`upload:<key>` in bodies, `<key>` in files props) that are
 // swapped for real file ids here.
 
 export interface ImportPage {
@@ -23,8 +24,9 @@ export interface ImportPage {
   sortKey?: string
 }
 
+const PLACEHOLDER_RE = new RegExp(`${UPLOAD}(fk_[A-Za-z0-9]+)`, 'g')
 function fileSwapper(keyToId: Map<string, string>) {
-  const body = (md: string) => md.replace(/file:(fk_[A-Za-z0-9]+)/g, (m, key) => keyToId.has(key) ? `file:${keyToId.get(key)}` : m)
+  const body = (md: string) => md.replace(PLACEHOLDER_RE, (m, key) => keyToId.has(key) ? `${UPLOAD}${keyToId.get(key)}` : m)
   const props = (p: Props = {}): Props => Object.fromEntries(Object.entries(p).map(([k, v]) =>
     [k, Array.isArray(v) ? v.map(x => keyToId.get(x) ?? x) : typeof v === 'string' ? body(v) : v]))
   return { body, props }

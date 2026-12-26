@@ -10,14 +10,14 @@ const excerpt = (md: string) => fillMarks(excerptOf(textBlocks(parseMd(md))), ti
 
 describe('text of a body', () => {
   test('raw HTML, a mention, an image and a link in one paragraph', () => {
-    expect(read('<strong>甲</strong> 遇到 :page{#A}，![立绘](file:F1)，见 [资料](https://example.com)')).toBe('甲 遇到 小乙，[图片：立绘]，见 资料')
+    expect(read('<strong>甲</strong> 遇到 :page{#A}，![立绘](upload:F1)，见 [资料](https://example.com)')).toBe('甲 遇到 小乙，[图片：立绘]，见 资料')
   })
   test('mentions: label, title, no title, not visible', () => {
     expect(read(':page[老乙]{#A}、:page{#A}、:page{#EMPTY}、:page{#GONE}')).toBe('老乙、小乙、未命名、未知页面')
-    expect(read('[老乙](page:A)、[](page:A)、[**乙** ![](file:F)](page:A)')).toBe('老乙、小乙、乙 [图片]')
+    expect(read('[老乙](page:A)、[](page:A)、[**乙** ![](upload:F)](page:A)')).toBe('老乙、小乙、乙 [图片]')
   })
   test('links without words keep a web address, never a file id', () => {
-    expect(read('https://a.example/x 和 [](https://b.example) 和 [](file:F1)。')).toBe('https://a.example/x 和 https://b.example 和 。')
+    expect(read('https://a.example/x 和 [](https://b.example) 和 [](upload:F1)。')).toBe('https://a.example/x 和 https://b.example 和 。')
   })
   test('raw HTML: spaces, lines, entities, comments, unread elements', () => {
     expect(read('一<br>二\n三 <!-- 注 --> &lt;四')).toBe('一 二 三 <四')
@@ -33,7 +33,7 @@ describe('text of a body', () => {
     expect(read(':::callout{icon="💡"}\n> - 提示 :span[红]{.c-red}\n:::')).toBe('提示 红')
   })
   test('blocks without words leave nothing', () => {
-    expect(read('::view{#V1}\n\n::embed{src="https://x.example"}\n\n::toc\n\n::video{src="file:F"}\n\n::include{#S1}\n\n::notion{type="a" id="b"}\n\n---')).toBe('')
+    expect(read('::view{#V1}\n\n::embed{src="https://x.example"}\n\n::toc\n\n::video{src="upload:F"}\n\n::include{#S1}\n\n::notion{type="a" id="b"}\n\n---')).toBe('')
   })
   test('bookmarks: title, else address', () => {
     expect(read('::bookmark{url="https://a.example" title="站"}\n\n::bookmark{url="https://b.example"}')).toBe('站\nhttps://b.example')
@@ -43,7 +43,7 @@ describe('text of a body', () => {
     expect(read('我是 :param[名]{default="某人"}，:prop[年龄] 岁\n\n:::slot\n默认\n:::')).toBe('我是 某人， 岁\n默认')
   })
   test('text that only looks like a directive stays', () => {
-    expect(read('10:30 见 :emoji[star]{src="file:F"}')).toBe('10:30 见 :star:')
+    expect(read('10:30 见 :emoji[star]{src="upload:F"}')).toBe('10:30 见 :star:')
   })
   test('tables, code and footnotes', () => {
     expect(read('| 名 | 级 |\n| --- | --- |\n| :page{#A} | 3 |')).toBe('名 级\n小乙 3')
@@ -67,7 +67,7 @@ describe('marks', () => {
     expect(dropMarks(text)).toBe('甲乙')
   })
   test('the characters of a mark cannot be written', () => {
-    expect(stored('a\uFDD0A\uFDD1b `\uFDD0` ![\uFDD1](file:F)')).toBe('aAb [图片]')
+    expect(stored('a\uFDD0A\uFDD1b `\uFDD0` ![\uFDD1](upload:F)')).toBe('aAb [图片]')
     expect(markedIds(stored(':page{#A\uFDD0B}'))).toEqual(['AB'])
     expect(plainBlocks('\uFDD0A\uFDD1')[0].text).toBe('A')
   })
@@ -82,8 +82,8 @@ describe('marks', () => {
 describe('excerpt', () => {
   const long = '字'.repeat(60)
   test('starts at the first paragraph with words of its own', () => {
-    expect(excerpt(`# 标题\n\n![立绘](file:F)\n\n\`\`\`\n代码\n\`\`\`\n\n:::toggle[折叠]\n${long}\n:::\n\n后文`)).toBe(long)
-    expect(excerpt(`![图](file:F) 说明${long}`)).toBe(`[图片：图] 说明${long}`)
+    expect(excerpt(`# 标题\n\n![立绘](upload:F)\n\n\`\`\`\n代码\n\`\`\`\n\n:::toggle[折叠]\n${long}\n:::\n\n后文`)).toBe(long)
+    expect(excerpt(`![图](upload:F) 说明${long}`)).toBe(`[图片：图] 说明${long}`)
   })
   test('goes on while it is short, over headings and footnotes', () => {
     expect(excerpt(`短。\n\n## 小节\n\n[^1]: 脚注\n\n${long}\n\n后文`)).toBe(`短。 ${long}`)
@@ -99,6 +99,6 @@ describe('excerpt', () => {
     expect(excerpt('字'.repeat(199) + '😀尾')).toBe('字'.repeat(199) + '😀…')
   })
   test('is empty without paragraphs', () => {
-    expect(excerpt('# 只有标题\n\n![](file:F)')).toBe('')
+    expect(excerpt('# 只有标题\n\n![](upload:F)')).toBe('')
   })
 })

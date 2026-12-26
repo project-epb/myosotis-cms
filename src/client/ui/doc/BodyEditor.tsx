@@ -89,7 +89,7 @@ const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input,
 
 /**
  * Body with read / write / split modes, live from the page's room. Writing uses the CodeMirror editor: `[[`
- * completes page mentions, pasted or dropped files upload and insert `![](file:<id>)`, the toolbar's file picker
+ * completes page mentions, pasted or dropped files upload and insert `![](upload:<id>)`, the toolbar's file picker
  * inserts stored files, and clicking a mention chip opens its menu. Until the room is ready
  * the saved body (`saved`) is shown.
  */
@@ -124,7 +124,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const pageKind = useNode(pageId)?.kind
   const [imported, setImported] = useState<{ done: number, failed: { url: string, error: string }[] } | null>(null)
 
-  // Each external image is stored as a file, then each image using it is rewritten to file:<id> in one undoable
+  // Each external image is stored as a file, then each image using it is rewritten to upload:<id> in one undoable
   // edit. Failures (hotlink protection, 404, over 50 MB) keep their URL.
   const importExternal = async () => {
     setImporting(true); setImported(null)
@@ -217,7 +217,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         </div>
         {uploading > 0 && <span className="text-xs">上传中…</span>}
         {(external.length > 0 || importing) && (
-          <Button size="sm" disabled={importing} onClick={() => void importExternal()} title="把外链图片和 data: 图片存进文件库，换成 file: 引用">
+          <Button size="sm" disabled={importing} onClick={() => void importExternal()} title="把外链图片和 data: 图片存进文件库，换成 upload: 引用">
             <ImageDown size={14} /> {importing ? '转存中…' : `转存外链图片（${external.length}）`}
           </Button>
         )}

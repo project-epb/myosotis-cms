@@ -7,7 +7,7 @@ import { imageMissing, imageSize } from '../imageSizes'
 import { useCurrentWorkspace, wsApi } from '../store'
 import { formatSize } from './FileBrowser'
 import { usePageLink } from './peek'
-import { fileIdInUrl, fileRef } from '@/shared/file-ref'
+import { UPLOAD, fileIdInUrl, fileRef } from '@/shared/file-ref'
 import type { Face } from '@/shared/model'
 import { Button, IconButton, Spinner, cx, formatTime, usePresence } from './primitives'
 
@@ -162,7 +162,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
     if (on && innerWidth < 640) { setOpen(false); root.current?.focus({ preventScroll: true }) }
   }
   const copy = () => {
-    void navigator.clipboard.writeText(`![${(image.alt || file?.name || '').replace(/[[\]]/g, '')}](${!id ? image.full : noted ? fileRef({ ...noted, id }) : `file:${id}`})`)
+    void navigator.clipboard.writeText(`![${(image.alt || file?.name || '').replace(/[[\]]/g, '')}](${!id ? image.full : noted ? fileRef({ ...noted, id }) : `${UPLOAD}${id}`})`)
     setCopied(image.full)
   }
   // React events bubble from a portal to what rendered it: a double click would switch the body to editing.

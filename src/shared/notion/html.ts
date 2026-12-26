@@ -11,6 +11,7 @@ import { fromHtml } from 'hast-util-from-html'
 import type { Element, ElementContent, Root, RootContent } from 'hast'
 import { ulid } from 'ulid'
 import type { PropType, PropValue, Props, PropertyDef, SelectOption, ViewDef } from '../model'
+import { UPLOAD } from '../file-ref'
 import { normPath, type ExportFiles } from './zip'
 
 export interface BundlePage {
@@ -25,7 +26,7 @@ export interface BundlePage {
   views?: ViewDef[]
   sortKey?: string
 }
-/** An export file to upload; bodies and props refer to it as `file:<key>` until the importer swaps in its id. */
+/** An export file to upload; bodies and props refer to it as `upload:<key>` until the importer swaps in its id. */
 export interface BundleFile { key: string, path: string, name: string, mime: string }
 export interface ConvertReport {
   pages: number
@@ -217,13 +218,13 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
     fileKeys.set(path, key)
     return key
   }
-  /** An image-ish reference (icon, cover, image block): `file:<key>`, the external URL, or null. */
+  /** An image-ish reference (icon, cover, image block): `upload:<key>`, the external URL, or null. */
   function imageRef(baseDir: string, src: string | undefined): string | null {
     if (!src) return null
     const local = localPath(baseDir, src)
     if (local === null) return src.startsWith('/') ? 'https://www.notion.so' + src : src
     const key = fileRef(local)
-    return key ? `file:${key}` : null
+    return key ? `${UPLOAD}${key}` : null
   }
 
   // ---- pages ----
@@ -615,7 +616,7 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
         const m = ID32.exec(href)
         if (m && (/notion\.(so|site|com)\//.test(href) || (!isExternal(href) && href.endsWith('.html')))) { ctx.refs.push(m[1]); return pageLink(m[1], label(), false) }
         const local = localPath(ctx.dir, href)
-        if (local !== null) { const k = fileRef(local); return k ? `[${label()}](file:${k})` : label() }
+        if (local !== null) { const k = fileRef(local); return k ? `[${label()}](${UPLOAD}${k})` : label() }
         return href ? `[${label()}](${mdUrl(href)})` : label()
       }
       case 'span': {
@@ -795,9 +796,9 @@ export function convertNotionHtml(files: ExportFiles): ConvertResult {
       if (local === null) return VIDEO.test(href.split('?')[0]) ? `::video{src=${attr(href)}}` : `::embed{src=${attr(href)}}`
       const key = fileRef(local)
       if (!key) return placeholder('file', id, ` src=${attr(href)}`)
-      if (VIDEO.test(local)) return `::video{src="file:${key}"${captionText ? ` caption=${attr(captionText)}` : ''}}`
-      if (AUDIO.test(local)) return `::audio{src="file:${key}"}`
-      return `[${escapeText(name)}](file:${key})`
+      if (VIDEO.test(local)) return `::video{src="${UPLOAD}${key}"${captionText ? ` caption=${attr(captionText)}` : ''}}`
+      if (AUDIO.test(local)) return `::audio{src="${UPLOAD}${key}"}`
+      return `[${escapeText(name)}](${UPLOAD}${key})`
     }
     return placeholder('html:figure', id)
   }
