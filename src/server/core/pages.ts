@@ -601,6 +601,21 @@ export async function listRevisions(db: DB, pageId: string) {
   return db.select().from(t.revision).where(eq(t.revision.pageId, pageId)).orderBy(desc(t.revision.createdAt))
 }
 
+/**
+ * A body that never made it into the page, kept as a revision just before the latest one: there to read, compare and
+ * roll back to, while the page stays as it is.
+ */
+export async function keepAside(db: DB, pageId: string, r: { userId: string, source: string, main: string, comment: string }) {
+  const { revId, shas } = await loadPage(db, pageId)
+  const [latest] = revId ? await db.select().from(t.revision).where(eq(t.revision.id, revId)) : []
+  const { main } = await storeContents(db, { main: r.main })
+  const id = ulid(), at = (latest?.createdAt ?? Date.now()) - 1
+  await db.batch([
+    db.insert(t.revision).values({ id, pageId, parentRevId: latest?.parentRevId ?? null, userId: r.userId, comment: r.comment, source: r.source, sealed: true, createdAt: at, updatedAt: at }),
+    db.insert(t.slot).values(Object.entries({ ...shas, main }).map(([role, sha]) => ({ revId: id, role, contentSha1: sha! }))),
+  ])
+}
+
 export async function loadRevision(db: DB, revId: string) {
   const [rev] = await db.select().from(t.revision).where(eq(t.revision.id, revId))
   if (!rev) throw new HttpError(404, '版本不存在')
