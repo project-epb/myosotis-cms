@@ -50,6 +50,10 @@ function compile(source: string): Promise<string> {
   return compiled.get(source)!
 }
 
+/** Whether a source may name Tailwind classes: without `class` anywhere it has nothing to put them on. */
+const namesClasses = (source: string) => /class/i.test(source)
+/** Tailwind only loads once a component names classes. */
+const loadTailwind = () => import('./tailwind')
 
 /**
  * Loads pages as modules for one mount. Each mount gets its own loader, so a page edited since the last mount is
@@ -59,6 +63,8 @@ class Loader {
   private modules = new Map<string, Promise<string>>()
   /** Every page asked for, with what it is made from; for one that could not be read, why. */
   readonly sources = new Map<string, string>()
+  /** Every TSX source compiled, to find class names in. */
+  private written: string[] = []
 
   same(other: Loader) {
     return this.sources.size === other.sources.size && [...this.sources].every(([id, s]) => other.sources.get(id) === s)
@@ -88,6 +94,9 @@ class Loader {
 
   /** A blob URL for TSX source, its imports resolved: React, myo:* modules, other pages and https:// URLs. */
   async module(source: string, stack: string[]): Promise<string> {
+    this.written.push(source)
+    // Ahead of view(), which reports a failure.
+    if (namesClasses(source)) loadTailwind().catch(() => {})
     const code = await compile(source)
     await lexerReady
     // A real module lexer, not a regex: `from "x"` inside a string or a comment is not an import.
@@ -102,6 +111,22 @@ class Loader {
     }
     // Names the source in stack traces, which otherwise show a blob URL.
     return blob(`${out}${code.slice(at)}\n//# sourceURL=myo-page/${stack.at(-1)}.tsx`)
+  }
+
+  /** The component that the module at `url`, made by this loader, exports; once the styles of its classes are in place. */
+  async view(url: string): Promise<View> {
+    const [mod] = await Promise.all([import(/* @vite-ignore */ url), this.style()])
+    if (typeof mod.default !== 'function') throw new Error('请默认导出一个 React 组件：export default function …')
+    return mod.default
+  }
+
+  private async style() {
+    if (!this.written.some(namesClasses)) return
+    try {
+      await (await loadTailwind()).addClasses(this.written)
+    } catch (e) {
+      console.error('[myo] Tailwind 样式没有生成，组件照常运行：', e)
+    }
   }
 
   private resolve(spec: string, stack: string[]): Promise<string> | string {
@@ -151,14 +176,17 @@ export function markdownPage(html: string, css = '', cssPages = '') {
       fillProperties(el, latest.current)
       const target = el.querySelector('[data-myo-slot]')
       // Before mounting, so components in the unused default never run.
-      if (filled) target?.replaceChildren()
+      if (filled) {
+        target?.replaceChildren()
+        target?.setAttribute('data-myo-filled', '')
+      }
       setSlot(target)
       mountAll(el)
       return () => unmountAll(el)
     }, [values, filled])
     // Apart from the above, which starts over: a changed property must not reset the components in here.
     useLayoutEffect(() => fillProperties(ref.current!, own), [own])
-    return <>{css && <style>{css}</style>}<div ref={ref} data-myo-css={cssPages || undefined} className="prose prose-myo max-w-none" />{slot && filled ? createPortal(children, slot) : null}</>
+    return <>{css && <style>{css}</style>}<div ref={ref} data-myo-body="" data-myo-css={cssPages || undefined} className="prose prose-myo max-w-none" />{slot && filled ? createPortal(children, slot) : null}</>
   }
 }
 
@@ -199,7 +227,7 @@ function Slot({ html, inline }: { html: string, inline: boolean }) {
   }, [html])
   const Tag = inline ? 'span' : 'div'
   return <>
-    <Tag ref={ref as never} style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} />
+    <Tag ref={ref as never} data-myo-body="" style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} />
     {html.includes('data-myo-prop=') && <SlotProperties of={ref} />}
   </>
 }
@@ -282,13 +310,6 @@ function enclosing(el: Element): string[] {
 
 type View = (props: Record<string, unknown>) => ReactNode
 
-/** The component a compiled module exports. */
-async function viewOf(url: string): Promise<View> {
-  const mod = await import(/* @vite-ignore */ url)
-  if (typeof mod.default !== 'function') throw new Error('请默认导出一个 React 组件：export default function …')
-  return mod.default
-}
-
 function render(el: HTMLElement, View: View, props: Record<string, unknown>, children: string) {
   // Unmounted while loading: mount nothing.
   if (roots.get(el) !== null) return
@@ -324,7 +345,7 @@ async function mount(el: HTMLElement) {
   const loader = new Loader()
   mounts.set(el, { id, props, children, loader, turn: 0 })
   try {
-    render(el, await viewOf(await loader.page(id)), props, children)
+    render(el, await loader.view(await loader.page(id)), props, children)
   } catch (e) {
     failed(el, id, e)
   }
@@ -357,7 +378,7 @@ export function refresh(ids: string[] | null, onRemount?: (el: Element, changed:
 async function remount(el: HTMLElement, m: Mount, onRemount?: (el: Element, changed: string[]) => void) {
   const turn = ++m.turn
   const loader = new Loader()
-  const next = await loader.page(m.id).then(viewOf).then(View => ({ View }), (error: unknown) => ({ error }))
+  const next = await loader.page(m.id).then(url => loader.view(url)).then(View => ({ View }), (error: unknown) => ({ error }))
   if (m.turn !== turn || mounts.get(el) !== m || !roots.has(el) || !el.isConnected || loader.same(m.loader)) return
   unmountAll(el)
   // unmountAll() unmounts in a microtask; React must take its nodes out before they are replaced.
@@ -458,7 +479,8 @@ export async function preview(el: HTMLElement, source: string, id: string): Prom
   pages.set(target, context().page)
   roots.set(target, null)
   try {
-    render(target, await viewOf(await new Loader().module(source, [id])), {}, '')
+    const loader = new Loader()
+    render(target, await loader.view(await loader.module(source, [id])), {}, '')
   } catch (e) {
     target.replaceChildren()
     if (target.isConnected) problemBefore(target, (e as Error).message)

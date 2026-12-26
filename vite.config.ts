@@ -1,4 +1,5 @@
 import { build, type Plugin as EsbuildPlugin } from 'esbuild'
+import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -36,6 +37,14 @@ function componentRuntime(): Plugin {
       })
     },
   }
+  // As in Vite: a file's text.
+  const raw: EsbuildPlugin = {
+    name: 'myo-raw',
+    setup(b) {
+      b.onResolve({ filter: /\?raw$/ }, async a => ({ path: (await b.resolve(a.path.slice(0, -'?raw'.length), { resolveDir: a.resolveDir, kind: 'import-statement' })).path, namespace: 'myo-raw' }))
+      b.onLoad({ filter: /.*/, namespace: 'myo-raw' }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' }))
+    },
+  }
   return {
     name: 'myo-component-runtime',
     async configResolved() {
@@ -48,7 +57,7 @@ function componentRuntime(): Plugin {
         },
         outdir: 'public/myo-components', entryNames: '[name]', chunkNames: 'chunks/[name]-[hash]',
         bundle: true, splitting: true, format: 'esm', minify: true, platform: 'browser', jsx: 'automatic',
-        define: { 'process.env.NODE_ENV': '"production"' }, plugins: [shims], logLevel: 'warning',
+        define: { 'process.env.NODE_ENV': '"production"' }, plugins: [shims, raw], logLevel: 'warning',
       })
     },
   }

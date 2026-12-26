@@ -1,0 +1,21 @@
+/* Calm, paper-like palette for long writing sessions. The component runtime reads each `--myo-*: value;` here as the
+   fallback for sites that do not define it. */
+/* `light-dark()` follows the `color-scheme` where a variable is used, so an element that sets its own (a canvas with a
+   fixed theme) shows everything in it that way. Themed colours belong in it, not in a prefers-color-scheme block. */
+:root {
+  --myo-paper: light-dark(#f6f3ec, #1c1c1e);
+  --myo-surface: light-dark(#fdfbf7, #232325);
+  --myo-sunken: light-dark(#efebe2, #18181a);
+  --myo-ink: light-dark(#2c2a26, #e7e3db);
+  --myo-ink-soft: light-dark(#4a4740, #c9c4ba);
+  --myo-muted: light-dark(#8c867a, #8d887f);
+  --myo-line: light-dark(#e6e0d4, #333336);
+  --myo-line-strong: light-dark(#d6cebf, #444448);
+  --myo-accent: light-dark(#4f6f8f, #8fb0cf);
+  --myo-accent-soft: light-dark(#e3e9ef, #2a3440);
+  --myo-danger: light-dark(#b04a3c, #e08070);
+  /* Edits in charts, by who made them. Checked for colour-blind readers and contrast on paper: change them as a pair. */
+  --myo-chart-web: light-dark(#3677b8, #5795d8);
+  --myo-chart-bot: light-dark(#b87125, #c27d32);
+  color-scheme: light dark;
+}

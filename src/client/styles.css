@@ -1,74 +1,16 @@
 /* Our own look sits in layer `myo`, under the workspace's global CSS and the style pages a body includes
    (shared/css.ts): theirs win whatever the selector. Rules for page content and theme variables belong in it;
    rules that must beat CodeMirror's injected, unlayered styles stay outside. `xyflow` is React Flow's own, loaded
-   with a canvas: named here so it stays below ours. */
-@layer theme, base, xyflow, components, utilities, myo, myo-workspace, myo-tree, myo-page;
+   with a canvas: named here so it stays below ours. `myo-component` holds the Tailwind classes of component pages
+   (src/components/tailwind.ts). */
+@layer theme, base, xyflow, components, utilities, myo, myo-component, myo-workspace, myo-tree, myo-page;
 @import "tailwindcss";
+@import "../shared/theme.css";
+@import "../shared/palette.css" layer(myo);
 @import "../shared/images.css" layer(myo);
 @plugin "@tailwindcss/typography";
 
-/* Calm, paper-like palette for long writing sessions. Colors live in CSS variables so dark mode is a swap. */
-@theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  --font-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", serif;
-  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
-  /* Page body and title: the reader picks it (src/client/prefs.ts sets --body-font). */
-  --font-body: var(--body-font, var(--font-serif));
-
-  --color-paper: var(--myo-paper);
-  --color-surface: var(--myo-surface);
-  --color-sunken: var(--myo-sunken);
-  --color-ink: var(--myo-ink);
-  --color-ink-soft: var(--myo-ink-soft);
-  --color-muted: var(--myo-muted);
-  --color-line: var(--myo-line);
-  --color-line-strong: var(--myo-line-strong);
-  --color-accent: var(--myo-accent);
-  --color-accent-soft: var(--myo-accent-soft);
-  --color-danger: var(--myo-danger);
-  --color-chart-web: var(--myo-chart-web);
-  --color-chart-bot: var(--myo-chart-bot);
-
-  /* Short and small. Exits are a bit faster than entrances and hold their end state (forwards) until the element
-     unmounts; layers keep themselves mounted for that with usePresence (ui/primitives.tsx).
-     Apply with motion-safe: so reduced motion skips them. */
-  --animate-fade-in: fade-in 150ms ease-out;
-  --animate-pop-in: pop-in 150ms ease-out;
-  --animate-drop-in: drop-in 120ms ease-out;
-  --animate-sheet-in: sheet-in 180ms ease-out;
-  --animate-fade-out: fade-out 120ms ease-in forwards;
-  --animate-pop-out: pop-out 120ms ease-in forwards;
-  --animate-drop-out: drop-out 100ms ease-in forwards;
-  @keyframes fade-in { from { opacity: 0 } }
-  @keyframes pop-in { from { opacity: 0; transform: scale(0.98) } }
-  @keyframes drop-in { from { opacity: 0; transform: translateY(-4px) } }
-  @keyframes sheet-in { from { opacity: 0; transform: translateY(16px) } }
-  @keyframes fade-out { to { opacity: 0 } }
-  @keyframes pop-out { to { opacity: 0; transform: scale(0.98) } }
-  @keyframes drop-out { to { opacity: 0; transform: translateY(-4px) } }
-}
-
 @layer myo {
-/* `light-dark()` follows the `color-scheme` where a variable is used, so an element that sets its own (a canvas with a
-   fixed theme) shows everything in it that way. Themed colours belong in it, not in a prefers-color-scheme block. */
-:root {
-  --myo-paper: light-dark(#f6f3ec, #1c1c1e);
-  --myo-surface: light-dark(#fdfbf7, #232325);
-  --myo-sunken: light-dark(#efebe2, #18181a);
-  --myo-ink: light-dark(#2c2a26, #e7e3db);
-  --myo-ink-soft: light-dark(#4a4740, #c9c4ba);
-  --myo-muted: light-dark(#8c867a, #8d887f);
-  --myo-line: light-dark(#e6e0d4, #333336);
-  --myo-line-strong: light-dark(#d6cebf, #444448);
-  --myo-accent: light-dark(#4f6f8f, #8fb0cf);
-  --myo-accent-soft: light-dark(#e3e9ef, #2a3440);
-  --myo-danger: light-dark(#b04a3c, #e08070);
-  /* Edits in charts, by who made them. Checked for colour-blind readers and contrast on paper: change them as a pair. */
-  --myo-chart-web: light-dark(#3677b8, #5795d8);
-  --myo-chart-bot: light-dark(#b87125, #c27d32);
-  color-scheme: light dark;
-}
-
 html, body, #root { height: 100%; }
 body {
   background: var(--myo-paper);
