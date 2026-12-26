@@ -6,7 +6,7 @@ import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
 import { CMS_PAGE, cmsCollection, cmsPage, filled, pageMeta } from './core/cms'
 import { fillTitles } from './core/page-text'
-import type { PageMeta } from '@/shared/page-meta'
+import { documentTitle, type PageMeta } from '@/shared/page-meta'
 import { excerptOf, textBlocks } from '@/shared/page-text'
 import { parseMd } from '@/shared/markdown'
 import { CANVAS_CSS, esc } from './core/canvas'
@@ -358,7 +358,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
   const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${mode.font})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(page.title || '未命名')}${mode.siteTitle ? ` · ${esc(mode.siteTitle)}` : ''}</title>
+<title>${esc(documentTitle(page.title, mode.siteTitle))}</title>
 <meta name="description" content="${esc(description)}">
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
