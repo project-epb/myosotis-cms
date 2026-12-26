@@ -76,7 +76,7 @@ export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetai
 
 const PHOTO_CHOICES = [
   { keep: false, label: '清理拍摄信息', hint: '去掉地点、时间、机型和作者，画面不变，HDR 和动态照片的效果都在。MP4 和 MOV 视频也会清理，GIF 等其他格式不会。' },
-  { keep: true, label: '保留原文件', hint: '文件原样保存，适合当作生活记录。公开页面上的图片，访客也能读出在哪里、什么时候拍的。' },
+  { keep: true, label: '保留原文件', hint: '文件原样保存，适合当作生活记录。公开页面上的图片和视频，访客也能读出在哪里、什么时候拍的。' },
 ]
 
 /** The style page applied to the whole workspace (spec: 2026-12-24-css-pages). */
