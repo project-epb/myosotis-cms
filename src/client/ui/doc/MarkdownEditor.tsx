@@ -1,6 +1,6 @@
 import { fileUrl, modelSuffix } from '@/shared/model'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { Annotation, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type TransactionSpec } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type TransactionSpec } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
@@ -472,6 +472,17 @@ const highlight = HighlightStyle.define([
   { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator], color: 'var(--myo-muted)' },
 ])
 
+/** Bare Markdown: every character as it is stored, one size, the marks in faint colours. */
+const sourceHighlight = HighlightStyle.define([
+  { tag: [tags.heading, tags.link], color: 'var(--myo-accent)' },
+  { tag: [tags.url, tags.processingInstruction, tags.meta, tags.contentSeparator], color: 'var(--myo-muted)' },
+  { tag: [tags.quote, tags.monospace], color: 'var(--myo-ink-soft)' },
+])
+const sourceTheme = EditorView.theme({
+  '&': { fontFamily: 'var(--font-mono)', fontSize: '0.875rem' },
+  '.cm-scroller': { lineHeight: '1.75' },
+})
+
 const theme = EditorView.theme({
   '&': { fontFamily: 'var(--font-body)', fontSize: '1.0625rem', color: 'var(--myo-ink)', background: 'transparent' },
   '&.cm-focused': { outline: 'none' },
@@ -535,11 +546,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   onImage?: (m: ImageClick) => void
   placeholder?: string
   slash?: SlashCommand[]
+  /** Shows the Markdown as it is stored, without chips and previews. May change at any time. */
+  source?: boolean
   /** The editor sits in something scaled and clipped (a canvas): its menus are placed in the page instead. */
   scaled?: boolean
   /** Takes the focus when it opens, with the caret at the end. */
   autoFocus?: boolean
-}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, scaled, autoFocus }, ref) {
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, source, scaled, autoFocus }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
@@ -549,6 +562,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   const clicked = useRef<{ range: { from: number, to: number } } | null>(null)
   const pages = useTreeVersion()
   const undo = useRef<Y.UndoManager | null>(null)
+  const look = useRef<{ part: Compartment, of: (source: boolean) => Extension, source: boolean } | null>(null)
   /** One step of undo of its own, whatever was typed just before and after. */
   const step = (v: EditorView, spec: TransactionSpec) => { undo.current?.stopCapturing(); v.dispatch(spec); undo.current?.stopCapturing() }
 
@@ -570,20 +584,26 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       v.dispatch({ changes: back ? { from: head - 1, to: head } : { from: head, to: head + 1 }, userEvent: back ? 'delete.backward' : 'delete.forward', scrollIntoView: true })
       return true
     }
-    const extensions: Extension[] = [
-      yCollab(text, relabelOwn(awareness, userId), { undoManager }),
+    // Everything that differs between the two looks, the keys of chips among it. Swapped in place (Compartment): the
+    // cursor, the selection and undo know nothing of it.
+    const dressed: Extension = [
       keymap.of([
-        ...yUndoManagerKeymap,
         { key: 'Backspace', run: erase(true), shift: erase(true) }, { mac: 'Ctrl-h', run: erase(true) },
         { key: 'Delete', run: erase(false) }, { mac: 'Ctrl-d', run: erase(false) },
-        ...defaultKeymap, indentWithTab,
       ]),
-      EditorState.readOnly.of(!!readOnly),
-      markdown({ base: markdownLanguage }),
       syntaxHighlighting(highlight),
       decorationField,
       EditorView.focusChangeEffect.of((_, focusing) => focusing ? null : settle.of(null)),
       includeEnds,
+    ]
+    const bare: Extension = [syntaxHighlighting(sourceHighlight), sourceTheme]
+    look.current = { part: new Compartment(), of: source => source ? bare : dressed, source: !!source }
+    const extensions: Extension[] = [
+      yCollab(text, relabelOwn(awareness, userId), { undoManager }),
+      look.current.part.of(look.current.of(!!source)),
+      keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
+      EditorState.readOnly.of(!!readOnly),
+      markdown({ base: markdownLanguage }),
       autocompletion({ override: [mentionCompletions, slashCompletions(() => cb.current.slash ?? [])], icons: false }),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
@@ -680,6 +700,23 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
     // Built once per document; every later change, local or remote, flows through yCollab.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, awareness, userId, readOnly])
+
+  useEffect(() => {
+    const v = view.current, l = look.current
+    if (!v || !l || l.source === !!source) return
+    l.source = !!source
+    // Lines change height: what is being read, the cursor if it is in sight, stays where it is on the screen.
+    let box: Element | null = v.dom
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+    const page = !box || box === document.body || box === document.documentElement
+    const top = page ? 0 : box!.getBoundingClientRect().top, bottom = page ? window.innerHeight : top + box!.clientHeight
+    const covered = top + 100 // The page's bar and the toolbar.
+    const caret = v.coordsAtPos(v.state.selection.main.head)
+    const at = caret && caret.top > covered && caret.bottom < bottom ? v.state.selection.main.head
+      : v.posAtCoords({ x: v.contentDOM.getBoundingClientRect().left + 1, y: Math.max(covered, v.contentDOM.getBoundingClientRect().top + 1) }, false)
+    const place = v.coordsAtPos(at)
+    v.dispatch({ effects: [l.part.reconfigure(l.of(!!source)), ...(place ? [EditorView.scrollIntoView(at, { y: 'start', yMargin: place.top - top })] : [])] })
+  }, [source])
 
   // Titles live in the page cache; re-render chips when it changes.
   useEffect(() => { view.current?.dispatch({ effects: refreshTitles.of(null) }) }, [pages])

@@ -20,6 +20,7 @@ import { SyntaxHelp } from './SyntaxHelp'
 import { useInPeek, usePageLink } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
 import { useMe } from '../../me'
+import { useBodySource } from '../../prefs'
 import type { PageProperties } from '@/shared/page-properties'
 import { level } from '@/shared/model'
 import type { Draft } from '../PageRoute'
@@ -100,6 +101,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const [viewPicker, setViewPicker] = useState(false)
   const [uploading, setUploading] = useState(0)
   const editor = useRef<MarkdownEditorHandle>(null)
+  const source = useBodySource()
   // Side-by-side needs width; on narrow screens split falls back to plain writing.
   const narrow = useMediaQuery('(max-width: 1023px)')
   const [filePicker, setFilePicker] = useState(false)
@@ -196,7 +198,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   }, [pageId, pageKind, openPicker, insertBlock])
 
   const textarea = room?.ready
-    ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite}
+    ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite} source={source}
         onFiles={files => void uploadAndInsert(files)} onMention={setMention} onInclude={setInclude} onGallery={setGallery} onImage={room.canWrite ? setImage : undefined} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
     : <div className="min-h-80 text-muted text-sm">正在连接…</div>
 

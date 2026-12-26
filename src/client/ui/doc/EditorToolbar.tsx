@@ -1,10 +1,11 @@
 import { useState, type RefObject } from 'react'
 import {
   AtSign, Bold, ChevronDown, CircleHelp, Code, Heading, ImagePlus, Italic, LayoutGrid, Link, List, ListOrdered,
-  ListTodo, Palette, Plus, Quote, Strikethrough,
+  ListTodo, Palette, Plus, Quote, SquareCode, Strikethrough,
 } from 'lucide-react'
 import type { MarkdownEditorHandle } from './MarkdownEditor'
 import { Popover, cx } from '../primitives'
+import { setBodySource, useBodySource } from '../../prefs'
 
 const COLORS = ['gray', 'brown', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'red'] as const
 const COLOR_NAME: Record<string, string> = { gray: '灰', brown: '棕', orange: '橙', yellow: '黄', green: '绿', teal: '青', blue: '蓝', purple: '紫', pink: '粉', red: '红' }
@@ -34,6 +35,7 @@ export function EditorToolbar({ editor, onBlock, onMention, onImage, onView, onH
   onHelp: () => void
 }) {
   const [menu, setMenu] = useState<null | 'heading' | 'color' | 'insert'>(null)
+  const source = useBodySource()
   const ed = () => editor.current
   const close = () => setMenu(null)
   return (
@@ -71,13 +73,14 @@ export function EditorToolbar({ editor, onBlock, onMention, onImage, onView, onH
       <Tool title="图片 / 文件" onClick={onImage}><ImagePlus size={15} /></Tool>
       <Tool title="嵌入集合视图" onClick={onView}><LayoutGrid size={15} /></Tool>
       <Sep />
+      <Tool title="纯源码" pressed={source} onClick={() => setBodySource(!source)}><SquareCode size={15} /></Tool>
       <Tool title="语法帮助" onClick={onHelp}><CircleHelp size={15} /></Tool>
     </div>
   )
 }
 
-function Tool({ title, onClick, children }: { title: string, onClick: () => void, children: React.ReactNode }) {
-  return <button type="button" title={title} onClick={onClick} className="shrink-0 inline-flex items-center justify-center gap-0.5 h-7 min-w-7 px-1 rounded text-ink-soft hover:bg-sunken hover:text-ink">{children}</button>
+function Tool({ title, pressed, onClick, children }: { title: string, /** Of a switch: whether it is on. */ pressed?: boolean, onClick: () => void, children: React.ReactNode }) {
+  return <button type="button" title={title} aria-pressed={pressed} onClick={onClick} className={cx('shrink-0 inline-flex items-center justify-center gap-0.5 h-7 min-w-7 px-1 rounded hover:bg-sunken hover:text-ink', pressed ? 'bg-sunken text-accent' : 'text-ink-soft')}>{children}</button>
 }
 const Sep = () => <span className="shrink-0 w-px h-4 bg-line mx-1" />
 

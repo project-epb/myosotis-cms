@@ -18,6 +18,9 @@ let prefs: Prefs = { treeFollow: true, peekMode: 'side' }
 const CUSTOM_FONT_KEY = 'sili.customFont'
 let customFont = localStorage.getItem(CUSTOM_FONT_KEY) ?? ''
 let workspaceFont: BodyFont = 'serif'
+/** Bodies are edited as bare Markdown, without chips and previews. On this device only: it suits the screen. */
+const SOURCE_KEY = 'body-source'
+let source = localStorage.getItem(SOURCE_KEY) === 'on'
 const listeners = new Set<() => void>()
 
 function applyFont() {
@@ -47,6 +50,12 @@ export function setCustomFont(value: string) {
   listeners.forEach(l => l())
 }
 
+export function setBodySource(on: boolean) {
+  source = on
+  localStorage.setItem(SOURCE_KEY, on ? 'on' : 'off')
+  listeners.forEach(l => l())
+}
+
 /** Follows the workspace switcher (see Layout). */
 export function setWorkspaceFont(font: BodyFont) {
   if (font === workspaceFont) return
@@ -59,3 +68,4 @@ applyFont()
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
 export const usePrefs = () => useSyncExternalStore(subscribe, () => prefs)
 export const useCustomFont = () => useSyncExternalStore(subscribe, () => customFont)
+export const useBodySource = () => useSyncExternalStore(subscribe, () => source)
