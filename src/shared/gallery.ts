@@ -105,10 +105,25 @@ function rowsOf(ratios: number[], height: number): number[] {
   return rows
 }
 
-function packed(ratios: number[], height: number) {
+/** Rows of exactly `perrow`, each filling the width. A shorter last one is as high as the row before it. */
+function evenRows(ratios: number[], perrow: number) {
   const out: Record<string, number>[] = []
+  let above = 0
+  for (let i = 0; i < ratios.length; i += perrow) {
+    const row = ratios.slice(i, i + perrow), own = sum(row)
+    // What the shapes of a whole row would add up to: with no row above, as if the missing pictures were like these.
+    const total = row.length === perrow ? own : above || own * perrow / row.length
+    // Wide pictures under upright ones: as high as those they would not fit.
+    for (const r of row) out.push(own < total ? { w: round(r / total * 100), g: perrow - 1 } : { w: round(r / own * 100), g: row.length - 1 })
+    above = own
+  }
+  return out
+}
+
+function packed(ratios: number[], height: number, perrow: number | null) {
+  const out: Record<string, number>[] = perrow ? evenRows(ratios, perrow) : []
   let i = 0
-  for (const take of rowsOf(ratios, height)) {
+  for (const take of perrow ? [] : rowsOf(ratios, height)) {
     const row = ratios.slice(i, i + take), total = sum(row)
     const full = (BODY - (take - 1) * GAP) / total / height <= NEARLY
     // `w` is the share of the row left after `g` gaps.
@@ -117,6 +132,7 @@ function packed(ratios: number[], height: number) {
   }
   ratios.forEach((r, k) => {
     const other = ratios[k ^ 1]
+    if (perrow === 1) { Object.assign(out[k], { nw: 100, ng: 0 }); return }
     // Alone in the last row: about as wide as half of a pair.
     Object.assign(out[k], other ? { nw: round(r / (r + other) * 100), ng: 1 } : { nw: round(Math.min(1, r / 1.8) * 100), ng: 0 })
   })
@@ -149,12 +165,14 @@ function columns(ratios: number[], captions: string[], count: number, line: numb
 export function galleryPlaces(settings: GallerySettings, pictures: (Picture | null)[], captions: string[]): { places: Place[], vars: Record<string, number> } {
   const { mode, perrow } = settings
   const known = pictures.map(p => p && p.width > 0 && p.height > 0 ? p : null)
-  const bounds = mode === 'packed' ? PACKED : TALL
+  // Alone in its row, a picture's shape disturbs no other.
+  const bounds = mode === 'packed' && perrow !== 1 ? PACKED : TALL
   const own = known.map(p => p ? p.width / p.height : 1), ratios = own.map(r => clamp(r, bounds))
   const cols = perrow ?? 3, narrow = perrow === 1 ? 1 : 2
   const height = mode === 'packed' && known.length === 1 && known[0] ? Math.min(settings.height, known[0].height) : settings.height
   const small = mode === 'waterfall' ? columns(ratios, captions, narrow, LINE.narrow, 'n') : []
-  const vars: Record<string, number>[] = mode === 'packed' ? packed(ratios, height).map(v => known.length === 1 && known[0] ? { ...v, max: known[0].width } : v)
+  const alone = known.length === 1 || perrow === 1
+  const vars: Record<string, number>[] = mode === 'packed' ? packed(ratios, height, perrow).map((v, i) => { const p = alone && known[i]; return p ? { ...v, max: p.width } : v })
     : mode === 'waterfall' ? columns(ratios, captions, cols, LINE.wide, '').map((v, i) => ({ ...v, ...small[i] }))
     : known.map((p): Record<string, number> => p ? { max: p.width } : {})
   return {

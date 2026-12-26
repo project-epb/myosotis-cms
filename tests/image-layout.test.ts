@@ -51,6 +51,21 @@ describe('gallery', () => {
     expect(items(gallery(['TALL']))[0].w / 100 * 720 / 0.75).toBeCloseTo(220, 0)
     expect(items(gallery(['TINY']))[0]).toMatchObject({ max: 64 })
   })
+  test('perrow: so many in every row, filled; a shorter last row keeps the height', () => {
+    const height = (it: Record<string, number>) => it.w * (720 - it.g * 8) / 100 / it.r
+    const [a, b, c, d, e] = items(gallery(['TALL', 'WIDE', 'WIDE', 'SQUARE', 'TALL'], '{perrow=2 height=100}'))
+    for (const [x, y] of [[a, b], [c, d]]) { expect(x.w + y.w).toBeCloseTo(100, 1); expect(height(x)).toBeCloseTo(height(y), 0) }
+    expect(height(e)).toBeCloseTo(height(d), 0)
+    // Under two upright pictures a wide one would not fit at their height.
+    expect(items(gallery(['TALL', 'TALL', 'WIDE'], '{perrow=2}'))[2]).toMatchObject({ w: 100, g: 0 })
+    // The only row, two of three: a third each.
+    for (const it of items(gallery(['TALL', 'TALL'], '{perrow=3}'))) expect(it).toMatchObject({ w: 33.3333, g: 2 })
+  })
+  test('perrow=1: as wide as the text, never past its own pixels, on phones too', () => {
+    const [a, b] = items(gallery(['TALL', 'TINY'], '{perrow=1}'))
+    expect(a).toMatchObject({ w: 100, nw: 100, ng: 0, max: 900 })
+    expect(b.max).toBe(64)
+  })
   test('narrow rows are pairs', () => {
     const [a, b, c] = items(gallery(['TALL', 'WIDE', 'SQUARE']))
     expect(a.nw + b.nw).toBeCloseTo(100, 1)
