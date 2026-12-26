@@ -7,6 +7,7 @@ import { imageMissing, imageSize } from '../imageSizes'
 import { useCurrentWorkspace, wsApi } from '../store'
 import { formatSize } from './FileBrowser'
 import { usePageLink } from './peek'
+import type { Face } from '@/shared/model'
 import { Button, IconButton, Spinner, cx, formatTime, usePresence } from './primitives'
 
 /** `thumb` is what the page already shows; `id` is set for stored files, not for external pictures. */
@@ -61,6 +62,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
   const { id } = image
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState('')
+  const [marking, setMarking] = useState(false)
   const pageLink = usePageLink()
 
   // The server refuses guests and files of other workspaces: do not ask.
@@ -102,7 +104,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
     e.stopPropagation()
     if (e.key === 'Escape') onClose()
     if (e.key === 'Tab') {
-      const stops = [...root.current!.querySelectorAll<HTMLElement>('a[href], button')], at = stops.indexOf(document.activeElement as HTMLElement)
+      const stops = [...root.current!.querySelectorAll<HTMLElement>('a[href], button, input')], at = stops.indexOf(document.activeElement as HTMLElement)
       e.preventDefault()
       stops[e.shiftKey ? (at <= 0 ? stops.length : at) - 1 : (at + 1) % stops.length]?.focus()
     }
@@ -112,7 +114,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
     if (e.key === 'ArrowRight') move(1)
     // By hand: the browser scrolls what has the focus, which is the dialog or one of its buttons, never the picture.
     const box = scroller.current
-    if (!box || (e.key === ' ' && (e.target as Element).closest('button'))) return
+    if (!box || (e.key === ' ' && (e.target as Element).closest('button, input'))) return
     const page = Math.round(box.clientHeight * 0.9)
     const by = { ArrowUp: -60, ArrowDown: 60, PageUp: -page, PageDown: page, ' ': e.shiftKey ? -page : page, Home: -box.scrollHeight, End: box.scrollHeight }[e.key]
     if (by === undefined) return
@@ -194,6 +196,15 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
             {host && <Row label="来源">{host}</Row>}
             {mime && <Row label="类型">{typeName(mime)}</Row>}
             {file && <Row label="上传时间">{formatTime(file.createdAt)}</Row>}
+            {noted && !vector && (
+              <Row label="人脸">
+                {noted.face?.length ? (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={marking} onChange={e => setMarking(e.target.checked)} className="accent-[var(--myo-accent)]" />在图上标出
+                  </label>
+                ) : noted.face ? '没有找到' : '还没有识别'}
+              </Row>
+            )}
           </dl>
           <Button size="sm" variant="outline" onClick={copy}><Copy size={13} /> {copied === image.full ? '已复制' : '复制插入代码'}</Button>
           {loading && <div><Spinner /></div>}
@@ -217,7 +228,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
         {/* The key starts every picture at its top. Its size is what the picture's cqw and cqh are measured against.
             No overscroll-contain: after a pinch it would keep one finger from moving the enlarged view. */}
         <div key={`${index} ${image.full}`} ref={scroller} className="absolute inset-0 flex overflow-x-hidden overflow-y-auto scroll-thin [container-type:size]">
-          <Picture image={image} size={size} vector={vector} onMeasure={s => setMeasured(all => ({ ...all, [image.full]: s }))} />
+          <Picture image={image} size={size} vector={vector} mark={marking ? noted?.face : null} onMeasure={s => setMeasured(all => ({ ...all, [image.full]: s }))} />
         </div>
         {many && <Turn side="left" disabled={!index} onClick={() => move(-1)} />}
         {many && <Turn side="right" disabled={index === images.length - 1} onClick={() => move(1)} />}
@@ -249,7 +260,7 @@ const LONG = 2.5
  * One picture, as large as the room and its own pixels allow (a long one: as wide): the thumbnail at once, then the original
  * in the same place. Centred by its margins: centring by the flex container would put the top of a long one out of reach.
  */
-function Picture({ image, size, vector, onMeasure }: { image: ViewerImage, size: Size | null, vector: boolean, onMeasure: (size: Size) => void }) {
+function Picture({ image, size, vector, mark, onMeasure }: { image: ViewerImage, size: Size | null, vector: boolean, /** Outlined on the picture. */ mark?: Face | null, onMeasure: (size: Size) => void }) {
   const [src, setSrc] = useState(image.thumb)
   const [drawn, setDrawn] = useState<Size | null>(null)
   const [failed, setFailed] = useState({ thumb: false, full: false })
@@ -280,10 +291,18 @@ function Picture({ image, size, vector, onMeasure }: { image: ViewerImage, size:
     <>
       {!drawn && <span className="absolute inset-0 m-auto size-fit"><Spinner /></span>}
       {/* decoding: an asynchronous decode would show the checkerboard for a moment when the original takes over. */}
-      <img data-keep src={src} alt={image.alt} decoding="sync" draggable={false} style={box}
-        className={cx('block shrink-0 m-auto object-contain cursor-default', drawn ? 'image-checker' : 'opacity-0', failed.thumb && 'hidden')}
-        onLoad={e => setDrawn({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-        onError={() => setFailed(f => ({ ...f, thumb: true }))} />
+      <div className="relative shrink-0 m-auto" style={box}>
+        {/* Before its shape is known the box takes the picture's, which then cannot be a share of the box. */}
+        <img data-keep src={src} alt={image.alt} decoding="sync" draggable={false}
+          style={known?.width && known.height ? { width: '100%', height: '100%' } : { maxWidth: '100cqw', maxHeight: '100cqh' }}
+          className={cx('block object-contain cursor-default', drawn ? 'image-checker' : 'opacity-0', failed.thumb && 'hidden')}
+          onLoad={e => setDrawn({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+          onError={() => setFailed(f => ({ ...f, thumb: true }))} />
+        {mark?.length && drawn && !failed.thumb ? (
+          <span aria-hidden data-face className="pointer-events-none absolute rounded-sm border-2 border-[#ffd24a] shadow-[0_0_0_1px_#000a,inset_0_0_0_1px_#000a]"
+            style={{ left: `${mark[0] * 100}%`, top: `${mark[1] * 100}%`, width: `${mark[2] * 100}%`, height: `${mark[3] * 100}%` }} />
+        ) : null}
+      </div>
     </>
   )
 }
