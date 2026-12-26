@@ -264,7 +264,7 @@ export const ownCoverPosition = (props: Props | undefined): number | null => {
 }
 /** Where a banner cuts the cover. A banner shows a thin strip of a tall picture: unless set by hand, the one a standing figure's face is in. */
 export const bannerPosition = (own: number | null, size: { width: number, height: number } | null) =>
-  own ?? (size && size.height > size.width ? 0.875 : 0.5)
+  own ?? (size && size.height > size.width ? 0.85 : 0.5)
 /** A cover position as CSS object-position. */
 export const objectPosition = (position: number) => `center ${(1 - position) * 100}%`
 
