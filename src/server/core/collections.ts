@@ -79,7 +79,7 @@ export async function queryRows(db: DB, collectionId: string, schema: Collection
     total, bases,
     rows: members.map(m => ({
       id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
-      image: pageImage(byPage.get(m.id)?.[SYS.cover], m.coverFile),
+      ...pageImage(byPage.get(m.id), m.coverFile),
       props: byPage.get(m.id) ?? {},
     })),
   }

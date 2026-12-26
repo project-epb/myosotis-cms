@@ -67,7 +67,7 @@ export interface PageExtra {
 }
 
 /** What a card or preview of a page shows besides its tree entry (server/core/page-text.ts). */
-export interface PageCard { image: string | null, text: string }
+export interface PageCard { image: string | null, imagePosition: number | null, text: string }
 
 export interface TreeNode {
   id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
@@ -82,7 +82,7 @@ export interface TreeNode {
   children: number
 }
 
-export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null, image?: string | null }
+export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null, image?: string | null, imagePosition?: number | null }
 export interface ViewData {
   collection: { id: string, title: string }
   schema: CollectionSchema

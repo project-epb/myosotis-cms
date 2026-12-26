@@ -1,6 +1,6 @@
 import { CANVAS_GRID, canvasColor, canvasTarget, type Canvas, type CanvasLook, type CanvasNode } from '@/shared/canvas'
 import { ARROW, lineShape, routes, type Box, type Mark } from '@/shared/canvas-lines'
-import { fileUrl, thumbShrinks, type ThumbWidth } from '@/shared/model'
+import { fileUrl, objectPosition, thumbShrinks, type ThumbWidth } from '@/shared/model'
 
 // A canvas drawn as static HTML for the public site (spec: 2026-12-26-canvas-pages, 14): cards placed absolutely over
 // an SVG of the lines, in a box that scrolls. Everything here comes from a body anyone with edit access wrote: text is
@@ -12,7 +12,7 @@ export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '
 export interface CanvasParts {
   /** A note as HTML, by node id. */
   note(id: string): string
-  page(id: string): { title: string, /** HTML */ icon: string, image: string | null, text: string } | null
+  page(id: string): { title: string, /** HTML */ icon: string, image: string | null, imagePosition: number | null, text: string } | null
   view(id: string): { name: string, collection: string, /** The collection's. */ title: string } | null
   file(id: string): { name: string, mime: string, width?: number | null } | null
 }
@@ -86,7 +86,7 @@ function card(n: CanvasNode, box: Box, parts: CanvasParts, place: (n: CanvasNode
   if (target?.kind === 'page') {
     const p = parts.page(target.id)
     if (!p) return place(n, '', HIDDEN)
-    const cover = p.image && box.height >= 120 ? `<img class="canvas-cover" src="${esc(p.image)}" alt="" loading="lazy">` : ''
+    const cover = p.image && box.height >= 120 ? `<img class="canvas-cover" src="${esc(p.image)}" alt="" loading="lazy"${p.imagePosition === null ? '' : ` style="object-position:${objectPosition(p.imagePosition)}"`}>` : ''
     return place(n, 'canvas-page', `${cover}<div class="canvas-about"><a href="myo:page/${esc(target.id)}" class="canvas-title">${p.icon}${esc(p.title || '未命名')}</a>${p.text ? `<span class="canvas-sub">${esc(p.text)}</span>` : ''}</div>`)
   }
   if (target?.kind === 'view') {

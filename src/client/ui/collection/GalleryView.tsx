@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import type { ViewRow } from '../../api'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, listOf, refUrl, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, listOf, objectPosition, refUrl, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
 import { PropValueView } from '../props/PropEditor'
 import { PageIcon } from '../doc/PageMedia'
 import { cx, useMediaQuery } from '../primitives'
@@ -34,6 +34,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
         const coverUrl = view.cover === COVER_FROM_BODY ? (r.coverFile ? `/files/${r.coverFile}?w=800` : null)
           : view.cover === COVER_FROM_PAGE ? (r.image ? refUrl(r.image, id => `/files/${id}?w=800`) : null)
           : view.cover ? (listOf(r.props[view.cover])[0] ? `/files/${listOf(r.props[view.cover])[0]}?w=800` : null) : null
+        const position = view.cover === COVER_FROM_PAGE ? r.imagePosition ?? null : null
         const icon = typeof r.props[SYS.icon] === 'string' ? r.props[SYS.icon] as string : null
         return (
           <Link key={r.id} {...pageLink(r.id)}
@@ -61,7 +62,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
               over?.id === r.id && (over.side === 'before' ? 'shadow-[-3px_0_0_var(--myo-accent)]' : 'shadow-[3px_0_0_var(--myo-accent)]'))}>
             <div className="aspect-[4/5] bg-sunken flex items-center justify-center overflow-hidden">
               {coverUrl
-                ? <img src={coverUrl} alt="" draggable={false} className="w-full h-full object-cover object-top" loading="lazy" />
+                ? <img src={coverUrl} alt="" draggable={false} className="w-full h-full object-cover object-top" style={position === null ? undefined : { objectPosition: objectPosition(position) }} loading="lazy" />
                 : <span className="font-serif text-3xl text-muted/40">{(r.title || '?').slice(0, 1)}</span>}
             </div>
             <div className="px-3 py-2.5">

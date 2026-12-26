@@ -76,6 +76,8 @@ export const SYS = {
   icon: 'sys.icon',
   /** An image URL or `file:<id>`. */
   cover: 'sys.cover',
+  /** Where the cover is cut, set by hand: 0 shows the bottom of the image, 1 the top (Notion's convention). Belongs to that cover, never to an image standing in for it. */
+  coverPosition: 'sys.cover_position',
   /** Plain-text summary for sites: meta description, listings. */
   description: 'sys.description',
   /** How the main slot is read: `markdown` (absent), `tsx`, a React component's source, `css`, a style page's, or `canvas`, a whiteboard's items (see canvas.ts). */
@@ -254,6 +256,17 @@ export const fileUrl = (id: string, w?: ThumbWidth, base = '') => `${base}/files
 const MAX_EMOJI_CODE_POINTS = 10
 const MAX_IMAGE_REF = 2048
 const graphemes = (s: string) => [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].length
+
+/** The cover's position set by hand, else null. */
+export const ownCoverPosition = (props: Props | undefined): number | null => {
+  const v = props?.[SYS.coverPosition]
+  return typeof v === 'number' ? v : null
+}
+/** Where a banner cuts the cover. A banner shows a thin strip of a tall picture: unless set by hand, the one a standing figure's face is in. */
+export const bannerPosition = (own: number | null, size: { width: number, height: number } | null) =>
+  own ?? (size && size.height > size.width ? 0.875 : 0.5)
+/** A cover position as CSS object-position. */
+export const objectPosition = (position: number) => `center ${(1 - position) * 100}%`
 
 /** Error message for an unusable icon (single emoji, or an image reference), or null. */
 export function iconProblem(v: string): string | null {

@@ -16,7 +16,7 @@ import { compileCss, styleText } from '@/shared/css'
 import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, bannerPosition, objectPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
 // /s/<workspace>/<page>. Workspace site settings only pick the home page, search indexing and canonical
@@ -173,7 +173,8 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
         : v.cover === COVER_FROM_PAGE ? (r.image ? refUrl(r.image, id => fileUrl(id, 800)) : '')
         : v.cover ? (listOf(r.props[v.cover])[0] ? fileUrl(listOf(r.props[v.cover])[0], 800) : '') : ''
       const props = readable.get(r.id) ?? {}
-      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span>${titled(r)}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
+      const at = v.cover === COVER_FROM_PAGE ? r.imagePosition ?? null : null
+      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy"${at === null ? '' : ` style="object-position:${objectPosition(at)}"`}>` : ''}</span>${titled(r)}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
     }).join('')}</div>${more}`
   }
   return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => {
@@ -343,8 +344,16 @@ function userStyles(css: RenderMode['css'], pageId: string, styles: { id: string
   return out && `${out}<script>try{if(/[?&]safemode=1(&|$)/.test(location.search)||localStorage.getItem('${SAFE_MODE_KEY}')==='1')document.querySelectorAll('style[data-myo-user-css]').forEach(e=>e.remove())}catch{}</script>`
 }
 
+/** The cover across the top of a page. Only the browser can tell the shape of an image that is not a sized file here: it stays hidden until then. */
+function banner(cover: string, own: number | null, files: Record<string, { width?: number | null, height?: number | null }>) {
+  const { width, height } = files[/\/files\/([0-9A-Z]+)$/.exec(cover)?.[1] ?? ''] ?? {}
+  const size = width && height ? { width, height } : null
+  return `<div class="site-cover"><img src="${esc(thumb(cover, 1600))}" alt="" style="object-position:${objectPosition(bannerPosition(own, size))}">${own !== null || size ? '' : `<script>{const i=document.currentScript.previousElementSibling,s=i.style,f=()=>{if(i.naturalHeight>i.naturalWidth)s.objectPosition='${objectPosition(bannerPosition(null, { width: 1, height: 2 }))}';s.visibility=''};s.visibility='hidden';i.complete?f():i.onload=f}</script>`}</div>`
+}
+
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
-  const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind }).from(t.page).where(eq(t.page.id, pageId))
+  const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind, coverPosition: t.propValue.valueNum }).from(t.page)
+    .leftJoin(t.propValue, and(eq(t.propValue.pageId, t.page.id), eq(t.propValue.propertyId, SYS.coverPosition))).where(eq(t.page.id, pageId))
   const hrefOf: HrefOf = async id => (await mode.hrefsOf([id])).get(id) ?? null
 
   // `?page=` turns the pages of a collection's rows, or of any other page's list of children.
@@ -388,7 +397,7 @@ ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
 <link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}${page.contentModel === 'canvas' ? canvasLook + CANVAS_CSS : ''}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
 ${body.includes('data-myo-component') ? componentScripts(mode.components, pageMeta(page)) : ''}</head><body>
-${page.cover ? `<div class="site-cover"><img src="${esc(thumb(page.cover, 1600))}" alt="" style="object-position:center ${(1 - (page.coverPosition ?? 0.5)) * 100}%"></div>` : ''}
+${page.cover ? banner(page.cover, meta.coverPosition, page.refs.files) : ''}
 <main class="site">
 <nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>

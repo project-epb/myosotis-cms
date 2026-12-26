@@ -13,4 +13,6 @@ export interface Row {
   coverFile?: string | null
   /** The image that stands for the page: its cover, else that one. A `file:<id>` or an address. */
   image?: string | null
+  /** That cover's position set by hand; null shows the upper part. */
+  imagePosition?: number | null
 }

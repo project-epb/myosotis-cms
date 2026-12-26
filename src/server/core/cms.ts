@@ -15,7 +15,7 @@ import { canvasHtml, esc } from './canvas'
 import { composedNotes, composedTree } from './compose'
 import type { PageMeta } from '@/shared/page-meta'
 import { compileCss, styleText } from '@/shared/css'
-import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props, type ViewFilter } from '@/shared/model'
+import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, ownCoverPosition, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props, type ViewFilter } from '@/shared/model'
 
 // The read model for websites: what a reader (anonymous, or a token) may see inside one workspace.
 // Internal properties never leave through here.
@@ -101,7 +101,7 @@ function media(props: Props, origin: string) {
     icon: !icon ? null : isImageRef(icon) ? { type: 'image' as const, url: url(icon) } : { type: 'emoji' as const, value: icon },
     cover: cover && isImageRef(cover) ? url(cover) : null,
     /** 0 = bottom of the image, 1 = top (Notion's convention); CSS object-position y = (1 - v) * 100%. */
-    coverPosition: typeof props['sys.cover_position'] === 'number' ? props['sys.cover_position'] as number : 0.5,
+    coverPosition: ownCoverPosition(props) ?? 0.5,
     description: typeof props[SYS.description] === 'string' && props[SYS.description] ? props[SYS.description] as string : null,
   }
 }
@@ -179,7 +179,7 @@ async function drawCanvas(db: DB, r: Reader, canvas: Canvas, look: CanvasLook, n
     page: id => {
       const ref = publicRef(id, l), card = cards[id]
       if (!ref || !card) return null
-      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin))), image: card.image && refUrl(card.image, fid => fileUrl(fid, 800, origin)), text: card.text }
+      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin))), image: card.image && refUrl(card.image, fid => fileUrl(fid, 800, origin)), imagePosition: card.imagePosition, text: card.text }
     },
     view: id => views.get(id) ?? null,
     file: id => files.get(id) ?? null,

@@ -28,7 +28,7 @@ describe('a canvas drawn for visitors', () => {
     const card = { id: 'p', type: 'file', file: `page:${id}`, x: 0, y: 0, width: 200, height: 80 }
     expect(draw([card])).toContain('不存在或无权查看')
     expect(draw([card])).not.toContain(id)
-    expect(draw([card], { page: () => ({ title: '甲<', icon: '', cover: null, description: null }) })).toContain(`<a href="myo:page/${id}" class="canvas-title">甲&lt;</a>`)
+    expect(draw([card], { page: () => ({ title: '甲<', icon: '', image: null, imagePosition: null, text: '' }) })).toContain(`<a href="myo:page/${id}" class="canvas-title">甲&lt;</a>`)
   })
   test('lines to missing nodes are left out', () => {
     const html = draw([at('a', 0, 0), at('b', 300, 0), { id: 'e1', fromNode: 'a', toNode: 'b', label: '兄妹' }, { id: 'e2', fromNode: 'a', toNode: 'zz', label: '没有' }])
