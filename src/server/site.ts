@@ -16,7 +16,7 @@ import { compileCss, styleText } from '@/shared/css'
 import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, bannerPosition, objectPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, bannerPosition, objectPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
 // /s/<workspace>/<page>. Workspace site settings only pick the home page, search indexing and canonical
@@ -397,7 +397,7 @@ ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
 <link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}${page.contentModel === 'canvas' ? canvasLook + CANVAS_CSS : ''}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
 ${body.includes('data-myo-component') ? componentScripts(mode.components, pageMeta(page)) : ''}</head><body>
-${page.cover ? banner(page.cover, meta.coverPosition, page.refs.files) : ''}
+${page.cover ? banner(page.cover, ownCoverPosition({ [SYS.coverPosition]: meta.coverPosition }), page.refs.files) : ''}
 <main class="site">
 <nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>

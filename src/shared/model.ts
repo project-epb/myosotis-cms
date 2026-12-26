@@ -257,10 +257,10 @@ const MAX_EMOJI_CODE_POINTS = 10
 const MAX_IMAGE_REF = 2048
 const graphemes = (s: string) => [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].length
 
-/** The cover's position set by hand, else null. */
+/** The cover's position set by hand, else null. Exactly 0.5 counts as not set: Notion exports write it for every cover nobody moved. */
 export const ownCoverPosition = (props: Props | undefined): number | null => {
   const v = props?.[SYS.coverPosition]
-  return typeof v === 'number' ? v : null
+  return typeof v === 'number' && v !== 0.5 ? v : null
 }
 /** Where a banner cuts the cover. A banner shows a thin strip of a tall picture: unless set by hand, the one a standing figure's face is in. */
 export const bannerPosition = (own: number | null, size: { width: number, height: number } | null) =>
