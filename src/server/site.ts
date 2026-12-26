@@ -218,6 +218,15 @@ for (const g of document.querySelectorAll('.tabs')) {
   tabs.forEach((t, i) => { const h = t.querySelector(':scope > .tab-title'); const b = document.createElement('button'); b.type = 'button'; b.textContent = h?.textContent?.trim() || '标签 ' + (i + 1); b.onclick = () => pick(i); bar.appendChild(b); h?.remove() })
   g.insertBefore(bar, g.firstChild); g.classList.add('tabs-live'); pick(0)
 }
+// As enhanceSlideshows in the admin (client/ui/codeblocks.ts).
+for (const items of document.querySelectorAll('.gallery-slideshow > .gallery-items')) {
+  const total = items.children.length; if (total < 2) continue
+  const stage = document.createElement('div'), count = document.createElement('div'); stage.className = 'gallery-stage'; count.className = 'gallery-count'; items.after(stage, count)
+  const [back, next] = ['上一张', '下一张'].map((label, i) => { const b = document.createElement('button'); b.type = 'button'; b.ariaLabel = label; b.onclick = () => items.scrollBy({ left: (i ? 1 : -1) * items.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return b })
+  stage.append(back, next, items)
+  const show = () => { const at = Math.round(items.scrollLeft / (items.clientWidth || 1)); count.textContent = (at + 1) + ' / ' + total; back.disabled = at === 0; next.disabled = at === total - 1 }
+  items.addEventListener('scroll', show, { passive: true }); show()
+}
 const codes = [...document.querySelectorAll('pre > code[class*="language-"]')]
 const mermaid = codes.filter(c => c.className.includes('language-mermaid'))
 if (mermaid.length) import('https://cdn.jsdelivr.net/npm/pele@1/+esm').then(({ mount }) => mermaid.forEach(c => { const f = document.createElement('figure'); f.className = 'diagram'; const d = document.createElement('div'); f.appendChild(d); c.parentElement.replaceWith(f); try { mount(d, c.textContent) } catch { f.replaceWith(c.parentElement) } })).catch(() => {})

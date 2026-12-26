@@ -1,4 +1,5 @@
 import { propertyNodes, textLines, type PageProperties } from './page-properties'
+import { imageSettings } from './gallery'
 import { parseMd } from './markdown'
 
 // Page composition on the parsed tree (see docs/specs/2026-12-21-page-components.md):
@@ -98,6 +99,11 @@ export function slotChildren(node: Node) {
   const first = kids[0]
   return first?.data && (first.data as Record<string, unknown>).directiveLabel ? kids.slice(1) : kids
 }
+
+/** Whether a picture stands to the side in these paragraphs. Other blocks keep theirs in. */
+const hasFloat = (list: Node[]): boolean => list.some(n =>
+  n.type === 'image' || n.type === 'imageReference' ? !!n.attributes && imageSettings(attrsOf(n)).align !== 'center'
+    : (n.type === 'paragraph' || n.type === 'link') && hasFloat(n.children ?? []))
 
 const isOneParagraph = (body: Node[]) => body.length === 1 && body[0].type === 'paragraph'
 
@@ -200,6 +206,8 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
     const n = (instances.get(id) ?? 0) + 1
     instances.set(id, n)
     const out = await nodes(body, { props, slot: node.type === 'containerDirective' ? slot : undefined, path: [...ctx.path, id], placeholders: false, markers: false })
+    // The page spliced in has no box of its own to hold a picture beside its text, so that picture ends with it.
+    if (!inline && hasFloat(out)) out.push({ type: 'leafDirective', name: 'clear', attributes: {}, children: [] })
     return opts.track ? out.map(x => ({ ...x, from: [...(x.from as string[] | undefined ?? []), `${id}.${n}`] })) : out
   }
 

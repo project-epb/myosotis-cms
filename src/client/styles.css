@@ -4,6 +4,7 @@
    with a canvas: named here so it stays below ours. */
 @layer theme, base, xyflow, components, utilities, myo, myo-workspace, myo-tree, myo-page;
 @import "tailwindcss";
+@import "../shared/images.css" layer(myo);
 @plugin "@tailwindcss/typography";
 
 /* Calm, paper-like palette for long writing sessions. Colors live in CSS variables so dark mode is a swap. */
@@ -118,6 +119,11 @@ body {
 .prose-myo :where(pre code) { background: transparent; padding: 0; }
 .prose-myo :where(img) { border-radius: 6px; max-height: 38rem; width: auto; margin-left: auto; margin-right: auto; }
 .prose-myo :where(table) { font-family: var(--font-sans); font-size: 0.9em; }
+/* Pictures beside the text (shared/images.css): what starts below them, what stands beside them as a block of its own,
+   and what has to be as high as the pictures in it. */
+.prose-myo :is(hr, table, details, video, audio, .columns, .tabs, .table-wrap, .view-embed, .myo-component) { clear: both; }
+.prose-myo :has(> .img-left, > .img-right, > a > .img-left, > a > .img-right) ~ :is(ul, ol, blockquote) { display: flow-root; }
+.prose-myo:has(.img-left, .img-right), .prose-myo :is(div, aside, blockquote, details, section:not([hidden])):has(> p .img-left, > p .img-right) { display: flow-root; }
 .prose-myo details { border: 1px solid var(--myo-line); border-radius: 6px; padding: 0.25rem 0.9rem; margin: 1em 0; }
 .prose-myo summary { cursor: pointer; font-weight: 500; }
 .prose-myo rt { font-size: 0.6em; color: var(--myo-muted); }
@@ -237,6 +243,7 @@ body {
 
 /* Admin only (the public site shares this stylesheet): external links get a trailing arrow and open in a new tab. */
 .prose-myo.admin-prose a[href^="http"]:not(.bookmark)::after { content: "↗"; font-family: var(--font-sans); font-size: 0.75em; margin-left: 0.15em; opacity: 0.6; vertical-align: 0.25em; }
+.prose-myo.admin-prose .gallery-item a[href^="http"]:not(.bookmark)::after { content: none; }
 
 .prose-myo details.toggle { margin: 0.8em 0; }
 .prose-myo details.toggle > summary { cursor: pointer; font-weight: 500; }

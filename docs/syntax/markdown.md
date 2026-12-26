@@ -12,6 +12,8 @@
 | `:page[自定义文本]{#<id>}` | 使用自定义文本链接至指定页面 |
 | `[自定义文本](page:<id>)` | 同上，标准 Markdown 链接语法 |
 | `![说明](file:<id>)` | 插入已上传的图片；粘贴或拖入图片时会自动上传并生成此语法 |
+| `![说明](file:<id>){width=40% align=right}` | 图片的大小与位置，紧跟在图片后面。`width` 为百分比或像素数（`300`）；`align` 为 `left`、`center`（默认）、`right`，靠边时文字环绕。窄屏上不环绕，百分比宽度不生效 |
+| `::clear` | 从此处另起一行，不再环绕上方的图片；`{side=left}`、`{side=right}` 只清一侧。分隔线、表格、分栏、图集、折叠块会自动另起一行，标题不会 |
 | `[文件名](file:<id>)` | 插入已上传的附件，点击即可下载 |
 | `::view{#<视图 ID>}` | 嵌入集合视图（表格、画廊或看板）；多处嵌入共享同一视图配置 |
 
@@ -56,7 +58,23 @@
 :::
 ```
 
-`:::callout`、`:::toggle`、`:::columns`、`:::column`、`:::tabs`、`:::table` 均支持以同样方式附加自定义 class，例如 `:::callout{.my-box icon="💡"}`。
+`:::callout`、`:::gallery`、`:::toggle`、`:::columns`、`:::column`、`:::tabs`、`:::table` 均支持以同样方式附加自定义 class，例如 `:::callout{.my-box icon="💡"}`。
+
+```markdown
+:::gallery{mode=waterfall caption="设定图"}
+![正面](file:<id>)
+![背面](file:<id>)
+:::
+```
+
+`:::gallery` 把两张以上的图片排成图集：每行一张普通图片，`[]` 中的文字显示为图下说明（文件名不显示）。属性均可省略：
+
+| 属性 | 说明 |
+| --- | --- |
+| `mode` | `packed`（默认）每行等高、拼满一行；`waterfall` 等宽的几列，保持原比例；`traditional` 等大的格子；`slideshow` 一次一张，左右翻 |
+| `height` | `packed` 的行高、`traditional` 的图片高度，像素，默认 220 |
+| `perrow` | `traditional` 每行几张、`waterfall` 几列 |
+| `caption` | 图集标题 |
 
 ```myo
 :::toggle[点击展开]

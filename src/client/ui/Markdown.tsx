@@ -11,7 +11,7 @@ import { imageIds, mentionedIds } from '@/shared/refs'
 import { imageSize, onImageSizes, requestImageSizes } from '../imageSizes'
 import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
-import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
+import { enhanceCodeBlocks, enhanceSlideshows, enhanceTabs } from './codeblocks'
 import { Toc } from './doc/Toc'
 import { usePageLink } from './peek'
 import { ChangeMarks, type LiveBody } from './ChangeMarks'
@@ -85,6 +85,7 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
     setMounts([...root.querySelectorAll('.view-embed')].map(el => ({ el, viewId: el.getAttribute('data-view-id') ?? '' })))
     enhanceCodeBlocks(root)
     enhanceTabs(root)
+    enhanceSlideshows(root)
     // Embedded TSX pages mount in place (src/components/runtime.tsx).
     // Also when the last one was just removed; those that stay keep their state.
     if (!root.querySelector('[data-myo-component]') && !mounted.current) return
