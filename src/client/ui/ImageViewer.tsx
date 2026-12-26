@@ -95,6 +95,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
   const many = images.length > 1
   const move = (by: number) => { const to = index + by; if (images[to]) onMove?.(to) }
 
+  const scroller = useRef<HTMLDivElement>(null)
   const onKey = useRef((_: KeyboardEvent) => {})
   onKey.current = e => {
     // Nothing under the viewer may react: the dialog it was opened from also closes on Escape.
@@ -106,9 +107,17 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
       stops[e.shiftKey ? (at <= 0 ? stops.length : at) - 1 : (at + 1) % stops.length]?.focus()
     }
     // With a modifier the arrows are the browser's (back and forward).
-    if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+    if (e.altKey || e.metaKey || e.ctrlKey || (e.shiftKey && e.key !== ' ')) return
     if (e.key === 'ArrowLeft') move(-1)
     if (e.key === 'ArrowRight') move(1)
+    // By hand: the browser scrolls what has the focus, which is the dialog or one of its buttons, never the picture.
+    const box = scroller.current
+    if (!box || (e.key === ' ' && (e.target as Element).closest('button'))) return
+    const page = Math.round(box.clientHeight * 0.9)
+    const by = { ArrowUp: -60, ArrowDown: 60, PageUp: -page, PageDown: page, ' ': e.shiftKey ? -page : page, Home: -box.scrollHeight, End: box.scrollHeight }[e.key]
+    if (by === undefined) return
+    e.preventDefault()
+    box.scrollBy({ top: by })
   }
   const back = useRef(returnTo)
   back.current = returnTo
@@ -125,10 +134,18 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
     }
   }, [closing])
 
-  const touch = useRef<{ x: number, y: number } | null>(null)
+  const touch = useRef<{ x: number, y: number, across?: boolean } | null>(null)
   const onTouchStart = (e: React.TouchEvent) => {
     // Two fingers, or one while zoomed in, are the browser's own zooming and panning.
     touch.current = e.touches.length === 1 && (window.visualViewport?.scale ?? 1) < 1.01 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null
+  }
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (!touch.current || touch.current.across) return
+    const dx = Math.abs(e.touches[0].clientX - touch.current.x), dy = Math.abs(e.touches[0].clientY - touch.current.y)
+    if (Math.max(dx, dy) < 8) return
+    // The first direction decides: a finger that scrolls also drifts sideways, and must not turn to the next picture.
+    if (dx > dy) touch.current.across = true
+    else touch.current = null
   }
   const onTouchEnd = (e: React.TouchEvent) => {
     if (!touch.current) return
@@ -154,11 +171,11 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
       onPointerDown={stop} onMouseDown={stop} onDoubleClick={stop} onContextMenu={stop}
       // detail > 1: the second click of a double click on the picture in the body.
       onClick={e => { stop(e); if (e.detail < 2 && !(e.target as Element).closest('[data-keep]')) onClose() }}>
-      <div className="relative z-10 h-13 shrink-0 flex items-center gap-3 pl-4 pr-2">
+      <div className="relative z-10 h-13 shrink-0 flex items-center gap-3 pl-4 pr-2 max-sm:gap-2 max-sm:pl-3 max-sm:pr-1">
         <div className="flex-1 min-w-0 flex">
           <div data-keep className="min-w-0 flex items-baseline gap-x-3 cursor-auto select-text max-sm:flex-col max-sm:gap-0">
             {name && <span title={name} className="max-w-full truncate text-sm">{name}</span>}
-            {meta && <span className="shrink-0 text-xs text-white/65 tabular-nums">{meta}</span>}
+            {meta && <span className="shrink-0 max-w-full truncate text-xs max-sm:text-[11px] text-white/65 tabular-nums">{meta}</span>}
           </div>
         </div>
         {many && <span aria-live="polite" className="shrink-0 text-[13px] text-white/80 tabular-nums">{index + 1} / {images.length}</span>}
@@ -196,8 +213,12 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
         </div>
       )}
 
-      <div className="relative flex-1 min-h-0 flex items-center justify-center [container-type:size]" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-        <Picture key={`${index} ${image.full}`} image={image} size={size} vector={vector} onMeasure={s => setMeasured(all => ({ ...all, [image.full]: s }))} />
+      <div className="relative flex-1 min-h-0" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={() => { touch.current = null }}>
+        {/* The key starts every picture at its top. Its size is what the picture's cqw and cqh are measured against.
+            No overscroll-contain: after a pinch it would keep one finger from moving the enlarged view. */}
+        <div key={`${index} ${image.full}`} ref={scroller} className="absolute inset-0 flex overflow-x-hidden overflow-y-auto scroll-thin [container-type:size]">
+          <Picture image={image} size={size} vector={vector} onMeasure={s => setMeasured(all => ({ ...all, [image.full]: s }))} />
+        </div>
         {many && <Turn side="left" disabled={!index} onClick={() => move(-1)} />}
         {many && <Turn side="right" disabled={index === images.length - 1} onClick={() => move(1)} />}
       </div>
@@ -221,7 +242,13 @@ function Turn({ side, disabled, onClick }: { side: 'left' | 'right', disabled: b
   )
 }
 
-/** One picture, as large as the room and its own pixels allow: the thumbnail at once, then the original in the same place. */
+/** Taller than this many times its width, a picture is read by scrolling: whole, its text would be too small (spec, decision 11). */
+const LONG = 2.5
+
+/**
+ * One picture, as large as the room and its own pixels allow (a long one: as wide): the thumbnail at once, then the original
+ * in the same place. Centred by its margins: centring by the flex container would put the top of a long one out of reach.
+ */
 function Picture({ image, size, vector, onMeasure }: { image: ViewerImage, size: Size | null, vector: boolean, onMeasure: (size: Size) => void }) {
   const [src, setSrc] = useState(image.thumb)
   const [drawn, setDrawn] = useState<Size | null>(null)
@@ -240,21 +267,21 @@ function Picture({ image, size, vector, onMeasure }: { image: ViewerImage, size:
     return () => { img.onload = img.onerror = null }
   }, [image.full])
 
-  if (failed.thumb && failed.full) return <p className="text-sm text-white/65">图片无法显示</p>
+  if (failed.thumb && failed.full) return <p className="m-auto text-sm text-white/65">图片无法显示</p>
 
   let box: React.CSSProperties = { maxWidth: '100%', maxHeight: '100%' }
   const known = size ?? drawn
   if (known?.width && known.height) {
     const turned = !!drawn && (drawn.width - drawn.height) * (known.width - known.height) < 0
     const [w, h] = turned ? [known.height, known.width] : [known.width, known.height]
-    box = { width: `min(${vector ? '' : `${w}px, `}100cqw, ${100 * w / h}cqh)`, aspectRatio: `${w} / ${h}` }
+    box = { width: `min(${vector ? '' : `${w}px, `}100cqw, ${h > w * LONG ? '48rem' : `${100 * w / h}cqh`})`, aspectRatio: `${w} / ${h}` }
   }
   return (
     <>
-      {!drawn && <span className="absolute"><Spinner /></span>}
+      {!drawn && <span className="absolute inset-0 m-auto size-fit"><Spinner /></span>}
       {/* decoding: an asynchronous decode would show the checkerboard for a moment when the original takes over. */}
       <img data-keep src={src} alt={image.alt} decoding="sync" draggable={false} style={box}
-        className={cx('block object-contain cursor-default', drawn ? 'image-checker' : 'opacity-0', failed.thumb && 'hidden')}
+        className={cx('block shrink-0 m-auto object-contain cursor-default', drawn ? 'image-checker' : 'opacity-0', failed.thumb && 'hidden')}
         onLoad={e => setDrawn({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
         onError={() => setFailed(f => ({ ...f, thumb: true }))} />
     </>
