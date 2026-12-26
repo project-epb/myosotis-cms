@@ -10,8 +10,8 @@ const PLAYED = new Set(['ftyp', 'moov', 'mdat', 'wide', 'moof', 'mfra', 'sidx', 
 
 export const isVideo = (b: Uint8Array, o: number) => ascii(b, o + 4, 4) === 'ftyp'
 
-/** The edits for the video at `from`, and where it ends; null when it is too broken or unusual to be sure of. */
-export function videoEdits(b: Uint8Array, from: number, stop: number, known: string[]): { end: number, edits: Edit[] } | null {
+/** The edits for the video at `from`, where it ends and whether it has pictures; null when it is too broken or unusual to be sure of. */
+export function videoEdits(b: Uint8Array, from: number, stop: number, known: string[]): { end: number, pictures: boolean, edits: Edit[] } | null {
   try {
     const top: Box[] = []
     let end = from
@@ -20,7 +20,8 @@ export function videoEdits(b: Uint8Array, from: number, stop: number, known: str
     if (!moov) return null
     const fragmented = top.some(x => x.type === 'moof')
     const edits = top.filter(x => !PLAYED.has(x.type)).flatMap(freed)
-    return { end, edits: [...edits, ...movieEdits(b, moov, from, fragmented, known)] }
+    const pictures = boxesIn(b, moov.body, moov.end).some(x => x.type === 'trak' && kindOf(b, x) === 'vide')
+    return { end, pictures, edits: [...edits, ...movieEdits(b, moov, from, fragmented, known)] }
   } catch { return null }
 }
 
@@ -59,12 +60,17 @@ function inside(b: Uint8Array, x: Box, ...path: string[]): Box | null {
   return at ?? null
 }
 
+/** What a track holds: `vide`, `soun`, `meta`… */
+function kindOf(b: Uint8Array, trak: Box): string {
+  const hdlr = inside(b, trak, 'mdia', 'hdlr')
+  return hdlr ? ascii(b, hdlr.body + 8, 4) : ''
+}
+
 const SHOWN = new Set(['vide', 'soun', 'auxv', 'pict']), WRITTEN = new Set(['sbtl', 'subt', 'text', 'clcp', 'tmcd'])
 
 /** Action cameras and drones record their position in tracks of their own, or as subtitles. */
 function keepsTrack(b: Uint8Array, trak: Box, base: number, known: string[]): boolean {
-  const hdlr = inside(b, trak, 'mdia', 'hdlr'), stsd = inside(b, trak, 'mdia', 'minf', 'stbl', 'stsd')
-  const kind = hdlr ? ascii(b, hdlr.body + 8, 4) : ''
+  const kind = kindOf(b, trak), stsd = inside(b, trak, 'mdia', 'minf', 'stbl', 'stsd')
   if (SHOWN.has(kind)) return true
   if (WRITTEN.has(kind)) return !sampleRanges(b, trak, base).some(r => tells(b, r.from, r.to, known))
   if (kind !== 'meta' || !stsd) return false

@@ -103,6 +103,7 @@ const samples: Record<string, Uint8Array> = {
   'png': join(PNG, chunk('IHDR', [1]), chunk('eXIf', tiff(6)), chunk('iTXt', 'XML:com.adobe.xmp\0\0\0\0\0', xmp('')), chunk('IDAT', [1, 2]), chunk('tEXt', 'exif:GPSLatitude\0SECRET'), chunk('IEND')),
   'webp': webpOf(vp8x(0x2c), riff('ICCP', raw('icc')), riff('VP8L', raw('pixel')), riff('EXIF', tiff(6)), riff('XMP ', raw(xmp('')))),
   'heic': heic(),
+  'video': join(video(), SECRET),
 }
 
 test.each(Object.entries(samples))('%s: whole, cut anywhere, or cleaned twice', (_, file) => {
@@ -256,5 +257,22 @@ describe('the video of a motion photo', () => {
   })
   test('one that cannot be read to the end goes', () => {
     expect(clean(join(box('ftyp', 'mp42', u32(0)), box('moov', box('trak', u32(5)))))).toEqual(zeros(0))
+  })
+})
+
+describe('a video of its own', () => {
+  test('is cleaned as the one of a motion photo', () => {
+    expect(strip(video())).toEqual(clean(video()))
+  })
+  test('one cut off in its samples keeps what is left of them', () => {
+    const front = join(box('ftyp', 'mp42', u32(0)), box('moov', box('mvhd', u32(0), u32(77), u32(88)), box('trak', box('mdia', box('hdlr', u32(0), u32(0), 'vide')))))
+    const cut = join(front, u32(9000), 'mdat', '2024-05-06 SAMPLES')
+    expect(text(strip(cut))).toEndWith('mdat2024-05-06 SAMPLES')
+    expect(text(strip(cut))).toContain(text(box('mvhd', u32(0), zeros(8))))
+  })
+  test('music, raw photos and videos that cannot be read are left alone', () => {
+    const song = join(box('ftyp', 'M4A ', u32(0)), box('moov', box('mvhd', u32(0), u32(77), u32(88)), box('udta', box('\xa9ART', 'Singer'))))
+    const raw3 = video(); raw3.set(raw('crx '), 8)
+    for (const file of [song, raw3, join(box('ftyp', 'mp42', u32(0)), box('moov', box('trak', u32(5))))]) expect(strip(file)).toEqual(file.slice())
   })
 })

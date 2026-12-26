@@ -1,19 +1,32 @@
-import { apply, type Edit } from './bytes'
+import { attachmentEdits } from './attached'
+import { apply, ascii, type Edit } from './bytes'
 import { heifEdits, isHeif } from './heif'
 import { isJpeg, jpegEdits } from './jpeg'
 import { isPng, pngEdits } from './png'
+import { isVideo, videoEdits } from './video'
 import { isWebp, webpEdits } from './webp'
 
-// Removes what tells where, when, with what and by whom a picture was taken from JPEG, PNG, WebP, HEIC and AVIF files, and
-// keeps everything the picture needs to work: HDR gain maps, motion photos, depth, colour, orientation. Only containers are
-// edited, never coded image data. No runtime APIs, so scripts can use it on stored files. Spec: 2026-12-26-strip-exif.
+// Removes what tells where, when, with what and by whom a picture or video was taken from JPEG, PNG, WebP, HEIC, AVIF, MP4
+// and MOV files, and keeps everything it needs to work: HDR gain maps, motion photos, depth, colour, orientation. Only
+// containers are edited, never coded pictures or sound. No runtime APIs, so scripts can use it on stored files. Spec: 2026-12-26-strip-exif.
 
 function editsFor(b: Uint8Array): Edit[] | null {
   if (isJpeg(b, 0)) return jpegEdits(b)
   if (isPng(b)) return pngEdits(b)
   if (isWebp(b)) return webpEdits(b)
   if (isHeif(b)) return heifEdits(b)
+  if (isVideo(b, 0)) return videoFileEdits(b)
   return null
+}
+
+function videoFileEdits(b: Uint8Array): Edit[] | null {
+  // Canon's raw photos share the container.
+  const video = ascii(b, 8, 4) === 'crx ' ? null : videoEdits(b, 0, b.length, [])
+  // Sound alone is mostly music, whose author and date belong to it.
+  if (!video?.pictures) return null
+  // A download cut short ends within its samples. They are not something attached, and must not be searched or cleared.
+  const cut = ascii(b, video.end + 4, 4) === 'mdat'
+  return cut ? video.edits : [...video.edits, ...attachmentEdits(b, video.end, b.length, [], true)]
 }
 
 /**

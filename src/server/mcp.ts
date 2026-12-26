@@ -776,7 +776,7 @@ function buildOps(ctx: Ctx): Op[] {
       `Add up to ${UPLOAD_MAX} files in one call. Give each either "url" or "name"+"mime"+"size"+"sha256".`,
       'url: an http(s) URL the server downloads (so pages\' images elsewhere can be copied here directly), or a data: URL (only for small files; every character costs you output). The result has the file.',
       'name/mime/size/sha256 (hex SHA-256 of the exact bytes): if that content is already stored, the result has the existing file; otherwise a link valid for 10 minutes. Upload with `curl -T <path> "<upload_url>"`, several in one command; each response is the file.',
-      'Photos are stored without their EXIF (place, time, camera) unless the workspace is set to keep it, so size and hash may differ from what you sent.',
+      'Photos and videos are stored without what tells place, time and camera (EXIF and the like) unless the workspace is set to keep it, so size and hash may differ from what you sent.',
       'Identical content is stored once. Limit 50 MB per file, 10 MB for each url when the call has several. Results come in the order given. Write the returned refs into pages with update_pages, e.g. ![](file:<id>).',
     ].join('\n'),
     inputSchema: {
