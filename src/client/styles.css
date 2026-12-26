@@ -289,6 +289,12 @@ body {
 
 .prose-myo img[data-full] { cursor: zoom-in; }
 .prose-myo a img[data-full] { cursor: pointer; }
+.prose-myo.admin-prose img:is([src^="http"], [src^="data:"]):not(.emoji, .mention-icon, .callout-icon-img, a *, [data-myo-component] *, .view-embed *) { cursor: zoom-in; }
+/* The image viewer (ui/ImageViewer.tsx). The lock is a rule, not an inline style: closing the viewer together with the
+   dialog under it would put back the inline style that dialog had set, and the page could never scroll again. */
+body:has([data-image-viewer]) { overflow: hidden; }
+/* Mid greys: both dark and white drawings on transparency show against them. */
+.image-checker { background: repeating-conic-gradient(#d2d2d2 0 25%, #c6c6c6 0 50%) 50% / 16px 16px; }
 .prose-myo img.emoji { display: inline; height: 1.25em; width: auto; margin: 0 0.05em; vertical-align: -0.25em; border: 0; border-radius: 0; }
 .prose-myo .unsupported-inline { color: var(--myo-muted); border-bottom: 1px dashed var(--myo-line-strong); cursor: help; }
 

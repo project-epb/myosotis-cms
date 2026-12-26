@@ -13,6 +13,8 @@ const requested = new Set<string>()
 const listeners = new Set<() => void>()
 
 export const imageSize = (id: string) => sizes.get(id) ?? null
+/** The workspace is known not to have the file. */
+export const imageMissing = (id: string) => sizes.get(id) === null
 export const onImageSizes = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }
 
 /** `quiet`: known before anything shows them (an opened page brings them along). */
