@@ -24,6 +24,7 @@ import { childrenLabel } from '@/shared/model'
 import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
 import { fillFaces } from '../faces'
+import { ReadOnlyBanner } from './ReadOnlyNotice'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { TreeSkeleton, useLoading } from './skeletons'
 import { ABOUT_PATH, SettingsNav, lastAppPath, rememberAppPath } from './settings/nav'
@@ -145,9 +146,10 @@ export function Layout() {
   return (
     <SearchContext.Provider value={openSearch.current}>
     <SafeModeBanner />
+    <ReadOnlyBanner />
     <WorkspaceStyle />
     {/* The window scrolls the page, not an inner box: browsers restore it and iOS returns to the top on a status bar tap. */}
-    <div className="flex min-h-full">
+    <div className="flex min-h-[calc(100%-var(--myo-top,0px))]">
       {!mobile && folded && !peek && <div className="fixed inset-y-0 left-0 w-3 z-40" onMouseEnter={peekIn} />}
       {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25 touch-none motion-safe:animate-fade-in" onClick={() => setDrawer(false)} />}
       {/* Desktop: the aside is always fixed and only slides (transform), both ways. This spacer is what the page
@@ -163,8 +165,8 @@ export function Layout() {
             ? cx('inset-y-0 z-50 w-[82vw] max-w-80 bg-paper shadow-2xl transition-transform duration-200', !drawer && '-translate-x-full')
             : cx('transition-[translate,top,bottom,border-radius,box-shadow,background-color] duration-200 ease-out',
               folded
-                ? cx('top-2 bottom-2 z-50 rounded-r-lg border-y bg-paper', peek ? 'shadow-2xl' : '-translate-x-[calc(100%+1px)]')
-                : 'top-0 bottom-0 z-40 bg-sunken/60'))}>
+                ? cx('top-[calc(0.5rem+var(--myo-top,0px))] bottom-2 z-50 rounded-r-lg border-y bg-paper', peek ? 'shadow-2xl' : '-translate-x-[calc(100%+1px)]')
+                : 'top-(--myo-top,0px) bottom-0 z-40 bg-sunken/60'))}>
         <div className="h-12 flex items-center gap-1 px-3 shrink-0">
           <WorkspaceSwitcher />
           <IconButton title="搜索 (⌘K)" onClick={() => setSearch(true)}><Search size={15} /></IconButton>
@@ -206,7 +208,7 @@ export function Layout() {
       <main className="flex-1 min-w-0 overflow-x-clip relative">
         {hidden && !peeking && (
           // Hovering the button slides the sidebar out too, as the window's edge does; a click docks it.
-          <IconButton className="fixed top-2 left-2.5 z-30 size-8 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={show} onMouseEnter={mobile ? undefined : peekIn}>
+          <IconButton className="fixed top-[calc(0.5rem+var(--myo-top,0px))] left-2.5 z-30 size-8 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={show} onMouseEnter={mobile ? undefined : peekIn}>
             {mobile ? <Menu size={17} /> : <PanelLeftOpen size={15} />}
           </IconButton>
         )}

@@ -1,12 +1,17 @@
 import type { CollectionSchema, Face, Props, SlotRole, SlotsPayload, ViewDef } from '@/shared/model'
 import { wsApi, type ListAnswer } from './store'
 import { noticeResponse } from './build'
+import { noteRefused } from './readOnly'
 import { noteUpload } from './faces'
 import type { IncludeTarget } from '@/shared/include'
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly body: any) { super(message) }
 }
+
+const isReadOnly = (status: number, body: any) => status === 503 && body?.code === 'read_only'
+/** Refused because the site is read-only for now; api() has already said so to the person. */
+export const refusedReadOnly = (e: unknown) => e instanceof ApiError && isReadOnly(e.status, e.body)
 
 export async function api<T = any>(path: string, init: { method?: string, body?: unknown, form?: FormData } = {}): Promise<T> {
   const res = await fetch(path, {
@@ -20,6 +25,7 @@ export async function api<T = any>(path: string, init: { method?: string, body?:
   if (res.status === 401 && !path.startsWith('/api/auth')) {
     if (location.pathname !== '/login') location.href = '/login'
   }
+  if (isReadOnly(res.status, data)) noteRefused()
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `HTTP ${res.status}`, data)
   return data as T
 }

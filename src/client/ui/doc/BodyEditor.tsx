@@ -21,6 +21,7 @@ import { useInPeek, usePageLink } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
 import { useMe } from '../../me'
 import { useBodySource } from '../../prefs'
+import { refuseEdit, useReadOnly } from '../../readOnly'
 import type { PageProperties } from '@/shared/page-properties'
 import { level } from '@/shared/model'
 import type { Draft } from '../PageRoute'
@@ -95,7 +96,11 @@ const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input,
 export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, properties }: { properties?: PageProperties, room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
   const value = room?.ready ? room.value : saved
   // Pages with content open for reading, empty ones for writing.
-  const [mode, setMode] = useBodyMode(!value.trim())
+  const [picked, pick] = useBodyMode(!value.trim())
+  // Read-only: the body as it is, without an editor that would not take a word.
+  const readOnly = !!useReadOnly()
+  const mode = readOnly ? 'read' : picked
+  const setMode = useCallback((m: Parameters<typeof pick>[0]) => { if (m === 'read' || !refuseEdit()) pick(m) }, [pick])
   const [picker, setPicker] = useState(false)
   const [help, setHelp] = useState(false)
   const [viewPicker, setViewPicker] = useState(false)

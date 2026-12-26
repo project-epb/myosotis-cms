@@ -28,7 +28,7 @@ export function PeekPanel() {
   if (active && mode === 'side') {
     return (
       <PeekContext.Provider value={{ mode, close, expand }}>
-        <aside className="peek-panel sticky top-0 h-dvh shrink-0 w-[min(52rem,50vw)] border-l border-line bg-paper overflow-y-auto overscroll-contain scroll-thin motion-safe:animate-fade-in">
+        <aside className="peek-panel sticky top-(--myo-top,0px) h-[calc(100dvh-var(--myo-top,0px))] shrink-0 w-[min(52rem,50vw)] border-l border-line bg-paper overflow-y-auto overscroll-contain scroll-thin motion-safe:animate-fade-in">
           <PageView key={id} id={id!} />
         </aside>
       </PeekContext.Provider>

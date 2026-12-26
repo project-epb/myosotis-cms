@@ -12,6 +12,10 @@ import { parseCanvas, toCanvasFile } from '@/shared/canvas'
 import { botNameOf } from '@/shared/log'
 import type { Draft } from '../PageRoute'
 import type { PageRoom } from '../../room'
+import { useMe } from '../../me'
+import { dropLeftover, useLeftovers } from '../../leftover'
+import { useReadOnly } from '../../readOnly'
+import { readOnlyText } from '@/shared/read-only'
 import { Button, Popover, Spinner, cx } from '../primitives'
 import { useInPeek } from '../peek'
 import { MenuItem, PageMenu } from './PageMenu'
@@ -37,7 +41,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
   }
 
   return (
-    <div className={cx('sticky top-0 z-20 h-12 flex items-center gap-2 px-2 sm:px-4 bg-paper/85 backdrop-blur border-b border-transparent', !peek && 'pl-12')}>
+    <div className={cx('sticky z-20 h-12', peek ? 'top-0' : 'top-(--myo-top,0px)', ' flex items-center gap-2 px-2 sm:px-4 bg-paper/85 backdrop-blur border-b border-transparent', !peek && 'pl-12')}>
       {peek && (
         <div className="flex items-center gap-0.5 shrink-0 -ml-1">
           <Button size="sm" onClick={peek.close} title="关闭 (Esc)">{peek.mode === 'center' ? <X size={16} /> : <ChevronsRight size={16} />}</Button>
@@ -85,10 +89,12 @@ function StatusDot({ draft, room, rows }: { draft: Draft, room: PageRoom | null,
   const { skeleton: checkingRows } = useLoading(rows === 'checking', 300)
   const peers = usePeers(room)
   const s = draft.status
+  const readOnly = useReadOnly()
   const [icon, label] =
     s === 'conflict' ? [<AlertTriangle size={14} className="text-danger" />, '内容已在别处更新：直接保存会覆盖对方的改动，需要您选择保留哪一份']
     : s === 'error' ? [<AlertTriangle size={14} className="text-danger" />, draft.error || '保存失败：您的改动尚未同步']
     : s === 'loading' ? [<Spinner />, '正在获取最新内容……期间的改动会在完成后保存']
+    : readOnly ? [<Lock size={14} className="text-muted" />, readOnlyText(readOnly)]
     : s === 'offline' || room?.status === 'offline' ? [<CloudOff size={14} style={{ color: WARN }} />, '当前离线：您的改动已保存在本机，联网后自动同步']
     : rows === 'failed' ? [<CloudOff size={14} style={{ color: WARN }} />, '未能加载最新内容：您看到的是上次访问的缓存，在此基础上修改可能会覆盖较新的内容']
     : checkingRows ? [<Spinner />, '正在获取最新内容……']
@@ -122,7 +128,31 @@ function usePeers(room: PageRoom | null): { title: string, names: string } | nul
   return { title: `此页 ${1 + own + others.length} 个连接`, names: names.join('、') }
 }
 
+/** What stands between the person and the page as it is now: text left over from a body replaced meanwhile, edits by others. */
 export function ConflictBanner({ draft }: { draft: Draft }) {
+  return <><LeftoverBanner pageId={draft.data!.page.id} /><FieldConflict draft={draft} /></>
+}
+
+function LeftoverBanner({ pageId }: { pageId: string }) {
+  const userId = useMe()?.id ?? ''
+  const [copied, setCopied] = useState(0)
+  return useLeftovers(userId, pageId).map(l => (
+    <div key={l.at} className="mx-auto max-w-3xl mt-4 rounded-lg border border-danger/40 bg-danger/5 px-4 py-3 text-sm">
+      <div className="font-medium text-danger mb-1">这页的正文更新过，你写的一些内容没能存进去</div>
+      <div className="text-ink-soft mb-2">下面是你当时的全文，只留在这台设备上。需要的部分可以复制出来，补回正文。</div>
+      <details className="mb-3">
+        <summary className="cursor-pointer text-ink-soft">查看全文</summary>
+        <pre className="mt-2 max-h-72 overflow-auto rounded bg-sunken p-3 text-[13px] font-mono whitespace-pre-wrap wrap-anywhere">{l.text}</pre>
+      </details>
+      <div className="flex gap-2">
+        <Button size="sm" variant="solid" onClick={() => void navigator.clipboard.writeText(l.text).then(() => setCopied(l.at))}>{copied === l.at ? '已复制' : '复制全文'}</Button>
+        <Button size="sm" variant="outline" onClick={() => dropLeftover(userId, pageId, l)}>不再保留</Button>
+      </div>
+    </div>
+  ))
+}
+
+function FieldConflict({ draft }: { draft: Draft }) {
   if (!draft.conflict && draft.remote) {
     const bot = botNameOf(draft.remote)
     const who = bot !== null ? `自动程序「${bot || '未命名'}」` : '另一个窗口'

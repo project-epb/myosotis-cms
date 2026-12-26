@@ -1,6 +1,7 @@
 import type { Face } from '@/shared/model'
 import { fileUrl } from '@/shared/model'
 import { api, type FileRow } from './api'
+import { readOnlyNow } from './readOnly'
 import { applyImageSizes } from './imageSizes'
 
 // Every picture is looked at once for a face, which then decides where it is cropped (spec: 2026-12-26-page-text): as it is
@@ -61,6 +62,8 @@ async function fill(): Promise<boolean> {
   for (;;) {
     await idle()
     if (document.hidden) return false
+    // Nothing found could be kept; the next visit goes on.
+    if (readOnlyNow()) return true
     const files = await api<{ id: string, workspaceId: string }[]>(`/api/files/unseen${before && `?before=${before}`}`)
     if (!files.length) return true
     for (const { id, workspaceId } of files) {

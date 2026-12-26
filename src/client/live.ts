@@ -1,8 +1,10 @@
 import type { TreeNode, ViewRow } from './api'
 import { noticeServerBuild } from './build'
+import { askServer, onThaw, readOnlyNow } from './readOnly'
 
 // One WebSocket to the live hub for the whole tab. Messages say "page X changed"; listeners refetch or patch.
-// Reconnects with backoff and emits a `reconnect` message so listeners can catch up on missed changes.
+// Reconnects with backoff and emits a `reconnect` message so listeners can catch up on missed changes; so does the end
+// of read-only mode, when the database may have been changed without a message.
 
 export interface LiveMessage {
   /** `code`: a component's source was approved; the page itself is unchanged. */
@@ -30,6 +32,7 @@ export function startLive() {
   let delay = 1000
   let ping: ReturnType<typeof setInterval> | null = null
   let first = true
+  onThaw(() => listeners.forEach(l => l({ type: 'reconnect' })))
   const connect = () => {
     socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`)
     socket.onopen = () => {
@@ -43,8 +46,12 @@ export function startLive() {
     socket.onmessage = e => {
       if (e.data === 'pong') return
       try {
-        const m = JSON.parse(e.data) as LiveMessage | { type: 'hello', build: string }
-        if (m.type === 'hello') noticeServerBuild(m.build)
+        const m = JSON.parse(e.data) as LiveMessage | { type: 'hello', build: string, readOnly?: boolean }
+        if (m.type === 'hello') {
+          noticeServerBuild(m.build)
+          // The hub may run the previous deployment for a while: only a reason to ask.
+          if (!!m.readOnly !== !!readOnlyNow()) void askServer()
+        }
         else listeners.forEach(l => l(m))
       } catch { /* ignore */ }
     }

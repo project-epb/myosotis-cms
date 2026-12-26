@@ -49,7 +49,7 @@ export function HistoryPage() {
 
   return (
     <div className="min-h-full">
-      <div className="sticky top-0 z-20 h-12 flex items-center gap-2 px-4 pl-12 bg-paper/85 backdrop-blur">
+      <div className="sticky top-(--myo-top,0px) z-20 h-12 flex items-center gap-2 px-4 pl-12 bg-paper/85 backdrop-blur">
         <Link to={`/p/${id}`} className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} /> {page?.page.title || '未命名'}</Link>
         <span className="text-[13px] text-ink-soft">· 历史版本</span>
       </div>
