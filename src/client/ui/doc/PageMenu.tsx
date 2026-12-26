@@ -3,8 +3,11 @@ import { useLocation, useNavigate } from 'react-router'
 import { AppWindow, Check, Copy, ExternalLink, FolderInput, Import, Link2, PanelRight, Trash2, Waypoints } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { staleAll } from '../../pageCache'
+import { hasUnsavedFields } from '../../draft'
+import { meNow } from '../../me'
 import { usePrefs } from '../../prefs'
-import { nodeOf, refreshTree, useNode, useWorkspaces } from '../../store'
+import { bodyTypedHere } from '../../room'
+import { nodeOf, pendingCreate, refreshTree, useNode, useWorkspaces } from '../../store'
 import { PagePicker } from '../PagePicker'
 import { PEEK_PARAM, PEEK_QUERY, usePageLink } from '../peek'
 import { Button, Modal, Popover, Spinner, cx, useMediaQuery, useOnce } from '../primitives'
@@ -48,16 +51,36 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
     setTimeout(() => { onClose(); setCopied(false) }, 700)
   }
 
-  const [remove, removing] = useOnce(async () => {
+  /** `ifBlank`: only a page never touched since it was created, which skips the trash; false when it is any other. */
+  const deletePage = async (ifBlank: boolean) => {
     // Its subpages go with it. Read before the tree forgets who was under whom.
     const gone = (id: string | null | undefined) => { for (let at = id; at; at = nodeOf(at)?.parentId) if (at === page.id) return true; return false }
     const params = new URLSearchParams(search)
     const underneath = gone(/^\/p\/([^/]+)/.exec(pathname)?.[1]), beside = gone(params.get(PEEK_PARAM))
-    try { await api(`/api/pages/${page.id}`, { method: 'DELETE' }) } catch (e) { setError(e instanceof Error ? e.message : '删除失败'); return }
+    const { discarded } = await api<{ discarded: boolean }>(`/api/pages/${page.id}${ifBlank ? '?if=blank' : ''}`, { method: 'DELETE' })
+    if (ifBlank && !discarded) return false
     setDialog(null)
-    await refreshTree()
+    // Before the tree is read: the open page also hears that it is gone, and would say so for a moment.
     if (underneath) navigate(page.parentId ? `/p/${page.parentId}` : '/')
     else if (beside) { params.delete(PEEK_PARAM); navigate({ pathname, search: params.toString() }, { replace: true }) }
+    void refreshTree()
+    return true
+  }
+  const [remove, removing] = useOnce(async () => {
+    try { await deletePage(false) } catch (e) { setError(e instanceof Error ? e.message : '删除失败') }
+  })
+  /** Deletes a page nobody touched right away; asks about any other. */
+  const [askRemove] = useOnce(async () => {
+    const node = nodeOf(page.id), me = meNow()
+    if (me && !page.title && !node?.title && !node?.icon && !node?.bodyLen && !node?.children) {
+      try {
+        await pendingCreate(page.id)
+        // What was typed here a moment ago may not have reached the server, which would find the page empty.
+        if (!await hasUnsavedFields(page.id) && !await bodyTypedHere(me.id, page.id) && await deletePage(true)) return
+      } catch { /* ask, and let the delete itself say what is wrong */ }
+    }
+    setError('')
+    setDialog('delete')
   })
   const move = async (parentId: string | null) => {
     setDialog(null)
@@ -84,7 +107,7 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
         {children}
         {full && <MenuItem icon={<FolderInput size={14} />} onClick={show('move')}>移动到…</MenuItem>}
         {canImport && <MenuItem icon={<Import size={14} />} onClick={then(() => navigate(`/settings/workspace/import?parent=${page.id}`))}>导入…</MenuItem>}
-        {full && <MenuItem icon={<Trash2 size={14} />} danger onClick={show('delete')}>删除</MenuItem>}
+        {full && <MenuItem icon={<Trash2 size={14} />} danger onClick={then(() => void askRemove())}>删除</MenuItem>}
       </Popover>
       <ShareDialog open={dialog === 'share'} pageId={page.id} workspaceId={page.workspaceId} slug={page.slug ?? null} onClose={() => setDialog(null)} />
       <PagePicker open={dialog === 'move'} onClose={() => setDialog(null)} onPick={id => void move(id)} title={`移动「${page.title || '未命名'}」到…`} placeholder="搜索目标页面…" filter={n => n.id !== page.id} />

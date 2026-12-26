@@ -25,7 +25,7 @@ import {
 import { findViewCollection, queryView, queryViews } from './core/collections'
 import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, noteFace, renameFile, serveFile, sweep, unseenFiles, uploadFile, type FileQuery } from './core/files'
 import { logAction, recentChanges } from './core/log'
-import { listTrash, purgePage, restorePage } from './core/trash'
+import { discardIfBlank, listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { pageGraph } from './core/graph'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
@@ -624,7 +624,16 @@ api.post('/pages/:id/move', async c => {
   return c.json(await movePage(c.var.db, c.req.param('id'), body, { userId: c.var.userId }))
 })
 
-api.delete('/pages/:id', async c => { await requirePage(c, c.req.param('id'), FULL); return c.json({ deleted: await deletePage(c.var.db, c.req.param('id'), { userId: c.var.userId }) }) })
+/** `?if=blank` deletes the page only when it was never touched, and for good; otherwise it changes nothing. */
+api.delete('/pages/:id', async c => {
+  const id = c.req.param('id')
+  await requirePage(c, id, FULL)
+  if (c.req.query('if') === 'blank') {
+    const discarded = await discardIfBlank(c.var.db, id)
+    return c.json({ deleted: discarded ? [id] : [], discarded })
+  }
+  return c.json({ deleted: await deletePage(c.var.db, id, { userId: c.var.userId }), discarded: false })
+})
 
 async function logShare(c: C, pageId: string, share: 'create' | 'revoke') {
   const [page] = await c.var.db.select({ id: t.page.id, workspaceId: t.page.workspaceId, title: t.page.title }).from(t.page).where(eq(t.page.id, pageId))

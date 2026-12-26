@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { chunk, type DB } from './db'
 import * as t from './db/schema'
 import { HttpError, assertMedia, backlinks, createPage, deletePage, getCollectionSchema, loadPage, loadRevision, movePage, pageTitles, parentCollection, savePage } from './core/pages'
+import { discardIfBlank } from './core/trash'
 import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, readerFor, tokenCovers, workspaceOf, type Actor, type Reader } from './core/access'
 import { assertAliasFree, releaseAlias, resolveWorkspace, setAlias, updateWorkspace } from './core/workspaces'
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
@@ -1457,7 +1458,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('trash_pages', {
-    description: `Move up to ${UPDATE_MAX} pages (and their children) to the trash. The owner can restore them; there is no permanent delete.`,
+    description: `Move up to ${UPDATE_MAX} pages (and their children) to the trash, where the owner can restore them. A page never touched since it was created (no title, body, settings, children or references) is deleted for good instead: its result has "discarded": true and an empty "trashed".`,
     inputSchema: { page_ids: z.array(z.string()).min(1).max(UPDATE_MAX) },
     annotations: { destructiveHint: true },
   }, ({ page_ids }: { page_ids: string[] }) => run(async () => {
@@ -1465,11 +1466,12 @@ function buildOps(ctx: Ctx): Op[] {
     const gone = new Set<string>()
     return batchOut(await eachItem(page_ids, 1, id => ({ id }), async page_id => {
       // Went with a page above it, earlier in this call.
-      if (gone.has(page_id)) return { trashed: [page_id] }
+      if (gone.has(page_id)) return { trashed: [page_id], discarded: false }
       await assertLevel(ctx, page_id, FULL, 'Moving pages to the trash')
+      if (await discardIfBlank(db, page_id)) return { trashed: [], discarded: true }
       const trashed = await deletePage(db, page_id, ctx)
       for (const id of trashed) gone.add(id)
-      return { trashed }
+      return { trashed, discarded: false }
     }))
   }))
 

@@ -174,6 +174,10 @@ its own: the answer is `{ "results": [...] }` in the order given, each with `ok`
 and, when it failed, `error`. The call answers with an error status only when
 every item failed. `add_properties` is the exception: all are added or none.
 
+`trash_pages` answers each page with `trashed`, the ids now in the trash, and
+`discarded`. A page never touched since it was created is deleted for good instead:
+`discarded` is true and `trashed` is empty.
+
 Operations on a page find the workspace from the page, since page ids are unique
 across workspaces. Those without one (`search`, `search_files`, `create_uploads`,
 `list_children` and `create_pages` at the top level, `move_pages` to the top level,
