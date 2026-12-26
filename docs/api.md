@@ -159,6 +159,17 @@ that request, give the whole page: `id`, `title`, `slug`, `icon`, `cover`, `desc
 `contentModel`, `createdAt`, `updatedAt` and `properties` from `pages/:id`, leaving out properties that
 are `null`, `''` or `[]`.
 
+Tailwind classes in components work without any setup, whether or not your site uses Tailwind, and
+apply only inside the components. They are not in a cascade layer, so of your own styles that match an
+element in a component, the more specific ones win. What to know on your side:
+
+- Theme colours (`bg-surface`, `text-ink`) use your `--myo-*` variables, or the instance's own colours
+  where you define none. Those follow `color-scheme`, so set it on the page.
+- `dark:` follows the system. If your site has a theme switch, set `data-theme="dark"` or
+  `data-theme="light"` on `<html>` and it follows that.
+- No reset is included. Without one of your own (`box-sizing: border-box`, plain buttons), components
+  look a little different from the instance's pages.
+
 Call `unmountAll(element)` before replacing the content of a mounted element. Components read as an
 anonymous visitor, so component pages, the pages they import and the collections they query must be
 public. Keep your token on the server. These reads are cached until something changes and allow 300

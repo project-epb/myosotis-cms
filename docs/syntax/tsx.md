@@ -17,7 +17,7 @@ export interface Props {
 
 export default function Latest({ title = '最新文章' }: Props) {
   const { data } = useQuery(query('<集合ID>').where('状态', 'is', '已发布').sort('日期', 'desc').limit(5))
-  return <section><h2>{title}</h2>{data?.rows.map(r => <Card key={r.id} title={r.title} />)}</section>
+  return <section className="grid gap-3 md:grid-cols-2"><h2 className="m-0 md:col-span-2">{title}</h2>{data?.rows.map(r => <Card key={r.id} title={r.title} />)}</section>
 }
 ```
 
@@ -40,6 +40,36 @@ export default function Latest({ title = '最新文章' }: Props) {
 | `myo:query` | 集合查询构造器 `query(集合 ID)`，支持 `.view(视图 ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`。`await` 返回 `{ total, rows }`，`useQuery(q)` 返回 `{ data, error, loading }`。可用运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还支持 `title`，排序另支持 `created`、`updated` |
 | `myo:page/<页面 ID>` | 将其他页面作为组件导入：React 组件页导出其默认组件；Markdown 页面渲染为正文组件，`props` 映射到 `:param`，`children` 映射到 `::slot` |
 | `https://…` | 任意 ES 模块 URL（如 esm.sh）。引入 React 组件库时请附加 `?external=react,react-dom`，确保共享同一份 React 实例 |
+
+## 样式
+
+直接在 `className` 里写 [Tailwind CSS 4](https://tailwindcss.com/docs) 的类名即可，无需配置。优先用类名，不用行内 `style`：悬停、窄屏和深色模式只有类名能写。行内 `style` 留给运行时算出的值，如 ``style={{ width: `${percent}%` }}``。
+
+```tsx
+interface Props { tone?: 'info' | 'warn', children?: React.ReactNode }
+
+const TONES = { info: 'border-accent bg-accent-soft', warn: 'border-red-500 bg-red-500/10' }
+
+export default function Notice({ tone = 'info', children }: Props) {
+  return <div className={`rounded-lg border p-4 hover:shadow-md md:p-6 dark:shadow-none ${TONES[tone]}`}>{children}</div>
+}
+```
+
+- **主题色**：以下名称可用于 `bg-`、`text-`、`border-` 等，深浅色自动切换。Tailwind 自带的颜色（如 `red-500`）不会切换，需要时另写 `dark:`。
+
+  | 名称 | 用途 |
+  | --- | --- |
+  | `paper` `surface` `sunken` | 页面底色、浮起表面、下凹表面 |
+  | `ink` `ink-soft` `muted` | 正文、次级文本、弱化文本 |
+  | `line` `line-strong` | 分隔线、较深的边框 |
+  | `accent` `accent-soft` `danger` | 强调色、强调色浅背景、警示色 |
+
+- **字体**：`font-body` 是正文字体，另有 `font-sans`、`font-serif`、`font-mono`。
+- **类名要完整写在源码里**：类名从源码文本中提取，拼接出来的 `` `bg-${color}-500` `` 不生效。请像上例那样，把完整的类名放进对照表再选。
+- **只对组件自己写的元素生效**：传入的 `children` 和导入的 Markdown 页面保持正文原样，`[&_p]:m-0` 这类选择器也选不到其中的元素。
+- **弹层用 `<dialog>` 或 `popover` 属性**：它们显示在页面最上层，类名照常有效。`<dialog>` 要加 `m-auto` 才会居中，遮罩用 `backdrop:bg-black/50`。用 `createPortal` 挂到 `document.body` 的内容没有样式。
+- **标签自带正文样式**：组件里的 `h2`、`p`、`ul`、`a` 等沿用正文的间距与字号，不需要时用 `m-0`、`text-base` 等覆盖。
+- 不支持 `@apply`、自定义配置和插件。工作区的全局 CSS 与样式页优先于这些类名。
 
 ## 页面对象字段
 
@@ -97,7 +127,7 @@ export default function Bars({ keys = '生力,灵力' }: Props) {
 - **副作用放入 `useEffect` 并返回清理函数**：定时器、事件监听、订阅与网络请求应置于 `useEffect` 中，并在返回函数里释放资源。模块顶层只放常量、类型与纯函数——组件随时可能卸载重挂，顶层的 `setInterval`、`addEventListener` 无法被回收。
 - **保持 DOM 与样式隔离**：不要修改组件边界外的 DOM，也不要向 `body` 或全局标签注入样式。操作自身节点请使用 `ref`，不要使用 `document.querySelector`。
 - **避免硬编码数据**：集合中已有的数据应通过 `useQuery` 查询，并处理 `loading` 与 `error` 状态，避免查询失败时整块空白。
-- **使用主题变量配色**：颜色优先选用 `--myo-*` 变量（列在样式页的说明里），确保亮暗主题下均清晰可读。
+- **使用主题色**：颜色优先选用 `bg-surface`、`text-ink` 等主题色类名（见「样式」），图表、SVG 等不便写类名处用同名变量，如 `var(--myo-surface)`，确保亮暗主题下均清晰可读。
 - **使用 `href()` 生成链接**：页面链接请通过 `href(页面 ID)` 构造，不要手动拼接路径（后台、公开站点与分享页的路由前缀不同）。
 - **锁定外部依赖版本**：引入外部 ES 模块时写明版本号（如 `https://esm.sh/dayjs@1.11.13`），避免上游更新带来破坏性变更。
 - **不要写入敏感信息**：有权限查看组件的人即可看到源码，切勿在代码中写入密钥或令牌。

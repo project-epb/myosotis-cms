@@ -46,7 +46,9 @@ the code is left out of every build. To see the login page again, turn it off.
   file at a time: keep each to what its content model needs.
 - **Component runtime**: `src/components/` builds into `public/myo-components/` (ignored)
   whenever Vite starts: the runtime, React, and the `myo:*` modules as ES modules sharing
-  one React. Restart the dev server after editing them. Page composition (`::include`,
+  one React, plus Sucrase and Tailwind, each loaded once a component needs it. What Tailwind classes
+  mean is set in `src/shared/theme.css` and `palette.css`, for the app and for components alike.
+  Restart the dev server after editing any of these. Page composition (`::include`,
   `:param`, `:prop`, `::slot`) lives in `src/shared/include.ts`; which TSX may run, in
   `src/server/core/code.ts`.
 
