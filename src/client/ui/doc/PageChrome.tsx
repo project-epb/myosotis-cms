@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { StatusIcon, WARN } from '../StatusIcon'
 import { useLoading } from '../skeletons'
 import type { Staleness } from '../collection/StaleNote'
-import { Check, CloudOff, History, MoreHorizontal, AlertTriangle, Globe, Lock, X, Users, ChevronDown, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Paintbrush, Download } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, AlertTriangle, Globe, Lock, X, Users, ChevronDown, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Paintbrush, Download, Waypoints } from 'lucide-react'
 import { nodeOf, setLocalTitle, useTreeVersion } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props, contentModelOf, modelSuffix } from '@/shared/model'
 import { parseCanvas, toCanvasFile } from '@/shared/canvas'
@@ -60,6 +60,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
         <StatusDot draft={draft} room={room} rows={rows} />
         <Button size="sm" variant="ghost" onClick={() => void draft.save()} disabled={draft.status === 'saving'} title="立即保存 (⌘S)" className="max-sm:hidden">保存</Button>
         <Link to={`/p/${page.id}/history`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[13px] text-ink-soft hover:bg-sunken" title="历史"><History size={14} /><span className="hidden sm:inline">历史</span></Link>
+        <Link to={`/p/${page.id}/graph`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[13px] text-ink-soft hover:bg-sunken" title="关系图"><Waypoints size={14} /><span className="hidden sm:inline">关系图</span></Link>
         <div className="relative">
           <Button size="sm" onClick={() => setMenu(true)}><MoreHorizontal size={15} /></Button>
           <PageMenu page={{ ...page, title: (draft.draft.props?.[SYS.title] as string) ?? '' }} open={menu} onClose={() => setMenu(false)} align="right" onMoved={() => draft.reload()}>
