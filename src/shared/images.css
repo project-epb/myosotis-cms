@@ -21,21 +21,39 @@
 /* Where pictures stand close together a caption lies on its picture, or the space between them would differ. Clicks go
    through it to the picture and its link. White on the shade is 4.5:1 or more over a white picture: the text begins where the
    shade is 0.6. The shade is on the border, since a cut text's next line would show in padding. */
-:is(.gallery-packed, .gallery-waterfall) .gallery-caption {
+:is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption {
   position: absolute; inset: 0; container-type: size; display: flex; align-items: flex-end; overflow: hidden; padding: 0;
   border-radius: 6px; pointer-events: none; color: #fff; line-height: 1.45;
 }
-:is(.gallery-packed, .gallery-waterfall) .gallery-caption span {
+:is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption span {
   --fade: 1.8em; --lines: 2; flex: 1; min-width: 0; box-sizing: border-box; border: solid transparent; border-width: var(--fade) 0.7em 0.5em;
   background: linear-gradient(to top, rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.6) calc(100% - var(--fade)), rgb(0 0 0 / 0.25) calc(100% - var(--fade) / 2), transparent) border-box;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden;
 }
 /* Of the picture: the caption is a container as large. */
-@container (max-width: 7rem) or (max-height: 7rem) { :is(.gallery-packed, .gallery-waterfall) .gallery-caption span { --fade: 1em; --lines: 1; border-inline-width: 0.4em; border-bottom-width: 0.3em; } }
+@container (max-width: 7rem) or (max-height: 7rem) { :is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption span { --fade: 1em; --lines: 1; border-inline-width: 0.4em; border-bottom-width: 0.3em; } }
 
 /* Shares are of what the row's gaps leave. The 0.02px keeps rounding from pushing a row's last picture down. */
 .gallery-packed .gallery-items { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); }
-.gallery-packed .gallery-item { flex: none; max-width: calc(var(--max, 9999) * 1px); width: calc(var(--w) * (100% - var(--g) * var(--gap)) / 100 - 0.02px); }
+:is(.gallery-packed, .gallery-strip) .gallery-item { flex: none; max-width: calc(var(--max, 9999) * 1px); width: calc(var(--w) * (100% - var(--g) * var(--gap)) / 100 - 0.02px); }
+
+/* One row, scrolled sideways only: up and down go to the page, and the end of the row does not turn into the browser's
+   "back". Both ends fade while there is more; without scroll-driven animations nothing fades. Scrolling sets the
+   time, but keep a duration: the build writes 0s for none, and then the start fades with nothing before it. */
+.gallery-strip .gallery-items {
+  display: flex; align-items: flex-start; gap: var(--gap); overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+  scroll-padding-inline: 3rem;
+}
+@property --gallery-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --gallery-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes gallery-start { to { --gallery-start: 2.5rem; } }
+@keyframes gallery-end { from { --gallery-end: 2.5rem; } }
+@supports (animation-timeline: scroll()) {
+  .gallery-strip .gallery-items {
+    mask-image: linear-gradient(to right, transparent, #000 var(--gallery-start), #000 calc(100% - var(--gallery-end)), transparent);
+    animation: gallery-start 1ms linear both, gallery-end 1ms linear both; animation-timeline: scroll(self inline); animation-range: 0px 2.5rem, calc(100% - 2.5rem) 100%;
+  }
+}
 
 /* Every picture is in the grid's one row, pushed down by the pictures above it in its column: `o` their heights in percent
    of the column's width, `k` their gaps. */
@@ -62,11 +80,12 @@
 .gallery-stage button::before { content: ""; width: 0.55rem; height: 0.55rem; border: solid currentColor; border-width: 2px 0 0 2px; rotate: -45deg; translate: 15% 0; }
 .gallery-stage button + button::before { rotate: 135deg; translate: -15% 0; }
 .gallery-stage:hover button, .gallery-stage button:focus-visible { opacity: 0.85; }
+.gallery-stage button[hidden] { display: none; }
 .gallery-stage button:disabled { opacity: 0.12 !important; cursor: default; }
-@media (hover: none) { .gallery-stage button { opacity: 0.7; } }
+@media (hover: none) { .gallery-stage button { opacity: 0.7; } .gallery-strip .gallery-stage button { display: none; } }
 
 @container gallery (max-width: 519.98px) {
-  .gallery-packed .gallery-item { width: calc(var(--nw) * (100% - var(--ng) * var(--gap)) / 100 - 0.02px); }
+  :is(.gallery-packed, .gallery-strip) .gallery-item { width: calc(var(--nw) * (100% - var(--ng) * var(--gap)) / 100 - 0.02px); }
   .gallery-waterfall .gallery-items { grid-template-columns: repeat(var(--ncols), minmax(0, 1fr)); }
   .gallery-waterfall .gallery-item { grid-column: var(--nc); margin-top: calc(var(--no) * 1% + var(--nk) * var(--gap)); }
   .gallery-traditional .gallery-items { grid-template-columns: repeat(var(--ncols), minmax(0, 1fr)); }

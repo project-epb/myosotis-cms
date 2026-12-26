@@ -76,6 +76,27 @@ describe('gallery', () => {
     expect([a.c, b.c, c.c, d.c]).toEqual([1, 2, 3, 2])
     expect(d).toMatchObject({ o: 56.25, k: 1 })
   })
+  test('a strip: one height, all in one row, and its edge cuts a picture', () => {
+    const all = ['TALL', 'WIDE', 'SQUARE', 'gone', 'TALL', 'WIDE', 'TALL', 'STRIP', 'SQUARE', 'WIDE', 'TALL', 'TALL']
+    for (const n of [5, 7, 12]) for (const from of [0, 1, 2]) {
+      const row = items(gallery([...all.slice(from), ...all].slice(0, n), '{mode=strip perrow=2}'))
+      for (const [w, g, room, high] of [['w', 'g', 720, 220], ['nw', 'ng', 350, 160]] as const) {
+        const px = row.map(it => it[w] * (room - it[g] * 8) / 100)
+        for (const [i, it] of row.entries()) { expect(px[i] / it.r).toBeCloseTo(px[0] / row[0].r, 0); expect(Math.abs(px[i] / it.r / high - 1)).toBeLessThan(0.21) }
+        let left = 0, i = 0
+        while (left + px[i] <= room) left += px[i++] + 8
+        expect((room - left) / px[i]).toBeGreaterThan(0.2)
+        expect((room - left) / px[i]).toBeLessThan(0.8)
+      }
+    }
+  })
+  test('a strip that fits keeps its height, and does not scroll', () => {
+    const [a, b] = items(gallery(['TALL', 'TALL'], '{mode=strip}'))
+    expect(a.w * (720 - 8) / 100 / 0.75).toBeCloseTo(220, 0)
+    expect(a.nw + b.nw).toBeLessThanOrEqual(100)
+    expect(items(gallery(['STRIP'], '{mode=strip}'))[0].nw).toBeLessThanOrEqual(100)
+    expect(items(gallery(['TINY'], '{mode=strip}'))[0]).toMatchObject({ max: 64 })
+  })
   test('unknown sizes and extreme shapes are shown whole in a box of bounded shape', () => {
     const out = html(':::gallery\n![](https://e.x/a.png)\n![](file:STRIP)\n![](file:TALL)\n:::')
     expect(out.match(/gallery-item gallery-loose/g)).toHaveLength(2)

@@ -1,7 +1,7 @@
 // What a gallery and a sized picture say, and where a gallery's pictures go (spec: 2026-12-26-image-layout). Rows and
 // columns are worked out here, from the pictures' proportions, and written as percentages: the page needs no script.
 
-export const GALLERY_MODES = ['packed', 'waterfall', 'traditional', 'slideshow'] as const
+export const GALLERY_MODES = ['packed', 'waterfall', 'traditional', 'slideshow', 'strip'] as const
 export type GalleryMode = typeof GALLERY_MODES[number]
 export const GALLERY_HEIGHT = 220
 
@@ -139,6 +139,38 @@ function packed(ratios: number[], height: number, perrow: number | null) {
   return out
 }
 
+/** A body's width on a phone, and how high a strip is there, of what it is on a wide screen. */
+const PHONE = 350, LOWER = 0.73
+
+/**
+ * One row that scrolls sideways, `height` high give or take an eighth: chosen so that the edge of `room` cuts a picture
+ * near its middle, which says that there is more, or so that all of them fit.
+ */
+function stripRow(ratios: number[], height: number, room: number) {
+  /** How far from a picture's middle the edge is, in shares of the picture, and how many gaps are before the edge. */
+  const edge = (h: number) => {
+    let left = 0
+    for (const [i, r] of ratios.entries()) {
+      if (left + r * h > room) return { h, off: Math.abs((room - left) / (r * h) - 0.5), gaps: i }
+      left += r * h + GAP
+    }
+    return { h, off: 0, gaps: Math.max(0, ratios.length - 1) }
+  }
+  // A picture is seen whole, and something of the next; a panorama is not, or it would make the others tiny.
+  const top = Math.min(height, ratios.length === 1 ? room / ratios[0] : 0.85 * room / Math.min(2, Math.max(...ratios)))
+  let best = edge(top)
+  for (let by = 1; by <= 12 && best.off > 0.15; by++) {
+    for (const h of [top * (1 - by / 100), top * (1 + by / 100)]) { const e = edge(h); if (e.off < best.off) best = e }
+  }
+  // Shares of what those gaps leave: the edge cuts at the same place whatever the width.
+  return ratios.map(r => ({ w: round(r * best.h / (room - best.gaps * GAP) * 100), g: best.gaps }))
+}
+
+function strip(ratios: number[], height: number): Record<string, number>[] {
+  const low = stripRow(ratios, height * LOWER, PHONE)
+  return stripRow(ratios, height, BODY).map((v, i) => ({ ...v, nw: low[i].w, ng: low[i].g }))
+}
+
 /** Each picture goes to the column that is shortest so far, so that reading goes from left to right. */
 function columns(ratios: number[], count: number, prefix: string) {
   const cols = Array.from({ length: count }, () => ({ height: 0, o: 0, k: 0 }))
@@ -154,22 +186,24 @@ function columns(ratios: number[], count: number, prefix: string) {
 }
 
 export function galleryPlaces(settings: GallerySettings, pictures: (Picture | null)[]): { places: Place[], vars: Record<string, number> } {
-  const { mode, perrow } = settings
+  const { mode } = settings, perrow = mode === 'strip' ? null : settings.perrow
+  const rows = mode === 'packed' || mode === 'strip'
   const known = pictures.map(p => p && p.width > 0 && p.height > 0 ? p : null)
   // Alone in its row, a picture's shape disturbs no other.
-  const bounds = mode === 'packed' && perrow !== 1 ? PACKED : TALL
+  const bounds = rows && perrow !== 1 ? PACKED : TALL
   const own = known.map(p => p ? p.width / p.height : 1), ratios = own.map(r => clamp(r, bounds))
   const cols = perrow ?? 3, narrow = perrow === 1 ? 1 : 2
-  const height = mode === 'packed' && known.length === 1 && known[0] ? Math.min(settings.height, known[0].height) : settings.height
+  const height = rows && known.length === 1 && known[0] ? Math.min(settings.height, known[0].height) : settings.height
   const small = mode === 'waterfall' ? columns(ratios, narrow, 'n') : []
   const alone = known.length === 1 || perrow === 1
-  const vars: Record<string, number>[] = mode === 'packed' ? packed(ratios, height, perrow).map((v, i) => { const p = alone && known[i]; return p ? { ...v, max: p.width } : v })
+  const vars: Record<string, number>[] = rows
+    ? (mode === 'strip' ? strip(ratios, height) : packed(ratios, height, perrow)).map((v, i) => { const p = alone && known[i]; return p ? { ...v, max: p.width } : v })
     : mode === 'waterfall' ? columns(ratios, cols, '').map((v, i) => ({ ...v, ...small[i] }))
     : known.map((p): Record<string, number> => p ? { max: p.width } : {})
   return {
     places: vars.map((v, i) => ({
       vars: { r: round(ratios[i]), ...v }, loose: !known[i] || own[i] !== ratios[i],
-      sizes: mode === 'packed' ? [v.w / 100 * BODY, v.nw]
+      sizes: rows ? [v.w / 100 * BODY, v.nw]
         : mode === 'waterfall' ? [BODY / cols, 100 / narrow]
         : mode === 'traditional' ? [Math.min(height * ratios[i], BODY / (perrow ?? 1)), 100 / narrow]
         : [BODY, 100],

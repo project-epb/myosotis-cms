@@ -42,10 +42,10 @@ export function GalleryPanel({ gallery, canWrite, onClose, onSave, onDelete, onU
       <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 border-b border-line text-sm font-medium"><Images size={15} className="text-muted" /> 图集</div>
       <form className="p-3 space-y-3" onSubmit={e => { e.preventDefault(); leave() }}>
         <Choice label="排法" options={GALLERY_MODES.map(m => [m, MODE_NAMES[m]])} value={mode} onChange={setMode} disabled={!canWrite} />
-        {mode !== 'slideshow' && (
+        {mode !== 'slideshow' && mode !== 'strip' && (
           <Row name={mode === 'waterfall' ? '几列' : '每行几张'}><input type="number" min={1} max={8} inputMode="numeric" disabled={!canWrite} value={perrow} placeholder="自动" onChange={e => setPerrow(e.target.value)} className={field} /></Row>
         )}
-        {(mode === 'packed' || mode === 'traditional') && (
+        {(mode === 'packed' || mode === 'traditional' || mode === 'strip') && (
           <Row name={mode === 'packed' ? '行高（像素）' : '图片高度（像素）'}>
             {mode === 'packed' && next.perrow
               // Kept in the source, but nothing follows it now.

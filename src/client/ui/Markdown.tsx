@@ -11,7 +11,7 @@ import { imageIds, mentionedIds } from '@/shared/refs'
 import { imageSize, onImageSizes, requestImageSizes } from '../imageSizes'
 import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
-import { enhanceCodeBlocks, enhanceSlideshows, enhanceTabs } from './codeblocks'
+import { enhanceCodeBlocks, enhanceGalleries, enhanceTabs } from './codeblocks'
 import { Toc } from './doc/Toc'
 import { usePageLink } from './peek'
 import { ImageViewer, bodyImages, viewerImage, type ImageView } from './ImageViewer'
@@ -86,7 +86,7 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
     setMounts([...root.querySelectorAll('.view-embed')].map(el => ({ el, viewId: el.getAttribute('data-view-id') ?? '' })))
     enhanceCodeBlocks(root)
     enhanceTabs(root)
-    enhanceSlideshows(root)
+    enhanceGalleries(root)
     // Not in canvas notes (no pageId): pictures do not open there (canvas.css).
     if (pageId) for (const img of bodyImages(root)) {
       if (img.closest('[data-myo-component]')) continue
