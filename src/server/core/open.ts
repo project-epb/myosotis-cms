@@ -10,7 +10,8 @@ import { codePolicyFrom, instanceOwnerQuery, stylesOn, type CodeEnv } from './co
 import { queryViews } from './collections'
 import { filesInfo } from './files'
 import { DEFAULT_NAME } from './instance'
-import { HttpError, assemblePage, pageLooks, pageQueries, type LoadedPage } from './pages'
+import { HttpError, assemblePage, pageQueries, type LoadedPage } from './pages'
+import { pageCards, type PageCard } from './page-text'
 import { DEFAULT_PREFS, prefsKey, type Prefs } from './prefs'
 import { pageStylesQuery, type PageStyle } from './styles'
 import { chainAbove, entryFor, isAncestorOf, treeEntries, treeList, withAccess, type TreeEntry, type TreeList } from './tree'
@@ -84,8 +85,8 @@ export interface PageExtra {
   includes: Record<string, IncludeTarget>
   /** Size and type of the images in the body or on the canvas. */
   files: Awaited<ReturnType<typeof filesInfo>>
-  /** Canvas pages: what a page's card shows besides its tree entry, for the visible ones that have any. */
-  cards: Awaited<ReturnType<typeof pageLooks>>
+  /** Canvas pages: what the cards of pages show besides their tree entries, for the visible ones. */
+  cards: Record<string, PageCard>
   /** Canvas pages: first rows of the views on it. */
   views: Awaited<ReturnType<typeof queryViews>>
 }
@@ -102,11 +103,12 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
   if (want.chain) for (const a of p.ancestors) parents.set(a.id, limitOf(a.kind))
   // A collection's page shows its rows, not its children; the sidebar unfolds it only at the top level.
   if (want.kids && (p.page.kind === 'page' || !p.ancestors.length)) parents.set(p.page.id, limitOf(p.page.kind))
-  const [lists, files, includes, views] = await Promise.all([
+  const [lists, files, includes, views, cards] = await Promise.all([
     Promise.all([...parents].map(([parent, limit]) => treeList(db, r, { parent, limit }))),
     filesInfo(db, p.page.workspaceId, [...new Set([...onCanvas.files, ...imageIds(body)])]),
     loadIncludes(db, r, body),
     onCanvas.views.length && r.userId ? queryViews(db, r.userId, onCanvas.views.slice(0, MAX_VIEWS).map(id => ({ id, limit: VIEW_ROWS }))) : [],
+    pageCards(db, r, onCanvas.pages),
   ])
   const have = new Set([...p.ancestors, ...lists.flatMap(l => l.nodes)].map(n => n.id))
   const bodies = [body, ...Object.values(includes).flatMap(i => 'body' in i && i.model === 'markdown' ? [i.body] : [])]
@@ -114,7 +116,6 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
     .filter(id => isPageId(id) && !have.has(id)).slice(0, MAX_NODES)
   const nodes = await treeEntries(db, r, ids)
   const found = new Set(nodes.map(n => n.id))
-  const cards = await pageLooks(db, onCanvas.pages.filter(id => have.has(id) || found.has(id)))
   return { lists, nodes, missing: ids.filter(id => !found.has(id)), includes, files, cards, views }
 }
 

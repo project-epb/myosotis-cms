@@ -30,6 +30,7 @@ import { search } from './core/search'
 import { pageGraph } from './core/graph'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { boot, openPage, pageExtra } from './core/open'
+import { pageCards } from './core/page-text'
 import { importUrl, receiveUpload } from './core/ingest'
 import { CMS_MAX, CMS_PAGE, type ExtraCriteria, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug, cmsMeta } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
@@ -467,6 +468,13 @@ api.post('/workspaces/:ws/pages', async c => {
   const { ids } = await c.req.json<{ ids: string[] }>()
   if (!Array.isArray(ids) || ids.length > 500) throw new HttpError(400, 'id 数量不对')
   return c.json(await treeEntries(c.var.db, r, ids))
+})
+/** What cards and hover previews show of pages (core/page-text.ts); pages the reader may not see are left out. */
+api.post('/workspaces/:ws/cards', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const { ids } = await c.req.json<{ ids: string[] }>()
+  if (!Array.isArray(ids) || ids.length > 500) throw new HttpError(400, 'id 数量不对')
+  return c.json(await pageCards(c.var.db, r, ids))
 })
 api.get('/workspaces/:ws/recent', async c => {
   const r = await wsReader(c, c.req.param('ws'))

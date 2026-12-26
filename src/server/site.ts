@@ -16,7 +16,7 @@ import { compileCss, styleText } from '@/shared/css'
 import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, isImageRef, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
 // /s/<workspace>/<page>. Workspace site settings only pick the home page, search indexing and canonical
@@ -169,9 +169,8 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
   }
   if (v?.type === 'gallery') {
     return `<div class="site-gallery">${rows.map(r => {
-      const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
       const cover = v.cover === COVER_FROM_BODY ? (r.coverFile ? fileUrl(r.coverFile, 800) : '')
-        : v.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => fileUrl(id, 800)) : '')
+        : v.cover === COVER_FROM_PAGE ? (r.image ? refUrl(r.image, id => fileUrl(id, 800)) : '')
         : v.cover ? (listOf(r.props[v.cover])[0] ? fileUrl(listOf(r.props[v.cover])[0], 800) : '') : ''
       const props = readable.get(r.id) ?? {}
       return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ''}</span>${titled(r)}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`

@@ -491,7 +491,7 @@ async function publicUrl(ctx: Ctx, pageId: string) {
 const PROP_TYPES = Object.keys(PROP_TYPE_LABEL) as [PropType, ...PropType[]]
 const SYSTEM_TERMS: Record<string, string> = { title: SYS.title, created: 'sys.created', updated: 'sys.updated' }
 const SYSTEM_NAMES: Record<string, string> = Object.fromEntries(Object.entries(SYSTEM_TERMS).map(([k, v]) => [v, k]))
-/** Gallery covers not taken from a property: each member's first body image, or its page cover. */
+/** Gallery covers not taken from a property: each member's first body image, or its page cover (else that image). */
 const BODY_COVER = '@body', PAGE_COVER = '@page'
 const COVER_IN: Record<string, string> = { [BODY_COVER]: COVER_FROM_BODY, [PAGE_COVER]: COVER_FROM_PAGE }
 const COVER_OUT: Record<string, string> = { [COVER_FROM_BODY]: BODY_COVER, [COVER_FROM_PAGE]: PAGE_COVER }
@@ -1346,7 +1346,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_view', {
-    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover, or null. "group_by" (board): the select property whose options are the board's columns; default the first one. Needs edit access.`,
+    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover (that image where it has none), or null. "group_by" (board): the select property whose options are the board's columns; default the first one. Needs edit access.`,
     inputSchema: {
       collection_id: z.string(),
       view: z.string().optional().describe('Id or name of the view to change; omit to create one'),

@@ -9,5 +9,8 @@ export interface Row {
   createdAt: number
   updatedAt: number
   props: Props
+  /** First uploaded image in the body, by file id. */
   coverFile?: string | null
+  /** The image that stands for the page: its cover, else that one. A `file:<id>` or an address. */
+  image?: string | null
 }

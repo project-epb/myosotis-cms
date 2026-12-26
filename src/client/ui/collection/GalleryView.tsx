@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import type { ViewRow } from '../../api'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, listOf, isImageRef, refUrl, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, listOf, refUrl, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
 import { PropValueView } from '../props/PropEditor'
 import { PageIcon } from '../doc/PageMedia'
 import { cx, useMediaQuery } from '../primitives'
@@ -31,9 +31,8 @@ export function GalleryView({ rows, schema, view, onMove }: {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 sm:gap-4 pt-3">
       {rows.map(r => {
-        const pageCover = typeof r.props[SYS.cover] === 'string' ? r.props[SYS.cover] as string : ''
         const coverUrl = view.cover === COVER_FROM_BODY ? (r.coverFile ? `/files/${r.coverFile}?w=800` : null)
-          : view.cover === COVER_FROM_PAGE ? (pageCover && isImageRef(pageCover) ? refUrl(pageCover, id => `/files/${id}?w=800`) : null)
+          : view.cover === COVER_FROM_PAGE ? (r.image ? refUrl(r.image, id => `/files/${id}?w=800`) : null)
           : view.cover ? (listOf(r.props[view.cover])[0] ? `/files/${listOf(r.props[view.cover])[0]}?w=800` : null) : null
         const icon = typeof r.props[SYS.icon] === 'string' ? r.props[SYS.icon] as string : null
         return (

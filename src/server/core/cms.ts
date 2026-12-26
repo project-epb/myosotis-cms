@@ -4,10 +4,11 @@ import { mentionedIds, plainMentions } from '@/shared/mentions'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError, backlinks, getCollectionSchema, loadPage, pageLooks, pageTitles, parentCollection } from './pages'
+import { HttpError, backlinks, getCollectionSchema, loadPage, pageTitles, parentCollection } from './pages'
 import { VIEW, accessWhere, permitted, type Reader } from './access'
 import { search } from './search'
 import { findViewCollection, queryRows } from './collections'
+import { pageCards } from './page-text'
 import { extractRefs, mentionIconOf, renderHtml, type MentionIcon, type Node, type RenderResolver } from '@/shared/markdown'
 import { canvasLook, canvasRefs, parseCanvas, toCanvasFile, type Canvas, type CanvasLook } from '@/shared/canvas'
 import { canvasHtml, esc } from './canvas'
@@ -171,15 +172,14 @@ export interface CmsPageOptions {
 const iconHtml = (icon: MentionIcon) => 'image' in icon ? `<img class="mention-icon" src="${esc(icon.image)}" alt="">`
   : 'emoji' in icon ? `<span class="mention-icon">${esc(icon.emoji)}</span>` : `<span class="mention-icon mention-glyph-${icon.glyph}"></span>`
 
-async function drawCanvas(db: DB, canvas: Canvas, look: CanvasLook, notes: Map<string, Node>, l: Lookup, resolver: RenderResolver, views: Map<string, { collection: string, title: string, name: string }>, files: Map<string, typeof t.file.$inferSelect>, origin: string) {
-  const looks = await pageLooks(db, canvasRefs(canvas).pages.filter(id => publicRef(id, l)))
+async function drawCanvas(db: DB, r: Reader, canvas: Canvas, look: CanvasLook, notes: Map<string, Node>, l: Lookup, resolver: RenderResolver, views: Map<string, { collection: string, title: string, name: string }>, files: Map<string, typeof t.file.$inferSelect>, origin: string) {
+  const cards = await pageCards(db, r, canvasRefs(canvas).pages)
   return canvasHtml(canvas, look, {
     note: id => renderHtml(notes.get(id)!, resolver),
     page: id => {
-      const ref = publicRef(id, l)
-      if (!ref) return null
-      const { cover, description } = media({ [SYS.cover]: looks[id]?.cover ?? null, [SYS.description]: looks[id]?.description ?? null }, origin)
-      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin))), cover: cover && /\/files\/[0-9A-Z]+$/.test(cover) ? `${cover}?w=800` : cover, description }
+      const ref = publicRef(id, l), card = cards[id]
+      if (!ref || !card) return null
+      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin))), image: card.image && refUrl(card.image, fid => fileUrl(fid, 800, origin)), text: card.text }
     },
     view: id => views.get(id) ?? null,
     file: id => files.get(id) ?? null,
@@ -259,7 +259,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     viewRefs[viewId] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
   }
   const html = !opts.html ? undefined
-    : canvas && opts.drawCanvas ? await drawCanvas(db, canvas, canvasLook(props[SYS.canvas]), new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin)
+    : canvas && opts.drawCanvas ? await drawCanvas(db, r, canvas, canvasLook(props[SYS.canvas]), new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin)
     : renderHtml(tree, resolver)
   // Markers: this body goes into a component, and only what it includes itself goes along.
   const set = opts.noStyles || opts.markers ? [] : await pageStylesQuery(db, id)
@@ -308,7 +308,7 @@ export async function cmsSlug(db: DB, r: Reader, raw: string) {
   return { id: hit.pageId, slug: page.slug, redirect: hit.position > 0 }
 }
 
-/** Gallery cover source as the CMS names it: the page cover, the body's first image, or a files property. */
+/** Gallery cover source as the CMS names it: the page cover (else the body's first image), that image, or a files property. */
 function viewCover(cover: string | undefined, schema: CollectionSchema) {
   if (!cover) return null
   if (cover === COVER_FROM_PAGE) return { from: 'page' as const }

@@ -4,6 +4,7 @@ import * as t from '../db/schema'
 import { HttpError, assemblePage, getCollectionSchema, loadPage, pageQueries, pageTitles, type LoadedPage } from './pages'
 import { BOARD_ROWS } from '@/shared/board'
 import { SYS, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
+import { pageImage } from './page-text'
 import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type Reader } from './access'
 
 export type { Row } from '@/shared/view'
@@ -78,6 +79,7 @@ export async function queryRows(db: DB, collectionId: string, schema: Collection
     total, bases,
     rows: members.map(m => ({
       id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
+      image: pageImage(byPage.get(m.id)?.[SYS.cover], m.coverFile),
       props: byPage.get(m.id) ?? {},
     })),
   }

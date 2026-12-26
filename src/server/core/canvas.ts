@@ -12,7 +12,7 @@ export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '
 export interface CanvasParts {
   /** A note as HTML, by node id. */
   note(id: string): string
-  page(id: string): { title: string, /** HTML */ icon: string, cover: string | null, description: string | null } | null
+  page(id: string): { title: string, /** HTML */ icon: string, image: string | null, text: string } | null
   view(id: string): { name: string, collection: string, /** The collection's. */ title: string } | null
   file(id: string): { name: string, mime: string, width?: number | null } | null
 }
@@ -86,8 +86,8 @@ function card(n: CanvasNode, box: Box, parts: CanvasParts, place: (n: CanvasNode
   if (target?.kind === 'page') {
     const p = parts.page(target.id)
     if (!p) return place(n, '', HIDDEN)
-    const cover = p.cover && box.height >= 120 ? `<img class="canvas-cover" src="${esc(p.cover)}" alt="" loading="lazy">` : ''
-    return place(n, 'canvas-page', `${cover}<div class="canvas-about"><a href="myo:page/${esc(target.id)}" class="canvas-title">${p.icon}${esc(p.title || '未命名')}</a>${p.description ? `<span class="canvas-sub">${esc(p.description)}</span>` : ''}</div>`)
+    const cover = p.image && box.height >= 120 ? `<img class="canvas-cover" src="${esc(p.image)}" alt="" loading="lazy">` : ''
+    return place(n, 'canvas-page', `${cover}<div class="canvas-about"><a href="myo:page/${esc(target.id)}" class="canvas-title">${p.icon}${esc(p.title || '未命名')}</a>${p.text ? `<span class="canvas-sub">${esc(p.text)}</span>` : ''}</div>`)
   }
   if (target?.kind === 'view') {
     const v = parts.view(target.id)
@@ -120,7 +120,7 @@ export const CANVAS_CSS = `@layer myo{
 .canvas-note-text{height:100%;box-sizing:border-box;overflow:auto;font-family:var(--font-body);overflow-wrap:anywhere;scrollbar-width:thin;scrollbar-color:var(--myo-line-strong) transparent}
 .canvas-page,.canvas-link{display:flex;flex-direction:column;justify-content:center}.canvas-link,.canvas-view{gap:2px;padding:6px 12px}.canvas .canvas-link .canvas-sub{-webkit-line-clamp:1}.canvas-page{padding:6px}
 .canvas-card:has(>a,>.canvas-about>a){transition:border-color .15s}.canvas-card:has(>a,>.canvas-about>a):hover{border-color:var(--c,var(--myo-accent))}
-.canvas .canvas-cover{flex:1 1 0;min-height:0;width:100%;max-height:none;margin:0 0 6px;border-radius:3px;object-fit:cover}
+.canvas .canvas-cover{flex:1 1 0;min-height:0;width:100%;max-height:none;margin:0 0 6px;border-radius:3px;object-fit:cover;object-position:top}
 .canvas-about{display:flex;flex-direction:column;gap:2px;min-height:0;overflow:hidden;padding:0 8px 2px}
 .canvas .canvas-title{color:inherit;font-size:15px;line-height:1.45;font-weight:500;text-decoration:none;overflow-wrap:anywhere}.canvas a.canvas-title::after{content:'';position:absolute;inset:0}
 .canvas-sub{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12.5px;line-height:1.5;color:var(--myo-muted);overflow-wrap:anywhere}

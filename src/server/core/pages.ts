@@ -20,6 +20,7 @@ import {
 import { rebuildPersonalAccess } from './access'
 import { noteCodeWrite } from './code'
 import { logAction, logRevision, type By } from './log'
+import { pageImage } from './page-text'
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly body?: unknown) { super(message) }
@@ -516,7 +517,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     cascaded,
     // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
     row: col ? {
-      id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, coverFile,
+      id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, coverFile, image: pageImage(props[SYS.cover], coverFile),
       props: Object.fromEntries(values.map(v => [v.propertyId, JSON.parse(v.valueJson)])),
     } : undefined,
   }
@@ -732,18 +733,6 @@ export async function backlinks(db: DB, pageId: string) {
     groups.get(key)!.pages.push({ id: r.id, title: r.title })
   }
   return { links, relations: [...groups.values()] }
-}
-
-/** Covers and descriptions, for the cards of a canvas: an entry for each page that has either. It checks no access: pass ids the reader may see. */
-export async function pageLooks(db: DB, ids: string[]) {
-  const key = { [SYS.cover]: 'cover', [SYS.description]: 'description' } as Record<string, 'cover' | 'description'>
-  const out: Record<string, { cover?: string, description?: string }> = {}
-  for (const c of chunk(ids, 1)) {
-    const rows = await db.select({ id: t.propValue.pageId, propertyId: t.propValue.propertyId, value: t.propValue.valueJson }).from(t.propValue)
-      .where(and(inArray(t.propValue.pageId, c), inArray(t.propValue.propertyId, Object.keys(key))))
-    for (const r of rows) (out[r.id] ??= {})[key[r.propertyId]] = JSON.parse(r.value)
-  }
-  return out
 }
 
 /** Titles for mention rendering and relation chips. Deleted pages come back as missing. */

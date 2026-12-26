@@ -104,6 +104,9 @@ original itself: use the original's URL for it, so one image keeps one URL, and
 describe it in a `srcset` by the original's width. SVG and GIF are never resized.
 The `?html=1` output already does this.
 
+A gallery view's `cover` says where its cards take their picture from. `{ "from": "page" }` means a row's `cover`, or its
+`bodyImage` (the first uploaded image in the body) when it has none; `{ "from": "body" }` always means `bodyImage`.
+
 Lists come a slice at a time: `limit` (1–500, default 100) and `offset` page
 `collections`, `pages` and `children`, and each answer carries `total`. Page through
 until `offset` reaches `total`.

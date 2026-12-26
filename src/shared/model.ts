@@ -110,7 +110,7 @@ export function tsxImports(source: string): string[] {
   return [...new Set([...source.matchAll(/['"]myo:page\/([0-9A-HJKMNP-TV-Z]{26})['"]/g)].map(m => m[1]))]
 }
 
-/** Gallery cover taken from the page's own cover (sys.cover). */
+/** Gallery cover taken from the page's own cover (sys.cover), else the first image in its body. */
 export const COVER_FROM_PAGE = 'sys.cover'
 
 

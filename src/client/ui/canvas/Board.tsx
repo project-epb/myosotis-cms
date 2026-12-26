@@ -5,7 +5,7 @@ import { CANVAS_GRID, canvasBody, type CanvasEdge, type CanvasLook, type CanvasN
 import { lineShape, routes, type Box, type Point } from '@/shared/canvas-lines'
 import { fileUrl } from '@/shared/model'
 import { newId, uploadFile } from '../../api'
-import { fetchPage } from '../../pageCache'
+import { readCard } from '../../pageCards'
 import { ViewPicker } from '../collection/ViewPicker'
 import { FilePicker } from '../FileBrowser'
 import { PagePicker } from '../PagePicker'
@@ -22,7 +22,7 @@ import { Line, type LineEdge } from './Line'
 import { AddBar, CardBar, EmptyHint, LinePanel, LinkBanner } from './Panels'
 
 const NODE_TYPES = { card: Card }, EDGE_TYPES = { line: Line }
-const NOTE = { width: 240, height: 100 }, PAGE = { width: 240, height: 100 }, PAGE_WITH_COVER = { width: 220, height: 240 }, VIEW = { width: 640, height: 380 }, GROUP = { width: 480, height: 320 }
+const NOTE = { width: 240, height: 100 }, PAGE = { width: 240, height: 100 }, PAGE_WITH_IMAGE = { width: 220, height: 240 }, VIEW = { width: 640, height: 380 }, GROUP = { width: 480, height: 320 }
 /** Longest side of a picture just put on the canvas. */
 const PHOTO = 320
 /** Room between a new group's edge and the cards it is drawn around. */
@@ -208,8 +208,8 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
   }
   const addPage = async (page: string) => {
     setPicking(null)
-    const props = await fetchPage(page).then(d => d.slots.props, () => undefined)
-    add({ id: newId('n_'), type: 'file', file: `page:${page}`, ...spot(props?.['sys.cover'] ? PAGE_WITH_COVER : PAGE) })
+    const card = await readCard(page).catch(() => null)
+    add({ id: newId('n_'), type: 'file', file: `page:${page}`, ...spot(card?.image ? PAGE_WITH_IMAGE : PAGE) })
   }
   const addPhoto = async (file: string, at?: Point) => {
     const img = new Image()
