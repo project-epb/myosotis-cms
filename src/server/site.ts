@@ -5,7 +5,10 @@ import { HttpError, loadPage, pageTitles } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
 import { CMS_PAGE, cmsCollection, cmsPage, filled, pageMeta } from './core/cms'
+import { fillTitles } from './core/page-text'
 import type { PageMeta } from '@/shared/page-meta'
+import { excerptOf, textBlocks } from '@/shared/page-text'
+import { parseMd } from '@/shared/markdown'
 import { CANVAS_CSS, esc } from './core/canvas'
 import canvasLook from '@/shared/canvas.css?raw'
 import { findViewCollection, queryRows } from './core/collections'
@@ -391,7 +394,8 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const propMentions = await mentionTargets(db, hrefOf, propsHtml.map(([, v]) => v))
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
-  const description = page.contentModel !== 'markdown' ? (page.description ?? '') : page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+  // Pages mentioned are named by the body's rule: the title only of one this reader may see.
+  const description = page.contentModel !== 'markdown' ? (page.description ?? '') : (await fillTitles(db, reader, [excerptOf(textBlocks(parseMd(page.markdown)))]))[0]
   const included = (page.styles ?? []).filter(s => s.via === 'include')
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
