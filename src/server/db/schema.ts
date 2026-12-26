@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 // Relative: drizzle-kit does not resolve the @/ alias.
 import { LOG_ACTIONS, type LogDetail } from '../../shared/log'
+import type { Face } from '../../shared/model'
 
 const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
 
@@ -384,7 +385,7 @@ export const page = sqliteTable('page', {
   isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
   sortKey: text('sort_key').notNull(),
   latestRevId: text('latest_rev_id'),
-  // First uploaded image in the body; gallery views can use it as the card cover.
+  /** First uploaded image in the body: stands for the page where it has no cover (core/page-text.ts). */
   coverFile: text('cover_file'),
   /** Mirror of sys.icon so the tree needs no join. */
   icon: text(),
@@ -415,6 +416,19 @@ export const page = sqliteTable('page', {
   // Collections to embed or relate to.
   index('page_collection_idx').on(t.workspaceId).where(sql`kind = 'collection' and deleted_at is null`),
 ])
+
+/**
+ * A page's words, written by materialize() and read through core/page-text.ts. Apart from `page`, whose rows are read
+ * by the hundred for trees and lists. A page mentioned without a label stands in them as a mark holding its id
+ * (shared/page-text.ts), so neither column may be sent out as it is.
+ */
+export const pageText = sqliteTable('page_text', {
+  pageId: text('page_id').primaryKey(),
+  /** The whole body and the text property values. */
+  text: text().notNull(),
+  /** The opening of the body. */
+  excerpt: text().notNull(),
+})
 
 export const revision = sqliteTable('revision', {
   id: text().primaryKey(),
@@ -509,7 +523,13 @@ export const file = sqliteTable('file', {
   /** Pixel size for images, read from the header at upload; null when unknown. */
   width: integer(),
   height: integer(),
-}, t => [uniqueIndex('file_sha256_unique').on(t.sha256)])
+  /** The largest face in the picture (see Face); null until a browser has looked for one. */
+  face: text({ mode: 'json' }).$type<Face>(),
+}, t => [
+  uniqueIndex('file_sha256_unique').on(t.sha256),
+  // Pictures still to be looked at: asked for whenever the admin opens, and nearly always none.
+  index('file_unseen_idx').on(t.id).where(sql`face is null and mime like 'image/%'`),
+])
 
 // Which content rows mention which files. Content is immutable, so this is written once per content.
 export const fileRef = sqliteTable('file_ref', {

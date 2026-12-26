@@ -56,7 +56,7 @@ workspace come back as missing.
 | `pages/:id/children?limit=&offset=` | A page's children in sort order, with `total` |
 | `collections/:id?view=<view id>&limit=&offset=` | A collection's properties and rows, with `total`; with `view`, that view's filters, sorts and columns |
 | `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
-| `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20) |
+| `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20). `snippet` is plain text: mentioned pages by title (`未知页面` when the reader may not see them), images as `[图片：alt]` |
 | `spaces/:workspace/pages?limit=&offset=` | The readable pages of a workspace (or the token's connected page's subtree), oldest first, with `total`; `parentId` rebuilds the tree |
 | `/files/:id?w=320\|800\|1600` | A file; with `w`, a webp thumbnail that wide (the original when it is narrower, or cannot be resized) |
 
@@ -103,6 +103,14 @@ only in those three widths, and a thumbnail no smaller than the original is the
 original itself: use the original's URL for it, so one image keeps one URL, and
 describe it in a `srcset` by the original's width. SVG and GIF are never resized.
 The `?html=1` output already does this.
+
+They also carry `face` once the admin has looked for one: the largest drawn face
+as `[x, y, w, h]`, shares of the picture's width and height, or `[]` when there
+is none. Use it to keep the face in view where you crop a picture; a cover whose
+`coverPosition` is not 0.5 was placed by hand, which should win.
+
+A gallery view's `cover` says where its cards take their picture from. `{ "from": "page" }` means a row's `cover`, or its
+`bodyImage` (the first uploaded image in the body) when it has none; `{ "from": "body" }` always means `bodyImage`.
 
 Lists come a slice at a time: `limit` (1–500, default 100) and `offset` page
 `collections`, `pages` and `children`, and each answer carries `total`. Page through

@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import type { ContentModel } from '@/shared/model'
 import { VIEW, accessWhere, type Reader } from './access'
+import { fillTitles } from './page-text'
 
 export interface SearchHit { id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: boolean, contentModel: ContentModel, snippet: string, inTitle: boolean, /** Characters in the body (a TSX page's source, a canvas's JSON), properties not counted. */ bodyLength: number, updatedAt: number }
 export interface SearchOptions {
@@ -14,20 +15,8 @@ export interface SearchOptions {
 }
 
 const SNIPPET_RADIUS = 40
-const LEAD_LENGTH = 150
 const MAX_TERMS = 6
 const MAX_COUNT = 10
-
-/** The opening of an indexed body (the body, then text property values) as plain text: a title hit's snippet. */
-function lead(body: string) {
-  const text = body
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+|:{2,}\w*.*$)/gm, '')
-    .replace(/[*_~`]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return text.length > LEAD_LENGTH ? text.slice(0, LEAD_LENGTH) + '…' : text
-}
 
 /**
  * Substring search over page_fts (trigram) inside the reader's workspace. The query splits on spaces into terms
@@ -59,32 +48,42 @@ export async function search(db: DB, r: Reader, raw: string, opts: SearchOptions
   // it scans the whole index once per page, enough to stall D1 for every other request.
   const joined = sql`page p cross join page_fts f on f.rowid = p.fts_rowid`
   const [{ n }] = await db.all<{ n: number }>(sql`select count(*) as n from ${joined} where ${where}`)
-  const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: number, contentModel: ContentModel, updatedAt: number, body: string, inTitle: number }>(sql`
+  const rows = await db.all<{ id: string, title: string, slug: string | null, kind: 'page' | 'collection', parentId: string | null, icon: string | null, isPublic: number, contentModel: ContentModel, updatedAt: number, inTitle: number }>(sql`
     select p.id as id, p.title as title, p.slug as slug, p.kind as kind, p.parent_id as parentId, p.icon as icon, p.is_public as isPublic, p.content_model as contentModel, p.updated_at as updatedAt,
-      f.body as body, (${inTitle}) as inTitle
+      (${inTitle}) as inTitle
     from ${joined}
     where ${where}
     order by lower(p.title) = lower(${q}) desc, inTitle desc, p.title like ${pat(terms[0]).slice(1)} escape '\\' desc, (${often}) desc, p.updated_at desc
     limit ${opts.limit ?? 30} offset ${opts.offset ?? 0}`)
-  // Body sizes for the hits only: the index holds a rewritten body (a TSX page's description, a canvas's words), not the body.
-  const sizes = new Map<string, number>()
+  // For the hits only: body sizes (the index holds the words of a body, not the body), and what snippets are cut from.
+  const more = new Map<string, { size: number, text: string | null, excerpt: string | null }>()
   if (rows.length) {
-    const sized = await db.all<{ id: string, n: number }>(sql`select p.id as id, length(c.body) as n from page p
+    const found = await db.all<{ id: string, size: number, text: string | null, excerpt: string | null }>(sql`
+      select p.id as id, length(c.body) as size, x.text as text, x.excerpt as excerpt from page p
       join slot s on s.rev_id = p.latest_rev_id and s.role = 'main' join content c on c.sha1 = s.content_sha1
+      left join page_text x on x.page_id = p.id
       where p.id in (${sql.join(rows.map(r => sql`${r.id}`), sql`, `)})`)
-    for (const s of sized) sizes.set(s.id, s.n)
+    for (const f of found) more.set(f.id, f)
   }
+  // A page whose title holds every term is about it: its opening says more than a passing mention.
+  const titled = rows.map(r => r.inTitle === terms.length)
+  // Titles go in before the text is cut: a term may be found in the title of a page it mentions.
+  const filled = await fillTitles(db, r, [...rows.map((r, i) => titled[i] ? '' : more.get(r.id)?.text ?? ''), ...rows.map(r => more.get(r.id)?.excerpt ?? '')])
   return {
     total: n,
-    hits: rows.map(r => {
-      // A page whose title holds every term is about it: its opening says more than a passing mention.
-      const titled = r.inTitle === terms.length
-      const lower = r.body.toLowerCase()
-      const term = titled ? undefined : terms.find(t => lower.includes(t.toLowerCase()))
-      const at = term ? lower.indexOf(term.toLowerCase()) : -1
-      const len = term?.length ?? 0
-      const snippet = at < 0 ? lead(r.body) : (at > SNIPPET_RADIUS ? '…' : '') + r.body.slice(Math.max(0, at - SNIPPET_RADIUS), at + len + SNIPPET_RADIUS).replace(/\s+/g, ' ').trim() + (at + len + SNIPPET_RADIUS < r.body.length ? '…' : '')
-      return { id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, contentModel: r.contentModel, snippet, inTitle: titled, bodyLength: sizes.get(r.id) ?? 0, updatedAt: r.updatedAt }
-    }),
+    hits: rows.map((r, i) => ({
+      id: r.id, title: r.title, slug: r.slug, kind: r.kind, parentId: r.parentId, icon: r.icon, isPublic: !!r.isPublic, contentModel: r.contentModel,
+      // The text lacks a term found in the title of a page it links to under another label.
+      snippet: snippetOf(filled[i], terms) ?? filled[rows.length + i], inTitle: titled[i], bodyLength: more.get(r.id)?.size ?? 0, updatedAt: r.updatedAt,
+    })),
   }
+}
+
+/** The words around the first of `terms` that `text` holds; null when it holds none. */
+function snippetOf(text: string, terms: string[]): string | null {
+  const lower = text.toLowerCase()
+  const term = terms.find(t => lower.includes(t.toLowerCase()))
+  if (!term) return null
+  const at = lower.indexOf(term.toLowerCase()), end = at + term.length + SNIPPET_RADIUS
+  return (at > SNIPPET_RADIUS ? '…' : '') + text.slice(Math.max(0, at - SNIPPET_RADIUS), end).replace(/\s+/g, ' ').trim() + (end < text.length ? '…' : '')
 }

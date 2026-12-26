@@ -13,7 +13,7 @@ import type { ChangeAnchor } from '@/shared/changeRanges'
 import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { nodeOf, requestNodes, titleOf, useTreeVersion, wsApi } from '../../store'
 import { api } from '../../api'
-import { MENTION_RE, escapeLabel, unescapeLabel } from '@/shared/mentions'
+import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
 import { includeContainers, includePlace, rewriteInclude, roomFor, type IncludeForm, type IncludePlace, type Range } from '@/shared/include-form'
 
@@ -106,8 +106,8 @@ class MentionWidget extends WidgetType {
     // Unknown yet: ask for it; the cache answering re-renders the chips (refreshTitles).
     if (title === undefined) requestNodes([this.id])
     el.className = title === null ? 'cm-mention cm-mention-red' : 'cm-mention'
-    el.textContent = this.label || (title === undefined ? '…' : title || '未命名')
-    el.title = title === null ? `页面不存在（${this.id}）` : title ?? ""
+    el.textContent = this.label || (title === null ? UNKNOWN_PAGE : title === undefined ? '…' : title || '未命名')
+    el.title = title === null ? `页面不存在或无权查看（${this.id}）` : title ?? ""
     return el
   }
   ignoreEvent() { return false }
@@ -159,7 +159,7 @@ class IncludeWidget extends WidgetType {
       span.textContent = extra.join('  ')
       el.appendChild(span)
     }
-    el.title = title === null ? `页面不存在（${ref}）` : `嵌入：${ref}`
+    el.title = title === null ? `页面不存在或无权查看（${ref}）` : `嵌入：${ref}`
     return el
   }
   ignoreEvent() { return false }

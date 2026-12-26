@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { File, FileText, ImagePlus, Paintbrush, Puzzle, Smile, Table2, Trash2, Link2, Move, Workflow } from 'lucide-react'
-import { SYS, coverProblem, iconProblem, isImageRef, refUrl, fileUrl, type Props, modelSuffix } from '@/shared/model'
+import { SYS, coverProblem, cropPosition, iconProblem, isImageRef, ownCoverPosition, storedPosition, refUrl, fileUrl, type Props, modelSuffix } from '@/shared/model'
 import { uploadFile } from '../../api'
+import { useFace } from '../../imageSizes'
 import type { Draft } from '../PageRoute'
 import { setLocalIcon } from '../../store'
 import { Button, Popover, Spinner, cx } from '../primitives'
@@ -32,26 +33,37 @@ export function ModelSuffix({ node, className }: { node: { title: string, conten
   return s ? <span className={cx('shrink-0 select-none font-normal text-muted/60', className)}>{s}</span> : null
 }
 
-/** Vertical focus of the cover, Notion's convention: 0 shows the bottom of the image, 1 the top. */
-const COVER_POSITION = 'sys.cover_position'
+/** The position by which a banner shows its picture as it does now. */
+function shownPosition(img: HTMLImageElement) {
+  const y = getComputedStyle(img).objectPosition.split(' ')[1]
+  if (y.endsWith('%')) return 1 - parseFloat(y) / 100
+  const spare = img.clientHeight - img.naturalHeight * Math.max(img.clientWidth / img.naturalWidth, img.clientHeight / img.naturalHeight)
+  return spare < 0 ? Math.min(1, Math.max(0, 1 - parseFloat(y) / spare)) : 0.5
+}
 
 /** Full-width cover banner above the page; hover to change, remove or reposition it. */
 export function PageCover({ draft }: { draft: Draft }) {
   const props = draft.draft.props ?? {}
   const cover = typeof props[SYS.cover] === 'string' ? props[SYS.cover] as string : ''
-  const saved = typeof props[COVER_POSITION] === 'number' ? props[COVER_POSITION] as number : 0.5
+  const face = useFace(cover.startsWith('file:') ? cover.slice(5) : null)
+  const img = useRef<HTMLImageElement>(null)
   const [editing, setEditing] = useState<number | null>(null)
   const drag = useRef<{ y: number, start: number, height: number } | null>(null)
   if (!cover || !isImageRef(cover)) return null
-  const pos = editing ?? saved
   const save = () => {
-    if (editing !== null) draft.update('props', { ...(draft.draft.props ?? {}), [COVER_POSITION]: Math.round(editing * 1000) / 1000 })
+    if (editing !== null) draft.update('props', { ...(draft.draft.props ?? {}), [SYS.coverPosition]: storedPosition(editing) })
+    setEditing(null)
+  }
+  const reset = () => {
+    const { [SYS.coverPosition]: _, ...rest } = draft.draft.props ?? {}
+    draft.update('props', rest)
     setEditing(null)
   }
   return (
     <div className={cx('group relative h-40 sm:h-56 w-full overflow-hidden bg-sunken select-none', editing !== null && 'cursor-ns-resize touch-none')}
       onPointerDown={e => {
-        if (editing === null) return
+        // Capturing the pointer would keep the click from the buttons.
+        if (editing === null || (e.target as Element).closest('button')) return
         drag.current = { y: e.clientY, start: editing, height: e.currentTarget.clientHeight }
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
@@ -62,16 +74,21 @@ export function PageCover({ draft }: { draft: Draft }) {
         setEditing(Math.min(1, Math.max(0, d.start + (e.clientY - d.y) / (d.height * 2))))
       }}
       onPointerUp={() => { drag.current = null }}>
-      <img src={refUrl(cover, id => fileUrl(id, 1600))} alt="" draggable={false} className="w-full h-full object-cover pointer-events-none" style={{ objectPosition: `center ${(1 - pos) * 100}%` }} />
+      {/* Its own box: as a container, the banner would hold on to the menus opened from it. */}
+      <div className="absolute inset-0 pointer-events-none [container-type:size]">
+        <img key={cover} ref={img} src={refUrl(cover, id => fileUrl(id, 1600))} alt="" draggable={false}
+          className="w-full h-full object-cover" style={{ objectPosition: cropPosition('banner', editing ?? ownCoverPosition(props), face) }} />
+      </div>
       {editing !== null && <div className="absolute inset-x-0 top-3 text-center text-xs text-white/90 drop-shadow pointer-events-none">上下拖动调整封面位置</div>}
       <div className={cx('absolute right-3 bottom-3 flex gap-1 transition', editing !== null ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100')}>
         {editing !== null
           ? <>
+              {ownCoverPosition(props) !== null && <Button size="sm" className="bg-surface/90 backdrop-blur" onClick={reset}>恢复自动</Button>}
               <Button size="sm" className="bg-surface/90 backdrop-blur" onClick={() => setEditing(null)}>取消</Button>
               <Button size="sm" variant="solid" onClick={save}>保存位置</Button>
             </>
           : <>
-              <Button size="sm" className="bg-surface/90 backdrop-blur" onClick={() => setEditing(saved)}><Move size={13} /> 调整位置</Button>
+              <Button size="sm" className="bg-surface/90 backdrop-blur" onClick={() => setEditing(img.current?.naturalWidth ? shownPosition(img.current) : 0.5)}><Move size={13} /> 调整位置</Button>
               <MediaPicker draft={draft} field={SYS.cover} label="更换封面" />
             </>}
       </div>
@@ -103,6 +120,7 @@ function MediaPicker({ draft, field, label, trigger }: { draft: Draft, field: ty
     const props: Props = { ...(draft.draft.props ?? {}) }
     if (v) props[field] = v
     else delete props[field]
+    if (field === SYS.cover) delete props[SYS.coverPosition]
     draft.update('props', props)
     if (field === SYS.icon) setLocalIcon(draft.data!.page.id, v)
   }

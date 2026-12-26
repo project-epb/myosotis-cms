@@ -23,13 +23,14 @@ import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings, workspaceCss } from './core/workspaces'
 import { findViewCollection, queryView, queryViews } from './core/collections'
-import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
+import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, noteFace, renameFile, serveFile, sweep, unseenFiles, uploadFile, type FileQuery } from './core/files'
 import { logAction, recentChanges } from './core/log'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
 import { pageGraph } from './core/graph'
 import { ancestorChains, collectionEntries, recentEntries, treeEntries, treeList, type TreeListRequest } from './core/tree'
 import { boot, openPage, pageExtra } from './core/open'
+import { pageCards } from './core/page-text'
 import { importUrl, receiveUpload } from './core/ingest'
 import { CMS_MAX, CMS_PAGE, type ExtraCriteria, cmsChildren, cmsCollection, cmsPage, cmsPages, cmsSearch, cmsSlug, cmsMeta } from './core/cms'
 import { convertProperty, convertValues } from './core/convert'
@@ -468,6 +469,13 @@ api.post('/workspaces/:ws/pages', async c => {
   if (!Array.isArray(ids) || ids.length > 500) throw new HttpError(400, 'id 数量不对')
   return c.json(await treeEntries(c.var.db, r, ids))
 })
+/** What cards and hover previews show of pages (core/page-text.ts); pages the reader may not see are left out. */
+api.post('/workspaces/:ws/cards', async c => {
+  const r = await wsReader(c, c.req.param('ws'))
+  const { ids } = await c.req.json<{ ids: string[] }>()
+  if (!Array.isArray(ids) || ids.length > 500) throw new HttpError(400, 'id 数量不对')
+  return c.json(await pageCards(c.var.db, r, ids))
+})
 api.get('/workspaces/:ws/recent', async c => {
   const r = await wsReader(c, c.req.param('ws'))
   const recent = await recentEntries(c.var.db, r)
@@ -751,6 +759,12 @@ api.get('/workspaces/:ws/files', async c => {
   await wsReader(c, c.req.param('ws'), ['owner', 'member'])
   const q = c.req.query()
   return c.json(await listFiles(c.var.db, c.req.param('ws'), { q: q.q, kind: q.kind as FileQuery['kind'], sort: q.sort as FileQuery['sort'], offset: Number(q.offset ?? 0), limit: Math.min(200, Number(q.limit ?? 60)) }))
+})
+// Faces are looked for in the browser (spec: 2026-12-26-page-text); these two hand out the pictures and take the answers.
+api.get('/files/unseen', async c => c.json(await unseenFiles(c.var.db, c.var.userId, c.req.query('before'))))
+api.put('/workspaces/:ws/files/:id/face', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner', 'member'])
+  return c.json(await noteFace(c.var.db, c.req.param('ws'), c.req.param('id'), (await c.req.json<{ face: unknown }>()).face))
 })
 api.get('/workspaces/:ws/files/:id/usage', async c => {
   await wsReader(c, c.req.param('ws'), ['owner', 'member'])

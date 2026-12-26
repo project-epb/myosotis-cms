@@ -19,6 +19,16 @@ repository plus its lockfile**, which is what lets someone reproduce that
 artifact. Some components (code highlighting and diagram rendering) are loaded
 in the browser on demand; they are dependencies like any other.
 
+## Vendored data
+
+- **lbpcascade_animeface** (`src/client/face/lbpcascade_animeface.bin`): the face
+  detector the admin looks at pictures with. Copyright (C) 2011
+  nagadomi@nurs.or.jp, MIT License; converted by `scripts/face-model.ts` from
+  <http://anime.udp.jp/data/lbpcascade_animeface.xml>. The file opens with the
+  full licence text, so it goes wherever the data goes. `detect.ts` beside it
+  applies the cascade the way OpenCV (Apache License 2.0) does; none of its code
+  is included.
+
 ## Services and names
 
 - **Cloudflare.** Myosotis runs on Cloudflare Workers, D1, R2 and Durable

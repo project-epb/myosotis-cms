@@ -1,4 +1,4 @@
-import type { Props } from './model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, cropPosition, fileUrl, listOf, type Face, type Props, type ViewDef } from './model'
 
 /** A collection member as views list it. Filters, sorts and paging run in SQL (server/core/collections). */
 export interface Row {
@@ -9,5 +9,20 @@ export interface Row {
   createdAt: number
   updatedAt: number
   props: Props
+  /** First uploaded image in the body, by file id. */
   coverFile?: string | null
+  /** The image that stands for the page: its cover, else that one. A `file:<id>` or an address. */
+  image?: string | null
+  /** That cover's position set by hand, else null. */
+  imagePosition?: number | null
+  /** The faces in the row's pictures, by file id: those of `image`, `coverFile` and the first of each files property. */
+  faces?: Record<string, Face>
+}
+
+/** The picture a gallery shows for a member, and where to crop it; no `url` when it has none. */
+export function galleryCover(view: ViewDef, r: Pick<Row, 'props' | 'coverFile' | 'image' | 'imagePosition' | 'faces'>): { url: string | null, position: string } {
+  const property = view.cover && listOf(r.props[view.cover])[0]
+  const image = view.cover === COVER_FROM_BODY ? r.coverFile && `file:${r.coverFile}` : view.cover === COVER_FROM_PAGE ? r.image : property && `file:${property}`
+  const file = image?.startsWith('file:') ? image.slice(5) : null
+  return { url: file ? fileUrl(file, 800) : image || null, position: cropPosition('card', view.cover === COVER_FROM_PAGE ? r.imagePosition : null, file ? r.faces?.[file] : null) }
 }

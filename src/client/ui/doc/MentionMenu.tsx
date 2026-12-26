@@ -52,7 +52,7 @@ export function MentionMenu({ mention, canWrite, onClose, onOpen, onRepoint, onL
 
   if (!mention) return null
   const title = titleOf(mention.id)
-  const shownTitle = title === null ? '页面不存在' : title === undefined ? '…' : title || '未命名'
+  const shownTitle = title === null ? '页面不存在或无权查看' : title === undefined ? '…' : title || '未命名'
 
   return createPortal(
     <div data-layer className="fixed inset-0 z-[60]" onClick={e => { if (e.target === e.currentTarget) onClose() }}>

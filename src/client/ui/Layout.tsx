@@ -12,6 +12,7 @@ import { setWorkspaceFont, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Popover, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
+import { PagePreview } from './PagePreview'
 import { PeekPanel } from './PeekPanel'
 import { usePageScroll } from './pageScroll'
 import { PEEK_QUERY, usePeekId } from './peek'
@@ -22,6 +23,7 @@ import { ulid } from 'ulid'
 import { childrenLabel } from '@/shared/model'
 import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
+import { fillFaces } from '../faces'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { TreeSkeleton, useLoading } from './skeletons'
 import { ABOUT_PATH, SettingsNav, lastAppPath, rememberAppPath } from './settings/nav'
@@ -77,6 +79,7 @@ export function Layout() {
   // The tree waits for the preferences before settling which rows start expanded (see Tree).
   const [prefsReady, setPrefsReady] = useState(false)
   useEffect(() => { boot().catch(() => {}).finally(() => setPrefsReady(true)) }, [])
+  useEffect(() => { void boot().then(fillFaces, () => {}) }, [])
   useEffect(() => installHoverPrefetch(), [])
   const wsFont = useCurrentWorkspace()?.font
   useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])
@@ -210,6 +213,7 @@ export function Layout() {
         <Outlet />
       </main>
       <PeekPanel />
+      <PagePreview />
       <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} placeholder="搜索标题和正文…" fullText
         scope={/^\/p\/[0-9A-Z]{26}$/.test(location.pathname) ? location.pathname.slice(3) : undefined} />
     </div>

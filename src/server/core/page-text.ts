@@ -1,0 +1,75 @@
+import { sql } from 'drizzle-orm'
+import type { DB } from '../db'
+import { SYS, isImageRef, listOf, ownCoverPosition, type CollectionSchema, type Face, type Props } from '@/shared/model'
+import { fillMarks, markedIds } from '@/shared/page-text'
+import type { Row } from '@/shared/view'
+import { VIEW, accessWhere, type Reader } from './access'
+
+// Reading page_text (spec: 2026-12-26-page-text). Stored text never leaves the server as it is: its marks hold page ids.
+
+/** Stored texts with their marks filled in for `r`: titles the reader may see, else 未知页面. One query for all of them. */
+export async function fillTitles(db: DB, r: Reader, texts: string[]): Promise<string[]> {
+  const ids = [...new Set(texts.flatMap(markedIds))]
+  if (!ids.length) return texts
+  const rows = await db.all<{ id: string, title: string }>(sql`
+    select p.id as id, p.title as title from json_each(${JSON.stringify(ids)}) j cross join page p on p.id = j.value
+    where p.deleted_at is null and ${accessWhere(r, VIEW, 'p', true)}`)
+  const titles = new Map(rows.map(x => [x.id, x.title]))
+  return texts.map(t => fillMarks(t, titles))
+}
+
+export interface PageImage {
+  /** A `file:<id>` or an address. */
+  image: string | null
+  /** A cover's position set by hand (SYS.coverPosition), else null. */
+  imagePosition: number | null
+}
+/** The image that stands for a page: its cover, else the first one in its body. */
+export const pageImage = (props: Props | undefined, coverFile: string | null): PageImage => {
+  const cover = props?.[SYS.cover]
+  return typeof cover === 'string' && isImageRef(cover) ? { image: cover, imagePosition: ownCoverPosition(props) }
+    : { image: coverFile && `file:${coverFile}`, imagePosition: null }
+}
+
+const fileOf = (image: string | null | undefined) => image?.startsWith('file:') ? image.slice(5) : null
+/** Faces by file id; files without one, or not looked at yet, are left out. */
+async function facesIn(db: DB, ids: (string | null | undefined)[]): Promise<Record<string, Face>> {
+  const known = [...new Set(ids.filter(id => !!id))]
+  if (!known.length) return {}
+  const rows = await db.all<{ id: string, face: string }>(sql`
+    select f.id as id, f.face as face from json_each(${JSON.stringify(known)}) j cross join file f on f.id = j.value where f.face <> '[]'`)
+  return Object.fromEntries(rows.map(x => [x.id, JSON.parse(x.face)]))
+}
+/** Collection members with the faces in the pictures a gallery may show for them (see Row.faces). */
+export async function withFaces(db: DB, rows: Row[], schema: CollectionSchema): Promise<Row[]> {
+  const files = schema.properties.filter(p => p.type === 'files')
+  const picturesOf = (r: Row) => [fileOf(r.image), r.coverFile, ...files.map(p => listOf(r.props[p.id])[0])].filter(id => !!id) as string[]
+  const faces = await facesIn(db, rows.flatMap(picturesOf))
+  return rows.map(r => {
+    const own = picturesOf(r).filter(id => faces[id])
+    return own.length ? { ...r, faces: Object.fromEntries(own.map(id => [id, faces[id]])) } : r
+  })
+}
+
+/** What stands for a page where only a glimpse of it fits: its image (see pageImage), and its description, else its excerpt. */
+export interface PageCard extends PageImage {
+  /** The face in the image, when it is a file known to have one. */
+  face?: Face
+  text: string
+}
+
+/** Cards of those of `ids` the reader may see; the others are left out. */
+export async function pageCards(db: DB, r: Reader, ids: string[]): Promise<Record<string, PageCard>> {
+  if (!ids.length) return {}
+  const rows = await db.all<{ id: string, coverFile: string | null, cover: string | null, position: number | null, description: string | null, excerpt: string | null }>(sql`
+    select p.id as id, p.cover_file as coverFile, c.value_text as cover, o.value_num as position, d.value_text as description, x.excerpt as excerpt
+    from json_each(${JSON.stringify([...new Set(ids)])}) j cross join page p on p.id = j.value
+      left join page_text x on x.page_id = p.id
+      left join prop_value c on c.page_id = p.id and c.property_id = ${SYS.cover}
+      left join prop_value o on o.page_id = p.id and o.property_id = ${SYS.coverPosition}
+      left join prop_value d on d.page_id = p.id and d.property_id = ${SYS.description}
+    where p.deleted_at is null and ${accessWhere(r, VIEW, 'p', true)}`)
+  const images = rows.map(x => pageImage({ [SYS.cover]: x.cover, [SYS.coverPosition]: x.position }, x.coverFile))
+  const [excerpts, faces] = await Promise.all([fillTitles(db, r, rows.map(x => x.description ? '' : x.excerpt ?? '')), facesIn(db, images.map(i => fileOf(i.image)))])
+  return Object.fromEntries(rows.map((x, i) => [x.id, { ...images[i], face: faces[fileOf(images[i].image) ?? ''], text: x.description || excerpts[i] }]))
+}

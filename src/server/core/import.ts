@@ -42,7 +42,7 @@ export async function rematerializeAll(db: DB, offset: number, limit: number) {
 export const IMPORT_BATCH = 50
 const PAGE_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/
 /** System props an import may set; access, publishing and slugs stay with the people who manage the page. */
-const IMPORT_SYS = new Set<string>([SYS.icon, SYS.cover, 'sys.cover_position', SYS.description])
+const IMPORT_SYS = new Set<string>([SYS.icon, SYS.cover, SYS.coverPosition, SYS.description])
 function importProps(props: Props = {}): Props {
   return Object.fromEntries(Object.entries(props).filter(([k]) => !k.startsWith('sys.') || IMPORT_SYS.has(k)))
 }

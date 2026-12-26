@@ -1,6 +1,7 @@
-import type { CollectionSchema, Props, SlotRole, SlotsPayload, ViewDef } from '@/shared/model'
+import type { CollectionSchema, Face, Props, SlotRole, SlotsPayload, ViewDef } from '@/shared/model'
 import { wsApi, type ListAnswer } from './store'
 import { noticeResponse } from './build'
+import { noteUpload } from './faces'
 import type { IncludeTarget } from '@/shared/include'
 
 export class ApiError extends Error {
@@ -61,13 +62,13 @@ export interface PageData {
 export interface PageExtra {
   lists: ListAnswer[], nodes: TreeNode[], missing: string[]
   includes: Record<string, IncludeTarget>
-  files: Record<string, { width: number | null, height: number | null, mime: string }>
+  files: Record<string, { width: number | null, height: number | null, mime: string, face: Face | null }>
   cards: Record<string, PageCard>
   views: { id: string, status: number, data?: ViewData }[]
 }
 
-/** What a page's card on a canvas shows besides its tree entry. */
-export interface PageCard { cover?: string, description?: string }
+/** What a card or preview of a page shows besides its tree entry (server/core/page-text.ts). */
+export interface PageCard { image: string | null, imagePosition: number | null, face?: Face, text: string }
 
 export interface TreeNode {
   id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
@@ -82,7 +83,7 @@ export interface TreeNode {
   children: number
 }
 
-export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null }
+export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null, image?: string | null, imagePosition?: number | null, faces?: Record<string, Face> }
 export interface ViewData {
   collection: { id: string, title: string }
   schema: CollectionSchema
@@ -96,12 +97,14 @@ export interface ViewData {
 
 export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
 
-export interface FileRow { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null }
+export interface FileRow { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null, width: number | null, height: number | null, face: Face | null }
 
 export async function uploadFile(file: File): Promise<FileRow> {
   const form = new FormData()
   form.append('file', file)
-  return api<FileRow>(wsApi('/files'), { form })
+  const row = api<FileRow>(wsApi('/files'), { form })
+  if (file.type.startsWith('image/')) noteUpload(file, row, wsApi(''))
+  return row
 }
 
 /** An empty property is absent, null, '' or [], depending on who cleared it. */
