@@ -1,13 +1,13 @@
-import { modelSuffix } from '@/shared/model'
+import { fileUrl, modelSuffix } from '@/shared/model'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { Annotation, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type TransactionSpec } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { tags } from '@lezer/highlight'
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
 import type { ChangeAnchor } from '@/shared/changeRanges'
 import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
@@ -15,7 +15,9 @@ import { nodeOf, requestNodes, titleOf, useTreeVersion, wsApi } from '../../stor
 import { api } from '../../api'
 import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
-import { includeContainers, includePlace, rewriteInclude, roomFor, type IncludeForm, type IncludePlace, type Range } from '@/shared/include-form'
+import { FILE_IMAGE_RE, MODE_NAMES, asGallery, emptyGallery, galleries, galleryRange, imageAt, placeFiles, rewriteGalleryHead, rewriteImage, unwrapGallery, type Gallery, type WrittenImage } from '@/shared/gallery-edit'
+import type { GallerySettings, ImageSettings } from '@/shared/gallery'
+import { editorContainers, includeContainers, includePlace, rewriteInclude, roomFor, type IncludeForm, type IncludePlace, type Range } from '@/shared/include-form'
 
 export interface MarkdownEditorHandle {
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
@@ -43,6 +45,14 @@ export interface MarkdownEditorHandle {
    * (shared/include-form.ts). Does nothing if it is no longer there.
    */
   editInclude: (m: IncludeClick, next: IncludeParts | null, form?: IncludeForm) => void
+  /** Insert stored files as Markdown: several images as a gallery, and in a gallery as lines of it. */
+  insertFiles: (files: { md: string, image: boolean }[]) => void
+  /** Insert an empty gallery with the cursor in it. */
+  insertGallery: () => void
+  /** Rewrite a clicked gallery's opening line; `unwrap` leaves its pictures only, `delete` nothing. */
+  editGallery: (m: GalleryClick, next: GallerySettings | 'unwrap' | 'delete') => void
+  /** Rewrite a clicked image. Does nothing if it is no longer there. */
+  editImage: (m: ImageClick, next: ImageSettings & { alt: string }) => void
 }
 
 /** A mention chip the writer clicked. Its range follows later edits (local or remote) until the next click. */
@@ -65,6 +75,12 @@ export interface IncludeClick {
   range: { from: number, to: number }
 }
 
+/** A gallery whose chip the writer clicked, at either end. Its range is its opening line's and follows later edits. */
+export interface GalleryClick { settings: GallerySettings, rect: IncludeClick['rect'], range: Range }
+
+/** An image whose preview the writer clicked. */
+export interface ImageClick extends WrittenImage { inGallery: boolean, rect: IncludeClick['rect'] }
+
 /** A `/` command: typed at the start of a line or after a space, it removes what was typed and runs. */
 export interface SlashCommand {
   name: string
@@ -79,7 +95,6 @@ const LINE_PREFIX = /^(#{1,6} |[-*+] \[[ x]\] |[-*+] |\d+\. |> )/
 // Mentions follow src/shared/mentions.ts; images are `![alt](file:id)`.
 // [text](page:<id>), the markdown-link spelling of a mention. Not after `!` (that would be an image).
 const PAGE_LINK_RE = /(?<!!)\[([^\]\n]*)\]\(page:([^)\s]+)\)/g
-const FILE_IMAGE_RE = /!\[[^\]\n]*\]\(file:([^)\s]+)\)/g
 const DIRECTIVE_LINE_RE = /^\s*:{2,}/
 const BLOCK_START_RE = /^\s*(?:(?:>|[-*+]|\d+[.)])\s+)*$/
 
@@ -165,6 +180,39 @@ class IncludeWidget extends WidgetType {
   ignoreEvent() { return false }
 }
 
+const IMAGES = svg(['m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16', 'M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2', 'M10 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z'])
+
+/** The opening line of a gallery as a chip: how it is laid out, and its caption. */
+class GalleryWidget extends WidgetType {
+  constructor(readonly settings: GallerySettings) { super() }
+  eq(other: GalleryWidget) { return JSON.stringify(other.settings) === JSON.stringify(this.settings) }
+  toDOM() {
+    const { mode, caption } = this.settings
+    const el = document.createElement('span'), icon = document.createElement('span'), more = document.createElement('span')
+    el.className = 'cm-include cm-gallery'
+    icon.className = 'cm-include-icon'
+    icon.innerHTML = IMAGES
+    more.className = 'cm-gallery-mode'
+    more.textContent = [MODE_NAMES[mode], caption].filter(Boolean).join(' · ')
+    for (const part of [icon, document.createTextNode('图集'), more]) el.appendChild(part)
+    el.title = '图集：点开可以换排法'
+    return el
+  }
+  ignoreEvent() { return false }
+}
+
+/** The closing `:::` of a gallery, as a chip like its head. */
+class GalleryEndWidget extends WidgetType {
+  eq() { return true }
+  toDOM() {
+    const el = document.createElement('span')
+    el.className = 'cm-include cm-include-end'
+    el.textContent = '图集到此结束'
+    return el
+  }
+  ignoreEvent() { return false }
+}
+
 /** The closing `:::` of an include, as a chip like its head: left as it is, it looks like a line too many. */
 class IncludeEndWidget extends WidgetType {
   readonly title: string | null | undefined
@@ -181,19 +229,23 @@ class IncludeEndWidget extends WidgetType {
   ignoreEvent() { return false }
 }
 
+/** An uploaded image under the line it is written on; in a gallery small and at the line's end, so that many stay short. */
 class ImageWidget extends WidgetType {
-  constructor(readonly id: string) { super() }
-  eq(other: ImageWidget) { return other.id === this.id }
+  /** `nth` image of its line, to find it again when it is clicked. */
+  constructor(readonly id: string, readonly nth: number, readonly small: boolean) { super() }
+  eq(other: ImageWidget) { return other.id === this.id && other.nth === this.nth && other.small === this.small }
   toDOM() {
-    const wrap = document.createElement('div')
-    wrap.className = 'cm-image-preview'
+    const wrap = document.createElement(this.small ? 'span' : 'div')
+    wrap.className = this.small ? 'cm-image-thumb' : 'cm-image-preview'
     const img = document.createElement('img')
-    img.src = `/files/${this.id}?w=800`
+    img.src = fileUrl(this.id, this.small ? 320 : 800)
     img.loading = 'lazy'
     img.alt = ''
+    img.dataset.nth = String(this.nth)
     wrap.appendChild(img)
     return wrap
   }
+  ignoreEvent() { return false }
 }
 
 /**
@@ -203,21 +255,26 @@ class ImageWidget extends WidgetType {
 function buildDecorations(state: EditorState): { inline: DecorationSet, blocks: DecorationSet } {
   const inline = new RangeSetBuilder<Decoration>()
   const blocks = new RangeSetBuilder<Decoration>()
-  // The includes around content, by the lines they open and close on, and how many hold the line being read.
-  const ends = new Map<number, Range & { id: string }>(), opens = new Set<number>()
-  let held = 0
-  for (const c of includeContainers(state.doc.toString())) {
-    opens.add(state.doc.lineAt(c.open.from).from)
-    ends.set(state.doc.lineAt(c.close.from).from, { ...c.close, id: c.id })
+  const text = state.doc.toString()
+  // The includes around content and the galleries, by the lines they open and close on, and how many hold the line being read.
+  const ends = new Map<number, Range & { widget: WidgetType, gallery: boolean }>(), opens = new Map<number, Gallery | null>()
+  let held = 0, inGallery = 0
+  for (const c of editorContainers(text)) {
+    const gallery = asGallery(text, c)
+    if (c.name === 'gallery' && !gallery) continue
+    opens.set(state.doc.lineAt(c.open.from).from, gallery)
+    ends.set(state.doc.lineAt(c.close.from).from, { ...c.close, widget: gallery ? new GalleryEndWidget() : new IncludeEndWidget(c.id), gallery: !!gallery })
   }
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n)
     const end = ends.get(line.from)
-    if (end) held--
+    if (end) { held--; if (end.gallery) inGallery-- }
     if (held) inline.add(line.from, line.from, Decoration.line({ class: 'cm-include-content' }))
-    if (opens.has(line.from)) held++
+    const gallery = opens.get(line.from)
+    if (gallery !== undefined) held++
     if (DIRECTIVE_LINE_RE.test(line.text)) inline.add(line.from, line.from, Decoration.line({ class: 'cm-directive-line' }))
-    if (end) inline.add(end.from, end.to, Decoration.replace({ widget: new IncludeEndWidget(end.id) }))
+    if (end) inline.add(end.from, end.to, Decoration.replace({ widget: end.widget }))
+    if (gallery) { inline.add(gallery.head.from, gallery.head.to, Decoration.replace({ widget: new GalleryWidget(gallery.settings) })); inGallery++; continue }
     // Mentions in both spellings and include heads, in document order (RangeSetBuilder needs sorted ranges).
     const chips = [
       ...[...line.text.matchAll(MENTION_RE), ...line.text.matchAll(PAGE_LINK_RE)].map(m => ({ m, include: false })),
@@ -241,8 +298,11 @@ function buildDecorations(state: EditorState): { inline: DecorationSet, blocks: 
       inline.add(from, from + m[0].length, Decoration.replace({ widget }))
       lastEnd = m.index + m[0].length
     }
-    const images = [...line.text.matchAll(FILE_IMAGE_RE)]
-    for (const m of images) blocks.add(line.to, line.to, Decoration.widget({ widget: new ImageWidget(m[1]), block: true, side: 1 }))
+    let nth = 0
+    for (const m of line.text.matchAll(FILE_IMAGE_RE)) {
+      const small = inGallery > 0
+      ;(small ? inline : blocks).add(line.to, line.to, Decoration.widget({ widget: new ImageWidget(m[2], nth++, small), block: !small, side: 1 }))
+    }
   }
   return { inline: inline.finish(), blocks: blocks.finish() }
 }
@@ -273,15 +333,21 @@ function includeAt(state: EditorState, from: number, widget?: WidgetType): { par
   return { parts, place: includePlace(doc, range, parts), range }
 }
 
+/** The gallery one of whose chips is at `at`. */
+const galleryAt = (doc: string, at: number) => galleries(doc).find(g => g.head.from === at || g.close.from === at) ?? null
+
+/** Says that a change has made its own room among the containers around it. */
+const roomMade = Annotation.define<true>()
+
 /**
- * Keeps the two ends of an include around content together, whatever key or menu an edit comes from: deleting just one
+ * Keeps the two ends of an include around content, or of a gallery, together, whatever key or menu an edit comes from: deleting just one
  * removes the other too and leaves the content, and colons written inside do not become its end. Others' edits, and undo,
  * have been through this already.
  */
 const includeEnds = EditorState.transactionFilter.of(tr => {
-  if (!tr.docChanged || tr.annotation(ySyncAnnotation)) return tr
+  if (!tr.docChanged || tr.annotation(ySyncAnnotation) || tr.annotation(roomMade)) return tr
   const doc = tr.startState.doc.toString()
-  if (!doc.includes(':::include')) return tr
+  if (!/:::(?:include|gallery)/.test(doc)) return tr
   const edits: (Range & { inserted: number, lines: Range })[] = []
   tr.changes.iterChanges((from, to, fromB, toB, text) => edits.push({ from, to, inserted: text.length, lines: { from: tr.newDoc.lineAt(fromB).number, to: tr.newDoc.lineAt(toB).number } }))
 
@@ -294,6 +360,12 @@ const includeEnds = EditorState.transactionFilter.of(tr => {
       const chip = at === c.open.from ? hit.range : c.close
       if (doc.slice(e.from, chip.from).trim() || e.to < chip.to || doc.slice(chip.to, e.to).trim()) continue
       const r = rewriteInclude(doc, hit.range, hit.parts, null)
+      if (r) return { changes: r.changes, selection: { anchor: r.cursor }, userEvent: 'delete', scrollIntoView: true }
+    }
+    for (const g of galleries(doc)) {
+      const chip = [g.head, g.close].find(c => c.from >= e.from && c.from < e.to)
+      if (!chip || doc.slice(e.from, chip.from).trim() || e.to < chip.to || doc.slice(chip.to, e.to).trim()) continue
+      const r = unwrapGallery(doc, g)
       if (r) return { changes: r.changes, selection: { anchor: r.cursor }, userEvent: 'delete', scrollIntoView: true }
     }
     return tr
@@ -425,25 +497,32 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   onMention?: (m: MentionClick) => void
   /** An include chip was clicked. */
   onInclude?: (m: IncludeClick) => void
+  onGallery?: (m: GalleryClick) => void
+  /** An image's preview was clicked. */
+  onImage?: (m: ImageClick) => void
   placeholder?: string
   slash?: SlashCommand[]
   /** The editor sits in something scaled and clipped (a canvas): its menus are placed in the page instead. */
   scaled?: boolean
   /** Takes the focus when it opens, with the caret at the end. */
   autoFocus?: boolean
-}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, placeholder, slash, scaled, autoFocus }, ref) {
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, scaled, autoFocus }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
-  const cb = useRef({ onFiles, onMention, onInclude, slash })
-  cb.current = { onFiles, onMention, onInclude, slash }
+  const cb = useRef({ onFiles, onMention, onInclude, onGallery, onImage, slash })
+  cb.current = { onFiles, onMention, onInclude, onGallery, onImage, slash }
   // The last clicked chip; its range is mapped through every change so a menu action edits the right text.
   const clicked = useRef<{ range: { from: number, to: number } } | null>(null)
   const pages = useTreeVersion()
+  const undo = useRef<Y.UndoManager | null>(null)
+  /** One step of undo of its own, whatever was typed just before and after. */
+  const step = (v: EditorView, spec: TransactionSpec) => { undo.current?.stopCapturing(); v.dispatch(spec); undo.current?.stopCapturing() }
 
   useEffect(() => {
+    const undoManager = undo.current = new Y.UndoManager(text)
     const extensions: Extension[] = [
-      yCollab(text, relabelOwn(awareness, userId)),
+      yCollab(text, relabelOwn(awareness, userId), { undoManager }),
       keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
       EditorState.readOnly.of(!!readOnly),
       markdown({ base: markdownLanguage }),
@@ -463,8 +542,29 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       }),
       EditorView.domEventHandlers({
         // Mousedown is swallowed so the click neither moves the cursor nor (on phones) raises the keyboard.
-        mousedown: e => !!(e.target as HTMLElement).closest?.('.cm-mention, .cm-include') && (e.preventDefault(), true),
+        mousedown: e => !!(e.target as HTMLElement).closest?.('.cm-mention, .cm-include, [data-nth]') && (e.preventDefault(), true),
         click: (e, v) => {
+          const picture = (e.target as HTMLElement).closest?.<HTMLElement>('[data-nth]')
+          if (picture) {
+            const line = v.state.doc.lineAt(v.posAtDOM(picture)), written = [...line.text.matchAll(FILE_IMAGE_RE)][Number(picture.dataset.nth)]
+            const doc = v.state.doc.toString(), image = written && imageAt(doc, line.from + written.index)
+            if (!image || !cb.current.onImage) return false
+            e.preventDefault()
+            // The preview is drawn anew when the text changes; its line stays.
+            const m: ImageClick = { ...image, inGallery: galleries(doc).some(g => g.open.from < image.range.from && image.range.from < g.close.from), rect: () => picture.isConnected ? picture.getBoundingClientRect() : v.coordsAtPos(m.range.from, 1) }
+            clicked.current = m
+            cb.current.onImage(m)
+            return true
+          }
+          const opened = (e.target as HTMLElement).closest?.('.cm-include')
+          const gallery = opened && galleryAt(v.state.doc.toString(), v.posAtDOM(opened))
+          if (gallery && cb.current.onGallery) {
+            e.preventDefault()
+            const m: GalleryClick = { settings: gallery.settings, range: gallery.head, rect: () => opened.isConnected ? opened.getBoundingClientRect() : v.coordsAtPos(m.range.from, 1) }
+            clicked.current = m
+            cb.current.onGallery(m)
+            return true
+          }
           const include = (e.target as HTMLElement).closest?.('.cm-include')
           if (include && cb.current.onInclude) {
             const pos = v.posAtDOM(include)
@@ -521,7 +621,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
     const v = new EditorView({ parent: host.current!, state: EditorState.create({ doc: text.toString(), extensions }) })
     view.current = v
     if (autoFocus) { v.dispatch({ selection: { anchor: v.state.doc.length } }); v.focus() }
-    return () => { v.destroy(); view.current = null }
+    return () => { v.destroy(); view.current = null; undo.current = null }
     // Built once per document; every later change, local or remote, flows through yCollab.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, awareness, userId, readOnly])
@@ -611,6 +711,48 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       const doc = v.state.doc.toString(), r = rewriteInclude(doc, { from, to }, cur, next, form) ?? rewriteInclude(doc, { from, to }, cur, next)
       if (!r) return
       v.dispatch({ changes: r.changes, selection: { anchor: r.cursor }, userEvent: next ? 'input' : 'delete' })
+      v.focus()
+    },
+    insertFiles(files) {
+      const v = view.current
+      if (!v) return
+      const { from, to } = v.state.selection.main
+      const text = files.map(f => f.md + '\n').join('')
+      const r = placeFiles(v.state.doc.toString(), { from, to }, files) ?? { changes: [{ from, to, insert: text }], cursor: from + text.length }
+      v.dispatch({ changes: r.changes, selection: { anchor: r.cursor }, annotations: roomMade.of(true), userEvent: 'input', scrollIntoView: true })
+      v.focus()
+    },
+    insertGallery() {
+      const v = view.current
+      if (!v) return
+      const { from, to } = v.state.selection.main, r = emptyGallery(v.state.doc.toString(), { from, to })
+      v.dispatch({ changes: r.changes, selection: { anchor: r.cursor }, annotations: roomMade.of(true), userEvent: 'input', scrollIntoView: true })
+      v.focus()
+    },
+    editGallery(m, next) {
+      const v = view.current
+      if (!v) return
+      const doc = v.state.doc.toString(), g = galleries(doc).find(g => g.head.from === m.range.from)
+      if (!g) return
+      if (typeof next === 'object') {
+        const insert = rewriteGalleryHead(doc.slice(g.head.from, g.head.to), next)
+        step(v, { changes: { ...g.head, insert }, selection: { anchor: g.head.from + insert.length }, userEvent: 'input' })
+      } else if (next === 'delete') {
+        const range = galleryRange(doc, g)
+        step(v, { changes: range, selection: { anchor: range.from }, annotations: roomMade.of(true), userEvent: 'delete' })
+      } else {
+        const r = unwrapGallery(doc, g)
+        if (r) step(v, { changes: r.changes, selection: { anchor: r.cursor }, annotations: roomMade.of(true), userEvent: 'delete' })
+      }
+      v.focus()
+    },
+    editImage(m, next) {
+      const v = view.current
+      if (!v) return
+      const { from, to } = m.range, doc = v.state.doc.toString(), cur = to > from ? imageAt(doc, from) : null
+      if (!cur || cur.id !== m.id) return
+      const insert = rewriteImage(doc.slice(cur.range.from, cur.range.to), cur, next)
+      step(v, { changes: { ...cur.range, insert }, selection: { anchor: from + insert.length }, userEvent: 'input' })
       v.focus()
     },
     block(text, select) {

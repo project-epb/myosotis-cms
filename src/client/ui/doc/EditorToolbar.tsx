@@ -16,6 +16,8 @@ export const BLOCKS: { slash: string, label: string, text: string, select?: stri
   { slash: 'divider', label: '分割线', text: '---' },
   { slash: 'callout', label: '标注', text: ':::callout{icon="💡"}\n{sel}\n:::', select: '标注内容' },
   { slash: 'toggle', label: '折叠块', text: ':::toggle[标题]\n{sel}\n:::', select: '折叠的内容' },
+  { slash: 'gallery', label: '图集', text: ':::gallery\n\n:::' },
+  { slash: 'clear', label: '清除环绕', text: '::clear' },
   { slash: 'columns', label: '分栏', text: '::::columns\n:::column\n左栏\n:::\n\n:::column\n右栏\n:::\n::::', select: '左栏' },
   { slash: 'tabs', label: '选项卡', text: '::::tabs\n:::tab[标签一]\n内容一\n:::\n\n:::tab[标签二]\n内容二\n:::\n::::', select: '标签一' },
   { slash: 'bookmark', label: '书签', text: '::bookmark{url="https://"}', select: 'https://' },
@@ -23,8 +25,9 @@ export const BLOCKS: { slash: string, label: string, text: string, select?: stri
   { slash: 'math', label: '公式', text: '```math\n{sel}\n```', select: 'E = mc^2' },
 ]
 
-export function EditorToolbar({ editor, onMention, onImage, onView, onHelp }: {
+export function EditorToolbar({ editor, onBlock, onMention, onImage, onView, onHelp }: {
   editor: RefObject<MarkdownEditorHandle | null>
+  onBlock: (b: typeof BLOCKS[number]) => void
   onMention: () => void
   onImage: () => void
   onView: () => void
@@ -61,7 +64,7 @@ export function EditorToolbar({ editor, onMention, onImage, onView, onHelp }: {
       <Tool title="待办" onClick={() => ed()?.linePrefix('- [ ] ')}><ListTodo size={15} /></Tool>
       <Tool title="引用" onClick={() => ed()?.linePrefix('> ')}><Quote size={15} /></Tool>
       <Menu open={menu === 'insert'} onOpen={() => setMenu('insert')} onClose={close} icon={<><Plus size={15} /><span className="text-xs">插入</span></>} title="插入块">
-        {BLOCKS.map(b => <Item key={b.label} onClick={() => { ed()?.block(b.text, b.select); close() }}>{b.label}</Item>)}
+        {BLOCKS.map(b => <Item key={b.label} onClick={() => { onBlock(b); close() }}>{b.label}</Item>)}
       </Menu>
       <Sep />
       <Tool title="页面链接（也可以输入 [[）" onClick={onMention}><AtSign size={15} /></Tool>

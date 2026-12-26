@@ -255,7 +255,7 @@ export function parseInclude(text: string): IncludeParts | null {
 }
 
 /** An attribute value as written: a directive's head is one line and ends at the first `}`, so both are character references. */
-function quote(value: string) {
+export function quote(value: string) {
   const v = value.replace(/&(?=#?\w+;)/g, '&amp;').replace(/\r?\n/g, '&#10;').replace(/\}/g, '&#125;')
   return v.includes('"') && !v.includes("'") ? `'${v}'` : `"${v.replace(/"/g, '&quot;')}"`
 }

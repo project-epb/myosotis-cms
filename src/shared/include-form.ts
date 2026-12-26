@@ -28,25 +28,28 @@ function fences(doc: string, node: Node): { open: Range, close: Range | null } {
   return { open: { from, to: from + size }, close: at === null ? null : { from: at, to: at + end![1].length } }
 }
 
-/** The includes around content that are closed: the page each names, and where it opens and closes. */
-export function includeContainers(doc: string): { id: string, open: Range, close: Range }[] {
-  if (!doc.includes(':::include')) return []
-  const out: { id: string, open: Range, close: Range }[] = []
+export interface Container { name: 'include' | 'gallery', /** The page an include names. */ id: string, attributes: Record<string, string>, open: Range, close: Range }
+
+/** The includes around content, and the galleries, that are closed: where each opens and closes. */
+export function editorContainers(doc: string): Container[] {
+  if (!/:::(?:include|gallery)/.test(doc)) return []
+  const out: Container[] = []
   const visit = (n: Node) => {
-    const id = n.type === 'containerDirective' && n.name === 'include' ? idOf(n) : undefined
-    const f = id ? fences(doc, n) : null
-    if (f?.close) out.push({ id: id!, open: f.open, close: f.close })
+    const id = n.name === 'include' ? idOf(n) : n.name === 'gallery' ? '' : undefined
+    const f = n.type === 'containerDirective' && (id || id === '') ? fences(doc, n) : null
+    if (f?.close) out.push({ name: n.name as Container['name'], id: id!, attributes: (n.attributes ?? {}) as Record<string, string>, open: f.open, close: f.close })
     n.children?.forEach(visit)
   }
   visit(parseMd(doc))
   return out
 }
+export const includeContainers = (doc: string) => editorContainers(doc).filter(c => c.name === 'include').map(({ id, open, close }) => ({ id, open, close }))
 
-/** The include written at `from`, and the nodes around it, the root first. */
+/** The include (or gallery) written at `from`, and the nodes around it, the root first. */
 function find(tree: Node, from: number): { node: Node, path: Node[] } | null {
   const path: Node[] = []
   const visit = (n: Node): Node | null => {
-    if (n.name === 'include' && n.type.endsWith('Directive') && rangeOf(n).from === from) return n
+    if ((n.name === 'include' || n.name === 'gallery') && n.type.endsWith('Directive') && rangeOf(n).from === from) return n
     path.push(n)
     for (const c of n.children ?? []) { const hit = visit(c); if (hit) return hit }
     path.pop()
@@ -169,6 +172,18 @@ export function roomFor(doc: string, at: number, size: number): Rewrite['changes
   if (!hit) return []
   const ended = (n: Node): boolean => (n.type !== 'containerDirective' || !!fences(doc, n).close) && (n.children ?? []).every(ended)
   return ended((hit as Node[]).at(-1)!) ? widen(doc, hit, size) : []
+}
+
+/** More colons for the containers around `at`, for a line of `size` colons about to be written there. */
+export function widenAround(doc: string, at: number, size: number): Rewrite['changes'] {
+  const path: Node[] = []
+  const visit = (n: Node) => {
+    const { close } = n.type === 'containerDirective' ? fences(doc, n) : { close: null }
+    if (close && lineStart(doc, at) > rangeOf(n).from && at <= lineStart(doc, close.from)) path.push(n)
+    n.children?.forEach(visit)
+  }
+  if (doc.includes(':::')) visit(parseMd(doc))
+  return widen(doc, path, size)
 }
 
 /** Gives the containers of `path` more colons, where a line of `size` inside would close them. */

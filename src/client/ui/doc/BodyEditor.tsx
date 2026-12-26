@@ -7,12 +7,13 @@ import { PagePicker } from '../PagePicker'
 import { FilePicker, fileMarkdown } from '../FileBrowser'
 import { ViewPicker } from '../collection/ViewPicker'
 import { Button, Modal, cx, useMediaQuery } from '../primitives'
-import { MarkdownEditor, type IncludeClick, type MarkdownEditorHandle, type MentionClick, type SlashCommand } from './MarkdownEditor'
+import { MarkdownEditor, type GalleryClick, type ImageClick, type IncludeClick, type MarkdownEditorHandle, type MentionClick, type SlashCommand } from './MarkdownEditor'
 import type { IncludeParts } from '@/shared/include'
 import type { IncludeForm } from '@/shared/include-form'
 import { IncludePanel, paramsOf } from './IncludePanel'
 import { adminIncludeLoader } from '../../compose'
 import { MentionMenu } from './MentionMenu'
+import { GalleryPanel, ImagePanel } from './PicturePanels'
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
 import { createPageOptimistic, useNode, wsApi } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
@@ -108,6 +109,10 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const [include, setInclude] = useState<IncludeClick | null>(null)
   // 「换一个页面」 from an include's panel: the picker then rewrites that include.
   const [repointingInclude, setRepointingInclude] = useState<{ m: IncludeClick, next: IncludeParts, form: IncludeForm } | null>(null)
+  const [gallery, setGallery] = useState<GalleryClick | null>(null)
+  const [image, setImage] = useState<ImageClick | null>(null)
+  /** The file picker is filling the gallery just inserted. */
+  const [filling, setFilling] = useState(false)
   const pageLink = usePageLink()
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
@@ -146,17 +151,28 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   // The picker inserts a new mention unless it was opened by 「换一个页面」.
   const openPicker = useCallback(() => { setRepointing(null); setPicker(true) }, [])
 
+  const insertStored = (files: { id: string, name: string, mime: string }[]) =>
+    editor.current?.insertFiles(files.map(f => ({ md: fileMarkdown(f), image: f.mime.startsWith('image/') })))
+
   const uploadAndInsert = async (files: File[]) => {
-    for (const f of files) {
-      setUploading(n => n + 1)
-      try {
-        // The stored row, not the dropped File: an identical upload answers with the file already there.
-        insert(fileMarkdown(await uploadFile(f)) + '\n')
-      } finally {
-        setUploading(n => n - 1)
-      }
+    // The stored rows, not the dropped Files: an identical upload answers with the file already there.
+    const stored: FileRow[] = []
+    setUploading(n => n + 1)
+    try {
+      for (const f of files) stored.push(await uploadFile(f))
+    } finally {
+      // Together, for several images make a gallery; those that arrived before one failed are kept.
+      if (stored.length) insertStored(stored)
+      setUploading(n => n - 1)
     }
   }
+
+  const insertBlock = useCallback((b: typeof BLOCKS[number]) => {
+    if (b.slash !== 'gallery') return editor.current?.block(b.text, b.select)
+    editor.current?.insertGallery()
+    setFilling(true)
+    setFilePicker(true)
+  }, [])
 
   // Typing `/` beats hunting for symbols or the toolbar on a phone keyboard.
   const slash = useMemo<SlashCommand[]>(() => {
@@ -167,7 +183,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       { name: 'ol', label: '有序列表', keywords: 'numbered', run: () => ed()?.linePrefix('1. ') },
       { name: 'todo', label: '待办', keywords: 'task checkbox', run: () => ed()?.linePrefix('- [ ] ') },
       { name: 'quote', label: '引用', run: () => ed()?.linePrefix('> ') },
-      ...BLOCKS.map(b => ({ name: b.slash, label: b.label, run: () => ed()?.block(b.text, b.select) })),
+      ...BLOCKS.map(b => ({ name: b.slash, label: b.label, run: () => insertBlock(b) })),
       { name: 'page', label: '页面链接', keywords: 'mention link 提及', run: () => openPicker() },
       { name: 'include', label: '嵌入页面', keywords: 'embed template 模板 组件', run: () => setIncluding(true) },
       ...(pageId ? [{ name: 'component', label: '新建 React 组件并嵌入', keywords: 'tsx react 组件', run: () => setCreating('component' as const) }] : []),
@@ -177,11 +193,11 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       // A collection inside a collection has no meaning, same rule as the sidebar.
       ...(pageId && pageKind !== 'collection' ? [{ name: 'new-collection', label: '新建子集合', keywords: 'database 数据库', run: () => setCreating('collection' as const) }] : []),
     ]
-  }, [pageId, pageKind, openPicker])
+  }, [pageId, pageKind, openPicker, insertBlock])
 
   const textarea = room?.ready
     ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite}
-        onFiles={files => void uploadAndInsert(files)} onMention={setMention} onInclude={setInclude} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
+        onFiles={files => void uploadAndInsert(files)} onMention={setMention} onInclude={setInclude} onGallery={setGallery} onImage={room.canWrite ? setImage : undefined} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
     : <div className="min-h-80 text-muted text-sm">正在连接…</div>
 
   return (
@@ -206,7 +222,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       </div>
       {mode !== 'read' && (
         <div className="mt-1 pl-1">
-          <EditorToolbar editor={editor} onMention={openPicker} onImage={() => setFilePicker(true)} onView={() => setViewPicker(true)} onHelp={() => setHelp(true)} />
+          <EditorToolbar editor={editor} onMention={openPicker} onBlock={insertBlock} onImage={() => setFilePicker(true)} onView={() => setViewPicker(true)} onHelp={() => setHelp(true)} />
         </div>
       )}
       {imported && (
@@ -243,9 +259,16 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         title={repointing ? '换一个页面' : '插入页面链接'}
         placeholder="搜索页面…"
       />
-      <FilePicker open={filePicker} onClose={() => setFilePicker(false)}
-        onPick={f => { setFilePicker(false); insert(fileMarkdown(f) + '\n') }}
-        onUpload={async files => { await uploadAndInsert(files); setFilePicker(false) }} />
+      <FilePicker open={filePicker} images={filling} onClose={() => { setFilePicker(false); setFilling(false) }}
+        onPick={f => { setFilePicker(false); setFilling(false); insertStored([f]) }}
+        onUpload={async files => { await uploadAndInsert(files); setFilePicker(false); setFilling(false) }} />
+      {gallery && (
+        <GalleryPanel key={gallery.range.from} gallery={gallery} canWrite={!!room?.canWrite} onClose={() => setGallery(null)}
+          onSave={next => { setGallery(null); editor.current?.editGallery(gallery, next) }}
+          onDelete={() => { setGallery(null); editor.current?.editGallery(gallery, 'delete') }}
+          onUnwrap={() => { setGallery(null); editor.current?.editGallery(gallery, 'unwrap') }} />
+      )}
+      {image && <ImagePanel image={image} onClose={() => setImage(null)} onSave={next => { setImage(null); editor.current?.editImage(image, next) }} />}
       <MentionMenu
         mention={mention}
         canWrite={!!room?.canWrite}

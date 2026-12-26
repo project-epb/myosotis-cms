@@ -2,7 +2,7 @@ import { MENTION_RE } from './mentions'
 
 /** `:page{#id}` and `:page[text]{#id}`, or a link `[text](page:id)`. */
 const LINK_RE = new RegExp(`${MENTION_RE.source}|\\]\\(page:([^)\\s]+)\\)`, 'g')
-const IMAGE_RE = /!\[[^\]]*\]\(file:([0-9A-Z]+)/g
+const IMAGE_RE = /!\[(?:\\.|[^\]\\])*\]\(file:([0-9A-Z]+)/g
 
 /** Page ids a body mentions, in either way. */
 export const mentionedIds = (md: string) => [...new Set([...md.matchAll(LINK_RE)].map(m => m[2] ?? m[3]))]
