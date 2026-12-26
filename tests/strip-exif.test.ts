@@ -134,6 +134,10 @@ describe('jpeg', () => {
     expect(strip(join(photo(1), 'Phone 9X'))).toEqual(cleanPhoto(1))
     expect(strip(join(plain, 'Phone 9X'))).toEqual(join(plain, 'Phone 9X'))
   })
+  test('unknown data that happens to hold the first bytes of a file stays', () => {
+    const data = join('AB', [0xff, 0xd8, 0xff, 0x12, 0x34, 0x56], 'CD', [0x91, 0x02, 0x33, 0x44], 'ftyp', 'GPSx', zeros(9))
+    expect(strip(join(photo(1), data))).toEqual(join(cleanPhoto(1), data))
+  })
   test('an attached picture without an end would hide what follows it, so it goes', () => {
     expect(strip(join(cleanPhoto(1), photo(1).slice(0, -2), 'x'))).toEqual(cleanPhoto(1))
   })

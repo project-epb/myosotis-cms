@@ -8,7 +8,8 @@ import { tells } from './evidence'
 const TOP = new Set(['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide', 'uuid', 'moof', 'mfra', 'sidx', 'styp', 'meta', 'udta', 'pnot', 'PICT', 'prft', 'emsg'])
 const PLAYED = new Set(['ftyp', 'moov', 'mdat', 'wide', 'moof', 'mfra', 'sidx', 'styp'])
 
-export const isVideo = (b: Uint8Array, o: number) => ascii(b, o + 4, 4) === 'ftyp'
+/** The type box is small. Its name alone also turns up by chance in long data. */
+export const isVideo = (b: Uint8Array, o: number) => o + 8 <= b.length && ascii(b, o + 4, 4) === 'ftyp' && viewOf(b).getUint32(o) < 1024
 
 /** The edits for the video at `from`, where it ends and whether it has pictures; null when it is too broken or unusual to be sure of. */
 export function videoEdits(b: Uint8Array, from: number, stop: number, known: string[]): { end: number, pictures: boolean, edits: Edit[] } | null {

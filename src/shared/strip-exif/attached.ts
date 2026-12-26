@@ -1,6 +1,6 @@
 import { GONE, apply, ascii, bytes, concat, u32, viewOf, type Edit } from './bytes'
 import { tells } from './evidence'
-import { attachedJpeg, isJpeg } from './jpeg'
+import { attachedJpeg, isAttachedJpeg } from './jpeg'
 import { isVideo, videoEdits } from './video'
 
 // What phones append to a picture: gain maps, previews and other views as JPEG, the video of a motion photo, Samsung's list
@@ -12,7 +12,7 @@ export function attachmentEdits(b: Uint8Array, from: number, stop: number, known
   const samsung = samsungEdits(b, from, stop, known), edits = samsung?.edits ?? [], end = samsung?.from ?? stop
   for (let o = from; o < end;) {
     let next: number
-    if (isJpeg(b, o)) {
+    if (isAttachedJpeg(b, o)) {
       const jpeg = attachedJpeg(b, o, end)
       next = jpeg?.end ?? nextFile(b, o + 3, end)
       edits.push(...!jpeg ? [drop(o, next)] : fixed ? cleaned(b, o, next, jpeg.edits) : jpeg.edits)
@@ -32,7 +32,7 @@ export function attachmentEdits(b: Uint8Array, from: number, stop: number, known
 /** Where the next JPEG or video starts. */
 function nextFile(b: Uint8Array, from: number, stop: number): number {
   for (let o = from; o < stop; o++) {
-    if (b[o] === 0xff ? isJpeg(b, o) : b[o] === 0x66 && o - 4 >= from && isVideo(b, o - 4)) return b[o] === 0xff ? o : o - 4
+    if (b[o] === 0xff ? isAttachedJpeg(b, o) : b[o] === 0x66 && o - 4 >= from && isVideo(b, o - 4)) return b[o] === 0xff ? o : o - 4
   }
   return stop
 }
@@ -85,7 +85,7 @@ function samsungEdits(b: Uint8Array, from: number, stop: number, known: string[]
 function blockEdits(b: Uint8Array, start: number, data: number, end: number, known: string[]): Edit[] | null {
   if (TELLING.test(ascii(b, start + 8, Math.min(data - start - 8, 64)))) return null
   if (data === end) return []
-  if (isJpeg(b, data)) { const jpeg = attachedJpeg(b, data, end); return jpeg && cleaned(b, data, end, jpeg.edits) }
+  if (isAttachedJpeg(b, data)) { const jpeg = attachedJpeg(b, data, end); return jpeg && cleaned(b, data, end, jpeg.edits) }
   if (isVideo(b, data)) return videoEdits(b, data, end, known)?.edits ?? null
   return tells(b, start + 8, end, known) ? null : []
 }

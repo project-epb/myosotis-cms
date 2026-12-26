@@ -11,6 +11,8 @@ interface Scan { segments: Segment[], end: number, whole: boolean }
 const EXIF = 'Exif\0\0', XMP = 'http://ns.adobe.com/xap/1.0/\0', MPF = 'MPF\0', ICC = 'ICC_PROFILE\0', ISO_GAIN_MAP = 'urn:iso:std:iso:ts:21496:-1\0'
 
 export const isJpeg = (b: Uint8Array, o: number) => b[o] === 0xff && b[o + 1] === 0xd8 && b[o + 2] === 0xff
+/** For looking through data: those three bytes turn up by chance every 16 MB, so another segment must follow the first. */
+export const isAttachedJpeg = (b: Uint8Array, o: number) => isJpeg(b, o) && b[o + 3] >= 0xc0 && b[o + 4 + (b[o + 4] << 8 | b[o + 5])] === 0xff
 
 // ---- segments ----
 
