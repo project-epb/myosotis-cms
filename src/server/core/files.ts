@@ -70,7 +70,9 @@ const fileHeaders = (mime: string, name: string) => ({
   'x-content-type-options': 'nosniff',
 })
 
-const thumbKey = (id: string, w: number) => `thumbs/${id}/${w}.webp`
+// Change the prefix whenever thumbnails must be made again. It must not start with an earlier one (`thumbs/`), which
+// is then deleted by prefix.
+const thumbKey = (id: string, w: number) => `thumbs-v2/${id}/${w}.webp`
 
 /**
  * A file, or with `w` one of THUMB_WIDTHS, its webp thumbnail. Thumbnails are made once by the Images binding
@@ -87,7 +89,8 @@ export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding 
     const src = await bucket.get(row.r2Key)
     if (!src) return new Response('Not found', { status: 404 })
     try {
-      const out = await images.input(src.body).transform({ width: w }).output({ format: 'image/webp' })
+      // Without a quality the binding answers with lossless WebP, five times the size, whatever its documentation says.
+      const out = await images.input(src.body).transform({ width: w }).output({ format: 'image/webp', quality: 85 })
       // The service copies the original's location into the thumbnail.
       const bytes = stripExif(new Uint8Array(await new Response(out.image()).arrayBuffer())) as Uint8Array<ArrayBuffer>
       await bucket.put(thumbKey(id, w), bytes, { httpMetadata: { contentType: 'image/webp' } })
