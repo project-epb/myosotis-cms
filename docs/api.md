@@ -109,7 +109,8 @@ A picture may be followed by its size and position, `{width=40% align=right}`, a
 a `leafDirective` named `clear` ends the text beside a picture. In `html` they are classes and custom properties, laid
 out by CSS alone: use a copy of [`src/shared/images.css`](../src/shared/images.css), after your own rules for `img`. Let the
 element holding the body, and boxes inside it that may hold a picture, contain floats (`display: flow-root`).
-`mode=slideshow` scrolls sideways; buttons are yours to add.
+`mode=slideshow` scrolls sideways; buttons are yours to add. A gallery's captions repeat the pictures' `alt` and are hidden from
+screen readers.
 
 Image files in `refs` also carry `face` once the admin has looked for one: the largest drawn face
 as `[x, y, w, h]`, shares of the picture's width and height, or `[]` when there

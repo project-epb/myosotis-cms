@@ -139,30 +139,21 @@ function packed(ratios: number[], height: number, perrow: number | null) {
   return out
 }
 
-// A caption's place has to be known before its height is: its lines are counted from its characters and the ones past
-// that are cut (images.css). Both in ems of the caption; the least a column holds while it has this many columns.
-const LINE = { wide: 40, narrow: 21 }
-const ems = (text: string) => sum([...text].map(c => /[\u2E80-\uFFEF]|\p{Extended_Pictographic}/u.test(c) ? 1 : 0.58))
-/** Room above a caption's first line and below its last, in lines. */
-const PAD = 0.4
-
 /** Each picture goes to the column that is shortest so far, so that reading goes from left to right. */
-function columns(ratios: number[], captions: string[], count: number, line: number, prefix: string) {
-  const cols = Array.from({ length: count }, () => ({ height: 0, o: 0, k: 0, l: 0 }))
+function columns(ratios: number[], count: number, prefix: string) {
+  const cols = Array.from({ length: count }, () => ({ height: 0, o: 0, k: 0 }))
   const px = BODY / count
-  return ratios.map((r, i) => {
+  return ratios.map(r => {
     const col = cols.reduce((a, b) => b.height < a.height - 1 ? b : a)
-    const lines = captions[i] ? Math.ceil(ems(captions[i]) / (line / count)) : 0
-    const place = { c: cols.indexOf(col) + 1, o: round(col.o), k: col.k, l: round(col.l), ...(lines ? { cl: lines } : {}) }
+    const place = { c: cols.indexOf(col) + 1, o: round(col.o), k: col.k }
     col.o += 100 / r
     col.k++
-    if (lines) col.l += lines + PAD
-    col.height = col.o / 100 * px + col.k * GAP + col.l * 20
+    col.height = col.o / 100 * px + col.k * GAP
     return Object.fromEntries(Object.entries(place).map(([k, v]) => [prefix + k, v]))
   })
 }
 
-export function galleryPlaces(settings: GallerySettings, pictures: (Picture | null)[], captions: string[]): { places: Place[], vars: Record<string, number> } {
+export function galleryPlaces(settings: GallerySettings, pictures: (Picture | null)[]): { places: Place[], vars: Record<string, number> } {
   const { mode, perrow } = settings
   const known = pictures.map(p => p && p.width > 0 && p.height > 0 ? p : null)
   // Alone in its row, a picture's shape disturbs no other.
@@ -170,10 +161,10 @@ export function galleryPlaces(settings: GallerySettings, pictures: (Picture | nu
   const own = known.map(p => p ? p.width / p.height : 1), ratios = own.map(r => clamp(r, bounds))
   const cols = perrow ?? 3, narrow = perrow === 1 ? 1 : 2
   const height = mode === 'packed' && known.length === 1 && known[0] ? Math.min(settings.height, known[0].height) : settings.height
-  const small = mode === 'waterfall' ? columns(ratios, captions, narrow, LINE.narrow, 'n') : []
+  const small = mode === 'waterfall' ? columns(ratios, narrow, 'n') : []
   const alone = known.length === 1 || perrow === 1
   const vars: Record<string, number>[] = mode === 'packed' ? packed(ratios, height, perrow).map((v, i) => { const p = alone && known[i]; return p ? { ...v, max: p.width } : v })
-    : mode === 'waterfall' ? columns(ratios, captions, cols, LINE.wide, '').map((v, i) => ({ ...v, ...small[i] }))
+    : mode === 'waterfall' ? columns(ratios, cols, '').map((v, i) => ({ ...v, ...small[i] }))
     : known.map((p): Record<string, number> => p ? { max: p.width } : {})
   return {
     places: vars.map((v, i) => ({

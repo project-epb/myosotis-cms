@@ -156,7 +156,7 @@ const schema = {
     '*': [...(defaultSchema.attributes?.['*'] ?? []), 'className', 'dataMyoFrom', 'dataMyoAt'],
     // The default schema pins a's className to footnote values; replace it so mention classes survive.
     a: [...(defaultSchema.attributes?.a ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), 'className', 'dataPageId'],
-    div: [...(defaultSchema.attributes?.div ?? []), ['style', STYLE] as [string, RegExp], 'dataViewId', 'dataMyoComponent', 'dataProps', 'dataMyoSlot'],
+    div: [...(defaultSchema.attributes?.div ?? []), ['style', STYLE] as [string, RegExp], ['ariaHidden', 'true'] as [string, string], 'dataViewId', 'dataMyoComponent', 'dataProps', 'dataMyoSlot'],
     span: [...(defaultSchema.attributes?.span ?? []), 'dataMyoParam', 'dataMyoProp', 'dataDefault', 'dataMyoComponent', 'dataProps'],
     // Same footnote pinning as on a: section's className is limited to 'footnotes' by default.
     section: ['className'],
@@ -205,6 +205,9 @@ const FILE_NAME = /\.(?:png|jpe?g|jfif|gif|webp|avif|heic|heif|tiff?|bmp|svg)$/i
 const block = (className: string[], children: Node[], more: object = {}): Node =>
   ({ type: 'paragraph', data: { hName: 'div', hProperties: { className, ...more } }, children })
 
+/** Hidden from screen readers: the picture's own description, which they read, says the same. */
+const caption = (text: string) => block(['gallery-caption'], [{ type: 'emphasis', data: { hName: 'span' }, children: [{ type: 'text', value: text }] }], { ariaHidden: 'true' })
+
 function galleryToHast(node: Node, resolver: RenderResolver) {
   const settings = gallerySettings((node.attributes ?? {}) as Record<string, string>)
   const found: { picture: Node, image: Node, from: unknown }[] = [], rest: Node[] = []
@@ -218,7 +221,7 @@ function galleryToHast(node: Node, resolver: RenderResolver) {
     if (!others.every(isBlank)) rest.push({ ...child, children: others })
   }
   const captions = found.map(({ image }) => { const alt = String(image.alt ?? '').trim(); return FILE_NAME.test(alt) ? '' : alt })
-  const { places, vars } = galleryPlaces(settings, found.map(({ image: { url } }) => typeof url === 'string' && url.startsWith('file:') ? resolver.image?.(url.slice(5)) ?? null : null), captions)
+  const { places, vars } = galleryPlaces(settings, found.map(({ image: { url } }) => typeof url === 'string' && url.startsWith('file:') ? resolver.image?.(url.slice(5)) ?? null : null))
   node.data = { hName: 'div', hProperties: { className: ['gallery', `gallery-${settings.mode}`, ...ownClasses(node)], ...(Object.keys(vars).length ? { style: styleOf(vars) } : {}) } }
   node.children = [
     ...(settings.caption ? [block(['gallery-title'], [{ type: 'text', value: settings.caption }])] : []),
@@ -226,7 +229,7 @@ function galleryToHast(node: Node, resolver: RenderResolver) {
       const { vars, loose, sizes } = places[i]
       delete image.attributes
       image.sizes = `(max-width: 40rem) ${Math.ceil(sizes[1])}vw, ${Math.ceil(sizes[0])}px`
-      return { ...block(['gallery-item', ...(loose ? ['gallery-loose'] : [])], [picture, ...(captions[i] ? [block(['gallery-caption'], [{ type: 'text', value: captions[i] }])] : [])], { style: styleOf(vars) }),
+      return { ...block(['gallery-item', ...(loose ? ['gallery-loose'] : [])], [picture, ...(captions[i] ? [caption(captions[i])] : [])], { style: styleOf(vars), ...(captions[i] ? { title: captions[i] } : {}) }),
         position: picture.position, ...(from ? { from } : {}) }
     }))] : []),
     ...rest,
