@@ -111,11 +111,11 @@ async function storeContents(db: DB, slots: SlotsPayload): Promise<SlotShas> {
   return shas
 }
 
-export async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: unknown) {
+async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: unknown) {
   let candidates: string[] = []
   // By text alone, whatever the body is: contents are shared by hash and carry no model, and a canvas line that cannot
-  // be read must not lose its image to the sweep. Naming a file without showing it only keeps the file. When this rule
-  // comes to find more, stored contents need backfillFileRefs: each is indexed once.
+  // be read must not lose its image to the sweep. Naming a file without showing it only keeps the file. Each content is
+  // indexed once, when first stored: a rule that finds more does nothing for those stored before it.
   if (role === 'main') candidates = fileIdsIn(value as string)
   else if (role === 'props') {
     // props carry no type info, so any string that is a known file id counts as a reference.

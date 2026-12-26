@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError, indexFileRefs } from './pages'
+import { HttpError } from './pages'
 import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
 import { stripExif } from '@/shared/strip-exif'
@@ -284,17 +284,4 @@ export async function backfillImageSizes(db: DB, bucket: R2Bucket, limit: number
   }
   if (updated) await bumpEpoch(db)
   return { processed: rows.length, updated }
-}
-
-/**
- * Note the files that bodies stored before `/files/<id>` counted as a use name that way, by the rule new ones are saved
- * with. Contents after sha1 `after`, in order; `next` continues, null at the end.
- */
-export async function backfillFileRefs(db: DB, after: string, limit: number) {
-  const rows = await db.select({ sha1: t.content.sha1, body: t.content.body }).from(t.content)
-    .where(and(sql`${t.content.sha1} > ${after}`, sql`instr(${t.content.body}, '/files/') > 0`,
-      sql`exists (select 1 from ${t.slot} where ${t.slot.contentSha1} = ${t.content.sha1} and ${t.slot.role} = 'main')`))
-    .orderBy(t.content.sha1).limit(limit)
-  for (const r of rows) await indexFileRefs(db, r.sha1, 'main', r.body)
-  return { processed: rows.length, next: rows.length === limit ? rows[rows.length - 1].sha1 : null }
 }

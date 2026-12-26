@@ -24,7 +24,7 @@ import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings, workspaceCss } from './core/workspaces'
 import { findViewCollection, queryView, queryViews } from './core/collections'
-import { backfillFileRefs, backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, noteFace, renameFile, serveFile, sweep, unseenFiles, uploadFile, type FileQuery } from './core/files'
+import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, noteFace, renameFile, serveFile, sweep, unseenFiles, uploadFile, type FileQuery } from './core/files'
 import { logAction, recentChanges } from './core/log'
 import { discardIfBlank, listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
@@ -817,12 +817,6 @@ api.post('/orphans/sweep', async c => { await requireInstanceOwner(c); return c.
 api.post('/files/backfill-sizes', async c => {
   await requireInstanceOwner(c)
   return c.json(await backfillImageSizes(c.var.db, c.env.FILES, Math.min(50, Number((await c.req.json<{ limit?: number }>()).limit ?? 20))))
-})
-// Once after deploying: contents saved before `/files/<id>` counted as a use. Again with `after` set to `next` until that is null.
-api.post('/files/backfill-refs', async c => {
-  await requireInstanceOwner(c)
-  const { after, limit } = await c.req.json<{ after?: string, limit?: number }>()
-  return c.json(await backfillFileRefs(c.var.db, after ?? '', Math.min(100, Math.max(1, Number(limit ?? 50)))))
 })
 
 // ---- API tokens: each person manages their own; scope and level decide what a token reaches ----
