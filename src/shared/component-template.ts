@@ -23,7 +23,8 @@ export interface Props {
   children?: React.ReactNode
 }
 
-const COLORS = { 灰: '#ddd', 蓝: '#6b9bd1', 绿: '#7fb685' }
+// 样式直接写 Tailwind 类名。类名要完整写出来，拼接的（\`border-\${color}\`）不生效。
+const COLORS = { 灰: 'border-line-strong', 蓝: 'border-blue-400', 绿: 'border-green-500' }
 
 // 也可以手写：::include{#本页ID title="标题" color="蓝"}
 // 用 :::include{#本页ID} … ::: 包住的正文会作为 children 传进来。
@@ -34,10 +35,10 @@ export default function Counter({ title = '计数器', color = '灰', children }
   const page = useViewingPage()
   // 定时器、事件监听要放进 useEffect，并返回清理函数：组件更新或离开页面时才能停下来。
   return (
-    <div style={{ padding: 16, border: \`1px solid \${COLORS[color]}\`, borderRadius: 12 }}>
+    <div className={\`rounded-xl border bg-surface p-4 \${COLORS[color]}\`}>
       <strong>{title}</strong>（在「{page.title}」里）
-      <div style={{ margin: '8px 0' }}>{children}</div>
-      <button onClick={() => setN(n + 1)}>点了 {n} 次</button>
+      <div className="my-2">{children}</div>
+      <button className="cursor-pointer rounded-md bg-accent-soft px-3 py-1 text-accent hover:bg-accent hover:text-paper" onClick={() => setN(n + 1)}>点了 {n} 次</button>
     </div>
   )
 }
