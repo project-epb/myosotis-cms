@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { expandTree } from '../src/shared/include'
-import { extractRefs, firstImageFile, parseMd, renderHtml, type RenderResolver } from '../src/shared/markdown'
+import { canLead, extractRefs, imageFiles, parseMd, renderHtml, type RenderResolver } from '../src/shared/markdown'
 import { blocksText, excerptOf, textBlocks } from '../src/shared/page-text'
 
 const SIZES: Record<string, [number, number]> = { TALL: [900, 1200], WIDE: [1600, 900], SQUARE: [1000, 1000], TINY: [64, 64], STRIP: [4000, 400] }
@@ -77,11 +77,13 @@ describe('gallery', () => {
     expect(out.match(/gallery-caption/g)).toHaveLength(1)
     expect(out).not.toMatch(/--width|width=20/)
   })
-  test('pictures keep the full image, and count for references and the first image', () => {
+  test('pictures keep the full image, count for references, and may stand for the page in the order written', () => {
     const md = gallery(['TALL', 'WIDE'])
     expect(html(md).match(/data-full=/g)).toHaveLength(2)
     expect(extractRefs(md).files).toEqual(['TALL', 'WIDE'])
-    expect(firstImageFile(parseMd(md))).toBe('TALL')
+    const lead = (md: string) => imageFiles(parseMd(md)).find(id => canLead(...SIZES[id]))
+    expect(lead(gallery(['TINY', 'STRIP', 'TALL', 'WIDE']) + '\n\n![](file:SQUARE)')).toBe('TALL')
+    expect(lead('![](file:SQUARE)\n\n' + md)).toBe('SQUARE')
   })
 })
 
