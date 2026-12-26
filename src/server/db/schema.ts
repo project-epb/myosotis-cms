@@ -384,7 +384,7 @@ export const page = sqliteTable('page', {
   isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
   sortKey: text('sort_key').notNull(),
   latestRevId: text('latest_rev_id'),
-  // First uploaded image in the body; gallery views can use it as the card cover.
+  /** First uploaded image in the body: stands for the page where it has no cover (core/page-text.ts). */
   coverFile: text('cover_file'),
   /** Mirror of sys.icon so the tree needs no join. */
   icon: text(),
@@ -415,6 +415,19 @@ export const page = sqliteTable('page', {
   // Collections to embed or relate to.
   index('page_collection_idx').on(t.workspaceId).where(sql`kind = 'collection' and deleted_at is null`),
 ])
+
+/**
+ * A page's words, written by materialize() and read through core/page-text.ts. Apart from `page`, whose rows are read
+ * by the hundred for trees and lists. A page mentioned without a label stands in them as a mark holding its id
+ * (shared/page-text.ts), so neither column may be sent out as it is.
+ */
+export const pageText = sqliteTable('page_text', {
+  pageId: text('page_id').primaryKey(),
+  /** The whole body and the text property values. */
+  text: text().notNull(),
+  /** The opening of the body. */
+  excerpt: text().notNull(),
+})
 
 export const revision = sqliteTable('revision', {
   id: text().primaryKey(),

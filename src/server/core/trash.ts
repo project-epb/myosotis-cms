@@ -84,6 +84,7 @@ export async function purgePage(db: DB, id: string, by: By) {
     await db.run(sql`delete from page_fts where rowid in (select fts_rowid from page where id in (${sql.join(c.map(i => sql`${i}`), sql`, `)}) and fts_rowid is not null)`)
     await db.batch([
       db.delete(t.revision).where(inArray(t.revision.pageId, c)),
+      db.delete(t.pageText).where(inArray(t.pageText.pageId, c)),
       db.delete(t.propValue).where(inArray(t.propValue.pageId, c)),
       db.delete(t.relation).where(inArray(t.relation.fromPage, c)),
       db.delete(t.pageLink).where(inArray(t.pageLink.fromPage, c)),

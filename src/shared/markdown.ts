@@ -65,9 +65,9 @@ export function extractRefs(md: string | Node): { pages: string[], files: string
   return { pages: [...pages], files: [...files], views: [...views], includes: [...includes] }
 }
 
-export function firstImageFile(md: string): string | null {
+export function firstImageFile(tree: Node): string | null {
   let found: string | null = null
-  walk(parseMd(md), node => {
+  walk(tree, node => {
     if (!found && node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) found = node.url.slice(5)
   })
   return found
@@ -134,7 +134,7 @@ const schema = {
 }
 
 /** `{#id .a k="v"}` as written, for showing a directive as plain text. */
-function directiveAttrsText(attrs: Record<string, string>) {
+export function directiveAttrsText(attrs: Record<string, string>) {
   const parts = Object.entries(attrs).map(([k, v]) => k === 'id' ? '#' + v : k === 'class' ? v.split(/\s+/).map(c => '.' + c).join(' ') : `${k}="${v}"`)
   return parts.length ? '{' + parts.join(' ') + '}' : ''
 }

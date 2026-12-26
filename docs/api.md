@@ -56,7 +56,7 @@ workspace come back as missing.
 | `pages/:id/children?limit=&offset=` | A page's children in sort order, with `total` |
 | `collections/:id?view=<view id>&limit=&offset=` | A collection's properties and rows, with `total`; with `view`, that view's filters, sorts and columns |
 | `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
-| `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20) |
+| `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20). `snippet` is plain text: mentioned pages by title (`未知页面` when the reader may not see them), images as `[图片：alt]` |
 | `spaces/:workspace/pages?limit=&offset=` | The readable pages of a workspace (or the token's connected page's subtree), oldest first, with `total`; `parentId` rebuilds the tree |
 | `/files/:id?w=320\|800\|1600` | A file; with `w`, a webp thumbnail that wide (the original when it is narrower, or cannot be resized) |
 

@@ -9,9 +9,9 @@ import type { BodyEdit } from './body'
 import type { Row } from '@/shared/view'
 import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
-import { extractRefs, firstImageFile } from '@/shared/markdown'
-import { canvasRefs, canvasText, parseCanvas } from '@/shared/canvas'
-import { splitMentions } from '@/shared/mentions'
+import { extractRefs, firstImageFile, parseMd } from '@/shared/markdown'
+import { canvasRefs, parseCanvas } from '@/shared/canvas'
+import { blocksText, canvasBlocks, dropMarks, excerptOf, plainBlocks, propertyText, textBlocks } from '@/shared/page-text'
 import { mentionedIds } from '@/shared/refs'
 import {
   COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
@@ -432,43 +432,42 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const body = slots.main ?? ''
   const model = contentModelOf(slots.props)
   const canvas = model === 'canvas' ? parseCanvas(body) : null
+  const tree = model === 'markdown' ? parseMd(body) : null
   const refs = canvas ? { pages: canvasRefs(canvas).pages, includes: [] } : model === 'tsx' ? { pages: tsxImports(body), includes: [] }
-    : model === 'css' ? { pages: [], includes: [] } : extractRefs(body)
+    : tree ? extractRefs(tree) : { pages: [], includes: [] }
   // A member's text properties are written like prose (「哥哥：:page{#…}」), so pages named there are links too.
   const inProps = (internal: boolean) => [...defs.values()].flatMap(d => d.type === 'text' && !!d.internal === internal && typeof props[d.id] === 'string' ? mentionedIds(props[d.id] as string) : [])
   const style = ownStyle(props)?.id
   const open = new Set([...refs.pages, ...refs.includes, ...inProps(false), ...(style ? [style] : [])])
   const links = [...new Set([...open, ...inProps(true)])].map(to => ({ fromPage: pageId, toPage: to, internal: !open.has(to) }))
-  // Search text: the body and text-like property values, directive ids and file targets dropped. A React
-  // component or style page's body is source code: it stays out, and its description stands in, so searches find the
-  // page by what it is, never by matching its code. A canvas gives its words, without the JSON around them.
-  // Never spell out the title of a page that is only named by its id: whoever may read this page would find it, in the
-  // snippet too, without being allowed to read that one. search() finds such pages through page_link.
-  const textValues = values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => v.valueText as string)
-  const searchable = canvas ? canvasText(canvas) : model !== 'markdown' ? String(props[SYS.description] ?? '') : body
-  // A labelled mention or a page link reads as its label; a bare `{#…}` left behind looks like a broken link.
-  const searchBody = splitMentions([searchable, ...textValues].join('\n')).map(s => 'text' in s ? s.text : s.label).join('')
-    .replace(/(?<!!)\[([^\]\n]*)\]\(page:[^)\s]*\)/g, '$1')
-    .replace(/\{#[^}\s]*\}/g, '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]*)\]\(file:[^)\s]*\)/g, '$1')
+  // The page's words: the body and text-like property values. A React component or style page's body is source code: it
+  // stays out, and its description stands in, so searches find the page by what it is, never by matching its code.
+  // The index has no trace of a page that is only named by its id: whoever may read this page would find it by a title
+  // they may not see, or by a piece of the id. search() finds such pages through page_link.
+  const textValues = values.filter(v => !v.propertyId.startsWith('sys.') && v.valueText).map(v => propertyText(v.valueText as string))
+  const blocks = canvas ? canvasBlocks(canvas) : tree ? textBlocks(tree) : plainBlocks(String(props[SYS.description] ?? ''))
+  const words = { pageId, text: [blocksText(blocks), ...textValues].filter(Boolean).join('\n'), excerpt: excerptOf(blocks) }
+  const searchBody = dropMarks(words.text)
 
   const ftsRowid = page.ftsRowid ?? await claimFtsRowid(db, pageId)
   const title = String(props[SYS.title] ?? '')
   const icon = typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null
   const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
   const contentModel = model
-  const coverFile = model === 'markdown' ? firstImageFile(slots.main ?? '') : null
+  const coverFile = tree && firstImageFile(tree)
   const slugRows = slugs.map((s, i) => ({ workspaceId: page.workspaceId, slug: s, pageId, position: i }))
   const viewRows = page.kind === 'collection' ? (slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })) : []
 
   // D1 bills a written row (index entries included) far above a read one, and most saves change only a few
   // derived rows (a body edit changes no property values at all). So read what is stored, all by indexed
   // page keys, and write only the difference. The writes still go in one batch, the only atomic unit D1 has.
-  const [curValues, curRelations, curLinks, curSlugs, curViews] = await db.batch([
+  const [curValues, curRelations, curLinks, curSlugs, curViews, [curWords]] = await db.batch([
     db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson, valueText: t.propValue.valueText, valueNum: t.propValue.valueNum }).from(t.propValue).where(eq(t.propValue.pageId, pageId)),
     db.select({ fromPage: t.relation.fromPage, propertyId: t.relation.propertyId, toPage: t.relation.toPage, position: t.relation.position }).from(t.relation).where(eq(t.relation.fromPage, pageId)),
     db.select({ fromPage: t.pageLink.fromPage, toPage: t.pageLink.toPage, internal: t.pageLink.internal }).from(t.pageLink).where(eq(t.pageLink.fromPage, pageId)),
     db.select({ workspaceId: t.pageSlug.workspaceId, slug: t.pageSlug.slug, pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug).where(eq(t.pageSlug.pageId, pageId)),
     db.select({ viewId: t.viewOwner.viewId, collectionId: t.viewOwner.collectionId }).from(t.viewOwner).where(eq(t.viewOwner.collectionId, pageId)),
+    db.select().from(t.pageText).where(eq(t.pageText.pageId, pageId)),
   ])
   const dValues = diffRows(curValues, values, r => r.propertyId)
   const dRelations = diffRows(curRelations, relations, r => `${r.propertyId}\n${r.toPage}`)
@@ -498,6 +497,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     })),
     ...chunk(dViews.gone, 1).map(c => db.delete(t.viewOwner).where(and(eq(t.viewOwner.collectionId, pageId), inArray(t.viewOwner.viewId, c.map(r => r.viewId))))),
     ...chunk(dViews.put, 2).map(c => db.insert(t.viewOwner).values(c).onConflictDoUpdate({ target: t.viewOwner.viewId, set: { collectionId: pageId } })),
+    ...(curWords?.text !== words.text || curWords.excerpt !== words.excerpt ? [db.insert(t.pageText).values(words).onConflictDoUpdate({ target: t.pageText.pageId, set: { text: words.text, excerpt: words.excerpt } })] : []),
   ]
   if (writes.length) await db.batch(writes as [typeof writes[number], ...typeof writes])
   const cascaded = accessChanged

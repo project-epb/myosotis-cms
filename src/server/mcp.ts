@@ -14,6 +14,7 @@ import { monotonicFactory, ulid } from 'ulid'
 import { queryRows } from './core/collections'
 import { CONVERT_BATCH, convertProperty, convertValues, pendingConversion } from './core/convert'
 import { search } from './core/search'
+import { fillTitles } from './core/page-text'
 import { recentChanges } from './core/log'
 import { lineDiff, listVersions, versionsById, type Version } from './core/history'
 import { ancestorChains } from './core/tree'
@@ -25,6 +26,7 @@ import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
 import { contentModelOf, type ContentModel } from '@/shared/model'
 import { canvasBody, canvasRefs, parseCanvas } from '@/shared/canvas'
+import { blocksText, textBlocks } from '@/shared/page-text'
 import { SYNTAX, SYNTAX_TOPICS } from '@/shared/syntax'
 import { approvalOf } from './core/code'
 import { publicPath } from './site'
@@ -69,28 +71,25 @@ Working rules
 - After changing how a page looks (styles, components, layout), check it with preview_page if you have a browser tool.
 - Your permissions follow your token's level and your own access; a "not found" may mean the page is not visible to you.`
 
-function plainText(n: Node): string {
-  return typeof n.value === 'string' ? n.value : (n.children ?? []).map(plainText).join('')
-}
-
 const LEAD_MAX = 500
 
 /** Characters, not UTF-16 units (an emoji is one): search counts with SQLite's length(), and the two must agree. */
 const charCount = (text: string) => [...text].length
 
 /** A body's top-level headings (# to ###), the text before the first one, and its length: read_page's outline. */
-function outlineOf(md: string) {
-  const headings: { level: number, text: string }[] = []
-  const lead: string[] = []
-  let started = false
-  for (const n of parseMd(md).children ?? []) {
-    if (n.type === 'heading') {
-      started = true
-      if (Number(n.depth) <= 3) headings.push({ level: Number(n.depth), text: plainText(n).trim() })
-    } else if (!started && n.type !== 'code') lead.push(plainText(n).trim())
+async function outlineOf(db: DB, reader: Reader, md: string) {
+  const nodes = parseMd(md).children ?? []
+  const first = nodes.findIndex(n => n.type === 'heading')
+  const blocks = (list: Node[]) => textBlocks({ type: 'root', children: list })
+  const headings = nodes.filter(n => n.type === 'heading' && Number(n.depth) <= 3)
+  const [lead, ...texts] = await fillTitles(db, reader, [
+    blocksText(blocks(first < 0 ? nodes : nodes.slice(0, first)).filter(b => b.kind !== 'code')),
+    ...headings.map(n => blocksText(blocks([n]))),
+  ])
+  return {
+    outline: headings.map((n, i) => ({ level: Number(n.depth), text: texts[i] })),
+    lead: lead.length > LEAD_MAX ? lead.slice(0, LEAD_MAX) + '…' : lead, body_length: charCount(md),
   }
-  const text = lead.filter(Boolean).join('\n')
-  return { outline: headings, lead: text.length > LEAD_MAX ? text.slice(0, LEAD_MAX) + '…' : text, body_length: charCount(md) }
 }
 
 /** A whole canvas body as it is stored, one item per line; a bad item refuses it, naming its line. */
@@ -742,7 +741,7 @@ function buildOps(ctx: Ctx): Op[] {
   const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => { ops.push({ name, config, cb, httpOnly }) } }
 
   server.registerTool('search', {
-    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, body_length, last update and a snippet (the opening of the page when its title holds every term, else the matching text; text properties count as part of the page). "under" limits it to the pages below one page. Page with limit/offset.',
+    description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, body_length, last update and a snippet in plain words (the opening of the page when its title holds every term, else the matching text; text properties count as part of the page). Snippets write a mentioned page as its title, or 未知页面 when you may not see it, and an image as [图片：its alt text]. "under" limits it to the pages below one page. Page with limit/offset.',
     inputSchema: { query: z.string().min(1), under: z.string().optional().describe('Only search the pages below this page (its descendants)'), limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
   }, ({ query, under, limit, offset, workspace }) => run(async () => {
@@ -882,7 +881,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_page', {
-    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx", one JSON object per line when it is "canvas"), and the "base" to pass to update_pages. With outline: true, the body is left out for its headings (# to ###), its lead (the text before the first heading) and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the params it takes (from its :param directives or its TSX Props interface) and whether it takes content. For a canvas with lines that hold no valid item, "unreadable_lines": they stay in the body but are not shown until repaired.',
+    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx", one JSON object per line when it is "canvas"), and the "base" to pass to update_pages. With outline: true, the body is left out for its headings (# to ###) and its lead (the text before the first heading), both in plain words as in search, and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the params it takes (from its :param directives or its TSX Props interface) and whether it takes content. For a canvas with lines that hold no valid item, "unreadable_lines": they stay in the body but are not shown until repaired.',
     inputSchema: { page_id: z.string(), outline: z.boolean().optional().describe('Headings, lead and body_length instead of the whole body') },
     annotations: { readOnlyHint: true },
   }, ({ page_id, outline }) => run(async () => {
@@ -914,7 +913,7 @@ function buildOps(ctx: Ctx): Op[] {
       ...(canvas?.problems.length ? { unreadable_lines: canvas.problems } : {}),
       ...(model === 'tsx' ? { code_review: { approved: (await approvalOf(db, page_id))?.contentSha1 === p.shas.main } } : {}),
       ...(outline
-        ? (model !== 'markdown' ? { body_length: charCount(body) } : outlineOf(body))
+        ? (model !== 'markdown' ? { body_length: charCount(body) } : await outlineOf(db, reader, body))
         : { markdown: body, mentions: await mentionTitles(ctx, reader, [...(canvas ? canvasRefs(canvas) : extractRefs(body)).pages, ...textMentions(schema, p.slots.props ?? {})]) }),
       ...await inbound(ctx, reader, page_id),
       base: p.shas,

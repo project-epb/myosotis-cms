@@ -211,6 +211,13 @@
       "when": 1798227727924,
       "tag": "0029_internal_links",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798283621789,
+      "tag": "0030_page_text",
+      "breakpoints": true
     }
   ]
 }
