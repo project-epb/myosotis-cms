@@ -22,10 +22,10 @@ function pictures(column: Node): Node[] | null {
 
 /**
  * Every `columns` with nothing but pictures in it, two or more, becomes a gallery: a line each as they were written,
- * left to right, then down. Not in lists and quotes, whose lines carry a prefix.
+ * left to right, then down, as many in a row as there were columns, empty ones too, so that they stay as wide. Not in lists and quotes, whose lines carry a prefix.
  */
 export function columnsToGallery(md: string): { md: string, /** Pictures in each gallery made. */ galleries: number[] } {
-  const edits: { from: number, to: number, images: string[] }[] = []
+  const edits: { from: number, to: number, perrow: number, images: string[] }[] = []
   const visit = (n: Node) => {
     if (n.type === 'listItem' || n.type === 'blockquote') return
     if (n.type === 'containerDirective' && n.name === 'columns' && !Object.keys(n.attributes ?? {}).length) {
@@ -33,7 +33,7 @@ export function columnsToGallery(md: string): { md: string, /** Pictures in each
       if (columns.every(c => c !== null)) {
         const rows = Math.max(0, ...columns.map(c => c.length))
         const images = Array.from({ length: rows }, (_, y) => columns.flatMap(c => c[y] ?? [])).flat()
-        if (images.length > 1) edits.push({ ...span(n), images: images.map(i => { const { from, to } = span(i); return md.slice(from, to).replace(/\s*\n\s*/g, ' ') }) })
+        if (images.length > 1) edits.push({ ...span(n), perrow: Math.min(8, columns.length), images: images.map(i => { const { from, to } = span(i); return md.slice(from, to).replace(/\s*\n\s*/g, ' ') }) })
         return
       }
     }
@@ -41,6 +41,6 @@ export function columnsToGallery(md: string): { md: string, /** Pictures in each
   }
   visit(parseMd(md))
   let out = md
-  for (const e of [...edits].reverse()) out = `${out.slice(0, e.from)}:::gallery\n${e.images.join('\n')}\n:::${out.slice(e.to)}`
+  for (const e of [...edits].reverse()) out = `${out.slice(0, e.from)}:::gallery{perrow=${e.perrow}}\n${e.images.join('\n')}\n:::${out.slice(e.to)}`
   return { md: out, galleries: edits.map(e => e.images.length) }
 }
