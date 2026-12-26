@@ -55,7 +55,10 @@ function componentRuntime(): Plugin {
 }
 
 export default defineConfig(({ command }) => ({
-  define: { 'import.meta.env.BUILD_VERSION': JSON.stringify(buildVersion(command)) },
+  define: {
+    'import.meta.env.BUILD_VERSION': JSON.stringify(buildVersion(command)),
+    'import.meta.env.BUILD_TIME': JSON.stringify(command === 'serve' ? 0 : Date.now()),
+  },
   plugins: [componentRuntime(), react(), tailwindcss(), cloudflare()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The first versions with light-dark(). For older ones the build rewrites it into variables settled at :root, and a

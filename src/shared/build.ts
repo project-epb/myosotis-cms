@@ -4,5 +4,8 @@
  */
 export const BUILD: string = import.meta.env.BUILD_VERSION ?? 'dev'
 
+/** When it was built; 0 on the dev server. */
+export const BUILD_TIME: number = import.meta.env.BUILD_TIME ?? 0
+
 /** Names the build that served an API response. */
 export const BUILD_HEADER = 'x-myo-build'
