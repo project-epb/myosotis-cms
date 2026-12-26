@@ -51,7 +51,8 @@ export function PageCover({ draft }: { draft: Draft }) {
   return (
     <div className={cx('group relative h-40 sm:h-56 w-full overflow-hidden bg-sunken select-none', editing !== null && 'cursor-ns-resize touch-none')}
       onPointerDown={e => {
-        if (editing === null) return
+        // Capturing the pointer would keep the click from the buttons.
+        if (editing === null || (e.target as Element).closest('button')) return
         drag.current = { y: e.clientY, start: editing, height: e.currentTarget.clientHeight }
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
