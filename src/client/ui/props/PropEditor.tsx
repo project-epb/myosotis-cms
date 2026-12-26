@@ -8,7 +8,7 @@ import { OptionChip, Popover, cx } from '../primitives'
 import { OptionFields } from './PropertyMenu'
 import { PagePicker } from '../PagePicker'
 import { usePageLink } from '../peek'
-import { mentionedIds, splitMentions } from '@/shared/mentions'
+import { UNKNOWN_PAGE, mentionedIds, splitMentions } from '@/shared/mentions'
 
 // One editor per property type. Values are the persisted shapes from shared/model.
 
@@ -46,7 +46,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
           return (
             <a key={id} href={`/p/${id}`} onClick={e => { e.stopPropagation(); pageLink(id).onClick(e) }}
               className={cx('underline decoration-line-strong underline-offset-2 hover:decoration-accent', title === null && 'text-danger')}>
-              {title === null ? '已删除页面' : title === undefined ? '…' : title || '未命名'}
+              {title === null ? UNKNOWN_PAGE : title === undefined ? '…' : title || '未命名'}
             </a>
           )
         })}
@@ -77,8 +77,8 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
             const title = titleOf(s.id)
             return (
               <a key={i} href={`/p/${s.id}`} data-page-id={s.id} onClick={e => { e.stopPropagation(); pageLink(s.id).onClick(e) }}
-                title={title === null ? `页面不存在（${s.id}）` : undefined}
-                className={cx('text-accent hover:underline', title === null && 'text-danger')}>{s.label || (title === null ? '已删除页面' : title === undefined ? '…' : title || '未命名')}</a>
+                title={title === null ? `页面不存在或无权查看（${s.id}）` : undefined}
+                className={cx('text-accent hover:underline', title === null && 'text-danger')}>{s.label || (title === null ? UNKNOWN_PAGE : title === undefined ? '…' : title || '未命名')}</a>
             )
           })}
         </span>

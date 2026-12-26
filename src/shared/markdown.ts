@@ -200,7 +200,7 @@ function directivesToHast(resolver: RenderResolver) {
         const target = resolved
         node.url = target ? target.href : '#'
         node.data = { hProperties: { className: target ? ['page-mention'] : ['page-mention', 'red-link'], dataPageId: id } }
-        if (!node.children?.length) node.children = [{ type: 'text', value: target ? (target.title || '未命名') : `${id}（不存在）` }]
+        if (!node.children?.length) node.children = [{ type: 'text', value: target ? (target.title || '未命名') : UNKNOWN_PAGE }]
         if (target?.icon) node.children = [mentionIconNode(target.icon), ...node.children]
       }
       if (node.type === 'textDirective' && node.name === 'page') {
@@ -211,7 +211,7 @@ function directivesToHast(resolver: RenderResolver) {
           return
         }
         const target = resolved
-        const label = node.children?.length ? null : (target?.title || '未命名')
+        const label = node.children?.length ? null : target ? target.title || '未命名' : UNKNOWN_PAGE
         if (target?.icon && label === null) node.children = [mentionIconNode(target.icon), ...(node.children ?? [])]
         node.data = {
           hName: 'a',
@@ -222,7 +222,7 @@ function directivesToHast(resolver: RenderResolver) {
           },
           ...(label !== null ? { hChildren: [
             ...(target?.icon ? [mentionIconHast(target.icon)] : []),
-            { type: 'text', value: target ? label : `${label === '未命名' ? id : label}（不存在）` },
+            { type: 'text', value: label },
           ] } : {}),
         }
       } else if ((node.type === 'containerDirective' || node.type === 'textDirective') && node.name === 'component') {
