@@ -30,19 +30,22 @@ function fences(doc: string, node: Node): { open: Range, close: Range | null } {
 
 export interface Container { name: 'include' | 'gallery', /** The page an include names. */ id: string, attributes: Record<string, string>, open: Range, close: Range }
 
-/** The includes around content, and the galleries, that are closed: where each opens and closes. */
-export function editorContainers(doc: string): Container[] {
+/** The includes around content, and the galleries: where each opens and closes, and how far one that nothing closes goes. */
+export function openContainers(doc: string): (Omit<Container, 'close'> & { close: Range | null, to: number })[] {
   if (!/:::(?:include|gallery)/.test(doc)) return []
-  const out: Container[] = []
+  const out: ReturnType<typeof openContainers> = []
   const visit = (n: Node) => {
     const id = n.name === 'include' ? idOf(n) : n.name === 'gallery' ? '' : undefined
-    const f = n.type === 'containerDirective' && (id || id === '') ? fences(doc, n) : null
-    if (f?.close) out.push({ name: n.name as Container['name'], id: id!, attributes: (n.attributes ?? {}) as Record<string, string>, open: f.open, close: f.close })
+    if (n.type === 'containerDirective' && (id || id === '')) {
+      out.push({ name: n.name as Container['name'], id: id!, attributes: (n.attributes ?? {}) as Record<string, string>, ...fences(doc, n), to: rangeOf(n).to })
+    }
     n.children?.forEach(visit)
   }
   visit(parseMd(doc))
   return out
 }
+/** Those that are closed. */
+export const editorContainers = (doc: string): Container[] => openContainers(doc).flatMap(({ to: _, close, ...c }) => close ? { ...c, close } : [])
 export const includeContainers = (doc: string) => editorContainers(doc).filter(c => c.name === 'include').map(({ id, open, close }) => ({ id, open, close }))
 
 /** The include (or gallery) written at `from`, and the nodes around it, the root first. */

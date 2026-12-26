@@ -17,7 +17,7 @@ import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/m
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
 import { FILE_IMAGE_RE, MODE_NAMES, asGallery, emptyGallery, galleries, galleryRange, imageAt, placeFiles, rewriteGalleryHead, rewriteImage, unwrapGallery, type Gallery, type WrittenImage } from '@/shared/gallery-edit'
 import type { GallerySettings, ImageSettings } from '@/shared/gallery'
-import { editorContainers, includeContainers, includePlace, rewriteInclude, roomFor, type IncludeForm, type IncludePlace, type Range } from '@/shared/include-form'
+import { includeContainers, includePlace, openContainers, rewriteInclude, roomFor, type IncludeForm, type IncludePlace, type Range } from '@/shared/include-form'
 
 export interface MarkdownEditorHandle {
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
@@ -109,6 +109,8 @@ function mentionAt(doc: string, from: number, to: number): { id: string, label: 
 }
 
 const refreshTitles = StateEffect.define<null>()
+/** What was typed by hand and is still shown as text becomes chips. */
+const settle = StateEffect.define<null>()
 
 class MentionWidget extends WidgetType {
   /** Compared too: a title that arrives or changes must redraw the chip. */
@@ -248,33 +250,46 @@ class ImageWidget extends WidgetType {
   ignoreEvent() { return false }
 }
 
+interface Decorations { inline: DecorationSet, blocks: DecorationSet, /** Where what could be a chip starts, but is being typed. */ typing: Set<number> }
+
 /**
- * Mentions become atomic chips showing the live page title; images get a preview under their line.
- * Block widgets must come from a state field, not a view plugin, so both live here.
+ * Mentions become atomic chips showing the live page title, includes and galleries chips that open a panel; images get
+ * a preview. Block widgets must come from a state field, not a view plugin, so all live here.
+ *
+ * `typed` says that an include or an end of a gallery is being written by hand: it stays text, and so does its other end.
  */
-function buildDecorations(state: EditorState): { inline: DecorationSet, blocks: DecorationSet } {
+function buildDecorations(state: EditorState, typed: (from: number, to: number) => boolean = () => false): Decorations {
   const inline = new RangeSetBuilder<Decoration>()
   const blocks = new RangeSetBuilder<Decoration>()
+  const typing = new Set<number>()
+  const isTyped = ({ from, to }: Range) => typed(from, to) && !!typing.add(from)
   const text = state.doc.toString()
   // The includes around content and the galleries, by the lines they open and close on, and how many hold the line being read.
-  const ends = new Map<number, Range & { widget: WidgetType, gallery: boolean }>(), opens = new Map<number, Gallery | null>()
-  let held = 0, inGallery = 0
-  for (const c of editorContainers(text)) {
-    const gallery = asGallery(text, c)
+  const ends = new Map<number, Range & { widget: WidgetType }>(), opens = new Map<number, Gallery | null>(), plain = new Set<number>()
+  // One without an end holds everything after it. Its pictures are small already, or the text would jump when the end is typed.
+  const pictures: Range[] = []
+  let held = 0
+  for (const { close, to, ...c } of openContainers(text)) {
+    if (c.name === 'gallery') pictures.push({ from: c.open.from, to })
+    const gallery = close && asGallery(text, { ...c, close })
     if (c.name === 'gallery' && !gallery) continue
+    const head = gallery?.head ?? { from: c.open.from, to: c.open.from + (/^:+include(?:\[[^\]\n]*\])?\{[^}\n]*\}/.exec(text.slice(c.open.from))?.[0].length ?? 0) }
+    // Both are asked: each remembers itself.
+    const waits = [head, ...(close ? [close] : [])].filter(isTyped).length > 0
+    if (!close || waits) { plain.add(c.open.from); continue }
     opens.set(state.doc.lineAt(c.open.from).from, gallery)
-    ends.set(state.doc.lineAt(c.close.from).from, { ...c.close, widget: gallery ? new GalleryEndWidget() : new IncludeEndWidget(c.id), gallery: !!gallery })
+    ends.set(state.doc.lineAt(close.from).from, { ...close, widget: gallery ? new GalleryEndWidget() : new IncludeEndWidget(c.id) })
   }
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n)
     const end = ends.get(line.from)
-    if (end) { held--; if (end.gallery) inGallery-- }
+    if (end) held--
     if (held) inline.add(line.from, line.from, Decoration.line({ class: 'cm-include-content' }))
     const gallery = opens.get(line.from)
     if (gallery !== undefined) held++
     if (DIRECTIVE_LINE_RE.test(line.text)) inline.add(line.from, line.from, Decoration.line({ class: 'cm-directive-line' }))
     if (end) inline.add(end.from, end.to, Decoration.replace({ widget: end.widget }))
-    if (gallery) { inline.add(gallery.head.from, gallery.head.to, Decoration.replace({ widget: new GalleryWidget(gallery.settings) })); inGallery++; continue }
+    if (gallery) { inline.add(gallery.head.from, gallery.head.to, Decoration.replace({ widget: new GalleryWidget(gallery.settings) })); continue }
     // Mentions in both spellings and include heads, in document order (RangeSetBuilder needs sorted ranges).
     const chips = [
       ...[...line.text.matchAll(MENTION_RE), ...line.text.matchAll(PAGE_LINK_RE)].map(m => ({ m, include: false })),
@@ -283,35 +298,53 @@ function buildDecorations(state: EditorState): { inline: DecorationSet, blocks: 
     let lastEnd = -1
     for (const { m, include } of chips) {
       if (m.index < lastEnd) continue
-      const from = line.from + m.index
+      const from = line.from + m.index, to = from + m[0].length
       let widget: WidgetType
       if (include) {
         // Leaf and container heads only count at the start of a line, a list item or a quote, as the parser reads them.
         if (m[1].length > 1 && !BLOCK_START_RE.test(line.text.slice(0, m.index))) continue
         const parts = parseInclude(m[0])
-        if (!parts) continue
+        if (!parts || plain.has(from) || (m[1].length < 3 && isTyped({ from, to }))) continue
         widget = new IncludeWidget(parts)
       } else {
         const label = m[1] ? (m[0].startsWith(':page') ? unescapeLabel(m[1]) : m[1]) : null
         widget = new MentionWidget(m[2], label)
       }
-      inline.add(from, from + m[0].length, Decoration.replace({ widget }))
+      inline.add(from, to, Decoration.replace({ widget }))
       lastEnd = m.index + m[0].length
     }
     let nth = 0
+    const small = pictures.some(p => p.from < line.from && line.from <= p.to)
     for (const m of line.text.matchAll(FILE_IMAGE_RE)) {
-      const small = inGallery > 0
       ;(small ? inline : blocks).add(line.to, line.to, Decoration.widget({ widget: new ImageWidget(m[2], nth++, small), block: !small, side: 1 }))
     }
   }
-  return { inline: inline.finish(), blocks: blocks.finish() }
+  return { inline: inline.finish(), blocks: blocks.finish(), typing }
 }
 
-const decorationField = StateField.define<{ inline: DecorationSet, blocks: DecorationSet }>({
-  create: buildDecorations,
+/** A chip of an include or a gallery, either end; mentions and pictures are not. */
+const isBlockChip = (d: Decoration) => [IncludeWidget, IncludeEndWidget, GalleryWidget, GalleryEndWidget].some(w => d.spec.widget instanceof w)
+
+const decorationField = StateField.define<Decorations>({
+  create: state => buildDecorations(state),
   update(value, tr) {
-    if (tr.docChanged || tr.effects.some(e => e.is(refreshTitles))) return buildDecorations(tr.state)
-    return value
+    if (tr.effects.some(e => e.is(settle))) return buildDecorations(tr.state)
+    const line = tr.state.doc.lineAt(tr.state.selection.main.head)
+    const left = [...value.typing].some(at => { const now = tr.changes.mapPos(at, 1); return now < line.from || now > line.to })
+    if (!tr.docChanged && !left && !tr.effects.some(e => e.is(refreshTitles))) return value
+    // Typed on the line the cursor is on, it waits for the cursor to leave. What was a chip before and is untouched stays
+    // one, whatever is typed beside it; what a menu, a panel or somebody else put there is one at once.
+    const byHand = tr.docChanged && (tr.isUserEvent('input.type') || tr.isUserEvent('delete'))
+    const back = tr.changes.invertedDesc
+    return buildDecorations(tr.state, (from, to) => {
+      if (from < line.from || to > line.to) return false
+      const was = { from: back.mapPos(from, 1), to: back.mapPos(to, -1) }
+      if (value.typing.has(was.from)) return true
+      if (!byHand) return false
+      let chip = false
+      value.inline.between(was.from, was.to, (a, b, d) => { chip ||= a === was.from && b === was.to && isBlockChip(d) })
+      return !chip || tr.startState.sliceDoc(was.from, was.to) !== tr.state.sliceDoc(from, to)
+    })
   },
   provide: f => [
     EditorView.decorations.from(f, v => v.inline),
@@ -340,9 +373,9 @@ const galleryAt = (doc: string, at: number) => galleries(doc).find(g => g.head.f
 const roomMade = Annotation.define<true>()
 
 /**
- * Keeps the two ends of an include around content, or of a gallery, together, whatever key or menu an edit comes from: deleting just one
- * removes the other too and leaves the content, and colons written inside do not become its end. Others' edits, and undo,
- * have been through this already.
+ * Keeps the two ends of an include around content, or of a gallery, together, whatever key or menu an edit comes from:
+ * deleting the whole of just one removes the other too and leaves the content, and colons written inside do not become its
+ * end. Deleting part of one is only that. Others' edits, and undo, have been through this already.
  */
 const includeEnds = EditorState.transactionFilter.of(tr => {
   if (!tr.docChanged || tr.annotation(ySyncAnnotation) || tr.annotation(roomMade)) return tr
@@ -521,13 +554,35 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
 
   useEffect(() => {
     const undoManager = undo.current = new Y.UndoManager(text)
+    // What undo brings back was a chip.
+    undoManager.on('stack-item-popped', () => view.current?.dispatch({ effects: settle.of(null) }))
+    /**
+     * Backspace right after an include's or gallery's chip, or Delete right before one, takes one character of its source:
+     * it is text again. A chip is atomic, so left to the default keys it would go whole, as mentions do.
+     */
+    const erase = (back: boolean) => (v: EditorView) => {
+      const { ranges, main: { empty, head } } = v.state.selection
+      if (ranges.length > 1 || !empty || v.state.readOnly) return false
+      let chip = false
+      v.state.field(decorationField).inline.between(head, head, (from, to, d) => { chip ||= isBlockChip(d) && (back ? to : from) === head })
+      if (!chip) return false
+      undoManager.stopCapturing()
+      v.dispatch({ changes: back ? { from: head - 1, to: head } : { from: head, to: head + 1 }, userEvent: back ? 'delete.backward' : 'delete.forward', scrollIntoView: true })
+      return true
+    }
     const extensions: Extension[] = [
       yCollab(text, relabelOwn(awareness, userId), { undoManager }),
-      keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
+      keymap.of([
+        ...yUndoManagerKeymap,
+        { key: 'Backspace', run: erase(true), shift: erase(true) }, { mac: 'Ctrl-h', run: erase(true) },
+        { key: 'Delete', run: erase(false) }, { mac: 'Ctrl-d', run: erase(false) },
+        ...defaultKeymap, indentWithTab,
+      ]),
       EditorState.readOnly.of(!!readOnly),
       markdown({ base: markdownLanguage }),
       syntaxHighlighting(highlight),
       decorationField,
+      EditorView.focusChangeEffect.of((_, focusing) => focusing ? null : settle.of(null)),
       includeEnds,
       autocompletion({ override: [mentionCompletions, slashCompletions(() => cb.current.slash ?? [])], icons: false }),
       EditorView.lineWrapping,
