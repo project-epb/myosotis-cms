@@ -12,5 +12,11 @@ export interface PageMeta {
   properties: Record<string, unknown>
 }
 
+/** What the browser calls a page of a site. The home page usually is what the site is named after: said once. */
+export function documentTitle(page: string, site: string) {
+  const title = page.trim() || '未命名', name = site.trim()
+  return !name || name === title ? title : `${title} · ${name}`
+}
+
 /** Stands for a page that does not exist or may not be read: the two are not told apart. */
 export const NO_PAGE: PageMeta = { id: '', title: '', slug: null, icon: null, cover: null, description: null, kind: 'page', contentModel: 'markdown', createdAt: 0, updatedAt: 0, properties: {} }

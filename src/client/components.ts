@@ -2,6 +2,8 @@ import { instanceNow } from './instance'
 import { onLive } from './live'
 import { componentRemounted } from './changes'
 import { currentWorkspaceInfo } from './store'
+import { enhanceCodeBlocks } from './ui/codeblocks'
+import { enhanceGalleries, enhanceTabs, watchBodies } from '@/shared/widgets'
 
 // The component runtime (src/components/runtime.tsx) is a separate ES module in public/; it is loaded only by a
 // page that embeds a component.
@@ -16,7 +18,9 @@ const RUNTIME_URL = '/myo-components/runtime.js'
 let runtime: Promise<Runtime> | undefined
 export function loadRuntime(): Promise<Runtime> {
   // A full URL: Vite's dev server rewrites a path-only dynamic import (adds ?import), which public/ files refuse.
-  return runtime ??= (import(/* @vite-ignore */ new URL(RUNTIME_URL, location.origin).href) as Promise<Runtime>).catch(e => { runtime = undefined; throw e })
+  return runtime ??= (import(/* @vite-ignore */ new URL(RUNTIME_URL, location.origin).href) as Promise<Runtime>)
+    .then(r => { watchBodies(body => { enhanceCodeBlocks(body); enhanceTabs(body); enhanceGalleries(body) }); return r })
+    .catch(e => { runtime = undefined; throw e })
 }
 
 // Components on screen follow their sources (spec: 2026-12-24-component-live-reload). A burst of saves counts as one.

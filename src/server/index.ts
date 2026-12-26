@@ -39,7 +39,7 @@ import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import { SYNTAX, SYNTAX_TOPICS } from '@/shared/syntax'
 import { openPreview, previewCovers } from './core/preview'
-import { renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
+import { renderNotFound, renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
 import { notifyChange, withLive } from './live/notify'
 import { roomStub } from './live/rooms'
@@ -112,7 +112,8 @@ app.use('*', async (c, next) => {
   // Where a slow request spends its time: on the wire, or in round trips to D1 (Workers Logs keep the line).
   const ms = Date.now() - started
   const path = new URL(c.req.url).pathname
-  try { c.res.headers.set('server-timing', `app;dur=${ms}, d1;desc="${d1.stats.queries} queries"`) } catch { /* immutable */ }
+  // Not on a 404: how many queries it took tells a page that is not public from one that does not exist.
+  if (c.res.status !== 404) try { c.res.headers.set('server-timing', `app;dur=${ms}, d1;desc="${d1.stats.queries} queries"`) } catch { /* immutable */ }
   if (path === '/mcp' || path.startsWith('/api/v1/')) console.log(JSON.stringify({ timing: path, ms, queries: d1.stats.queries, colo: (c.req.raw as { cf?: { colo?: string } }).cf?.colo }))
   // Lets a page built before the last deploy notice it (client/build.ts). Upgrades and proxied responses
   // carry immutable headers; those simply go without.
@@ -218,6 +219,9 @@ app.get('/api/query/:id', async c => {
   })
 })
 
+// Fonts load only with this, and a sandboxed preview is an origin of its own. Nothing is given away: files are served to
+// anyone who has their address.
+app.use('/files/*', anyOrigin)
 app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, dropExt(c.req.param('id')), Number(c.req.query('w')) || undefined))
 
 // ---- tokens ----
@@ -335,12 +339,18 @@ async function withOps(c: OpsC, run: (req: Request, ctx: OpsCtx) => Promise<Resp
 }
 app.all('/mcp', c => withOps(c, handleMcp))
 // ---- public site ----
+const siteNotFound = (c: C, space?: string) => renderNotFound(c.var.db, c.env.ASSETS, new URL(c.req.url), space, stylesOn(c.env))
+/** People open these addresses: a page that is not there gets the site's 404 page, not the API's JSON. */
+const orNotFound = (c: C, space: string | undefined, build: () => Promise<Response>) =>
+  build().catch(e => { if (e instanceof HttpError && e.status === 404) return siteNotFound(c, space); throw e })
 // Revoking a share link bumps the epoch, so a cached share page dies with it.
-app.get('/share/:token', c => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true', stylesOn(c.env))))
+app.get('/share/:token', c => orNotFound(c, undefined, () => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true', stylesOn(c.env)))))
 app.get('/preview/:ticket', c => renderPreview(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('ticket'), c.env))
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
 // ?page=N turns the pages of a collection's rows or of a page's children; any other query string is ignored and shares the cache entry.
-app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), decodeURIComponent(c.req.param('space')), c.req.param('page') ? decodeURIComponent(c.req.param('page')!) : undefined, c.env.SAFE_MODE === 'true', stylesOn(c.env))))
+app.get('/s/:space/:page?', c => orNotFound(c, c.req.param('space'), () => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('space'), c.req.param('page'), c.env.SAFE_MODE === 'true', stylesOn(c.env)))))
+app.get('/s/:space/*', c => siteNotFound(c, c.req.param('space')))
+app.get('/s/*', c => siteNotFound(c))
 
 // Signed upload links from the create_uploads tool; the ticket is the credential.
 app.put('/api/uploads/:ticket', async c => {

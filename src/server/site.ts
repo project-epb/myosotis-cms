@@ -6,11 +6,12 @@ import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
 import { CMS_PAGE, cmsCollection, cmsPage, filled, pageMeta } from './core/cms'
 import { fillTitles } from './core/page-text'
-import type { PageMeta } from '@/shared/page-meta'
+import { documentTitle, type PageMeta } from '@/shared/page-meta'
 import { excerptOf, textBlocks } from '@/shared/page-text'
 import { parseMd } from '@/shared/markdown'
 import { CANVAS_CSS, esc } from './core/canvas'
 import canvasLook from '@/shared/canvas.css?raw'
+import siteScript from 'virtual:myo-site-script'
 import { findViewCollection, queryRows } from './core/collections'
 import { stylesOn, type CodeEnv } from './core/code'
 import { openPreview, previewProblems } from './core/preview'
@@ -202,52 +203,7 @@ function pageLinks(page: number, pages: number, anchor = '') {
   return `<p class="site-pager">${link(page - 1, '上一页')}<span>第 ${page} / ${pages} 页</span>${link(page + 1, '下一页')}</p>`
 }
 
-const ENHANCE = `<script type="module">
-// Safe mode (shared/safe-mode.ts, inlined): ?safemode=1 stops user code in this browser until left.
-{
-  const v = new URLSearchParams(location.search).get('safemode'), KEY = 'myo:safemode'
-  try {
-    if (v === '1') { localStorage.setItem(KEY, '1'); navigator.serviceWorker?.getRegistrations().then(rs => rs.forEach(r => r.unregister())) }
-    if (localStorage.getItem(KEY) === '1') {
-      const bar = document.createElement('div'); bar.className = 'safe-mode-bar'; bar.textContent = '安全模式：不运行任何用户代码 '
-      const out = document.createElement('button'); out.textContent = '退出'; out.onclick = () => { localStorage.removeItem(KEY); location.reload() }
-      bar.appendChild(out); document.body.appendChild(bar)
-    }
-  } catch {}
-}
-for (const g of document.querySelectorAll('.tabs')) {
-  const tabs = [...g.children].filter(c => c.classList.contains('tab')); if (!tabs.length) continue
-  const bar = document.createElement('div'); bar.className = 'tab-bar'
-  const pick = i => tabs.forEach((t, j) => { t.hidden = i !== j; bar.children[j]?.classList.toggle('active', i === j) })
-  tabs.forEach((t, i) => { const h = t.querySelector(':scope > .tab-title'); const b = document.createElement('button'); b.type = 'button'; b.textContent = h?.textContent?.trim() || '标签 ' + (i + 1); b.onclick = () => pick(i); bar.appendChild(b); h?.remove() })
-  g.insertBefore(bar, g.firstChild); g.classList.add('tabs-live'); pick(0)
-}
-// As enhanceGalleries in the admin (client/ui/codeblocks.ts).
-for (const items of document.querySelectorAll(':is(.gallery-slideshow, .gallery-strip) > .gallery-items')) {
-  const total = items.children.length, strip = items.parentElement.classList.contains('gallery-strip'); if (total < 2) continue
-  const stage = document.createElement('div'), count = document.createElement('div'); stage.className = 'gallery-stage'; count.className = 'gallery-count'; items.after(stage); if (!strip) stage.after(count)
-  const [back, next] = (strip ? ['往左滑', '往右滑'] : ['上一张', '下一张']).map((label, i) => { const b = document.createElement('button'); b.type = 'button'; b.ariaLabel = label; b.onclick = () => items.scrollBy({ left: (i ? 1 : -1) * (strip ? 0.8 : 1) * items.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return b })
-  stage.append(back, next, items)
-  const show = () => { const most = items.scrollWidth - items.clientWidth; count.textContent = (Math.round(items.scrollLeft / (items.clientWidth || 1)) + 1) + ' / ' + total; back.disabled = items.scrollLeft < 2; next.disabled = items.scrollLeft > most - 2; back.hidden = next.hidden = most < 2 }
-  items.addEventListener('scroll', show, { passive: true }); new ResizeObserver(show).observe(items)
-  items.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }) })
-}
-const codes = [...document.querySelectorAll('pre > code[class*="language-"]')]
-const mermaid = codes.filter(c => c.className.includes('language-mermaid'))
-if (mermaid.length) import('https://cdn.jsdelivr.net/npm/pele@1/+esm').then(({ mount }) => mermaid.forEach(c => { const f = document.createElement('figure'); f.className = 'diagram'; const d = document.createElement('div'); f.appendChild(d); c.parentElement.replaceWith(f); try { mount(d, c.textContent) } catch { f.replaceWith(c.parentElement) } })).catch(() => {})
-const rest = codes.filter(c => !c.className.includes('language-mermaid'))
-// Body images open their original full screen; any click or Esc closes it. The thumbnail shows until it loads.
-document.addEventListener('click', e => {
-  const img = e.target.closest?.('article img[data-full]'); if (!img || img.closest('a')) return
-  const box = document.createElement('div'); box.className = 'lightbox'
-  const big = new Image(); big.alt = img.alt; big.src = img.currentSrc || img.src; box.appendChild(big)
-  const full = new Image(); full.onload = () => { big.src = full.src }; full.src = img.dataset.full
-  const key = k => { if (k.key === 'Escape') close() }
-  const close = () => { box.remove(); removeEventListener('keydown', key) }
-  box.onclick = close; addEventListener('keydown', key); document.body.appendChild(box)
-})
-if (rest.length) import('https://esm.sh/shiki@4').then(async ({ codeToHtml, bundledLanguages }) => { for (const c of rest) { const lang = /language-([\\w+#-]+)/.exec(c.className)?.[1]; if (!lang || !(lang in bundledLanguages)) continue; const tpl = document.createElement('template'); tpl.innerHTML = await codeToHtml(c.textContent, { lang, themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false }); const out = tpl.content.firstElementChild; if (c.dataset.title) out.dataset.title = c.dataset.title; c.parentElement.replaceWith(out) } }).catch(() => {})
-</script>`
+const ENHANCE = `<script type="module">${siteScript}</script>`
 
 // In the app's layer, below style pages (shared/css.ts).
 const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-ink);margin:0}
@@ -272,14 +228,17 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
   const space = await resolveSpace(db, spaceSeg)
   if (!space) throw new HttpError(404, 'Not found')
   // Page segment: a slug in this workspace (aliases redirect to the canonical one) or a page id.
-  let pageId = space.homeId
+  let pageId = space.homeId, alias = false
   if (pageSeg) {
     const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
       .where(and(eq(t.pageSlug.workspaceId, space.workspaceId), eq(t.pageSlug.slug, pageSeg)))
-    if (hit && hit.position > 0) return Response.redirect(new URL(await pageHref(db, space, hit.pageId), url).toString(), 301)
     pageId = hit?.pageId ?? pageSeg
+    alias = !!hit && hit.position > 0
   }
   if (!pageId || !(await permitted(db, space.reader, [pageId])).has(pageId)) throw new HttpError(404, 'Not found')
+  // Only for a page the reader may see: the redirect tells that it exists, and its current address. Not
+  // Response.redirect(), whose headers nobody can add to (cache.ts does).
+  if (alias) return new Response(null, { status: 301, headers: { location: new URL(await pageHref(db, space, pageId), url).toString(), 'cache-control': `public, max-age=${CACHE_SECONDS}` } })
   const slug = slugsOf((await loadPage(db, pageId)).slots.props ?? {})[0]
   return renderPage(db, assets, url, pageId, space.reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, safe },
@@ -362,6 +321,8 @@ function banner(cover: string, own: number | null, files: Record<string, { face?
   return `<div class="site-cover"><img src="${esc(thumb(cover, 1600))}" alt="" style="object-position:${cropPosition('banner', own, face)}"></div>`
 }
 
+const siteFoot = (site = '') => `<footer class="site-foot">${esc(site)}<span class="site-powered">${site && ' · '}<a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener">Powered by Myosotis</a></span></footer>`
+
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind, coverPosition: t.propValue.valueNum }).from(t.page)
     .leftJoin(t.propValue, and(eq(t.propValue.pageId, t.page.id), eq(t.propValue.propertyId, SYS.coverPosition))).where(eq(t.page.id, pageId))
@@ -403,7 +364,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
   const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${mode.font})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(page.title || '未命名')}${mode.siteTitle ? ` · ${esc(mode.siteTitle)}` : ''}</title>
+<title>${esc(documentTitle(page.title, mode.siteTitle))}</title>
 <meta name="description" content="${esc(description)}">
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
@@ -418,7 +379,7 @@ ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${
 <article class="prose prose-myo max-w-none"${included.length ? ` data-myo-css="${included.map(s => esc(s.id)).join(' ')}"` : ''}>${body}</article>
 ${childLinks.length ? `<section class="site-section" id="children">子页面<ul>${childLinks.join('')}</ul>${meta.kind === 'page' ? pageLinks(n, Math.ceil(page.childrenTotal / CMS_PAGE), '#children') : ''}</section>` : ''}
 ${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
-<footer class="site-foot">${esc(mode.siteTitle)}<span class="site-powered"> · <a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener">Powered by Myosotis</a></span></footer>
+${siteFoot(mode.siteTitle)}
 </main>${ENHANCE}${mode.preview?.problems.length ? `<script>for(const p of ${scriptJson(mode.preview.problems)})console.warn('[myo] '+p)</script>` : ''}</body></html>`
   const res = new Response(html, { headers: {
     'content-type': 'text/html; charset=utf-8',
@@ -431,6 +392,28 @@ ${back.length ? `<section class="site-section">引用这一页的页面<ul>${bac
     ...(mode.index ? {} : { 'x-robots-tag': 'noindex, nofollow' }),
   } })
   return res
+}
+
+/**
+ * The site's 404 page. It must not tell a page that is not public from one that does not exist, so it is made from the
+ * workspace alone; and a workspace whose home page visitors may not see is not named: it answers like one that does not exist.
+ */
+export async function renderNotFound(db: DB, assets: Fetcher, url: URL, spaceSeg?: string, styles = true): Promise<Response> {
+  const found = spaceSeg ? await resolveSpace(db, spaceSeg) : null
+  const space = found?.homeId && (await permitted(db, found.reader, [found.homeId])).has(found.homeId) ? found : null
+  const home = space && esc(hrefIn(space, space.homeId!, null))
+  const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${space?.font ?? 'serif'})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(documentTitle('找不到页面', space?.title ?? ''))}</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="${esc(await stylesheetHref(assets, url.origin))}"><style>${SITE_CSS}</style>${userStyles(styles && space ? { workspace: space.css } : null, '', [])}</head><body>
+<main class="site">
+${space ? `<nav class="site-crumbs"><a href="${home}">${esc(space.title)}</a></nav>` : ''}
+<h1 class="site-title">找不到页面</h1>
+<article class="prose prose-myo max-w-none"><p>这个页面不存在，或者没有公开。</p>${space ? `<p><a href="${home}">回到首页</a></p>` : ''}</article>
+${siteFoot(space?.title)}
+</main></body></html>`
+  // Not stored: the page may be published any moment.
+  return new Response(html, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } })
 }
 
 export async function renderSitemap(db: DB, url: URL, spaceSeg: string): Promise<Response> {
