@@ -1,0 +1,264 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Link } from 'react-router'
+import { ChevronLeft, ChevronRight, Copy, ExternalLink, Info, X } from 'lucide-react'
+import { api, type FileRow } from '../api'
+import { imageMissing, imageSize } from '../imageSizes'
+import { useCurrentWorkspace, wsApi } from '../store'
+import { formatSize } from './FileBrowser'
+import { usePageLink } from './peek'
+import { Button, IconButton, Spinner, cx, formatTime, usePresence } from './primitives'
+
+/** `thumb` is what the page already shows; `id` is set for stored files, not for external pictures. */
+export interface ViewerImage { thumb: string, full: string, alt: string, id?: string }
+export interface ImageView { images: ViewerImage[], index: number }
+interface Size { width: number, height: number }
+interface Usage { file: FileRow, pages: { id: string, title: string }[] }
+
+const DECORATION = '.emoji, .mention-icon, .callout-icon-img'
+
+/** The pictures of a rendered body that open in the viewer, in reading order: not those in links, icons, or known to be broken. */
+export function bodyImages(root: HTMLElement) {
+  return [...root.querySelectorAll('img')].filter(img => {
+    if (img.closest('a') || img.matches(DECORATION)) return false
+    if (img.dataset.full) return !(img.complete ? !img.naturalWidth : imageMissing(fileId(img.dataset.full) ?? ''))
+    // Pictures drawn by components and embedded views belong to them.
+    return /^(https?:|data:)/.test(img.getAttribute('src') ?? '') && !img.closest('[data-myo-component], .view-embed') && !(img.complete && !img.naturalWidth)
+  })
+}
+
+export const viewerImage = (img: HTMLImageElement): ViewerImage =>
+  ({ thumb: img.currentSrc || img.src, full: img.dataset.full ?? img.src, alt: img.alt.trim(), id: img.dataset.full && fileId(img.dataset.full) })
+
+const fileId = (url: string) => /^\/files\/([^/?#]+)/.exec(url)?.[1]
+const hostOf = (url: string) => { try { return new URL(url).host } catch { return '' } }
+const typeName = (mime: string) => mime.replace(/^image\/(x-)?/, '').replace(/\+.*$/, '').toUpperCase()
+
+interface ViewerProps {
+  onMove?: (index: number) => void
+  onClose: () => void
+  /** The page the pictures are on, left out of 「其他页面」. */
+  pageId?: string
+  /** Where focus goes when the element that opened `full` is gone (the body was rendered again meanwhile). */
+  returnTo?: (full: string) => HTMLElement | null | undefined
+  /** A page was opened from the viewer. */
+  onLeave?: () => void
+}
+
+/** Pictures full screen, with what is known about them in the corner (spec: 2026-12-26-image-viewer). */
+export function ImageViewer({ view, ...props }: ViewerProps & { view: ImageView | null }) {
+  const { shown, closing } = usePresence(!!view)
+  // The last view, shown while it fades out.
+  const last = useRef(view)
+  if (view) last.current = view
+  if (!shown || !last.current) return null
+  return createPortal(<Viewer {...last.current} {...props} closing={closing} />, document.body)
+}
+
+function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onLeave }: ViewerProps & ImageView & { closing: boolean }) {
+  const root = useRef<HTMLDivElement>(null)
+  const image = images[index]
+  const { id } = image
+  const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState('')
+  const pageLink = usePageLink()
+
+  // The server refuses guests and files of other workspaces: do not ask.
+  const role = useCurrentWorkspace()?.role
+  const asks = !!id && !!role && role !== 'guest' && !imageMissing(id)
+  const [usages, setUsages] = useState<Record<string, Usage | null>>({})
+  const usage = id ? usages[id] : undefined
+  const loading = asks && usage === undefined
+  useEffect(() => {
+    if (!loading) return
+    const keep = (u: Usage | null) => setUsages(all => ({ ...all, [id!]: u }))
+    api<Usage>(wsApi(`/files/${id}/usage`)).then(keep, () => keep(null))
+  }, [id, loading])
+
+  const [measured, setMeasured] = useState<Record<string, Size>>({})
+  const file = usage?.file
+  const noted = file ?? (id ? imageSize(id) : null)
+  const mime = noted?.mime ?? /^data:(image\/[\w.+-]+)/.exec(image.full)?.[1]
+  const vector = mime ? mime.includes('svg') : /\.svg([?#]|$)/i.test(image.full)
+  const stored = noted?.width && noted.height ? { width: noted.width, height: noted.height } : null
+  // Photos with a rotation tag are stored with their sides swapped, so what the browser drew wins. Not for SVG: without
+  // a size of its own the browser makes one up.
+  const size = (vector ? stored ?? measured[image.full] : measured[image.full] ?? stored) ?? null
+
+  const host = id ? '' : hostOf(image.full)
+  const name = file?.name ?? (loading ? '' : host || image.alt)
+  const meta = [size && `${size.width} × ${size.height}`, file && formatSize(file.size)].filter(Boolean).join(' · ')
+  // Uploads are inserted with the file name as their description, less the brackets (fileMarkdown).
+  const alt = image.alt && image.alt !== name && image.alt !== file?.name.replace(/[[\]]/g, '') ? image.alt : ''
+  const pages = usage?.pages.filter(p => p.id !== pageId)
+
+  const many = images.length > 1
+  const move = (by: number) => { const to = index + by; if (images[to]) onMove?.(to) }
+
+  const onKey = useRef((_: KeyboardEvent) => {})
+  onKey.current = e => {
+    // Nothing under the viewer may react: the dialog it was opened from also closes on Escape.
+    e.stopPropagation()
+    if (e.key === 'Escape') onClose()
+    if (e.key === 'Tab') {
+      const stops = [...root.current!.querySelectorAll<HTMLElement>('a[href], button')], at = stops.indexOf(document.activeElement as HTMLElement)
+      e.preventDefault()
+      stops[e.shiftKey ? (at <= 0 ? stops.length : at) - 1 : (at + 1) % stops.length]?.focus()
+    }
+    // With a modifier the arrows are the browser's (back and forward).
+    if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+    if (e.key === 'ArrowLeft') move(-1)
+    if (e.key === 'ArrowRight') move(1)
+  }
+  const back = useRef(returnTo)
+  back.current = returnTo
+  const opened = useRef(image.full)
+  useLayoutEffect(() => {
+    if (closing) return
+    const from = document.activeElement as HTMLElement | null
+    root.current?.focus({ preventScroll: true })
+    const key = (e: KeyboardEvent) => onKey.current(e)
+    window.addEventListener('keydown', key, true)
+    return () => {
+      window.removeEventListener('keydown', key, true)
+      ;(from?.isConnected ? from : back.current?.(opened.current))?.focus({ preventScroll: true })
+    }
+  }, [closing])
+
+  const touch = useRef<{ x: number, y: number } | null>(null)
+  const onTouchStart = (e: React.TouchEvent) => {
+    // Two fingers, or one while zoomed in, are the browser's own zooming and panning.
+    touch.current = e.touches.length === 1 && (window.visualViewport?.scale ?? 1) < 1.01 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null
+  }
+  const onTouchEnd = (e: React.TouchEvent) => {
+    if (!touch.current) return
+    const dx = e.changedTouches[0].clientX - touch.current.x, dy = e.changedTouches[0].clientY - touch.current.y
+    touch.current = null
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1)
+  }
+
+  const copy = () => {
+    void navigator.clipboard.writeText(`![${(image.alt || file?.name || '').replace(/[[\]]/g, '')}](${id ? `file:${id}` : image.full})`)
+    setCopied(image.full)
+  }
+  // React events bubble from a portal to what rendered it: a double click would switch the body to editing.
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation()
+  const tool = 'size-9 shrink-0 text-white/80! hover:bg-white/15! hover:text-white!'
+
+  return (
+    <div ref={root} data-layer data-image-viewer role="dialog" aria-modal="true" aria-label="查看图片" tabIndex={-1}
+      // Always on black, so its colours are the dark ones whatever the theme.
+      style={{ colorScheme: 'dark' }}
+      className={cx('fixed inset-0 z-[70] flex flex-col bg-black text-white font-sans outline-none cursor-zoom-out pt-[env(safe-area-inset-top)]',
+        closing ? 'pointer-events-none motion-safe:animate-fade-out' : 'motion-safe:animate-fade-in')}
+      onPointerDown={stop} onMouseDown={stop} onDoubleClick={stop} onContextMenu={stop}
+      // detail > 1: the second click of a double click on the picture in the body.
+      onClick={e => { stop(e); if (e.detail < 2 && !(e.target as Element).closest('[data-keep]')) onClose() }}>
+      <div className="relative z-10 h-13 shrink-0 flex items-center gap-3 pl-4 pr-2">
+        <div className="flex-1 min-w-0 flex">
+          <div data-keep className="min-w-0 flex items-baseline gap-x-3 cursor-auto select-text max-sm:flex-col max-sm:gap-0">
+            {name && <span title={name} className="max-w-full truncate text-sm">{name}</span>}
+            {meta && <span className="shrink-0 text-xs text-white/65 tabular-nums">{meta}</span>}
+          </div>
+        </div>
+        {many && <span aria-live="polite" className="shrink-0 text-[13px] text-white/80 tabular-nums">{index + 1} / {images.length}</span>}
+        <div data-keep className="flex items-center gap-0.5 cursor-auto">
+          <IconButton aria-label="图片信息" title="图片信息" aria-expanded={open} onClick={() => setOpen(o => !o)} className={cx(tool, open && 'bg-white/15')}><Info size={18} /></IconButton>
+          <a href={image.full} target="_blank" rel="noopener noreferrer" aria-label="打开原图" title="打开原图" className={cx('inline-flex items-center justify-center rounded transition-colors', tool)}><ExternalLink size={18} /></a>
+          <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className={tool}><X size={20} /></IconButton>
+        </div>
+      </div>
+
+      {open && (
+        <div data-keep role="group" aria-label="图片信息"
+          className={cx('absolute z-20 cursor-auto overflow-y-auto overscroll-contain border-line bg-surface text-ink text-[13px] p-4 space-y-3 shadow-xl shadow-black/40',
+            'sm:right-3 sm:top-[calc(env(safe-area-inset-top)+3.25rem)] sm:w-72 sm:max-h-[70dvh] sm:rounded-lg sm:border sm:motion-safe:animate-drop-in',
+            'max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[50dvh] max-sm:rounded-t-xl max-sm:border-t max-sm:pb-[calc(env(safe-area-inset-bottom)+1rem)] max-sm:motion-safe:animate-sheet-in')}>
+          <dl className="space-y-2">
+            {alt && <Row label="说明">{alt}</Row>}
+            {host && <Row label="来源">{host}</Row>}
+            {mime && <Row label="类型">{typeName(mime)}</Row>}
+            {file && <Row label="上传时间">{formatTime(file.createdAt)}</Row>}
+          </dl>
+          <Button size="sm" variant="outline" onClick={copy}><Copy size={13} /> {copied === image.full ? '已复制' : '复制插入代码'}</Button>
+          {loading && <div><Spinner /></div>}
+          {pages && (
+            <div>
+              <div className="text-xs text-muted mb-1">{pageId ? '用到这张图的其他页面' : '用到这张图的页面'}</div>
+              {!pages.length && <div>{pageId ? '没有其他页面用到这张图' : '没有页面用到这张图'}</div>}
+              <ul className="space-y-1">
+                {pages.map(p => {
+                  const link = pageLink(p.id)
+                  // Left alone, a click with a modifier opens a tab and the viewer stays.
+                  return <li key={p.id}><Link to={link.to} onClick={e => { link.onClick(e); if (e.defaultPrevented) { onClose(); onLeave?.() } }} className="text-accent hover:underline break-words">{p.title || '未命名'}</Link></li>
+                })}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="relative flex-1 min-h-0 flex items-center justify-center [container-type:size]" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <Picture key={`${index} ${image.full}`} image={image} size={size} vector={vector} onMeasure={s => setMeasured(all => ({ ...all, [image.full]: s }))} />
+        {many && <Turn side="left" disabled={!index} onClick={() => move(-1)} />}
+        {many && <Turn side="right" disabled={index === images.length - 1} onClick={() => move(1)} />}
+      </div>
+    </div>
+  )
+}
+
+function Row({ label, children }: { label: string, children: ReactNode }) {
+  return <div className="flex gap-3"><dt className="w-14 shrink-0 text-muted">{label}</dt><dd className="flex-1 min-w-0 break-words">{children}</dd></div>
+}
+
+/** aria-disabled, not disabled: a disabled button drops the focus it has when the last picture is reached. */
+function Turn({ side, disabled, onClick }: { side: 'left' | 'right', disabled: boolean, onClick: () => void }) {
+  const label = side === 'left' ? '上一张' : '下一张'
+  return (
+    <button data-keep aria-label={label} title={label} aria-disabled={disabled} onClick={onClick}
+      className={cx('absolute top-1/2 -translate-y-1/2 size-10 rounded-full bg-black/55 text-white flex items-center justify-center transition-colors',
+        side === 'left' ? 'left-2 sm:left-4' : 'right-2 sm:right-4', disabled ? 'opacity-30 cursor-default' : 'cursor-pointer hover:bg-black/80')}>
+      {side === 'left' ? <ChevronLeft size={22} /> : <ChevronRight size={22} />}
+    </button>
+  )
+}
+
+/** One picture, as large as the room and its own pixels allow: the thumbnail at once, then the original in the same place. */
+function Picture({ image, size, vector, onMeasure }: { image: ViewerImage, size: Size | null, vector: boolean, onMeasure: (size: Size) => void }) {
+  const [src, setSrc] = useState(image.thumb)
+  const [drawn, setDrawn] = useState<Size | null>(null)
+  const [failed, setFailed] = useState({ thumb: false, full: false })
+  const measure = useRef(onMeasure)
+  measure.current = onMeasure
+  useEffect(() => {
+    const img = new Image()
+    img.onload = () => {
+      if (img.naturalWidth) measure.current({ width: img.naturalWidth, height: img.naturalHeight })
+      setSrc(image.full)
+      setFailed({ thumb: false, full: false })
+    }
+    img.onerror = () => setFailed(f => ({ ...f, full: true }))
+    img.src = image.full
+    return () => { img.onload = img.onerror = null }
+  }, [image.full])
+
+  if (failed.thumb && failed.full) return <p className="text-sm text-white/65">图片无法显示</p>
+
+  let box: React.CSSProperties = { maxWidth: '100%', maxHeight: '100%' }
+  const known = size ?? drawn
+  if (known?.width && known.height) {
+    const turned = !!drawn && (drawn.width - drawn.height) * (known.width - known.height) < 0
+    const [w, h] = turned ? [known.height, known.width] : [known.width, known.height]
+    box = { width: `min(${vector ? '' : `${w}px, `}100cqw, ${100 * w / h}cqh)`, aspectRatio: `${w} / ${h}` }
+  }
+  return (
+    <>
+      {!drawn && <span className="absolute"><Spinner /></span>}
+      {/* decoding: an asynchronous decode would show the checkerboard for a moment when the original takes over. */}
+      <img data-keep src={src} alt={image.alt} decoding="sync" draggable={false} style={box}
+        className={cx('block object-contain cursor-default', drawn ? 'image-checker' : 'opacity-0', failed.thumb && 'hidden')}
+        onLoad={e => setDrawn({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+        onError={() => setFailed(f => ({ ...f, thumb: true }))} />
+    </>
+  )
+}

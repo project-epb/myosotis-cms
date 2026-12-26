@@ -14,6 +14,7 @@ import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks, enhanceTabs } from './codeblocks'
 import { Toc } from './doc/Toc'
 import { usePageLink } from './peek'
+import { ImageViewer, bodyImages, viewerImage, type ImageView } from './ImageViewer'
 import { ChangeMarks, type LiveBody } from './ChangeMarks'
 import { IncludedStyles } from './UserStyles'
 
@@ -61,7 +62,7 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
   /** Components have been mounted in it. */
   const mounted = useRef(false)
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
-  const [zoom, setZoom] = useState<{ thumb: string, full: string } | null>(null)
+  const [view, setView] = useState<ImageView | null>(null)
   const sizesVersion = useImageSizes(md)
   const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true
 
@@ -85,6 +86,13 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
     setMounts([...root.querySelectorAll('.view-embed')].map(el => ({ el, viewId: el.getAttribute('data-view-id') ?? '' })))
     enhanceCodeBlocks(root)
     enhanceTabs(root)
+    // Not in canvas notes (no pageId): pictures do not open there (canvas.css).
+    if (pageId) for (const img of bodyImages(root)) {
+      if (img.closest('[data-myo-component]')) continue
+      img.tabIndex = 0
+      img.setAttribute('role', 'button')
+      img.setAttribute('aria-label', img.alt ? `查看图片：${img.alt}` : '查看图片')
+    }
     // Embedded TSX pages mount in place (src/components/runtime.tsx).
     // Also when the last one was just removed; those that stay keep their state.
     if (!root.querySelector('[data-myo-component]') && !mounted.current) return
@@ -102,9 +110,17 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
     return () => { if (root && mounted.current) void loadRuntime().then(r => r.unmountAll(root)) }
   }, [])
 
+  const openImage = (target: EventTarget) => {
+    const images = bodyImages(ref.current!), index = images.indexOf(target as HTMLImageElement)
+    if (index < 0) return false
+    setView({ images: images.map(viewerImage), index })
+    return true
+  }
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.key === 'Enter' || e.key === ' ') && openImage(e.target)) e.preventDefault()
+  }
   const onClick = (e: React.MouseEvent) => {
-    const img = (e.target as HTMLElement).closest<HTMLImageElement>('img[data-full]')
-    if (img && !img.closest('a')) { setZoom({ thumb: img.currentSrc || img.src, full: img.dataset.full! }); return }
+    if (openImage(e.target)) return
     const a = (e.target as HTMLElement).closest('a')
     if (!a) return
     const href = a.getAttribute('href') ?? ''
@@ -118,30 +134,12 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
   return (
     <>
       {styles.size > 0 && <IncludedStyles styles={styles} />}
-      <div ref={ref} data-myo-css={styles.size ? [...styles.keys()].join(' ') : undefined} onClick={onClick} className={`prose prose-myo admin-prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
+      <div ref={ref} data-myo-css={styles.size ? [...styles.keys()].join(' ') : undefined} onClick={onClick} onKeyDown={onKeyDown} className={`prose prose-myo admin-prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
       {mounts.map((m, i) => createPortal(<EmbeddedView viewId={m.viewId} />, m.el, `${m.viewId}-${i}`))}
       {pageId && <ChangeMarks root={ref} html={html} live={live} />}
       {toc && <Toc root={ref} html={html} />}
-      {zoom && <Lightbox {...zoom} onClose={() => setZoom(null)} />}
+      <ImageViewer view={view} pageId={pageId} onClose={() => setView(null)} onMove={index => setView(v => v && { ...v, index })}
+        returnTo={full => ref.current && bodyImages(ref.current).find(img => viewerImage(img).full === full)} />
     </>
-  )
-}
-
-/** A body image's original, full screen. Shows the thumbnail already on screen until the original loads. */
-function Lightbox({ thumb, full, onClose }: { thumb: string, full: string, onClose: () => void }) {
-  const [src, setSrc] = useState(thumb)
-  useEffect(() => {
-    const img = new Image()
-    img.onload = () => setSrc(full)
-    img.src = full
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', key)
-    return () => { img.onload = null; document.removeEventListener('keydown', key) }
-  }, [full, onClose])
-  return createPortal(
-    <div onClick={onClose} className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center cursor-zoom-out motion-safe:animate-fade-in">
-      <img src={src} alt="" className="max-w-[96vw] max-h-[96dvh] object-contain" />
-    </div>,
-    document.body,
   )
 }

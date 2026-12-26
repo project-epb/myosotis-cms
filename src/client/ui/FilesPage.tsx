@@ -4,6 +4,7 @@ import { Copy, ExternalLink, FileText, Trash2, X } from 'lucide-react'
 import { ApiError, api, uploadFile } from '../api'
 import { wsApi } from '../store'
 import { Button, IconButton, Modal, Spinner, formatTime } from './primitives'
+import { ImageViewer, type ImageView } from './ImageViewer'
 import { FileBrowser, fileMarkdown, formatSize, type FileItem, type FileTotal } from './FileBrowser'
 
 interface Usage { file: FileItem, pages: { id: string, title: string }[], inHistory: boolean }
@@ -35,6 +36,7 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
   const [confirm, setConfirm] = useState<{ id: string, title: string }[] | null>(null)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const [view, setView] = useState<ImageView | null>(null)
   useEffect(() => {
     // On close, keep everything as it was: the modal still shows it during its exit animation.
     if (!file) return
@@ -63,10 +65,16 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
     }
   }
   return (
+    <>
     <Modal open={!!file} onClose={onClose} wide closeButton={false}>
       <div className="grid sm:grid-cols-[1fr_18rem] max-h-[85dvh] overflow-y-auto">
         <div className="bg-sunken flex items-center justify-center min-h-48 p-3">
-          {shown.mime.startsWith('image/') ? <img src={`/files/${shown.id}?w=1600`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />
+          {shown.mime.startsWith('image/') ? (
+              <button aria-label="查看大图" title="查看大图" className="max-w-full cursor-zoom-in"
+                onClick={() => setView({ images: [{ thumb: `/files/${shown.id}?w=1600`, full: `/files/${shown.id}`, alt: '', id: shown.id }], index: 0 })}>
+                <img src={`/files/${shown.id}?w=1600`} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />
+              </button>
+            )
             : shown.mime.startsWith('video/') ? <video key={shown.id} src={`/files/${shown.id}#t=0.001`} controls playsInline preload="metadata" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full rounded" />
             : shown.mime.startsWith('audio/') ? <audio key={shown.id} src={`/files/${shown.id}`} controls preload="metadata" className="w-full" />
             : <FileText size={48} className="text-muted" />}
@@ -109,5 +117,7 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
         </div>
       </div>
     </Modal>
+    <ImageViewer view={view} onClose={() => setView(null)} onLeave={onClose} />
+    </>
   )
 }
