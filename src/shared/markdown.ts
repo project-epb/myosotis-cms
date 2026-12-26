@@ -7,13 +7,15 @@ import remarkRehype from 'remark-rehype'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
-import { iconProblem, isImageRef, refUrl, thumbShrinks, type ThumbWidth } from './model'
+import { galleryPlaces, gallerySettings, imageAttrsAt, imageSettings } from './gallery'
+import { THUMB_WIDTHS, iconProblem, isImageRef, refUrl, thumbShrinks, type ThumbWidth } from './model'
 
 // Body syntax (see spec): CommonMark + GFM + directives + whitelisted raw HTML.
 //   :page{#<id>} / :page[text]{#<id>}   page mention; [text](page:<id>) is accepted as the same thing
 //   ::view{#<id>}                        embedded collection view
 //   :::callout{type=note} … :::          callout container
-//   ![alt](file:<id>)                    uploaded file
+//   ![alt](file:<id>){width=40% align=right}   uploaded file, with its size and position
+//   :::gallery{mode height perrow caption} … :::   pictures laid out together (shared/gallery.ts);  ::clear{side}
 //   :span[text]{.c-red .bg-blue}         text colour / background (Notion palette)
 //   :::toggle[summary]{heading=2} … :::  collapsible block, optionally a toggle heading
 //   ::::columns / :::column{ratio=0.5}   side-by-side columns
@@ -32,7 +34,31 @@ function walk(node: Node, fn: (node: Node, parent: Node | null) => void, parent:
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkDirective)
 
 export function parseMd(md: string): Node {
-  return parser.runSync(parser.parse(md)) as unknown as Node
+  const tree = parser.runSync(parser.parse(md)) as unknown as Node
+  walk(tree, node => readImageAttrs(node, md))
+  return tree
+}
+
+const offset = (node: Node | undefined, end: 'start' | 'end') => (node?.position as Record<'start' | 'end', { offset?: number }> | undefined)?.[end].offset
+
+/** Moves `{width=… align=…}` from the text after an image to its `attributes`; the image's position then spans both. */
+function readImageAttrs(parent: Node, md: string) {
+  parent.children?.forEach((node, i, list) => {
+    if (node.type !== 'image' && node.type !== 'imageReference') return
+    const next = list[i + 1], at = offset(node, 'end')
+    if (next?.type !== 'text' || at === undefined || offset(next, 'start') !== at) return
+    // From the source, not the text's value: there an escaped brace looks the same.
+    const found = imageAttrsAt(md, at)
+    if (!found) return
+    const end = { ...(node.position as { end: { column: number, offset: number } }).end }
+    end.column += found.raw.length
+    end.offset += found.raw.length
+    node.attributes = found.attributes
+    node.position = { ...(node.position as object), end }
+    next.value = String(next.value).slice(found.raw.length)
+    next.position = { ...(next.position as object), start: end }
+    if (!next.value) list.splice(i + 1, 1)
+  })
 }
 
 function directiveId(node: Node): string | undefined {
@@ -114,6 +140,11 @@ export interface RenderResolver {
 
 // Body column width (prose max-w-3xl); srcset picks 800 or 1600 for it by screen density.
 const BODY_SIZES = '(max-width: 48rem) 100vw, 48rem'
+const BODY_WIDTH = 768
+
+/** The custom properties shared/gallery.ts hands to shared/images.css: all that `style` may hold. */
+const STYLE = /^--[a-z]+:[\d.]+(?:px|%)?(?:;--[a-z]+:[\d.]+(?:px|%)?)*$/
+const styleOf = (vars: Record<string, number | string>) => Object.entries(vars).map(([k, v]) => `--${k}:${v}`).join(';')
 
 const schema = {
   ...defaultSchema,
@@ -125,7 +156,7 @@ const schema = {
     '*': [...(defaultSchema.attributes?.['*'] ?? []), 'className', 'dataMyoFrom', 'dataMyoAt'],
     // The default schema pins a's className to footnote values; replace it so mention classes survive.
     a: [...(defaultSchema.attributes?.a ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), 'className', 'dataPageId'],
-    div: [...(defaultSchema.attributes?.div ?? []), 'dataViewId', 'dataMyoComponent', 'dataProps', 'dataMyoSlot'],
+    div: [...(defaultSchema.attributes?.div ?? []), ['style', STYLE] as [string, RegExp], 'dataViewId', 'dataMyoComponent', 'dataProps', 'dataMyoSlot'],
     span: [...(defaultSchema.attributes?.span ?? []), 'dataMyoParam', 'dataMyoProp', 'dataDefault', 'dataMyoComponent', 'dataProps'],
     // Same footnote pinning as on a: section's className is limited to 'footnotes' by default.
     section: ['className'],
@@ -134,7 +165,7 @@ const schema = {
     video: ['src', 'controls', 'preload', 'playsInline'],
     audio: ['src', 'controls', 'preload'],
     code: [...(defaultSchema.attributes?.code ?? []), 'dataTitle'],
-    img: [...(defaultSchema.attributes?.img ?? []), 'srcSet', 'sizes', 'width', 'height', 'loading', 'decoding', 'dataFull'],
+    img: [...(defaultSchema.attributes?.img ?? []), ['style', STYLE] as [string, RegExp], 'srcSet', 'sizes', 'width', 'height', 'loading', 'decoding', 'dataFull'],
   },
 }
 
@@ -160,6 +191,48 @@ function trackNode(node: Node) {
     hProperties: { ...data.hProperties, ...(from ? { dataMyoFrom: from.join(' ') } : {}), ...(at ? { dataMyoAt: at } : {}) } }
 }
 
+const isImage = (node: Node) => node.type === 'image' || node.type === 'imageReference'
+const isBlank = (node: Node) => node.type === 'break' || (node.type === 'text' && !String(node.value).trim())
+/** The image a node shows and nothing else: itself, or the only thing in a link. */
+function pictureIn(node: Node): Node | null {
+  if (isImage(node)) return node
+  const [only, more] = node.type === 'link' || node.type === 'linkReference' ? (node.children ?? []).filter(c => !isBlank(c)) : []
+  return only && !more && isImage(only) ? only : null
+}
+/** What an upload is named, which is no caption. */
+const FILE_NAME = /\.(?:png|jpe?g|jfif|gif|webp|avif|heic|heif|tiff?|bmp|svg)$/i
+
+const block = (className: string[], children: Node[], more: object = {}): Node =>
+  ({ type: 'paragraph', data: { hName: 'div', hProperties: { className, ...more } }, children })
+
+function galleryToHast(node: Node, resolver: RenderResolver) {
+  const settings = gallerySettings((node.attributes ?? {}) as Record<string, string>)
+  const found: { picture: Node, image: Node, from: unknown }[] = [], rest: Node[] = []
+  for (const child of node.children ?? []) {
+    if (child.type !== 'paragraph') { rest.push(child); continue }
+    const others = (child.children ?? []).filter(c => {
+      const image = pictureIn(c)
+      if (image) found.push({ picture: c, image, from: child.from })
+      return !image
+    })
+    if (!others.every(isBlank)) rest.push({ ...child, children: others })
+  }
+  const captions = found.map(({ image }) => { const alt = String(image.alt ?? '').trim(); return FILE_NAME.test(alt) ? '' : alt })
+  const { places, vars } = galleryPlaces(settings, found.map(({ image: { url } }) => typeof url === 'string' && url.startsWith('file:') ? resolver.image?.(url.slice(5)) ?? null : null), captions)
+  node.data = { hName: 'div', hProperties: { className: ['gallery', `gallery-${settings.mode}`, ...ownClasses(node)], ...(Object.keys(vars).length ? { style: styleOf(vars) } : {}) } }
+  node.children = [
+    ...(settings.caption ? [block(['gallery-title'], [{ type: 'text', value: settings.caption }])] : []),
+    ...(found.length ? [block(['gallery-items'], found.map(({ picture, image, from }, i) => {
+      const { vars, loose, sizes } = places[i]
+      delete image.attributes
+      image.sizes = `(max-width: 40rem) ${Math.ceil(sizes[1])}vw, ${Math.ceil(sizes[0])}px`
+      return { ...block(['gallery-item', ...(loose ? ['gallery-loose'] : [])], [picture, ...(captions[i] ? [block(['gallery-caption'], [{ type: 'text', value: captions[i] }])] : [])], { style: styleOf(vars) }),
+        position: picture.position, ...(from ? { from } : {}) }
+    }))] : []),
+    ...rest,
+  ]
+}
+
 function directivesToHast(resolver: RenderResolver) {
   return (tree: Node) => {
     // The page title is the document's only h1 (one h1 per page, for search engines). A body that uses "#"
@@ -173,6 +246,15 @@ function directivesToHast(resolver: RenderResolver) {
         node.data = { ...(node.data as object), hProperties: { className: [`md-h${node.depth}`] } }
         node.depth = Math.min(node.depth + shift, 6)
       }
+      if (isImage(node) && node.attributes) {
+        const { width, align } = imageSettings(node.attributes as Record<string, string>)
+        const share = width?.endsWith('%')
+        node.data = { hProperties: {
+          className: [...(width ? ['img-sized'] : []), ...(share ? ['img-share'] : []), ...(align === 'center' ? [] : [`img-${align}`])],
+          ...(width ? { style: styleOf({ width: share ? width : `${width}px` }) } : {}),
+        } }
+        if (width) node.sizes = share ? `(max-width: 40rem) 100vw, ${Math.ceil(parseFloat(width) / 100 * BODY_WIDTH)}px` : `${width}px`
+      }
       if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) {
         const id = node.url.slice(5)
         const size = resolver.image?.(id)
@@ -182,11 +264,18 @@ function directivesToHast(resolver: RenderResolver) {
         // attribute does not override that). width/height only reserve space.
         const at = (w: ThumbWidth) => size && !thumbShrinks(size, w) ? resolver.file(id) : resolver.file(id, w)
         node.url = at(800)
-        const srcSet = size?.width && thumbShrinks(size, 800) ? `${at(800)} 800w, ${at(1600)} ${Math.min(size.width, 1600)}w` : undefined
+        // An image given a place says how wide that is, and may take the smallest tier.
+        const own = node.sizes as string | undefined
+        const tiers = size?.width ? THUMB_WIDTHS.filter(w => own || w > 320) : []
+        // Up to the first one that is the original.
+        const whole = tiers.findIndex(w => !thumbShrinks(size!, w))
+        if (whole >= 0) tiers.length = whole + 1
+        const srcSet = tiers.length > 1 ? tiers.map(w => `${at(w)} ${Math.min(size!.width, w)}w`).join(', ') : undefined
         node.data = { hProperties: {
+          ...(node.data as { hProperties?: object } | undefined)?.hProperties,
           loading: 'lazy', decoding: 'async', dataFull: resolver.file(id),
           ...(size?.width && size.height ? { width: size.width, height: size.height } : {}),
-          ...(srcSet ? { srcSet, sizes: BODY_SIZES } : {}),
+          ...(srcSet ? { srcSet, sizes: own ?? BODY_SIZES } : {}),
         } }
       }
       // [text](file:<id>) downloads; [text](page:<id>) is the same as :page[text]{#<id>}.
@@ -265,6 +354,11 @@ function directivesToHast(resolver: RenderResolver) {
           { type: 'paragraph', data: { hName: 'summary', hProperties: { className: heading >= 1 && heading <= 4 ? [`toggle-h${heading}`] : [] } }, children: label?.children ?? [] },
           ...kids,
         ]
+      } else if (node.type === 'containerDirective' && node.name === 'gallery') {
+        galleryToHast(node, resolver)
+      } else if (node.type === 'leafDirective' && node.name === 'clear') {
+        const side = String(((node.attributes ?? {}) as Record<string, string>).side ?? '').trim().toLowerCase()
+        node.data = { hName: 'div', hProperties: { className: [side === 'left' || side === 'right' ? `img-clear-${side}` : 'img-clear'] }, hChildren: [] }
       } else if (node.type === 'containerDirective' && node.name === 'columns') {
         node.data = { hName: 'div', hProperties: { className: ['columns', ...ownClasses(node)] } }
       } else if (node.type === 'containerDirective' && node.name === 'column') {
@@ -359,6 +453,5 @@ export function renderHtml(md: string | Node, resolver: RenderResolver): string 
     .use(rehypeSanitize, { ...schema, clobberPrefix: SANITIZE_PREFIX })
     .use(footnoteLinks)
     .use(rehypeStringify)
-  if (typeof md === 'string') return String(processor.processSync(md))
-  return processor.stringify(processor.runSync(structuredClone(md) as never) as never)
+  return processor.stringify(processor.runSync((typeof md === 'string' ? parseMd(md) : structuredClone(md)) as never) as never)
 }

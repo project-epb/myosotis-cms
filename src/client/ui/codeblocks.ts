@@ -67,6 +67,35 @@ async function highlight(pre: HTMLElement, source: string, lang: string, title?:
   } catch { /* unknown language or load failure: keep the plain block */ }
 }
 
+/** Buttons and a count for `:::gallery{mode=slideshow}`, which only scrolls without them. */
+export function enhanceSlideshows(root: HTMLElement) {
+  for (const items of root.querySelectorAll<HTMLElement>('.gallery-slideshow > .gallery-items')) {
+    const total = items.children.length
+    if (total < 2) continue
+    const stage = document.createElement('div'), count = document.createElement('div')
+    stage.className = 'gallery-stage'
+    count.className = 'gallery-count'
+    items.insertAdjacentElement('afterend', count)
+    items.insertAdjacentElement('afterend', stage)
+    const [back, next] = ['上一张', '下一张'].map((label, i) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.ariaLabel = label
+      b.onclick = () => items.scrollBy({ left: (i ? 1 : -1) * items.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      return b
+    })
+    for (const el of [back, next, items]) stage.appendChild(el)
+    const show = () => {
+      const at = Math.round(items.scrollLeft / (items.clientWidth || 1))
+      count.textContent = `${at + 1} / ${total}`
+      back.disabled = at === 0
+      next.disabled = at === total - 1
+    }
+    items.addEventListener('scroll', show, { passive: true })
+    show()
+  }
+}
+
 /** `::::tabs` render as stacked sections (readable without JS, e.g. through the CMS); here they become switchable tabs. */
 export function enhanceTabs(root: HTMLElement) {
   for (const group of root.querySelectorAll<HTMLElement>('.tabs')) {

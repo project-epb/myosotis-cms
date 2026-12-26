@@ -1,10 +1,11 @@
 import { useState, type RefObject } from 'react'
 import {
   AtSign, Bold, ChevronDown, CircleHelp, Code, Heading, ImagePlus, Italic, LayoutGrid, Link, List, ListOrdered,
-  ListTodo, Palette, Plus, Quote, Strikethrough,
+  ListTodo, Palette, Plus, Quote, SquareCode, Strikethrough,
 } from 'lucide-react'
 import type { MarkdownEditorHandle } from './MarkdownEditor'
 import { Popover, cx } from '../primitives'
+import { setBodySource, useBodySource } from '../../prefs'
 
 const COLORS = ['gray', 'brown', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'red'] as const
 const COLOR_NAME: Record<string, string> = { gray: '灰', brown: '棕', orange: '橙', yellow: '黄', green: '绿', teal: '青', blue: '蓝', purple: '紫', pink: '粉', red: '红' }
@@ -16,6 +17,8 @@ export const BLOCKS: { slash: string, label: string, text: string, select?: stri
   { slash: 'divider', label: '分割线', text: '---' },
   { slash: 'callout', label: '标注', text: ':::callout{icon="💡"}\n{sel}\n:::', select: '标注内容' },
   { slash: 'toggle', label: '折叠块', text: ':::toggle[标题]\n{sel}\n:::', select: '折叠的内容' },
+  { slash: 'gallery', label: '图集', text: ':::gallery\n\n:::' },
+  { slash: 'clear', label: '清除环绕', text: '::clear' },
   { slash: 'columns', label: '分栏', text: '::::columns\n:::column\n左栏\n:::\n\n:::column\n右栏\n:::\n::::', select: '左栏' },
   { slash: 'tabs', label: '选项卡', text: '::::tabs\n:::tab[标签一]\n内容一\n:::\n\n:::tab[标签二]\n内容二\n:::\n::::', select: '标签一' },
   { slash: 'bookmark', label: '书签', text: '::bookmark{url="https://"}', select: 'https://' },
@@ -23,14 +26,16 @@ export const BLOCKS: { slash: string, label: string, text: string, select?: stri
   { slash: 'math', label: '公式', text: '```math\n{sel}\n```', select: 'E = mc^2' },
 ]
 
-export function EditorToolbar({ editor, onMention, onImage, onView, onHelp }: {
+export function EditorToolbar({ editor, onBlock, onMention, onImage, onView, onHelp }: {
   editor: RefObject<MarkdownEditorHandle | null>
+  onBlock: (b: typeof BLOCKS[number]) => void
   onMention: () => void
   onImage: () => void
   onView: () => void
   onHelp: () => void
 }) {
   const [menu, setMenu] = useState<null | 'heading' | 'color' | 'insert'>(null)
+  const source = useBodySource()
   const ed = () => editor.current
   const close = () => setMenu(null)
   return (
@@ -61,20 +66,21 @@ export function EditorToolbar({ editor, onMention, onImage, onView, onHelp }: {
       <Tool title="待办" onClick={() => ed()?.linePrefix('- [ ] ')}><ListTodo size={15} /></Tool>
       <Tool title="引用" onClick={() => ed()?.linePrefix('> ')}><Quote size={15} /></Tool>
       <Menu open={menu === 'insert'} onOpen={() => setMenu('insert')} onClose={close} icon={<><Plus size={15} /><span className="text-xs">插入</span></>} title="插入块">
-        {BLOCKS.map(b => <Item key={b.label} onClick={() => { ed()?.block(b.text, b.select); close() }}>{b.label}</Item>)}
+        {BLOCKS.map(b => <Item key={b.label} onClick={() => { onBlock(b); close() }}>{b.label}</Item>)}
       </Menu>
       <Sep />
       <Tool title="页面链接（也可以输入 [[）" onClick={onMention}><AtSign size={15} /></Tool>
       <Tool title="图片 / 文件" onClick={onImage}><ImagePlus size={15} /></Tool>
       <Tool title="嵌入集合视图" onClick={onView}><LayoutGrid size={15} /></Tool>
       <Sep />
+      <Tool title="纯源码" pressed={source} onClick={() => setBodySource(!source)}><SquareCode size={15} /></Tool>
       <Tool title="语法帮助" onClick={onHelp}><CircleHelp size={15} /></Tool>
     </div>
   )
 }
 
-function Tool({ title, onClick, children }: { title: string, onClick: () => void, children: React.ReactNode }) {
-  return <button type="button" title={title} onClick={onClick} className="shrink-0 inline-flex items-center justify-center gap-0.5 h-7 min-w-7 px-1 rounded text-ink-soft hover:bg-sunken hover:text-ink">{children}</button>
+function Tool({ title, pressed, onClick, children }: { title: string, /** Of a switch: whether it is on. */ pressed?: boolean, onClick: () => void, children: React.ReactNode }) {
+  return <button type="button" title={title} aria-pressed={pressed} onClick={onClick} className={cx('shrink-0 inline-flex items-center justify-center gap-0.5 h-7 min-w-7 px-1 rounded hover:bg-sunken hover:text-ink', pressed ? 'bg-sunken text-accent' : 'text-ink-soft')}>{children}</button>
 }
 const Sep = () => <span className="shrink-0 w-px h-4 bg-line mx-1" />
 

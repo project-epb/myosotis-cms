@@ -4,6 +4,7 @@
    with a canvas: named here so it stays below ours. */
 @layer theme, base, xyflow, components, utilities, myo, myo-workspace, myo-tree, myo-page;
 @import "tailwindcss";
+@import "../shared/images.css" layer(myo);
 @plugin "@tailwindcss/typography";
 
 /* Calm, paper-like palette for long writing sessions. Colors live in CSS variables so dark mode is a swap. */
@@ -118,6 +119,11 @@ body {
 .prose-myo :where(pre code) { background: transparent; padding: 0; }
 .prose-myo :where(img) { border-radius: 6px; max-height: 38rem; width: auto; margin-left: auto; margin-right: auto; }
 .prose-myo :where(table) { font-family: var(--font-sans); font-size: 0.9em; }
+/* Pictures beside the text (shared/images.css): what starts below them, what stands beside them as a block of its own,
+   and what has to be as high as the pictures in it. */
+.prose-myo :is(hr, table, details, video, audio, .columns, .tabs, .table-wrap, .view-embed, .myo-component) { clear: both; }
+.prose-myo :has(> .img-left, > .img-right, > a > .img-left, > a > .img-right) ~ :is(ul, ol, blockquote) { display: flow-root; }
+.prose-myo:has(.img-left, .img-right), .prose-myo :is(div, aside, blockquote, details, section:not([hidden])):has(> p .img-left, > p .img-right) { display: flow-root; }
 .prose-myo details { border: 1px solid var(--myo-line); border-radius: 6px; padding: 0.25rem 0.9rem; margin: 1em 0; }
 .prose-myo summary { cursor: pointer; font-weight: 500; }
 .prose-myo rt { font-size: 0.6em; color: var(--myo-muted); }
@@ -175,6 +181,12 @@ body {
 .cm-include-red { color: var(--myo-danger); background: color-mix(in srgb, var(--myo-danger) 10%, transparent); }
 .cm-image-preview { padding: 0.3rem 0 0.6rem; }
 .cm-image-preview img { max-height: 16rem; max-width: 100%; border-radius: 6px; border: 1px solid var(--myo-line); }
+/* Says that it opens. */
+.cm-include:not(.cm-include-end)::after { content: ""; flex: none; width: 0.35em; height: 0.35em; margin: 0 0.1em 0.2em 0.15em; border: solid var(--myo-muted); border-width: 0 1.5px 1.5px 0; rotate: 45deg; opacity: 0.8; }
+.cm-gallery-mode { color: var(--myo-muted); font-size: 0.92em; }
+.cm-image-preview img, .cm-image-thumb img { cursor: pointer; }
+.cm-image-thumb { display: inline-block; margin-left: 0.5em; vertical-align: middle; }
+.cm-image-thumb img { height: 2.6rem; max-width: 6rem; object-fit: cover; border-radius: 4px; outline: 1px solid color-mix(in srgb, currentColor 10%, transparent); outline-offset: -1px; }
 .cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; color: var(--myo-muted); }
 
 .scroll-thin { scrollbar-width: thin; scrollbar-color: var(--myo-line-strong) transparent; }
@@ -237,6 +249,7 @@ body {
 
 /* Admin only (the public site shares this stylesheet): external links get a trailing arrow and open in a new tab. */
 .prose-myo.admin-prose a[href^="http"]:not(.bookmark)::after { content: "↗"; font-family: var(--font-sans); font-size: 0.75em; margin-left: 0.15em; opacity: 0.6; vertical-align: 0.25em; }
+.prose-myo.admin-prose .gallery-item a[href^="http"]:not(.bookmark)::after { content: none; }
 
 .prose-myo details.toggle { margin: 0.8em 0; }
 .prose-myo details.toggle > summary { cursor: pointer; font-weight: 500; }
