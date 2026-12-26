@@ -320,6 +320,8 @@ function banner(cover: string, own: number | null, files: Record<string, { face?
   return `<div class="site-cover"><img src="${esc(thumb(cover, 1600))}" alt="" style="object-position:${cropPosition('banner', own, face)}"></div>`
 }
 
+const siteFoot = (site = '') => `<footer class="site-foot">${esc(site)}<span class="site-powered">${site && ' · '}<a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener">Powered by Myosotis</a></span></footer>`
+
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind, coverPosition: t.propValue.valueNum }).from(t.page)
     .leftJoin(t.propValue, and(eq(t.propValue.pageId, t.page.id), eq(t.propValue.propertyId, SYS.coverPosition))).where(eq(t.page.id, pageId))
@@ -376,7 +378,7 @@ ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${
 <article class="prose prose-myo max-w-none"${included.length ? ` data-myo-css="${included.map(s => esc(s.id)).join(' ')}"` : ''}>${body}</article>
 ${childLinks.length ? `<section class="site-section" id="children">子页面<ul>${childLinks.join('')}</ul>${meta.kind === 'page' ? pageLinks(n, Math.ceil(page.childrenTotal / CMS_PAGE), '#children') : ''}</section>` : ''}
 ${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
-<footer class="site-foot">${esc(mode.siteTitle)}<span class="site-powered"> · <a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener">Powered by Myosotis</a></span></footer>
+${siteFoot(mode.siteTitle)}
 </main>${ENHANCE}${mode.preview?.problems.length ? `<script>for(const p of ${scriptJson(mode.preview.problems)})console.warn('[myo] '+p)</script>` : ''}</body></html>`
   const res = new Response(html, { headers: {
     'content-type': 'text/html; charset=utf-8',
@@ -389,6 +391,28 @@ ${back.length ? `<section class="site-section">引用这一页的页面<ul>${bac
     ...(mode.index ? {} : { 'x-robots-tag': 'noindex, nofollow' }),
   } })
   return res
+}
+
+/**
+ * The site's 404 page. It must not tell a page that is not public from one that does not exist, so it is made from the
+ * workspace alone; and a workspace whose home page visitors may not see is not named: it answers like one that does not exist.
+ */
+export async function renderNotFound(db: DB, assets: Fetcher, url: URL, spaceSeg?: string, styles = true): Promise<Response> {
+  const found = spaceSeg ? await resolveSpace(db, spaceSeg) : null
+  const space = found?.homeId && (await permitted(db, found.reader, [found.homeId])).has(found.homeId) ? found : null
+  const home = space && esc(hrefIn(space, space.homeId!, null))
+  const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${space?.font ?? 'serif'})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(documentTitle('找不到页面', space?.title ?? ''))}</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="${esc(await stylesheetHref(assets, url.origin))}"><style>${SITE_CSS}</style>${userStyles(styles && space ? { workspace: space.css } : null, '', [])}</head><body>
+<main class="site">
+${space ? `<nav class="site-crumbs"><a href="${home}">${esc(space.title)}</a></nav>` : ''}
+<h1 class="site-title">找不到页面</h1>
+<article class="prose prose-myo max-w-none"><p>这个页面不存在，或者没有公开。</p>${space ? `<p><a href="${home}">回到首页</a></p>` : ''}</article>
+${siteFoot(space?.title)}
+</main></body></html>`
+  // Not stored: the page may be published any moment.
+  return new Response(html, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } })
 }
 
 export async function renderSitemap(db: DB, url: URL, spaceSeg: string): Promise<Response> {
