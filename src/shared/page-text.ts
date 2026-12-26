@@ -36,7 +36,7 @@ export interface TextBlock {
 }
 
 /** Directives that show something other than words written here. */
-const WORDLESS = new Set(['view', 'embed', 'toc', 'video', 'audio', 'notion'])
+const WORDLESS = new Set(['view', 'embed', 'toc', 'video', 'audio', 'notion', 'clear'])
 /** Elements whose content is not part of the sentence, or not shown. */
 const UNREAD = new Set(['rt', 'rp', 'script', 'style'])
 /** Elements that start a line of their own. */
@@ -140,7 +140,11 @@ export function textBlocks(tree: Node): TextBlock[] {
           const [first, ...rest] = children
           if (node.name === 'include' || node.name === 'slot') flow(slotChildren(node), kind)
           else if ((node.name === 'toggle' || node.name === 'tab') && isLabel(first)) { push([phrase(first.children ?? [])], 'title'); flow(rest, kind) }
-          else flow(children, kind)
+          else {
+            // A gallery's caption shows above it; its other attributes are not words.
+            if (node.name === 'gallery') push([phrase([{ type: 'text', value: attrsOf(node).caption ?? '' }])], 'title')
+            flow(children, kind)
+          }
           break
         }
         default: flow(children, kind)

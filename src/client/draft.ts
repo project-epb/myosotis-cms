@@ -30,6 +30,8 @@ async function adoptable(pageId: string) {
   const p = await idbGet(pageId).catch(() => undefined)
   return p && !(await ownerAlive(p.owner)) ? p : undefined
 }
+/** Whether this browser, in any tab, holds changes to the page's fields the server has not accepted. */
+export const hasUnsavedFields = async (pageId: string) => !!await idbGet(pageId)
 /** Drop the page's draft unless another open tab owns it. */
 async function idbDeleteOwn(pageId: string) {
   if (await adoptable(pageId)) await idbDelete(pageId)
@@ -213,7 +215,8 @@ export function usePageDraft(pageId: string) {
     // Already what we have: every field's hash matches our base (our own save, a no-op, or a body-only save
     // from the room, which the editor already shows live).
     const ours = m.type === 'page' && m.pageId === pageId && !!m.shas && fieldShas(m.shas).every(([role, sha]) => base.current[role as SlotRole] === sha)
-    const relevant = (m.type === 'page' && m.pageId === pageId) || m.type === 'reconnect'
+    // `tree`: the page was moved, restored or deleted.
+    const relevant = ((m.type === 'page' || m.type === 'tree') && m.pageId === pageId) || m.type === 'reconnect'
     if (!relevant || ours) return
     // Our own save can announce itself before its response arrives: decide once the response is in.
     if (inFlight.current && m.type === 'page') { heldRemote.current = m; return }

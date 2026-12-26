@@ -5,7 +5,10 @@ import { HttpError, loadPage, pageTitles } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
 import { CMS_PAGE, cmsCollection, cmsPage, filled, pageMeta } from './core/cms'
+import { fillTitles } from './core/page-text'
 import type { PageMeta } from '@/shared/page-meta'
+import { excerptOf, textBlocks } from '@/shared/page-text'
+import { parseMd } from '@/shared/markdown'
 import { CANVAS_CSS, esc } from './core/canvas'
 import canvasLook from '@/shared/canvas.css?raw'
 import { findViewCollection, queryRows } from './core/collections'
@@ -218,6 +221,16 @@ for (const g of document.querySelectorAll('.tabs')) {
   tabs.forEach((t, i) => { const h = t.querySelector(':scope > .tab-title'); const b = document.createElement('button'); b.type = 'button'; b.textContent = h?.textContent?.trim() || '标签 ' + (i + 1); b.onclick = () => pick(i); bar.appendChild(b); h?.remove() })
   g.insertBefore(bar, g.firstChild); g.classList.add('tabs-live'); pick(0)
 }
+// As enhanceGalleries in the admin (client/ui/codeblocks.ts).
+for (const items of document.querySelectorAll(':is(.gallery-slideshow, .gallery-strip) > .gallery-items')) {
+  const total = items.children.length, strip = items.parentElement.classList.contains('gallery-strip'); if (total < 2) continue
+  const stage = document.createElement('div'), count = document.createElement('div'); stage.className = 'gallery-stage'; count.className = 'gallery-count'; items.after(stage); if (!strip) stage.after(count)
+  const [back, next] = (strip ? ['往左滑', '往右滑'] : ['上一张', '下一张']).map((label, i) => { const b = document.createElement('button'); b.type = 'button'; b.ariaLabel = label; b.onclick = () => items.scrollBy({ left: (i ? 1 : -1) * (strip ? 0.8 : 1) * items.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return b })
+  stage.append(back, next, items)
+  const show = () => { const most = items.scrollWidth - items.clientWidth; count.textContent = (Math.round(items.scrollLeft / (items.clientWidth || 1)) + 1) + ' / ' + total; back.disabled = items.scrollLeft < 2; next.disabled = items.scrollLeft > most - 2; back.hidden = next.hidden = most < 2 }
+  items.addEventListener('scroll', show, { passive: true }); new ResizeObserver(show).observe(items)
+  items.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }) })
+}
 const codes = [...document.querySelectorAll('pre > code[class*="language-"]')]
 const mermaid = codes.filter(c => c.className.includes('language-mermaid'))
 if (mermaid.length) import('https://cdn.jsdelivr.net/npm/pele@1/+esm').then(({ mount }) => mermaid.forEach(c => { const f = document.createElement('figure'); f.className = 'diagram'; const d = document.createElement('div'); f.appendChild(d); c.parentElement.replaceWith(f); try { mount(d, c.textContent) } catch { f.replaceWith(c.parentElement) } })).catch(() => {})
@@ -382,7 +395,9 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const propMentions = await mentionTargets(db, hrefOf, propsHtml.map(([, v]) => v))
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
-  const description = page.contentModel !== 'markdown' ? (page.description ?? '') : page.markdown.replace(/[#>*_`~:[\]{}()!|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+  // The page's own, else its first paragraph. Pages mentioned there are named by the body's rule: the title only of one
+  // this reader may see.
+  const description = page.description || page.contentModel !== 'markdown' ? page.description ?? '' : (await fillTitles(db, reader, [excerptOf(textBlocks(parseMd(page.markdown)))]))[0]
   const included = (page.styles ?? []).filter(s => s.via === 'include')
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.

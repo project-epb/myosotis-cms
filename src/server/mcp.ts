@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { chunk, type DB } from './db'
 import * as t from './db/schema'
 import { HttpError, assertMedia, backlinks, createPage, deletePage, getCollectionSchema, loadPage, loadRevision, movePage, pageTitles, parentCollection, savePage } from './core/pages'
+import { discardIfBlank } from './core/trash'
 import { EDIT, FULL, VIEW, accessWhere, pageLevel, permitted, readerFor, tokenCovers, workspaceOf, type Actor, type Reader } from './core/access'
 import { assertAliasFree, releaseAlias, resolveWorkspace, setAlias, updateWorkspace } from './core/workspaces'
 import { IMPORT_BATCH, importCheck, importFinish, importPages, type ImportPage } from './core/import'
@@ -53,7 +54,7 @@ Concepts
 
 Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing a markdown body. The other content models have a reference of their own: read_syntax with topics ["tsx"], ["css"] or ["canvas"], only when you write such a page. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
-- Directives: :span[text]{.c-red}, :::callout … :::, :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
+- Directives: :span[text]{.c-red}, :::callout … :::, :::gallery … ::: (around several images), :::toggle[title] … :::, ::::columns / :::column, ::::tabs / :::tab[title], ::view{#<view id>}, ::bookmark{url=…}.
 - React component pages (content_model "tsx"): the body is TSX source (export default a React component; declare its props as \`export interface Props\`). create_pages takes content_model "tsx". Under review mode your edits run only after the owner approves them; read_page's code_review says whether the current source is approved. Follow the rules in read_syntax topic "tsx"; above all, timers, listeners and subscriptions go in useEffect with a cleanup, never at the top level of the module.
 - Style pages (content_model "css"): the body is plain CSS. ::include{#<id>} adds it to the body it is written in (or to every page embedding that template); its selectors reach only that body. Give content classes with :::div{.card} … ::: or :span[…]{.x}, and use the --myo-* variables (listed in read_syntax topic "css"), which follow the light and dark theme.
 - Canvas pages (content_model "canvas"): a whiteboard. The body is one JSON object per line, each a node or an edge of JSON Canvas 1.0: notes, cards of pages, views and images, groups, and lines with labels between them. Add, move or relabel things with "edits" that replace whole lines. read_syntax topic "canvas" has the fields and how to lay cards out without overlaps. A canvas cannot be embedded in another page.
@@ -1457,7 +1458,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('trash_pages', {
-    description: `Move up to ${UPDATE_MAX} pages (and their children) to the trash. The owner can restore them; there is no permanent delete.`,
+    description: `Move up to ${UPDATE_MAX} pages (and their children) to the trash, where the owner can restore them. A page never touched since it was created (no title, body, settings, children or references) is deleted for good instead: its result has "discarded": true and an empty "trashed".`,
     inputSchema: { page_ids: z.array(z.string()).min(1).max(UPDATE_MAX) },
     annotations: { destructiveHint: true },
   }, ({ page_ids }: { page_ids: string[] }) => run(async () => {
@@ -1465,11 +1466,12 @@ function buildOps(ctx: Ctx): Op[] {
     const gone = new Set<string>()
     return batchOut(await eachItem(page_ids, 1, id => ({ id }), async page_id => {
       // Went with a page above it, earlier in this call.
-      if (gone.has(page_id)) return { trashed: [page_id] }
+      if (gone.has(page_id)) return { trashed: [page_id], discarded: false }
       await assertLevel(ctx, page_id, FULL, 'Moving pages to the trash')
+      if (await discardIfBlank(db, page_id)) return { trashed: [], discarded: true }
       const trashed = await deletePage(db, page_id, ctx)
       for (const id of trashed) gone.add(id)
-      return { trashed }
+      return { trashed, discarded: false }
     }))
   }))
 

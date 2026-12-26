@@ -67,6 +67,40 @@ async function highlight(pre: HTMLElement, source: string, lang: string, title?:
   } catch { /* unknown language or load failure: keep the plain block */ }
 }
 
+/** Buttons for the galleries that scroll sideways, and which picture it is for `slideshow`. Without them they only scroll. */
+export function enhanceGalleries(root: HTMLElement) {
+  for (const items of root.querySelectorAll<HTMLElement>(':is(.gallery-slideshow, .gallery-strip) > .gallery-items')) {
+    const total = items.children.length, strip = items.parentElement!.classList.contains('gallery-strip')
+    if (total < 2) continue
+    const stage = document.createElement('div'), count = document.createElement('div')
+    stage.className = 'gallery-stage'
+    count.className = 'gallery-count'
+    if (!strip) items.insertAdjacentElement('afterend', count)
+    items.insertAdjacentElement('afterend', stage)
+    const [back, next] = (strip ? ['往左滑', '往右滑'] : ['上一张', '下一张']).map((label, i) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.ariaLabel = label
+      // A strip goes less than its width, so that a picture cut by the edge is seen whole next.
+      b.onclick = () => items.scrollBy({ left: (i ? 1 : -1) * (strip ? 0.8 : 1) * items.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      return b
+    })
+    for (const el of [back, next, items]) stage.appendChild(el)
+    const show = () => {
+      const most = items.scrollWidth - items.clientWidth
+      count.textContent = `${Math.round(items.scrollLeft / (items.clientWidth || 1)) + 1} / ${total}`
+      back.disabled = items.scrollLeft < 2
+      next.disabled = items.scrollLeft > most - 2
+      back.hidden = next.hidden = most < 2
+    }
+    items.addEventListener('scroll', show, { passive: true })
+    // Browsers leave a picture they focus half out of view. Not for a press of the mouse: the picture would move from under it.
+    items.addEventListener('focusin', e => { const el = e.target as HTMLElement; if (el.matches(':focus-visible')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }) })
+    // Also when a closed tab or toggle it is in opens: it has no width until then.
+    new ResizeObserver(show).observe(items)
+  }
+}
+
 /** `::::tabs` render as stacked sections (readable without JS, e.g. through the CMS); here they become switchable tabs. */
 export function enhanceTabs(root: HTMLElement) {
   for (const group of root.querySelectorAll<HTMLElement>('.tabs')) {

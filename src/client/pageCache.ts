@@ -122,6 +122,7 @@ export const staleAll = () => { for (const id of entries.keys()) changed(id) }
 
 onLive(m => {
   if (m.type === 'reconnect') { staleAll(); return }
+  if (m.type === 'tree' && m.pageId) { changed(m.pageId); return }
   if (m.type !== 'page' || !m.pageId) return
   // Our own save announcing itself: the cache already holds exactly that.
   const e = entries.get(m.pageId)

@@ -1,11 +1,13 @@
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, materialize, reconcileSlugs } from './pages'
 import { rebuildPersonalAccess } from './access'
+import { isBlank } from './blank'
 import { logAction, type By } from './log'
 import { bumpEpoch } from '../cache'
 import { notifyChange } from '../live/notify'
+import { bodyUntouched } from '../live/rooms'
 
 // deletePage stamps a whole subtree with one deleted_at, so "deleted together" = same stamp under the root.
 // A trash entry is a deleted page whose parent is alive, gone, or was deleted at another time.
@@ -72,11 +74,10 @@ export async function restorePage(db: DB, id: string, by: By) {
 }
 
 /**
- * Permanently remove a trash entry. Content bodies and file references are left for the sweep, which
- * drops content no slot points at and then marks unreferenced files as orphans.
+ * Remove every row of these pages. Content bodies and file references are left for the sweep, which drops
+ * content no slot points at and then marks unreferenced files as orphans.
  */
-export async function purgePage(db: DB, id: string, by: By) {
-  const { root, ids } = await trashRoot(db, id)
+async function purgeRows(db: DB, ids: string[]) {
   for (const c of chunk(ids, 1)) {
     const revs = (await db.select({ id: t.revision.id }).from(t.revision).where(inArray(t.revision.pageId, c))).map(r => r.id)
     for (const r of chunk(revs, 1)) await db.delete(t.slot).where(inArray(t.slot.revId, r))
@@ -95,8 +96,32 @@ export async function purgePage(db: DB, id: string, by: By) {
       db.delete(t.page).where(inArray(t.page.id, c)),
     ])
   }
+}
+
+/** Permanently remove a trash entry. */
+export async function purgePage(db: DB, id: string, by: By) {
+  const { root, ids } = await trashRoot(db, id)
+  await purgeRows(db, ids)
   await logAction(db, 'purge', root, by, { pages: ids.length })
   await bumpEpoch(db)
   notifyChange({ type: 'tree', pageId: id })
   return { purged: ids }
+}
+
+/**
+ * Delete a page nobody has touched since it was created, for good and without a trace in the log. Does nothing
+ * and returns false for any other page: the caller moves that one to the trash.
+ */
+export async function discardIfBlank(db: DB, id: string): Promise<boolean> {
+  const blank = and(eq(t.page.id, id), isBlank)
+  const [page] = await db.select({ workspaceId: t.page.workspaceId, createdAt: t.page.createdAt }).from(t.page).where(blank)
+  if (!page || !await bodyUntouched(id)) return false
+  // Judged again in the statement that closes the page to further saves: one may have landed since.
+  const [closed] = await db.update(t.page).set({ deletedAt: Date.now() }).where(blank).returning({ id: t.page.id })
+  if (!closed) return false
+  await purgeRows(db, [id])
+  await db.delete(t.log).where(and(eq(t.log.workspaceId, page.workspaceId), gte(t.log.at, page.createdAt), eq(t.log.pageId, id)))
+  await bumpEpoch(db)
+  notifyChange({ type: 'tree', pageId: id })
+  return true
 }

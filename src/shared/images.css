@@ -1,0 +1,105 @@
+/* Galleries, picture sizes and positions (spec: 2026-12-26-image-layout). Complete on its own: a site showing the CMS
+   API's HTML can use a copy as it is (docs/api.md). The numbers in `style` come from shared/gallery.ts. */
+
+.gallery { container: gallery / inline-size; clear: both; margin: 1.25em 0; --gap: 8px; }
+.gallery-items { font-family: var(--font-sans, inherit); font-size: 0.8em; line-height: 1.5; }
+.gallery-title { font-family: var(--font-sans, inherit); font-size: 0.8em; line-height: 1.5; color: var(--myo-ink-soft, inherit); margin: 0 0 0.6em; }
+.gallery-caption { color: var(--myo-muted, color-mix(in srgb, currentColor 60%, transparent)); padding: 0.4em 0; overflow-wrap: anywhere; }
+.gallery-item { min-width: 0; position: relative; }
+.gallery-item a { display: block; }
+.gallery .gallery-item img {
+  display: block; width: 100%; max-width: 100%; height: auto; max-height: none; margin: 0; aspect-ratio: var(--r); border: 0; border-radius: 6px;
+  outline: 1px solid color-mix(in srgb, currentColor 10%, transparent); outline-offset: -1px;
+  transition: opacity 0.15s;
+}
+/* In a box of another shape the line would draw that box. */
+.gallery .gallery-loose img { object-fit: contain; outline: 0; }
+/* The browser's own ring would be this outline. Inside, where nothing cuts it off. */
+.gallery .gallery-item img:focus-visible { outline: 2px solid var(--myo-accent, Highlight); outline-offset: -2px; }
+@media (hover: hover) { .gallery .gallery-item img:hover { opacity: 0.92; } }
+
+/* Where pictures stand close together a caption lies on its picture, or the space between them would differ. Clicks go
+   through it to the picture and its link. White on the shade is 4.5:1 or more over a white picture: the text begins where the
+   shade is 0.6. The shade is on the border, since a cut text's next line would show in padding. */
+:is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption {
+  position: absolute; inset: 0; container-type: size; display: flex; align-items: flex-end; overflow: hidden; padding: 0;
+  border-radius: 6px; pointer-events: none; color: #fff; line-height: 1.45;
+}
+:is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption span {
+  --fade: 3.6em; --lines: 2; flex: 1; min-width: 0; box-sizing: border-box; border: solid transparent; border-width: var(--fade) 0.7em 0.5em;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.6) calc(100% - var(--fade)), rgb(0 0 0 / 0.42) calc(100% - var(--fade) * 0.72), rgb(0 0 0 / 0.2) calc(100% - var(--fade) * 0.42), rgb(0 0 0 / 0.06) calc(100% - var(--fade) * 0.18), transparent) border-box;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden;
+}
+/* Of the picture: the caption is a container as large. */
+@container (max-width: 7rem) or (max-height: 7rem) { :is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption span { --fade: 1.1em; --lines: 1; border-inline-width: 0.4em; border-bottom-width: 0.3em; } }
+
+/* Shares are of what the row's gaps leave. The 0.02px keeps rounding from pushing a row's last picture down. */
+.gallery-packed .gallery-items { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); }
+:is(.gallery-packed, .gallery-strip) .gallery-item { flex: none; max-width: calc(var(--max, 9999) * 1px); width: calc(var(--w) * (100% - var(--g) * var(--gap)) / 100 - 0.02px); }
+
+/* One row, scrolled sideways only: up and down go to the page, and the end of the row does not turn into the browser's
+   "back". Both ends fade while there is more; without scroll-driven animations nothing fades. Scrolling sets the
+   time, but keep a duration: the build writes 0s for none, and then the start fades with nothing before it. */
+.gallery-strip .gallery-items {
+  display: flex; align-items: flex-start; gap: var(--gap); overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+  scroll-padding-inline: 3rem;
+}
+@property --gallery-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --gallery-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes gallery-start { to { --gallery-start: 2.5rem; } }
+@keyframes gallery-end { from { --gallery-end: 2.5rem; } }
+@supports (animation-timeline: scroll()) {
+  .gallery-strip .gallery-items {
+    mask-image: linear-gradient(to right, transparent, #000 var(--gallery-start), #000 calc(100% - var(--gallery-end)), transparent);
+    animation: gallery-start 1ms linear both, gallery-end 1ms linear both; animation-timeline: scroll(self inline); animation-range: 0px 2.5rem, calc(100% - 2.5rem) 100%;
+  }
+}
+
+/* Every picture is in the grid's one row, pushed down by the pictures above it in its column: `o` their heights in percent
+   of the column's width, `k` their gaps. */
+.gallery-waterfall .gallery-items { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); column-gap: var(--gap); }
+.gallery-waterfall .gallery-item { grid-row: 1; grid-column: var(--c); align-self: start; margin-top: calc(var(--o) * 1% + var(--k) * var(--gap)); }
+
+/* A row is as high as its highest picture, all of them standing on one line, captions below. */
+.gallery-traditional .gallery-items { display: grid; grid-template-columns: repeat(var(--cols, auto-fill), minmax(min(10rem, 50% - var(--gap)), 1fr)); gap: 0 var(--gap); }
+.gallery-traditional .gallery-item { display: grid; grid-template-rows: subgrid; grid-row: span 2; padding-bottom: var(--gap); }
+.gallery-traditional .gallery-item > :first-child { align-self: end; }
+.gallery-traditional .gallery-item img { width: min(100%, var(--h) * var(--r) * 1px, var(--max, 9999) * 1px); }
+
+/* As high as its highest picture at full width, within bounds, so that turning moves nothing below. It scrolls sideways by
+   itself; a script may put `.gallery-items` in a `.gallery-stage` with two buttons, and a `.gallery-count` after it. */
+.gallery-slideshow .gallery-items { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.gallery-slideshow .gallery-item { flex: 0 0 100%; box-sizing: border-box; scroll-snap-align: center; scroll-snap-stop: always; align-self: center; --high: min(30rem, 100cqw / var(--least, 1)); padding-inline: max(0px, (100% - var(--high) * var(--r)) / 2); }
+.gallery-stage { position: relative; }
+.gallery-count { text-align: center; font-family: var(--font-sans, inherit); font-size: 0.75em; line-height: 1.5; color: var(--myo-muted, inherit); margin-top: 0.4em; font-variant-numeric: tabular-nums; }
+.gallery-stage button {
+  position: absolute; z-index: 1; top: calc(50% - 1.1rem); left: 0.5rem; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  color: #fff; background: rgb(0 0 0 / 0.45); opacity: 0.35; cursor: pointer; transition: opacity 0.15s;
+}
+.gallery-stage button + button { left: auto; right: 0.5rem; }
+.gallery-stage button::before { content: ""; width: 0.55rem; height: 0.55rem; border: solid currentColor; border-width: 2px 0 0 2px; rotate: -45deg; translate: 15% 0; }
+.gallery-stage button + button::before { rotate: 135deg; translate: -15% 0; }
+.gallery-stage:hover button, .gallery-stage button:focus-visible { opacity: 0.85; }
+.gallery-stage button[hidden] { display: none; }
+.gallery-stage button:disabled { opacity: 0.12 !important; cursor: default; }
+/* It would lie on the first or last picture for nothing. */
+.gallery-strip .gallery-stage button:disabled { opacity: 0 !important; }
+@media (hover: none) { .gallery-stage button { opacity: 0.7; } .gallery-strip .gallery-stage button { display: none; } }
+
+@container gallery (max-width: 519.98px) {
+  :is(.gallery-packed, .gallery-strip) .gallery-item { width: calc(var(--nw) * (100% - var(--ng) * var(--gap)) / 100 - 0.02px); }
+  .gallery-waterfall .gallery-items { grid-template-columns: repeat(var(--ncols), minmax(0, 1fr)); }
+  .gallery-waterfall .gallery-item { grid-column: var(--nc); margin-top: calc(var(--no) * 1% + var(--nk) * var(--gap)); }
+  .gallery-traditional .gallery-items { grid-template-columns: repeat(var(--ncols), minmax(0, 1fr)); }
+}
+
+/* One picture. A percentage is of the text's width, so a small screen drops it, and nothing stands beside a picture there. */
+img.img-sized { width: min(var(--width), 100%); height: auto; max-height: none; }
+@media (min-width: 640.02px) {
+  img.img-left { float: left; margin: 0.4em 1.5em 0.8em 0; }
+  img.img-right { float: right; margin: 0.4em 0 0.8em 1.5em; }
+}
+@media (max-width: 640px) { img.img-share { width: auto; } }
+.img-clear { clear: both; }
+.img-clear-left { clear: left; }
+.img-clear-right { clear: right; }

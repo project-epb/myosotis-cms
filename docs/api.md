@@ -104,7 +104,15 @@ original itself: use the original's URL for it, so one image keeps one URL, and
 describe it in a `srcset` by the original's width. SVG and GIF are never resized.
 The `?html=1` output already does this.
 
-They also carry `face` once the admin has looked for one: the largest drawn face
+A picture may be followed by its size and position, `{width=40% align=right}`, and pictures may stand in a `:::gallery`
+([syntax](syntax/markdown.md)). In `ast` these are the `image` node's `attributes` and a `containerDirective` named `gallery`;
+a `leafDirective` named `clear` ends the text beside a picture. In `html` they are classes and custom properties, laid
+out by CSS alone: use a copy of [`src/shared/images.css`](../src/shared/images.css), after your own rules for `img`. Let the
+element holding the body, and boxes inside it that may hold a picture, contain floats (`display: flow-root`).
+`mode=slideshow` and `mode=strip` scroll sideways; buttons are yours to add. A gallery's captions repeat
+the pictures' `alt` and are hidden from screen readers.
+
+Image files in `refs` also carry `face` once the admin has looked for one: the largest drawn face
 as `[x, y, w, h]`, shares of the picture's width and height, or `[]` when there
 is none. Use it to keep the face in view where you crop a picture; a cover whose
 `coverPosition` is not 0.5 was placed by hand, which should win.
@@ -173,6 +181,10 @@ Operations with a plural name take a list; for a single item, pass a list of one
 its own: the answer is `{ "results": [...] }` in the order given, each with `ok`
 and, when it failed, `error`. The call answers with an error status only when
 every item failed. `add_properties` is the exception: all are added or none.
+
+`trash_pages` answers each page with `trashed`, the ids now in the trash, and
+`discarded`. A page never touched since it was created is deleted for good instead:
+`discarded` is true and `trashed` is empty.
 
 Operations on a page find the workspace from the page, since page ids are unique
 across workspaces. Those without one (`search`, `search_files`, `create_uploads`,
