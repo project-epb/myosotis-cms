@@ -7,6 +7,7 @@ import { imageMissing, imageSize } from '../imageSizes'
 import { useCurrentWorkspace, wsApi } from '../store'
 import { formatSize } from './FileBrowser'
 import { usePageLink } from './peek'
+import { fileIdInUrl, fileRef } from '@/shared/file-ref'
 import type { Face } from '@/shared/model'
 import { Button, IconButton, Spinner, cx, formatTime, usePresence } from './primitives'
 
@@ -22,16 +23,15 @@ const DECORATION = '.emoji, .mention-icon, .callout-icon-img'
 export function bodyImages(root: HTMLElement) {
   return [...root.querySelectorAll('img')].filter(img => {
     if (img.closest('a') || img.matches(DECORATION)) return false
-    if (img.dataset.full) return !(img.complete ? !img.naturalWidth : imageMissing(fileId(img.dataset.full) ?? ''))
+    if (img.dataset.full) return !(img.complete ? !img.naturalWidth : imageMissing(fileIdInUrl(img.dataset.full) ?? ''))
     // Pictures drawn by components and embedded views belong to them.
     return /^(https?:|data:)/.test(img.getAttribute('src') ?? '') && !img.closest('[data-myo-component], .view-embed') && !(img.complete && !img.naturalWidth)
   })
 }
 
 export const viewerImage = (img: HTMLImageElement): ViewerImage =>
-  ({ thumb: img.currentSrc || img.src, full: img.dataset.full ?? img.src, alt: img.alt.trim(), id: img.dataset.full && fileId(img.dataset.full) })
+  ({ thumb: img.currentSrc || img.src, full: img.dataset.full ?? img.src, alt: img.alt.trim(), id: fileIdInUrl(img.dataset.full ?? '') ?? undefined })
 
-const fileId = (url: string) => /^\/files\/([^/?#]+)/.exec(url)?.[1]
 const hostOf = (url: string) => { try { return new URL(url).host } catch { return '' } }
 const typeName = (mime: string) => mime.replace(/^image\/(x-)?/, '').replace(/\+.*$/, '').toUpperCase()
 
@@ -162,7 +162,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
     if (on && innerWidth < 640) { setOpen(false); root.current?.focus({ preventScroll: true }) }
   }
   const copy = () => {
-    void navigator.clipboard.writeText(`![${(image.alt || file?.name || '').replace(/[[\]]/g, '')}](${id ? `file:${id}` : image.full})`)
+    void navigator.clipboard.writeText(`![${(image.alt || file?.name || '').replace(/[[\]]/g, '')}](${!id ? image.full : noted ? fileRef({ ...noted, id }) : `file:${id}`})`)
     setCopied(image.full)
   }
   // React events bubble from a portal to what rendered it: a double click would switch the body to editing.

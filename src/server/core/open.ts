@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { SYS, contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
 import { MAX_EXPANSIONS, includedIds, type IncludeTarget } from '@/shared/include'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
+import { fileIdOf } from '@/shared/file-ref'
 import { imageIds, mentionedIds } from '@/shared/refs'
 import type { DB } from '../db'
 import * as t from '../db/schema'
@@ -98,7 +99,7 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
   const onCanvas = canvas ? canvasRefs(canvas) : { pages: [], views: [], files: [] }
   // A canvas's notes are written like bodies, so what they name is found the same way.
   const body = canvas ? canvas.nodes.flatMap(n => n.type === 'text' ? [n.text] : []).join('\n\n') : model === 'markdown' ? main : ''
-  const cover = p.slots.props?.[SYS.cover]
+  const cover = p.slots.props?.[SYS.cover], coverFile = typeof cover === 'string' ? fileIdOf(cover) : null
   const parents = new Map<string, number>()
   const limitOf = (kind: string) => kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE
   if (want.chain) for (const a of p.ancestors) parents.set(a.id, limitOf(a.kind))
@@ -106,7 +107,7 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
   if (want.kids && (p.page.kind === 'page' || !p.ancestors.length)) parents.set(p.page.id, limitOf(p.page.kind))
   const [lists, files, includes, views, cards] = await Promise.all([
     Promise.all([...parents].map(([parent, limit]) => treeList(db, r, { parent, limit }))),
-    filesInfo(db, p.page.workspaceId, [...new Set([...onCanvas.files, ...imageIds(body), ...(typeof cover === 'string' && cover.startsWith('file:') ? [cover.slice(5)] : [])])]),
+    filesInfo(db, p.page.workspaceId, [...new Set([...onCanvas.files, ...imageIds(body), ...(coverFile ? [coverFile] : [])])]),
     loadIncludes(db, r, body),
     onCanvas.views.length && r.userId ? queryViews(db, r.userId, onCanvas.views.slice(0, MAX_VIEWS).map(id => ({ id, limit: VIEW_ROWS }))) : [],
     pageCards(db, r, onCanvas.pages),

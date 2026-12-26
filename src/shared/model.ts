@@ -1,6 +1,8 @@
 // Shapes stored in revision slots. Everything here is part of the persisted format:
 // renaming a field is a data migration, not a refactor.
 
+import { fileIdOf, withExt, type FileKind } from './file-ref'
+
 export type PropType =
   | 'text' | 'number' | 'checkbox' | 'date' | 'url'
   | 'select' | 'multi_select' | 'files' | 'relation'
@@ -239,7 +241,7 @@ export function slugsOf(props: Props): string[] {
 
 /** sys.icon / sys.cover values that point at an image rather than an emoji. */
 export const isImageRef = (v: string) => v.startsWith('file:') || /^https?:\/\//.test(v)
-export const refUrl = (v: string, file: (id: string) => string) => v.startsWith('file:') ? file(v.slice(5)) : v
+export const refUrl = (v: string, file: (id: string) => string) => { const id = fileIdOf(v); return id === null ? v : file(id) }
 
 /** Thumbnail widths `/files/:id?w=` serves. Any other width gets the original, so a visitor cannot burn transforms. */
 export const THUMB_WIDTHS = [320, 800, 1600] as const
@@ -248,8 +250,12 @@ export type ThumbWidth = typeof THUMB_WIDTHS[number]
 const THUMBABLE = /^image\/(jpeg|png|webp|heic|tiff)$/
 /** Whether a thumbnail at width `w` is smaller than the file itself. When it is not, use the original's URL. */
 export const thumbShrinks = (f: { mime: string, width?: number | null }, w: number) => THUMBABLE.test(f.mime) && (!f.width || f.width > w)
-/** `/files/<id>`, or its thumbnail at width `w`. `base` is the origin for absolute URLs. */
-export const fileUrl = (id: string, w?: ThumbWidth, base = '') => `${base}/files/${id}${w ? `?w=${w}` : ''}`
+/**
+ * A file's address, or its thumbnail's at width `w`; with an extension when given the file rather than its id. `base` is the
+ * origin for absolute URLs.
+ */
+export const fileUrl = (file: string | { id: string } & FileKind, w?: ThumbWidth, base = '') =>
+  `${base}/files/${typeof file === 'string' ? file : withExt(file)}${w ? `?w=${w}` : ''}`
 
 // Longest real emoji ZWJ sequences (couples with two skin tones) are 10 code points; anything heavier is
 // a combining-mark "bomb" that would spill over its box.

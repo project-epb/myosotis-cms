@@ -8,6 +8,7 @@ import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
 import { galleryPlaces, gallerySettings, imageAttrsAt, imageSettings } from './gallery'
+import { fileIdOf } from './file-ref'
 import { THUMB_WIDTHS, iconProblem, isImageRef, refUrl, thumbShrinks, type ThumbWidth } from './model'
 
 // Body syntax (see spec): CommonMark + GFM + directives + whitelisted raw HTML.
@@ -38,6 +39,9 @@ export function parseMd(md: string): Node {
   walk(tree, node => readImageAttrs(node, md))
   return tree
 }
+
+/** The file a link or an image is of; null for one of anything else. */
+const fileOf = (node: Node) => typeof node.url === 'string' ? fileIdOf(node.url) : null
 
 const offset = (node: Node | undefined, end: 'start' | 'end') => (node?.position as Record<'start' | 'end', { offset?: number }> | undefined)?.[end].offset
 
@@ -81,12 +85,8 @@ export function extractRefs(md: string | Node): { pages: string[], files: string
       if (id) pages.add(id)
     }
     if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('page:')) pages.add(node.url.slice(5))
-    if ((node.type === 'image' || node.type === 'link') && typeof node.url === 'string' && node.url.startsWith('file:')) {
-      files.add(node.url.slice(5))
-    }
-    if (node.type.endsWith('Directive')) {
-      for (const v of Object.values((node.attributes ?? {}) as Record<string, string>)) if (typeof v === 'string' && v.startsWith('file:')) files.add(v.slice(5))
-    }
+    const named = node.type === 'image' || node.type === 'link' ? [node.url] : node.type.endsWith('Directive') ? Object.values((node.attributes ?? {}) as Record<string, string>) : []
+    for (const v of named) { const id = typeof v === 'string' ? fileIdOf(v) : null; if (id !== null) files.add(id) }
   })
   return { pages: [...pages], files: [...files], views: [...views], includes: [...includes] }
 }
@@ -95,7 +95,8 @@ export function extractRefs(md: string | Node): { pages: string[], files: string
 export function imageFiles(tree: Node): string[] {
   const found = new Set<string>()
   walk(tree, node => {
-    if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) found.add(node.url.slice(5))
+    const id = node.type === 'image' ? fileOf(node) : null
+    if (id !== null) found.add(id)
   })
   return [...found]
 }
@@ -221,7 +222,7 @@ function galleryToHast(node: Node, resolver: RenderResolver) {
     if (!others.every(isBlank)) rest.push({ ...child, children: others })
   }
   const captions = found.map(({ image }) => { const alt = String(image.alt ?? '').trim(); return FILE_NAME.test(alt) ? '' : alt })
-  const { places, vars } = galleryPlaces(settings, found.map(({ image: { url } }) => typeof url === 'string' && url.startsWith('file:') ? resolver.image?.(url.slice(5)) ?? null : null))
+  const { places, vars } = galleryPlaces(settings, found.map(({ image }) => { const id = fileOf(image); return id === null ? null : resolver.image?.(id) ?? null }))
   node.data = { hName: 'div', hProperties: { className: ['gallery', `gallery-${settings.mode}`, ...ownClasses(node)], ...(Object.keys(vars).length ? { style: styleOf(vars) } : {}) } }
   node.children = [
     ...(settings.caption ? [block(['gallery-title'], [{ type: 'text', value: settings.caption }])] : []),
@@ -258,14 +259,14 @@ function directivesToHast(resolver: RenderResolver) {
         } }
         if (width) node.sizes = share ? `(max-width: 40rem) 100vw, ${Math.ceil(parseFloat(width) / 100 * BODY_WIDTH)}px` : `${width}px`
       }
-      if (node.type === 'image' && typeof node.url === 'string' && node.url.startsWith('file:')) {
-        const id = node.url.slice(5)
-        const size = resolver.image?.(id)
+      const file = node.type === 'image' || node.type === 'link' ? fileOf(node) : null
+      if (node.type === 'image' && file !== null) {
+        const size = resolver.image?.(file)
         // A tier that would not shrink the image uses the original's URL, so one image has one URL (and the
         // lightbox reuses what is already loaded). Each srcset width is what that URL really returns; a wrong
         // descriptor makes the browser draw the image smaller than it is (prose sets width:auto, so the width
         // attribute does not override that). width/height only reserve space.
-        const at = (w: ThumbWidth) => size && !thumbShrinks(size, w) ? resolver.file(id) : resolver.file(id, w)
+        const at = (w: ThumbWidth) => size && !thumbShrinks(size, w) ? resolver.file(file) : resolver.file(file, w)
         node.url = at(800)
         // An image given a place says how wide that is, and may take the smallest tier.
         const own = node.sizes as string | undefined
@@ -276,15 +277,13 @@ function directivesToHast(resolver: RenderResolver) {
         const srcSet = tiers.length > 1 ? tiers.map(w => `${at(w)} ${Math.min(size!.width, w)}w`).join(', ') : undefined
         node.data = { hProperties: {
           ...(node.data as { hProperties?: object } | undefined)?.hProperties,
-          loading: 'lazy', decoding: 'async', dataFull: resolver.file(id),
+          loading: 'lazy', decoding: 'async', dataFull: resolver.file(file),
           ...(size?.width && size.height ? { width: size.width, height: size.height } : {}),
           ...(srcSet ? { srcSet, sizes: own ?? BODY_SIZES } : {}),
         } }
       }
       // [text](file:<id>) downloads; [text](page:<id>) is the same as :page[text]{#<id>}.
-      if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('file:')) {
-        node.url = resolver.file(node.url.slice(5))
-      }
+      if (node.type === 'link' && file !== null) node.url = resolver.file(file)
       if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('page:')) {
         const id = node.url.slice(5)
         const resolved = resolver.page(id)
@@ -336,9 +335,8 @@ function directivesToHast(resolver: RenderResolver) {
         const iconRef = attrs.icon && !iconProblem(attrs.icon) ? attrs.icon : ''
         node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${attrs.type || 'note'}`, ...(color && color !== 'default' ? [`callout-${color}`] : []), ...(iconRef ? ['callout-with-icon'] : []), ...ownClasses(node)] } }
         if (iconRef) {
-          const image = iconRef.startsWith('file:') || /^https?:\/\//.test(iconRef)
-          const icon = image
-            ? { type: 'paragraph', data: { hName: 'img', hProperties: { className: ['callout-icon', 'callout-icon-img'], src: iconRef.startsWith('file:') ? resolver.file(iconRef.slice(5), 320) : iconRef, alt: '' }, hChildren: [] }, children: [] }
+          const icon = isImageRef(iconRef)
+            ? { type: 'paragraph', data: { hName: 'img', hProperties: { className: ['callout-icon', 'callout-icon-img'], src: refUrl(iconRef, id => resolver.file(id, 320)), alt: '' }, hChildren: [] }, children: [] }
             : { type: 'paragraph', data: { hName: 'span', hProperties: { className: ['callout-icon'] } }, children: [{ type: 'text', value: iconRef }] }
           // Icon in its own column, the body beside it (like a MediaWiki mbox): the body is wrapped so it stays one column.
           node.children = [icon, { type: 'blockquote', data: { hName: 'div', hProperties: { className: ['callout-body'] } }, children: node.children ?? [] }]
@@ -393,7 +391,7 @@ function directivesToHast(resolver: RenderResolver) {
         }
       } else if (node.type === 'leafDirective' && (node.name === 'video' || node.name === 'audio')) {
         const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
-        const url = src.startsWith('file:') ? resolver.file(src.slice(5)) : src
+        const url = refUrl(src, id => resolver.file(id))
         // iOS Safari paints nothing until play with preload=metadata; a start fragment makes it draw that frame as the cover.
         const media = node.name === 'video' && !url.includes('#') ? `${url}#t=0.001` : url
         node.data = { hName: node.name, hProperties: { src: media, controls: true, preload: 'metadata', ...(node.name === 'video' ? { playsInline: true } : {}) }, hChildren: [] }
@@ -403,7 +401,7 @@ function directivesToHast(resolver: RenderResolver) {
       } else if (node.type === 'textDirective' && node.name === 'emoji') {
         const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
         const name = (node.children ?? []).map(c => (c as { value?: string }).value ?? '').join('')
-        node.data = { hName: 'img', hProperties: { className: ['emoji'], src: src.startsWith('file:') ? resolver.file(src.slice(5), 320) : src, alt: `:${name}:`, title: name }, hChildren: [] }
+        node.data = { hName: 'img', hProperties: { className: ['emoji'], src: refUrl(src, id => resolver.file(id, 320)), alt: `:${name}:`, title: name }, hChildren: [] }
       } else if (node.type === 'textDirective' && node.name === 'notion') {
         const type = String(((node.attributes ?? {}) as Record<string, string>).type ?? '')
         node.data = { hName: 'span', hProperties: { className: ['unsupported-inline'], title: `暂不支持的 Notion 内容（${type}）` }, hChildren: [{ type: 'text', value: '‣' }] }

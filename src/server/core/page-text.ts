@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
 import { SYS, isImageRef, listOf, ownCoverPosition, type CollectionSchema, type Face, type Props } from '@/shared/model'
+import { fileIdOf } from '@/shared/file-ref'
 import { fillMarks, markedIds } from '@/shared/page-text'
 import type { Row } from '@/shared/view'
 import { VIEW, accessWhere, type Reader } from './access'
@@ -31,7 +32,7 @@ export const pageImage = (props: Props | undefined, coverFile: string | null): P
     : { image: coverFile && `file:${coverFile}`, imagePosition: null }
 }
 
-const fileOf = (image: string | null | undefined) => image?.startsWith('file:') ? image.slice(5) : null
+const fileOf = (image: string | null | undefined) => image ? fileIdOf(image) : null
 /** Faces by file id; files without one, or not looked at yet, are left out. */
 async function facesIn(db: DB, ids: (string | null | undefined)[]): Promise<Record<string, Face>> {
   const known = [...new Set(ids.filter(id => !!id))]

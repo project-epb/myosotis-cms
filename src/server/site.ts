@@ -20,6 +20,7 @@ import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
 import { SYS, cropPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type Face, type ThumbWidth, type ViewDef } from '@/shared/model'
+import { fileIdInUrl } from '@/shared/file-ref'
 import { galleryCover } from '@/shared/view'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
@@ -96,7 +97,7 @@ async function relink(hrefsOf: HrefsOf, html: string) {
 }
 
 /** A /files URL's thumbnail; anything else (an external image) as it is. */
-const thumb = (url: string, w: ThumbWidth) => /\/files\/[0-9A-Z]+$/.test(url) ? `${url}?w=${w}` : url
+const thumb = (url: string, w: ThumbWidth) => fileIdInUrl(url) ? `${url}?w=${w}` : url
 
 /** Where each page mentioned in text values leads: its title and site path when linkable, else null. */
 type Mentions = Map<string, { href: string, title: string } | null>
@@ -357,7 +358,7 @@ function userStyles(css: RenderMode['css'], pageId: string, styles: { id: string
 
 /** The cover across the top of a page. */
 function banner(cover: string, own: number | null, files: Record<string, { face?: Face }>) {
-  const face = files[/\/files\/([0-9A-Z]+)$/.exec(cover)?.[1] ?? '']?.face
+  const face = files[fileIdInUrl(cover) ?? '']?.face
   return `<div class="site-cover"><img src="${esc(thumb(cover, 1600))}" alt="" style="object-position:${cropPosition('banner', own, face)}"></div>`
 }
 

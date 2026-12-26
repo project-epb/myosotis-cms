@@ -1,3 +1,4 @@
+import { fileIdOf } from './file-ref'
 import { mentionedIds } from './refs'
 
 // A canvas page's body: one JSON object per line, each a node or an edge of JSON Canvas 1.0
@@ -178,7 +179,7 @@ export const canvasColor = (color: string | undefined): string | undefined =>
 
 /** What a `file` node points at in this instance, or null for a path from another program. */
 export function canvasTarget(file: string): { kind: 'page' | 'view' | 'file', id: string } | null {
-  const m = /^(page|view|file):([0-9A-Za-z_-]+)$/.exec(file)
+  const id = fileIdOf(file), m = /^(page|view|file):([0-9A-Za-z_-]+)$/.exec(id === null ? file : `file:${id}`)
   return m ? { kind: m[1] as 'page' | 'view' | 'file', id: m[2] } : null
 }
 

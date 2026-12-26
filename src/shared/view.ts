@@ -1,3 +1,4 @@
+import { fileIdOf } from './file-ref'
 import { COVER_FROM_BODY, COVER_FROM_PAGE, cropPosition, fileUrl, listOf, type Face, type Props, type ViewDef } from './model'
 
 /** A collection member as views list it. Filters, sorts and paging run in SQL (server/core/collections). */
@@ -23,6 +24,6 @@ export interface Row {
 export function galleryCover(view: ViewDef, r: Pick<Row, 'props' | 'coverFile' | 'image' | 'imagePosition' | 'faces'>): { url: string | null, position: string } {
   const property = view.cover && listOf(r.props[view.cover])[0]
   const image = view.cover === COVER_FROM_BODY ? r.coverFile && `file:${r.coverFile}` : view.cover === COVER_FROM_PAGE ? r.image : property && `file:${property}`
-  const file = image?.startsWith('file:') ? image.slice(5) : null
+  const file = image ? fileIdOf(image) : null
   return { url: file ? fileUrl(file, 800) : image || null, position: cropPosition('card', view.cover === COVER_FROM_PAGE ? r.imagePosition : null, file ? r.faces?.[file] : null) }
 }

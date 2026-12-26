@@ -1,3 +1,4 @@
+import { fileExt } from '@/shared/file-ref'
 import { signTicket, verifyTicket } from './ticket'
 import type { DB } from '../db'
 import { HttpError } from './pages'
@@ -7,8 +8,7 @@ import { MAX_SIZE, uploadFile } from './files'
 // upload link. Workers have no private network to reach, so fetching arbitrary URLs is not an SSRF risk;
 // stored content is served with the sandbox CSP of /files/, like any upload.
 
-const MIME_EXT: Record<string, string> = { 'image/svg+xml': 'svg', 'image/jpeg': 'jpg' }
-const extOf = (mime: string) => MIME_EXT[mime] ?? (mime.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'bin')
+const extOf = (mime: string) => fileExt({ mime }) || (mime.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'bin')
 
 const tooLarge = (max: number) => new HttpError(413, `文件超过 ${Math.floor(max / 1024 / 1024)} MB`)
 

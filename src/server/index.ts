@@ -17,7 +17,8 @@ import {
 import { NO_PAGE } from '@/shared/page-meta'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 import { CSS_TEMPLATE } from '@/shared/css-template'
-import { SYS, TOKEN_CAPS, contentModelOf, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { dropExt, fileRef } from '@/shared/file-ref'
+import { SYS, TOKEN_CAPS, contentModelOf, fileUrl, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, pageReader, permitted, personReader, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -217,7 +218,7 @@ app.get('/api/query/:id', async c => {
   })
 })
 
-app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, c.req.param('id'), Number(c.req.query('w')) || undefined))
+app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, dropExt(c.req.param('id')), Number(c.req.query('w')) || undefined))
 
 // ---- tokens ----
 
@@ -344,7 +345,7 @@ app.get('/s/:space/:page?', c => cached(c.var.db, new URL(c.req.url).origin, ['s
 // Signed upload links from the create_uploads tool; the ticket is the credential.
 app.put('/api/uploads/:ticket', async c => {
   const f = await receiveUpload(c.var.db, c.env.FILES, c.env.BETTER_AUTH_SECRET, c.req.param('ticket'), c.req.raw)
-  return c.json({ id: f.id, ref: `file:${f.id}`, name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: `${new URL(c.req.url).origin}/files/${f.id}` })
+  return c.json({ id: f.id, ref: fileRef(f), name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: fileUrl(f, undefined, new URL(c.req.url).origin) })
 })
 app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin)))
 app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin)))

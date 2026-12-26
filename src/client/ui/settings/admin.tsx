@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { fileRef } from '@/shared/file-ref'
 import { uploadFile } from '../../api'
 import { iconUrl, saveInstance, saveTsxMode, useInstance, type TsxMode } from '../../instance'
 import { withFreshApi } from '../Reauth'
@@ -19,7 +20,7 @@ export function Instance() {
   const upload = async (file: File | undefined) => {
     if (!file) return
     setBusy(true)
-    try { await save({ icon: `file:${(await uploadFile(file)).id}` }) } finally { setBusy(false) }
+    try { await save({ icon: fileRef(await uploadFile(file)) }) } finally { setBusy(false) }
   }
   return (
     <section>

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api } from './api'
-import { isImageRef, refUrl } from '@/shared/model'
+import { fileUrl, isImageRef, refUrl } from '@/shared/model'
 
 export type TsxMode = 'off' | 'review' | 'dangerously-full-access'
 /** server/core/code.ts CodePolicy. */
@@ -13,7 +13,7 @@ const listeners = new Set<() => void>()
 
 export const DEFAULT_ICON = '/icon.svg'
 /** The instance icon as an image URL (uploaded files are served from /files). */
-export const iconUrl = (icon: string | null) => icon && isImageRef(icon) ? refUrl(icon, id => `/files/${id}?w=320`) : DEFAULT_ICON
+export const iconUrl = (icon: string | null) => icon && isImageRef(icon) ? refUrl(icon, id => fileUrl(id, 320)) : DEFAULT_ICON
 
 export function applyInstance(next: InstanceInfo) {
   info = next

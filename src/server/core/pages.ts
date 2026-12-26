@@ -12,6 +12,7 @@ import * as t from '../db/schema'
 import { canLead, extractRefs, imageFiles, parseMd } from '@/shared/markdown'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { blocksText, canvasBlocks, dropMarks, excerptOf, plainBlocks, propertyText, textBlocks } from '@/shared/page-text'
+import { fileIdOf } from '@/shared/file-ref'
 import { mentionedIds } from '@/shared/refs'
 import {
   COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
@@ -120,7 +121,7 @@ async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: unknown
     for (const v of Object.values(value as Props)) {
       if (Array.isArray(v)) candidates.push(...v.filter(x => typeof x === 'string'))
       // Single-file props such as sys.cover / sys.icon hold `file:<id>`.
-      else if (typeof v === 'string' && v.startsWith('file:')) candidates.push(v.slice(5))
+      else if (typeof v === 'string') { const id = fileIdOf(v); if (id) candidates.push(id) }
     }
   }
   if (!candidates.length) return

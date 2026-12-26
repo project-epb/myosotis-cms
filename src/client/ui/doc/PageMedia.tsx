@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { File, FileText, ImagePlus, Paintbrush, Puzzle, Smile, Table2, Trash2, Link2, Move, Workflow } from 'lucide-react'
 import { SYS, coverProblem, cropPosition, iconProblem, isImageRef, ownCoverPosition, storedPosition, refUrl, fileUrl, type Props, modelSuffix } from '@/shared/model'
+import { fileIdOf, fileRef } from '@/shared/file-ref'
 import { uploadFile } from '../../api'
 import { useFace } from '../../imageSizes'
 import type { Draft } from '../PageRoute'
@@ -45,7 +46,7 @@ function shownPosition(img: HTMLImageElement) {
 export function PageCover({ draft }: { draft: Draft }) {
   const props = draft.draft.props ?? {}
   const cover = typeof props[SYS.cover] === 'string' ? props[SYS.cover] as string : ''
-  const face = useFace(cover.startsWith('file:') ? cover.slice(5) : null)
+  const face = useFace(fileIdOf(cover))
   const img = useRef<HTMLImageElement>(null)
   const [editing, setEditing] = useState<number | null>(null)
   const drag = useRef<{ y: number, start: number, height: number } | null>(null)
@@ -158,7 +159,7 @@ export function MediaPopover({ kind, value, onChange, label, trigger, align = 'l
     if (!f) return
     setBusy(true)
     setError('')
-    try { await set(`file:${(await uploadFile(f)).id}`) } catch (e) { setError(e instanceof Error ? e.message : '上传失败') } finally { setBusy(false) }
+    try { await set(fileRef(await uploadFile(f))) } catch (e) { setError(e instanceof Error ? e.message : '上传失败') } finally { setBusy(false) }
   }
   const submitText = () => {
     const v = text.trim()

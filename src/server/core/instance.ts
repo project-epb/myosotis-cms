@@ -1,4 +1,5 @@
 import { count, eq } from 'drizzle-orm'
+import { fileIdOf } from '@/shared/file-ref'
 import type { DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError } from './pages'
@@ -55,7 +56,7 @@ export async function updateInstance(db: DB, patch: { name?: string | null, icon
   }
   if (patch.icon !== undefined) {
     const icon = patch.icon?.trim() || null
-    if (icon && !/^(file:[0-9A-Z]{26}|https:\/\/\S+)$/.test(icon)) throw new HttpError(400, '图标须是上传的图片或 https 地址')
+    if (icon && !/^[0-9A-Z]{26}$/.test(fileIdOf(icon) ?? '') && !/^https:\/\/\S+$/.test(icon)) throw new HttpError(400, '图标须是上传的图片或 https 地址')
     await writeSetting(db, 'icon', icon)
   }
 }

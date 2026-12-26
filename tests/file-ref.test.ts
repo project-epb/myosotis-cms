@@ -1,0 +1,71 @@
+import { describe, expect, test } from 'bun:test'
+import { canvasRefs, canvasTarget, parseCanvas } from '../src/shared/canvas'
+import { dropExt, fileExt, fileIdInUrl, fileIdOf, fileRef } from '../src/shared/file-ref'
+import { FILE_IMAGE_RE, imageAt } from '../src/shared/gallery-edit'
+import { extractRefs, imageFiles, parseMd, renderHtml } from '../src/shared/markdown'
+import { COVER_FROM_PAGE, fileUrl, refUrl } from '../src/shared/model'
+import { imageIds } from '../src/shared/refs'
+import { galleryCover } from '../src/shared/view'
+
+const A = '01M8GP3KM44RZBFVT3ZH70H8RS', B = '01M8GP3KM44RZBFVT3ZH70H8RT', C = '0ZNYND8BC5G4280C6D74ME6J88'
+
+describe('reading a reference', () => {
+  test('the extension is no part of the id, right or wrong', () => {
+    for (const ext of ['', '.png', '.nonsense', '.tar.gz', '.', '.图片']) expect(fileIdOf(`file:${A}${ext}`)).toBe(A)
+    expect(fileIdOf('file:fk_a1.png')).toBe('fk_a1')
+    for (const other of ['https://e.x/a.png', `page:${A}`, '🐱']) expect(fileIdOf(other)).toBeNull()
+  })
+  test('what follows the extension stays', () => {
+    expect(dropExt(`${A}.mp4#t=1.5`)).toBe(`${A}#t=1.5`)
+    expect(dropExt(`${A}#t=1.5`)).toBe(`${A}#t=1.5`)
+  })
+  test('the id in an address', () => {
+    for (const url of [`/files/${A}`, `/files/${A}.webp`, `https://cms.x/files/${A}.png`]) expect(fileIdInUrl(url)).toBe(A)
+    for (const url of ['https://e.x/files/PHOTO.JPG', `/files/${A}?w=320`, `https://e.x/a/files/${A}`]) expect(fileIdInUrl(url)).toBeNull()
+  })
+})
+
+describe('writing a reference', () => {
+  test('the type decides, then the name, else nothing', () => {
+    expect(fileRef({ id: A, mime: 'image/jpeg', name: 'a.PNG' })).toBe(`file:${A}.jpg`)
+    expect(fileRef({ id: A, mime: 'font/woff2' })).toBe(`file:${A}.woff2`)
+    expect(fileExt({ mime: 'text/plain; charset=utf-8' })).toBe('txt')
+    expect(fileExt({ mime: 'application/octet-stream', name: 'Font.WOFF2' })).toBe('woff2')
+    for (const name of [undefined, 'README', '报告 v1.2', 'a.b"c', '.']) expect(fileRef({ id: A, mime: 'application/octet-stream', name })).toBe(`file:${A}`)
+  })
+  test('addresses, with and without what is known of the file', () => {
+    expect(fileUrl({ id: A, mime: 'image/png' }, 320, 'https://x')).toBe(`https://x/files/${A}.png?w=320`)
+    expect(fileUrl(A)).toBe(`/files/${A}`)
+    expect(refUrl(`file:${A}.png`, id => fileUrl(id, 800))).toBe(`/files/${A}?w=800`)
+  })
+})
+
+describe('both spellings are one file', () => {
+  const md = `![](file:${A}) ![](file:${A}.png) [f](file:${B}.zip)\n\n::video{src="file:${C}.mp4"}\n`
+  test('in a body', () => {
+    expect(extractRefs(md).files).toEqual([A, B, C])
+    expect(imageFiles(parseMd(md))).toEqual([A])
+    expect(imageIds(md)).toEqual([A])
+  })
+  test('when it is shown', () => {
+    const out = renderHtml(`${md}\n:::callout{icon="file:${A}.svg"}\nx\n:::\n\n:emoji[a]{src="file:${B}.gif"}`, { page: () => null, file: (id, w) => `<${id}|${w ?? ''}>` })
+    expect(out).not.toMatch(/\.(png|zip|mp4|svg|gif)/)
+  })
+  test('in the editor', () => {
+    const source = `![甲](file:${A}.png){width=50%}`
+    expect(imageAt(source, 0)?.id).toBe(A)
+    expect([...source.matchAll(FILE_IMAGE_RE)].map(m => m[2])).toEqual([A])
+  })
+  test('on a canvas', () => {
+    const at = { x: 0, y: 0, width: 1, height: 1 }
+    const c = parseCanvas([{ id: '1', type: 'file', file: `file:${C}.png`, ...at }, { id: '2', type: 'text', text: `![](file:${A}) ![](file:${B}.jpg)`, ...at }].map(n => JSON.stringify(n)).join('\n'))
+    expect(canvasRefs(c).files).toEqual([C, A, B])
+    expect(canvasTarget(`page:${A}.png`)).toBeNull()
+  })
+  test('as a cover', () => {
+    const face = [0.1, 0.1, 0.2, 0.2] as [number, number, number, number]
+    const view = { cover: COVER_FROM_PAGE } as never
+    const at = (image: string) => galleryCover(view, { props: {}, image, faces: { [A]: face } })
+    expect(at(`file:${A}.png`)).toEqual(at(`file:${A}`))
+  })
+})

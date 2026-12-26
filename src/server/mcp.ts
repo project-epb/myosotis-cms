@@ -20,7 +20,8 @@ import { recentChanges } from './core/log'
 import { lineDiff, listVersions, versionsById, type Version } from './core/history'
 import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
-import { ACCESS, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
+import { dropExt, fileIdOf, fileRef } from '@/shared/file-ref'
+import { ACCESS, fileUrl, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
 import { boardGroup } from '@/shared/board'
 import { MAX_SIZE, listFiles, reuseFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
@@ -330,7 +331,7 @@ function readable(def: PropertyDef, v: PropValue | undefined, titles: Map<string
     case 'select': return def.options?.find(o => o.id === v)?.name ?? null
     case 'multi_select': return listOf(v).map(id => def.options?.find(o => o.id === id)?.name).filter(Boolean)
     case 'relation': return listOf(v).map(id => ({ id, title: titles.get(id) ?? null }))
-    case 'files': return listOf(v).map(id => ({ id, url: `${origin}/files/${id}` }))
+    case 'files': return listOf(v).map(id => ({ id, url: fileUrl(id, undefined, origin) }))
     default: return v
   }
 }
@@ -374,7 +375,7 @@ function parseValue(def: PropertyDef, input: unknown, edit?: SchemaEdit): PropVa
     }
   }
 }
-const fileId = (ref: string) => ref.replace(/^file:/, '')
+const fileId = (ref: string) => fileIdOf(ref) ?? dropExt(ref)
 
 /** Files given for files properties must exist: a wrong id would be saved and show as a broken image. */
 async function assertFilesKnown(db: DB, schema: CollectionSchema | undefined, patch: Record<string, unknown> | undefined) {
@@ -759,7 +760,7 @@ function buildOps(ctx: Ctx): Op[] {
   }, ({ topics = ['markdown'] }: { topics?: (typeof SYNTAX_TOPICS)[number][] }) => run(async () => [...new Set(topics)].map(t => SYNTAX[t]).join('\n')))
 
   const fileOut = (f: { id: string, name: string, mime: string, size: number, width?: number | null, height?: number | null }) =>
-    ({ id: f.id, ref: `file:${f.id}`, name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: `${ctx.origin}/files/${f.id}` })
+    ({ id: f.id, ref: fileRef(f), name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: fileUrl(f, undefined, ctx.origin) })
 
   server.registerTool('search_files', {
     description: 'Find uploaded files by name. Returns each file\'s ref (file:<id>) to write into a page, plus type, size and image dimensions.',

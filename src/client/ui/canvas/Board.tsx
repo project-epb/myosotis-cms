@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { ConnectionMode, Position, ReactFlow, SelectionMode, useReactFlow, useViewportStore, type Connection, type EdgeChangeset, type FinalConnectionState, type NodeChangeset } from '@xyflow/react'
 import { CANVAS_GRID, canvasBody, type CanvasEdge, type CanvasLook, type CanvasNode, type CanvasSide } from '@/shared/canvas'
 import { lineShape, routes, type Box, type Point } from '@/shared/canvas-lines'
+import { fileRef } from '@/shared/file-ref'
 import { fileUrl } from '@/shared/model'
 import { newId, uploadFile } from '../../api'
 import { readCard } from '../../pageCards'
@@ -211,17 +212,17 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
     const card = await readCard(page).catch(() => null)
     add({ id: newId('n_'), type: 'file', file: `page:${page}`, ...spot(card?.image ? PAGE_WITH_IMAGE : PAGE) })
   }
-  const addPhoto = async (file: string, at?: Point) => {
+  const addPhoto = async (file: { id: string, name: string, mime: string }, at?: Point) => {
     const img = new Image()
     img.src = fileUrl(file, 800)
     await img.decode().catch(() => {})
     const { naturalWidth: w, naturalHeight: h } = img, scale = PHOTO / Math.max(w, h, 1)
-    add({ id: newId('n_'), type: 'file', file: `file:${file}`, ...spot(w ? { width: Math.round(w * scale), height: Math.round(h * scale) } : { width: PHOTO, height: PHOTO }, at) })
+    add({ id: newId('n_'), type: 'file', file: fileRef(file), ...spot(w ? { width: Math.round(w * scale), height: Math.round(h * scale) } : { width: PHOTO, height: PHOTO }, at) })
   }
   const upload = async (files: File[], at?: Point) => {
     setPicking(null)
     setError('')
-    try { for (const f of files) await addPhoto((await uploadFile(f)).id, at) } catch (e) { setError(e instanceof Error ? e.message : '上传失败') }
+    try { for (const f of files) await addPhoto(await uploadFile(f), at) } catch (e) { setError(e instanceof Error ? e.message : '上传失败') }
   }
   const addGroup = () => {
     const id = newId('n_'), around = cards.length ? bounds(cards) : null
@@ -404,7 +405,7 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
       <SyntaxHelp model="canvas" open={help} onClose={() => setHelp(false)} />
       <PagePicker open={picking === 'page'} onClose={() => setPicking(null)} onPick={id => void addPage(id)} title="放一个页面" />
       <ViewPicker open={picking === 'view'} onClose={() => setPicking(null)} onPick={id => { setPicking(null); add({ id: newId('n_'), type: 'file', file: `view:${id}`, ...spot(VIEW) }) }} />
-      <FilePicker images open={picking === 'image'} onClose={() => setPicking(null)} onPick={f => { setPicking(null); void addPhoto(f.id) }} onUpload={files => upload(files)} />
+      <FilePicker images open={picking === 'image'} onClose={() => setPicking(null)} onPick={f => { setPicking(null); void addPhoto(f) }} onUpload={files => upload(files)} />
     </BoardContext>
   )
 }

@@ -4,6 +4,7 @@ import { CircleHelp, ImageDown, X } from 'lucide-react'
 import { api, uploadFile, type FileRow } from '../../api'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
+import { fileRef } from '@/shared/file-ref'
 import { FilePicker, fileMarkdown } from '../FileBrowser'
 import { ViewPicker } from '../collection/ViewPicker'
 import { Button, Modal, cx, useMediaQuery } from '../primitives'
@@ -129,7 +130,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
     setImporting(true); setImported(null)
     const map = new Map<string, string>(), failed: { url: string, error: string }[] = []
     for (const url of external) {
-      try { map.set(url, `file:${(await api<FileRow>(wsApi('/files/import'), { body: { url } })).id}`) }
+      try { map.set(url, fileRef(await api<FileRow>(wsApi('/files/import'), { body: { url } }))) }
       catch (e) { failed.push({ url, error: e instanceof Error ? e.message : String(e) }) }
     }
     // Replace whole image syntax, not the bare URL, so a plain link to the same address is left alone.
