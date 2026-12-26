@@ -10,14 +10,14 @@ import { PagePicker } from '../PagePicker'
 import { MediaPopover, PageIcon } from '../doc/PageMedia'
 
 export interface SiteSettings { home?: string, index?: boolean, canonical?: string }
-export interface WorkspaceDetail { id: string, name: string, icon: string | null, alias: string | null, font: BodyFont, mentionIcons: boolean, cssPageId: string | null, site: SiteSettings, role: MemberRole }
+export interface WorkspaceDetail { id: string, name: string, icon: string | null, alias: string | null, font: BodyFont, mentionIcons: boolean, cssPageId: string | null, keepExif: boolean, site: SiteSettings, role: MemberRole }
 
 /** The workspace's name and icon (shown in the switcher) and the typography of its pages. */
 export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetail, editable: boolean, onSaved: () => void }) {
   const [name, setName] = useState(ws.name)
   const [error, setError] = useState('')
   useEffect(() => { setName(ws.name) }, [ws.name])
-  const save = async (patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null }) => {
+  const save = async (patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null, keepExif?: boolean }) => {
     setError('')
     try { await api(`/api/workspaces/${ws.id}`, { method: 'PATCH', body: patch }); await loadWorkspaces(); onSaved() } catch (e) { setError(e instanceof Error ? e.message : '保存失败') }
   }
@@ -52,10 +52,32 @@ export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetai
         </div>
       </div>
       <GlobalCss pageId={ws.cssPageId} editable={editable} onChange={id => void save({ cssPageId: id })} />
+      <div>
+        <h2 className="text-[15px] font-medium mb-1">上传的照片和视频</h2>
+        <p className="text-[13px] text-muted mb-3">
+          手机和相机会在照片和视频里记下拍摄的地点、时间和机型，拿到文件的人都能读出来。这里的选择只影响之后上传的，已经上传的不变。
+        </p>
+        <div className="space-y-2">
+          {PHOTO_CHOICES.map(c => (
+            <label key={c.label} className={cx('flex gap-3 items-start rounded-lg border p-3', ws.keepExif === c.keep ? 'border-accent' : 'border-line', editable ? 'cursor-pointer' : 'opacity-60')}>
+              <input type="radio" name="keep-exif" className="mt-1 accent-[var(--myo-accent)]" disabled={!editable} checked={ws.keepExif === c.keep} onChange={() => void save({ keepExif: c.keep })} />
+              <span>
+                <span className="text-sm">{c.label}</span>
+                <span className="block text-[13px] text-muted">{c.hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </div>
       {error && <div className="text-xs text-danger">{error}</div>}
     </section>
   )
 }
+
+const PHOTO_CHOICES = [
+  { keep: false, label: '清理拍摄信息', hint: '去掉地点、时间、机型和作者，画面不变，HDR 和动态照片的效果都在。MP4 和 MOV 视频也会清理，GIF 等其他格式不会。' },
+  { keep: true, label: '保留原文件', hint: '文件原样保存，适合当作生活记录。公开页面上的图片和视频，访客也能读出在哪里、什么时候拍的。' },
+]
 
 /** The style page applied to the whole workspace (spec: 2026-12-24-css-pages). */
 function GlobalCss({ pageId, editable, onChange }: { pageId: string | null, editable: boolean, onChange: (id: string | null) => void }) {

@@ -202,6 +202,11 @@ curl -T photo.jpg "https://your-instance/api/uploads/<ticket>"
 
 Both return the file with its `ref` (`file:<id>`) to write into a page.
 
+Unless the workspace is set to keep originals, JPEG, PNG, WebP, HEIC, AVIF, MP4 and MOV files are stored without what
+tells where, when, with what or by whom they were taken. Picture and sound are untouched, and so is what they need to
+work: colour profile, orientation, HDR gain maps, motion photo videos, depth. The stored `size` and hash then differ
+from what you sent; the `sha256` you give is still that of your own bytes.
+
 ```sh
 curl -X POST https://your-instance/api/v1/search \
   -H "Authorization: Bearer <token>" -d '{"query":"…"}'

@@ -5,6 +5,7 @@ import * as t from '../db/schema'
 import { HttpError } from './pages'
 import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
+import { stripExif } from '@/shared/strip-exif'
 import { THUMB_WIDTHS, isFace, thumbShrinks } from '@/shared/model'
 
 export const MAX_SIZE = 50 * 1024 * 1024
@@ -14,12 +15,20 @@ export async function shareFile(db: DB, fileId: string, workspaceId: string) {
   await db.insert(t.fileWorkspace).values({ fileId, workspaceId }).onConflictDoNothing()
 }
 
-/** A file for a workspace. `expectSha256`, when given, must match the content or nothing is stored. */
-export async function uploadFile(db: DB, bucket: R2Bucket, workspaceId: string, data: ArrayBuffer, name: string, mime: string, expectSha256?: string) {
-  if (data.byteLength > MAX_SIZE) throw new HttpError(413, '文件超过 50 MB')
+async function sha256Hex(data: BufferSource) {
   const digest = await crypto.subtle.digest('SHA-256', data)
-  const sha256 = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
-  if (expectSha256 && sha256 !== expectSha256.toLowerCase()) throw new HttpError(400, 'Content does not match the sha256 the upload was signed for')
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * A file for a workspace, without capture info unless the workspace keeps it. `expectSha256`, when given, must match
+ * the bytes as sent or nothing is stored; what is stored may differ from them. `sent` is spent afterwards.
+ */
+export async function uploadFile(db: DB, bucket: R2Bucket, workspaceId: string, sent: ArrayBuffer, name: string, mime: string, expectSha256?: string) {
+  if (sent.byteLength > MAX_SIZE) throw new HttpError(413, '文件超过 50 MB')
+  if (expectSha256 && await sha256Hex(sent) !== expectSha256.toLowerCase()) throw new HttpError(400, 'Content does not match the sha256 the upload was signed for')
+  const data = await keepsExif(db, workspaceId) ? new Uint8Array(sent) : stripExif(new Uint8Array(sent)) as Uint8Array<ArrayBuffer>
+  const sha256 = await sha256Hex(data)
   const [existing] = await db.select().from(t.file).where(eq(t.file.sha256, sha256))
   // Same bytes from another workspace: stored once, now visible here too.
   if (existing) { await shareFile(db, existing.id, workspaceId); return existing }
@@ -27,10 +36,25 @@ export async function uploadFile(db: DB, bucket: R2Bucket, workspaceId: string, 
   const r2Key = `files/${id}`
   await bucket.put(r2Key, data, { httpMetadata: { contentType: mime || 'application/octet-stream' } })
   // A fresh upload is referenced by nothing until the page that uses it saves; it is not an orphan yet.
-  const dims = (mime ?? '').startsWith('image/') ? imageSize(new Uint8Array(data), mime) : null
+  const dims = (mime ?? '').startsWith('image/') ? imageSize(data, mime) : null
   const row = { id, r2Key, sha256, size: data.byteLength, mime: mime || 'application/octet-stream', name, createdAt: Date.now(), orphanSince: null, width: dims?.width ?? null, height: dims?.height ?? null }
   await db.batch([db.insert(t.file).values(row), db.insert(t.fileWorkspace).values({ fileId: id, workspaceId })])
   return row
+}
+
+async function keepsExif(db: DB, workspaceId: string) {
+  const [ws] = await db.select({ keepExif: t.workspace.keepExif }).from(t.workspace).where(eq(t.workspace.id, workspaceId))
+  return ws?.keepExif ?? false
+}
+
+/** The stored file with these bytes, now also in this workspace; null when there is none. `name` is for a cleaned copy. */
+export async function reuseFile(db: DB, bucket: R2Bucket, workspaceId: string, sha256: string, name: string) {
+  const [row] = await db.select().from(t.file).where(eq(t.file.sha256, sha256.toLowerCase()))
+  if (!row) return null
+  if (await keepsExif(db, workspaceId)) { await shareFile(db, row.id, workspaceId); return row }
+  // It may have been stored with its capture info, by a workspace that keeps it or before there was a choice.
+  const obj = await bucket.get(row.r2Key)
+  return obj && await uploadFile(db, bucket, workspaceId, await obj.arrayBuffer(), name, row.mime)
 }
 
 // Types a browser may show in place; everything else downloads.
@@ -46,7 +70,9 @@ const fileHeaders = (mime: string, name: string) => ({
   'x-content-type-options': 'nosniff',
 })
 
-const thumbKey = (id: string, w: number) => `thumbs/${id}/${w}.webp`
+// Change the prefix whenever thumbnails must be made again. It must not start with an earlier one (`thumbs/`), which
+// is then deleted by prefix.
+const thumbKey = (id: string, w: number) => `thumbs-v2/${id}/${w}.webp`
 
 /**
  * A file, or with `w` one of THUMB_WIDTHS, its webp thumbnail. Thumbnails are made once by the Images binding
@@ -63,8 +89,10 @@ export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding 
     const src = await bucket.get(row.r2Key)
     if (!src) return new Response('Not found', { status: 404 })
     try {
-      const out = await images.input(src.body).transform({ width: w }).output({ format: 'image/webp' })
-      const bytes = await new Response(out.image()).arrayBuffer()
+      // Without a quality the binding answers with lossless WebP, five times the size, whatever its documentation says.
+      const out = await images.input(src.body).transform({ width: w }).output({ format: 'image/webp', quality: 85 })
+      // The service copies the original's location into the thumbnail.
+      const bytes = stripExif(new Uint8Array(await new Response(out.image()).arrayBuffer())) as Uint8Array<ArrayBuffer>
       await bucket.put(thumbKey(id, w), bytes, { httpMetadata: { contentType: 'image/webp' } })
       return new Response(bytes, { headers: fileHeaders('image/webp', thumbName) })
     } catch (e) {

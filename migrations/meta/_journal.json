@@ -225,6 +225,13 @@
       "when": 1798286234413,
       "tag": "0031_file_face",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798287449669,
+      "tag": "0032_keep_exif",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1 @@
+ALTER TABLE `workspace` ADD `keep_exif` integer DEFAULT false NOT NULL;

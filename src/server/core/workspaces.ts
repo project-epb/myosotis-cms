@@ -53,7 +53,7 @@ export async function listWorkspaces(db: DB, userId: string) {
   return rows()
 }
 
-export async function updateWorkspace(db: DB, id: string, patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null }) {
+export async function updateWorkspace(db: DB, id: string, patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null, keepExif?: boolean }) {
   const set: Partial<Workspace> = {}
   if (patch.name !== undefined) {
     const name = patch.name.trim()
@@ -71,6 +71,7 @@ export async function updateWorkspace(db: DB, id: string, patch: { name?: string
     set.font = patch.font
   }
   if (patch.mentionIcons !== undefined) set.mentionIcons = patch.mentionIcons === true
+  if (patch.keepExif !== undefined) set.keepExif = patch.keepExif === true
   if (patch.cssPageId !== undefined) {
     if (patch.cssPageId && await workspaceCss(db, { id, cssPageId: patch.cssPageId }) === null) throw new HttpError(400, '全局 CSS 须是这个工作区里的样式页')
     set.cssPageId = patch.cssPageId || null
