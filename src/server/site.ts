@@ -227,14 +227,17 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
   const space = await resolveSpace(db, spaceSeg)
   if (!space) throw new HttpError(404, 'Not found')
   // Page segment: a slug in this workspace (aliases redirect to the canonical one) or a page id.
-  let pageId = space.homeId
+  let pageId = space.homeId, alias = false
   if (pageSeg) {
     const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
       .where(and(eq(t.pageSlug.workspaceId, space.workspaceId), eq(t.pageSlug.slug, pageSeg)))
-    if (hit && hit.position > 0) return Response.redirect(new URL(await pageHref(db, space, hit.pageId), url).toString(), 301)
     pageId = hit?.pageId ?? pageSeg
+    alias = !!hit && hit.position > 0
   }
   if (!pageId || !(await permitted(db, space.reader, [pageId])).has(pageId)) throw new HttpError(404, 'Not found')
+  // Only for a page the reader may see: the redirect tells that it exists, and its current address. Not
+  // Response.redirect(), whose headers nobody can add to (cache.ts does).
+  if (alias) return new Response(null, { status: 301, headers: { location: new URL(await pageHref(db, space, pageId), url).toString(), 'cache-control': `public, max-age=${CACHE_SECONDS}` } })
   const slug = slugsOf((await loadPage(db, pageId)).slots.props ?? {})[0]
   return renderPage(db, assets, url, pageId, space.reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, safe },
