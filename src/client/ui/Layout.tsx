@@ -12,6 +12,7 @@ import { setWorkspaceFont, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Popover, Spinner, cx, useMediaQuery, useOnce } from './primitives'
 import { PagePicker } from './PagePicker'
+import { PagePreview } from './PagePreview'
 import { PeekPanel } from './PeekPanel'
 import { usePageScroll } from './pageScroll'
 import { PEEK_QUERY, usePeekId } from './peek'
@@ -210,6 +211,7 @@ export function Layout() {
         <Outlet />
       </main>
       <PeekPanel />
+      <PagePreview />
       <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} placeholder="搜索标题和正文…" fullText
         scope={/^\/p\/[0-9A-Z]{26}$/.test(location.pathname) ? location.pathname.slice(3) : undefined} />
     </div>

@@ -76,7 +76,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
             if ('text' in s) return s.text
             const title = titleOf(s.id)
             return (
-              <a key={i} href={`/p/${s.id}`} onClick={e => { e.stopPropagation(); pageLink(s.id).onClick(e) }}
+              <a key={i} href={`/p/${s.id}`} data-page-id={s.id} onClick={e => { e.stopPropagation(); pageLink(s.id).onClick(e) }}
                 title={title === null ? `页面不存在（${s.id}）` : undefined}
                 className={cx('text-accent hover:underline', title === null && 'text-danger')}>{s.label || (title === null ? '已删除页面' : title === undefined ? '…' : title || '未命名')}</a>
             )
