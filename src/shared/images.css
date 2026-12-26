@@ -14,6 +14,8 @@
 }
 /* In a box of another shape the line would draw that box. */
 .gallery .gallery-loose img { object-fit: contain; outline: 0; }
+/* The browser's own ring would be this outline. Inside, where nothing cuts it off. */
+.gallery .gallery-item img:focus-visible { outline: 2px solid var(--myo-accent, Highlight); outline-offset: -2px; }
 @media (hover: hover) { .gallery .gallery-item img:hover { opacity: 0.92; } }
 
 /* Where pictures stand close together a caption lies on its picture, or the space between them would differ. Clicks go
@@ -53,7 +55,7 @@
 .gallery-stage { position: relative; }
 .gallery-count { text-align: center; font-family: var(--font-sans, inherit); font-size: 0.75em; line-height: 1.5; color: var(--myo-muted, inherit); margin-top: 0.4em; font-variant-numeric: tabular-nums; }
 .gallery-stage button {
-  position: absolute; top: calc(50% - 1.1rem); left: 0.5rem; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  position: absolute; z-index: 1; top: calc(50% - 1.1rem); left: 0.5rem; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
   color: #fff; background: rgb(0 0 0 / 0.45); opacity: 0.35; cursor: pointer; transition: opacity 0.15s;
 }
 .gallery-stage button + button { left: auto; right: 0.5rem; }

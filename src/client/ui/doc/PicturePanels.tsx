@@ -93,7 +93,7 @@ export function ImagePanel({ image, onClose, onSave }: { image: ImageClick, onCl
             <Choice label="位置" options={[['left', '靠左'], ['center', '居中'], ['right', '靠右']]} value={align} onChange={setAlign} />
           </>
         )}
-        <Row name={image.inGallery ? '图下的说明' : '说明文字'}><input value={alt} placeholder="选填" onChange={e => setAlt(e.target.value)} className={field} /></Row>
+        <Row name="说明文字"><input value={alt} placeholder="选填" onChange={e => setAlt(e.target.value)} className={field} /></Row>
         <div className="flex items-center gap-1.5 pt-1">
           <a href={fileUrl(image.id)} target="_blank" rel="noopener" className="text-xs text-muted hover:text-ink">查看原图</a>
           <span className="flex-1" />
