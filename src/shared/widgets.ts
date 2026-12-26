@@ -46,6 +46,15 @@ function listen() {
     if (button.parentElement!.classList.contains('tab-bar')) pickTab(button)
     else turn(button)
   }, true)
+  document.addEventListener('keydown', e => {
+    const button = (e.target as Element).closest?.('.tabs-live > .tab-bar > button')
+    if (!button || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    const all = [...button.parentElement!.children], at = all.indexOf(button)
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: -1 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    pickTab(all.at(to % all.length)!)
+  }, true)
   document.addEventListener('scroll', e => { if (isRow(e.target)) showPlace(e.target) }, { capture: true, passive: true })
   // Browsers leave a picture they focus half out of view. Not for a press of the mouse: the picture would move from under it.
   document.addEventListener('focusin', e => {
@@ -56,11 +65,22 @@ function listen() {
 
 // ---- tabs ----
 
+/** Shows a button's tab, with the focus on the button: Safari does not focus one that is clicked, and the arrow keys start from there. */
 function pickTab(button: Element) {
+  select(button)
+  ;(button as HTMLElement).focus()
+}
+
+function select(button: Element) {
   const bar = button.parentElement!
-  const at = [...bar.children].indexOf(button)
-  ;[...bar.children].forEach((b, i) => b.classList.toggle('active', i === at))
-  tabsOf(bar.parentElement!).forEach((tab, i) => { tab.hidden = i !== at })
+  tabsOf(bar.parentElement!).forEach((tab, i) => {
+    const b = bar.children[i] as HTMLElement, on = b === button
+    tab.hidden = !on
+    b.classList.toggle('active', on)
+    b.ariaSelected = String(on)
+    // One stop for the Tab key; the arrow keys go on from there.
+    b.tabIndex = on ? 0 : -1
+  })
 }
 
 const tabsOf = (group: Element) => [...group.children].filter((c): c is HTMLElement => c.classList.contains('tab'))
@@ -72,21 +92,39 @@ export function enhanceTabs(root: Element) {
     const tabs = tabsOf(group)
     if (done.has(group) || !tabs.length) continue
     done.add(group)
-    if (group.querySelector(':scope > .tab-bar')) continue
+    const copied = group.querySelector(':scope > .tab-bar')
+    if (copied) { connect(copied, tabs); continue }
     const bar = document.createElement('div')
     bar.className = 'tab-bar'
+    bar.role = 'tablist'
     tabs.forEach((tab, i) => {
       const title = tab.querySelector(':scope > .tab-title')
       const button = document.createElement('button')
       button.type = 'button'
+      button.role = 'tab'
       button.textContent = title?.textContent?.trim() || `标签 ${i + 1}`
       bar.appendChild(button)
       title?.remove()
+      tab.role = 'tabpanel'
     })
+    connect(bar, tabs)
     group.insertBefore(bar, group.firstChild)
     group.classList.add('tabs-live')
-    pickTab(bar.children[0])
+    select(bar.children[0])
   }
+}
+
+let groups = 0
+/** Ties each button to its tab. Again for a copy: the group it was made from may still be in the page, under the same ids. */
+function connect(bar: Element, tabs: HTMLElement[]) {
+  const group = ++groups
+  tabs.forEach((tab, i) => {
+    const button = bar.children[i]
+    button.id = `myo-tab-${group}-${i + 1}`
+    tab.id = `myo-tabpanel-${group}-${i + 1}`
+    button.setAttribute('aria-controls', tab.id)
+    tab.setAttribute('aria-labelledby', button.id)
+  })
 }
 
 // ---- galleries ----
