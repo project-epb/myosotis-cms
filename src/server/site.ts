@@ -11,6 +11,7 @@ import { excerptOf, textBlocks } from '@/shared/page-text'
 import { parseMd } from '@/shared/markdown'
 import { CANVAS_CSS, esc } from './core/canvas'
 import canvasLook from '@/shared/canvas.css?raw'
+import siteScript from 'virtual:myo-site-script'
 import { findViewCollection, queryRows } from './core/collections'
 import { stylesOn, type CodeEnv } from './core/code'
 import { openPreview, previewProblems } from './core/preview'
@@ -201,52 +202,7 @@ function pageLinks(page: number, pages: number, anchor = '') {
   return `<p class="site-pager">${link(page - 1, '上一页')}<span>第 ${page} / ${pages} 页</span>${link(page + 1, '下一页')}</p>`
 }
 
-const ENHANCE = `<script type="module">
-// Safe mode (shared/safe-mode.ts, inlined): ?safemode=1 stops user code in this browser until left.
-{
-  const v = new URLSearchParams(location.search).get('safemode'), KEY = 'myo:safemode'
-  try {
-    if (v === '1') { localStorage.setItem(KEY, '1'); navigator.serviceWorker?.getRegistrations().then(rs => rs.forEach(r => r.unregister())) }
-    if (localStorage.getItem(KEY) === '1') {
-      const bar = document.createElement('div'); bar.className = 'safe-mode-bar'; bar.textContent = '安全模式：不运行任何用户代码 '
-      const out = document.createElement('button'); out.textContent = '退出'; out.onclick = () => { localStorage.removeItem(KEY); location.reload() }
-      bar.appendChild(out); document.body.appendChild(bar)
-    }
-  } catch {}
-}
-for (const g of document.querySelectorAll('.tabs')) {
-  const tabs = [...g.children].filter(c => c.classList.contains('tab')); if (!tabs.length) continue
-  const bar = document.createElement('div'); bar.className = 'tab-bar'
-  const pick = i => tabs.forEach((t, j) => { t.hidden = i !== j; bar.children[j]?.classList.toggle('active', i === j) })
-  tabs.forEach((t, i) => { const h = t.querySelector(':scope > .tab-title'); const b = document.createElement('button'); b.type = 'button'; b.textContent = h?.textContent?.trim() || '标签 ' + (i + 1); b.onclick = () => pick(i); bar.appendChild(b); h?.remove() })
-  g.insertBefore(bar, g.firstChild); g.classList.add('tabs-live'); pick(0)
-}
-// As enhanceGalleries in the admin (client/ui/codeblocks.ts).
-for (const items of document.querySelectorAll(':is(.gallery-slideshow, .gallery-strip) > .gallery-items')) {
-  const total = items.children.length, strip = items.parentElement.classList.contains('gallery-strip'); if (total < 2) continue
-  const stage = document.createElement('div'), count = document.createElement('div'); stage.className = 'gallery-stage'; count.className = 'gallery-count'; items.after(stage); if (!strip) stage.after(count)
-  const [back, next] = (strip ? ['往左滑', '往右滑'] : ['上一张', '下一张']).map((label, i) => { const b = document.createElement('button'); b.type = 'button'; b.ariaLabel = label; b.onclick = () => items.scrollBy({ left: (i ? 1 : -1) * (strip ? 0.8 : 1) * items.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return b })
-  stage.append(back, next, items)
-  const show = () => { const most = items.scrollWidth - items.clientWidth; count.textContent = (Math.round(items.scrollLeft / (items.clientWidth || 1)) + 1) + ' / ' + total; back.disabled = items.scrollLeft < 2; next.disabled = items.scrollLeft > most - 2; back.hidden = next.hidden = most < 2 }
-  items.addEventListener('scroll', show, { passive: true }); new ResizeObserver(show).observe(items)
-  items.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }) })
-}
-const codes = [...document.querySelectorAll('pre > code[class*="language-"]')]
-const mermaid = codes.filter(c => c.className.includes('language-mermaid'))
-if (mermaid.length) import('https://cdn.jsdelivr.net/npm/pele@1/+esm').then(({ mount }) => mermaid.forEach(c => { const f = document.createElement('figure'); f.className = 'diagram'; const d = document.createElement('div'); f.appendChild(d); c.parentElement.replaceWith(f); try { mount(d, c.textContent) } catch { f.replaceWith(c.parentElement) } })).catch(() => {})
-const rest = codes.filter(c => !c.className.includes('language-mermaid'))
-// Body images open their original full screen; any click or Esc closes it. The thumbnail shows until it loads.
-document.addEventListener('click', e => {
-  const img = e.target.closest?.('article img[data-full]'); if (!img || img.closest('a')) return
-  const box = document.createElement('div'); box.className = 'lightbox'
-  const big = new Image(); big.alt = img.alt; big.src = img.currentSrc || img.src; box.appendChild(big)
-  const full = new Image(); full.onload = () => { big.src = full.src }; full.src = img.dataset.full
-  const key = k => { if (k.key === 'Escape') close() }
-  const close = () => { box.remove(); removeEventListener('keydown', key) }
-  box.onclick = close; addEventListener('keydown', key); document.body.appendChild(box)
-})
-if (rest.length) import('https://esm.sh/shiki@4').then(async ({ codeToHtml, bundledLanguages }) => { for (const c of rest) { const lang = /language-([\\w+#-]+)/.exec(c.className)?.[1]; if (!lang || !(lang in bundledLanguages)) continue; const tpl = document.createElement('template'); tpl.innerHTML = await codeToHtml(c.textContent, { lang, themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false }); const out = tpl.content.firstElementChild; if (c.dataset.title) out.dataset.title = c.dataset.title; c.parentElement.replaceWith(out) } }).catch(() => {})
-</script>`
+const ENHANCE = `<script type="module">${siteScript}</script>`
 
 // In the app's layer, below style pages (shared/css.ts).
 const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-ink);margin:0}

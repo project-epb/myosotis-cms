@@ -1,6 +1,7 @@
 import { build, type Plugin as EsbuildPlugin } from 'esbuild'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -63,12 +64,28 @@ function componentRuntime(): Plugin {
   }
 }
 
+/** The public site's script (src/site/page.ts) as text, for the Worker to write into its pages. */
+function siteScript(): Plugin {
+  const NAME = 'virtual:myo-site-script'
+  return {
+    name: 'myo-site-script',
+    resolveId: id => id === NAME ? '\0' + NAME : undefined,
+    async load(id) {
+      if (id !== '\0' + NAME) return
+      const out = await build({ entryPoints: ['src/site/page.ts'], bundle: true, write: false, format: 'esm', minify: true, platform: 'browser', target: 'es2022', charset: 'utf8', metafile: true, logLevel: 'warning' })
+      for (const file of Object.keys(out.metafile.inputs)) this.addWatchFile(resolve(file))
+      // It goes inside a <script>.
+      return `export default ${JSON.stringify(out.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'))}`
+    },
+  }
+}
+
 export default defineConfig(({ command }) => ({
   define: {
     'import.meta.env.BUILD_VERSION': JSON.stringify(buildVersion(command)),
     'import.meta.env.BUILD_TIME': JSON.stringify(command === 'serve' ? 0 : Date.now()),
   },
-  plugins: [componentRuntime(), react(), tailwindcss(), cloudflare()],
+  plugins: [componentRuntime(), siteScript(), react(), tailwindcss(), cloudflare()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The first versions with light-dark(). For older ones the build rewrites it into variables settled at :root, and a
   // canvas with a fixed theme would keep the reader's colours.
