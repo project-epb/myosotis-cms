@@ -54,6 +54,11 @@ export function PageCover({ draft }: { draft: Draft }) {
     if (editing !== null) draft.update('props', { ...(draft.draft.props ?? {}), [SYS.coverPosition]: storedPosition(editing) })
     setEditing(null)
   }
+  const reset = () => {
+    const { [SYS.coverPosition]: _, ...rest } = draft.draft.props ?? {}
+    draft.update('props', rest)
+    setEditing(null)
+  }
   return (
     <div className={cx('group relative h-40 sm:h-56 w-full overflow-hidden bg-sunken select-none', editing !== null && 'cursor-ns-resize touch-none')}
       onPointerDown={e => {
@@ -78,6 +83,7 @@ export function PageCover({ draft }: { draft: Draft }) {
       <div className={cx('absolute right-3 bottom-3 flex gap-1 transition', editing !== null ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100')}>
         {editing !== null
           ? <>
+              {ownCoverPosition(props) !== null && <Button size="sm" className="bg-surface/90 backdrop-blur" onClick={reset}>恢复自动</Button>}
               <Button size="sm" className="bg-surface/90 backdrop-blur" onClick={() => setEditing(null)}>取消</Button>
               <Button size="sm" variant="solid" onClick={save}>保存位置</Button>
             </>
