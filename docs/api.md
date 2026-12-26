@@ -58,12 +58,13 @@ workspace come back as missing.
 | `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
 | `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20). `snippet` is plain text: mentioned pages by title (`未知页面` when the reader may not see them), images as `[图片：alt]` |
 | `spaces/:workspace/pages?limit=&offset=` | The readable pages of a workspace (or the token's connected page's subtree), oldest first, with `total`; `parentId` rebuilds the tree |
-| `/files/:id?w=320\|800\|1600` | A file; with `w`, a webp thumbnail that wide (the original when it is narrower, or cannot be resized) |
+| `/files/:id?w=320\|800\|1600` | A file; with `w`, a webp thumbnail that wide (the original when it is narrower, or cannot be resized). An extension after the id (`/files/<id>.png`) is ignored |
 
 The body comes as markdown. `refs` describes everything it points at: mentioned
 pages (with title, slug and icon, or flagged hidden when the reader may not see
 them), files (with URL, type, size and image dimensions) and embedded views.
-Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
+A body names a file as `file:<id>` or `file:<id>.<ext>`: the extension only tells what the file is and may be missing or
+wrong, so drop it before looking the id up. Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
 syntax tree.
 
 `html` and `ast` come with embedded pages (`::include`, inline `:include`)
@@ -79,7 +80,8 @@ Style pages in effect come as `styles`, a list of `{ id, css, scoped, via }`, la
 (absent without any): `via` is `inherited` (set on an ancestor), `page` (set on this page) or
 `include` (named in the body). `scoped` is ready for a `<style>`: it applies only inside elements
 that name the style page's id in `data-myo-css` (space-separated), so list the ids on the element
-holding the body. It is missing when the sheet has a syntax error. `css` is the sheet as written.
+holding the body. It is missing when the sheet has a syntax error. `css` is the sheet as written; in `scoped`
+`url(file:<id>)` is already the file's full address.
 
 `contentModel` is `markdown`,
 `css` for a style page, or `tsx` for a React component page, whose `markdown` is then its latest source,
@@ -89,7 +91,7 @@ component runtime.
 For a canvas page `contentModel` is `canvas`, and `markdown` is a `json` code block holding a standard
 [JSON Canvas](https://jsoncanvas.org/spec/1.0/) document (`.canvas`), which you can draw your own way;
 `html` shows it as a code block too, and with `?ast=1` its text is `ast.children[0].value`. A `file` node names
-content of the instance as `page:<id>`, `view:<id>` or `file:<id>`: look the id up in `refs`, which says what the
+content of the instance as `page:<id>`, `view:<id>` or `file:<id>` (with an extension or not, as in bodies): look the id up in `refs`, which says what the
 reader may see, for cards as for the pages mentioned inside notes. A note's `text` is markdown.
 
 The title you render should be the page's only `<h1>`. A body that uses `#`
@@ -223,7 +225,8 @@ already stored comes back at once; otherwise it returns a signed link, valid for
 curl -T photo.jpg "https://your-instance/api/uploads/<ticket>"
 ```
 
-Both return the file with its `ref` (`file:<id>`) to write into a page.
+Both return the file with its `ref` (`file:<id>.<ext>`) to write into a page. The extension is for whoever reads the page;
+references without it are the same.
 
 Unless the workspace is set to keep originals, JPEG, PNG, WebP, HEIC, AVIF, MP4 and MOV files are stored without what
 tells where, when, with what or by whom they were taken. Picture and sound are untouched, and so is what they need to
@@ -275,7 +278,7 @@ the same `type`. Another change of type waits until it is 0.
 To change many members, read them with `query_collection`: each row carries the
 `base` that `update_pages` needs for everything but the body. A page that changed
 meanwhile fails with its current values and a new `base` to retry with. A files
-property takes file ids, with or without the `file:` prefix.
+property takes file ids, with or without the `file:` prefix and an extension.
 
 `update_pages` edits by exact find-and-replace, so an agent does not have to
 rewrite a whole page to change a line. A canvas page (`content_model` `canvas` in

@@ -51,7 +51,7 @@ Concepts
 - Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and property values, adds select options and edits views, full also changes access, moves, trashes and edits collection properties.
 - Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
 - Addresses: a page opens in the admin at ${origin}/p/<page id> (the link to give a person who will edit it); a public page reads on its workspace's site at ${origin}/s/<workspace alias or id>/<slug or page id>. read_page returns both as url and public_url.
-- Files: uploaded images and attachments of a workspace, referenced as file:<id> (an image in the body is ![](file:<id>)). Find them with search_files; add them with create_uploads, then write the returned ref into a page. Keep existing references intact.
+- Files: uploaded images and attachments of a workspace, referenced as file:<id>.<ext> (an image in the body is ![](file:<id>.png), a font in a style page url(file:<id>.woff2)). The extension only shows what the file is: file:<id> means the same. Find them with search_files; add them with create_uploads, then write the returned ref into a page. Keep existing references intact.
 
 Body syntax: call read_syntax (or read the resource myo://docs/syntax) before writing a markdown body. The other content models have a reference of their own: read_syntax with topics ["tsx"], ["css"] or ["canvas"], only when you write such a page. Essentials:
 - Link pages by id: :page{#<id>} (shows the live title) or [text](page:<id>). Never link to a URL for a page.
@@ -763,7 +763,7 @@ function buildOps(ctx: Ctx): Op[] {
     ({ id: f.id, ref: fileRef(f), name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: fileUrl(f, undefined, ctx.origin) })
 
   server.registerTool('search_files', {
-    description: 'Find uploaded files by name. Returns each file\'s ref (file:<id>) to write into a page, plus type, size and image dimensions.',
+    description: 'Find uploaded files by name. Returns each file\'s ref (file:<id>.<ext>) to write into a page, plus type, size and image dimensions.',
     inputSchema: { query: z.string().optional(), kind: z.enum(['image', 'other']).optional(), limit: z.number().int().min(1).max(50).optional(), workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several (list_workspaces)') },
     annotations: { readOnlyHint: true },
   }, ({ query, kind, limit, workspace }) => run(async () => {
@@ -779,7 +779,7 @@ function buildOps(ctx: Ctx): Op[] {
       'url: an http(s) URL the server downloads (so pages\' images elsewhere can be copied here directly), or a data: URL (only for small files; every character costs you output). The result has the file.',
       'name/mime/size/sha256 (hex SHA-256 of the exact bytes): if that content is already stored, the result has the existing file; otherwise a link valid for 10 minutes. Upload with `curl -T <path> "<upload_url>"`, several in one command; each response is the file.',
       'Photos and videos are stored without what tells place, time and camera (EXIF and the like) unless the workspace is set to keep it, so size and hash may differ from what you sent.',
-      'Identical content is stored once. Limit 50 MB per file, 10 MB for each url when the call has several. Results come in the order given. Write the returned refs into pages with update_pages, e.g. ![](file:<id>).',
+      'Identical content is stored once. Limit 50 MB per file, 10 MB for each url when the call has several. Results come in the order given. Write the returned refs into pages with update_pages, e.g. ![](file:<id>.png).',
     ].join('\n'),
     inputSchema: {
       files: z.array(z.object({
