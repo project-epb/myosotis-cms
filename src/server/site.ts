@@ -394,8 +394,9 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const propMentions = await mentionTargets(db, hrefOf, propsHtml.map(([, v]) => v))
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
-  // Pages mentioned are named by the body's rule: the title only of one this reader may see.
-  const description = page.contentModel !== 'markdown' ? (page.description ?? '') : (await fillTitles(db, reader, [excerptOf(textBlocks(parseMd(page.markdown)))]))[0]
+  // The page's own, else its first paragraph. Pages mentioned there are named by the body's rule: the title only of one
+  // this reader may see.
+  const description = page.description || page.contentModel !== 'markdown' ? page.description ?? '' : (await fillTitles(db, reader, [excerptOf(textBlocks(parseMd(page.markdown)))]))[0]
   const included = (page.styles ?? []).filter(s => s.via === 'include')
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
