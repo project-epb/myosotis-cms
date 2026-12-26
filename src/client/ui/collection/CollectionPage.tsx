@@ -137,7 +137,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null
     const reread = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => void loadRows(), 300) }
-    return onLive(m => {
+    const off = onLive(m => {
       if (m.type === 'page' && m.parentId === colId && m.row) {
         const w = writes.current, dropped = w.moving.get(m.row.id)?.props ?? {}
         // Moved again before this answer to an earlier move: the card stays where it is, and a reread tells what came last.
@@ -154,9 +154,13 @@ export function CollectionPage({ draft }: { draft: Draft }) {
         // The collection itself: only its schema changes what members' rows hold.
         if (m.shas?.schema === schemaSha.current) return
         schemaSha.current = m.shas?.schema
+      } else if (m.type === 'tree' && m.pageId === colId) {
+        // Moved or deleted itself: its rows are the same, or there is nothing left to ask for.
+        return
       } else if (m.type !== 'reconnect' && m.type !== 'tree' && m.parentId !== colId) return
       reread()
     })
+    return () => { off(); if (timer) clearTimeout(timer) }
   }, [colId, loadRows])
   useEffect(() => { if (view) localStorage.setItem(`view:${colId}`, view.id) }, [colId, view])
 

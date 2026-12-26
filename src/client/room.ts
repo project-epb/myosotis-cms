@@ -46,6 +46,18 @@ export async function clearBodyCopies() {
   })))
 }
 
+/** Whether anything was ever typed into the page's body in this browser, in any tab, sent to the room or not. */
+export async function bodyTypedHere(userId: string, pageId: string) {
+  const doc = new Y.Doc()
+  const local = new IndexeddbPersistence(bodyCopyName(userId, pageId), doc)
+  await local.whenSynced
+  // Deleted text leaves its items behind: typed and cleared again counts.
+  const typed = doc.getText('main')._start !== null
+  await local.destroy()
+  doc.destroy()
+  return typed
+}
+
 const PALETTE = ['#e06c75', '#d19a66', '#c49a2c', '#56a05b', '#3d9db3', '#4f7fd9', '#a066d3', '#cc5f9a']
 export function userColor(id: string) {
   let h = 0

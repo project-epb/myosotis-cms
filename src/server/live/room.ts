@@ -165,7 +165,13 @@ export class PageRoom extends YServer<RoomEnv> {
   // ---- writes from the API, MCP and rollback ----
 
   async onRequest(req: Request): Promise<Response> {
-    if (req.method !== 'POST' || new URL(req.url).pathname !== '/write') return new Response('Not found', { status: 404 })
+    const path = new URL(req.url).pathname
+    if (req.method === 'POST' && path === '/untouched') {
+      await this.flushNow()
+      // Deleted text leaves its items behind, so a body typed and cleared again still has a first one.
+      return Response.json({ untouched: this.text._start === null })
+    }
+    if (req.method !== 'POST' || path !== '/write') return new Response('Not found', { status: 404 })
     try {
       return Response.json({ ok: true, result: await this.write(await req.json()) })
     } catch (e) {

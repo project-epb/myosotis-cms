@@ -25,6 +25,14 @@ export function roomStub(ns: DurableObjectNamespace, pageId: string) {
   return ns.get(ns.idFromName(pageId))
 }
 
+/** Whether nothing was ever typed into the page's body. What was typed and not yet saved is saved first. */
+export async function bodyUntouched(pageId: string): Promise<boolean> {
+  const rooms = liveScope()?.rooms
+  if (!rooms) throw new Error('Asking about a body needs the page room binding in scope')
+  const res = await roomStub(rooms, pageId).fetch('https://room/untouched', { method: 'POST', headers: { 'x-partykit-room': pageId } })
+  return (await res.json<{ untouched: boolean }>()).untouched
+}
+
 export async function writeBody(pageId: string, w: RoomWrite): Promise<SaveResult> {
   const rooms = liveScope()?.rooms
   if (!rooms) throw new Error('Body writes need the page room binding in scope')
