@@ -26,12 +26,12 @@
   border-radius: 6px; pointer-events: none; color: #fff; line-height: 1.45;
 }
 :is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption span {
-  --fade: 1.8em; --lines: 2; flex: 1; min-width: 0; box-sizing: border-box; border: solid transparent; border-width: var(--fade) 0.7em 0.5em;
-  background: linear-gradient(to top, rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.6) calc(100% - var(--fade)), rgb(0 0 0 / 0.25) calc(100% - var(--fade) / 2), transparent) border-box;
+  --fade: 3.6em; --lines: 2; flex: 1; min-width: 0; box-sizing: border-box; border: solid transparent; border-width: var(--fade) 0.7em 0.5em;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.6) calc(100% - var(--fade)), rgb(0 0 0 / 0.42) calc(100% - var(--fade) * 0.72), rgb(0 0 0 / 0.2) calc(100% - var(--fade) * 0.42), rgb(0 0 0 / 0.06) calc(100% - var(--fade) * 0.18), transparent) border-box;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden;
 }
 /* Of the picture: the caption is a container as large. */
-@container (max-width: 7rem) or (max-height: 7rem) { :is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption span { --fade: 1em; --lines: 1; border-inline-width: 0.4em; border-bottom-width: 0.3em; } }
+@container (max-width: 7rem) or (max-height: 7rem) { :is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption span { --fade: 1.1em; --lines: 1; border-inline-width: 0.4em; border-bottom-width: 0.3em; } }
 
 /* Shares are of what the row's gaps leave. The 0.02px keeps rounding from pushing a row's last picture down. */
 .gallery-packed .gallery-items { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); }
@@ -82,6 +82,8 @@
 .gallery-stage:hover button, .gallery-stage button:focus-visible { opacity: 0.85; }
 .gallery-stage button[hidden] { display: none; }
 .gallery-stage button:disabled { opacity: 0.12 !important; cursor: default; }
+/* It would lie on the first or last picture for nothing. */
+.gallery-strip .gallery-stage button:disabled { opacity: 0 !important; }
 @media (hover: none) { .gallery-stage button { opacity: 0.7; } .gallery-strip .gallery-stage button { display: none; } }
 
 @container gallery (max-width: 519.98px) {
