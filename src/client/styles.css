@@ -9,6 +9,10 @@
 @import "../shared/palette.css" layer(myo);
 @import "../shared/images.css" layer(myo);
 @plugin "@tailwindcss/typography";
+/* Class names written there are examples for components. Ours are not scoped: a generated `[&_p]:m-0` would reach the
+   page bodies inside a component that uses it. */
+@source not "../../docs";
+@source not "../../tests";
 
 @layer myo {
 html, body, #root { height: 100%; }
