@@ -104,6 +104,11 @@ original itself: use the original's URL for it, so one image keeps one URL, and
 describe it in a `srcset` by the original's width. SVG and GIF are never resized.
 The `?html=1` output already does this.
 
+They also carry `face` once the admin has looked for one: the largest drawn face
+as `[x, y, w, h]`, shares of the picture's width and height, or `[]` when there
+is none. Use it to keep the face in view where you crop a picture; a cover whose
+`coverPosition` is not 0.5 was placed by hand, which should win.
+
 A gallery view's `cover` says where its cards take their picture from. `{ "from": "page" }` means a row's `cover`, or its
 `bodyImage` (the first uploaded image in the body) when it has none; `{ "from": "body" }` always means `bodyImage`.
 

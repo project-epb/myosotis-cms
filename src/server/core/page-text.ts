@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm'
 import type { DB } from '../db'
-import { SYS, isImageRef, ownCoverPosition, type Props } from '@/shared/model'
+import { SYS, isImageRef, listOf, ownCoverPosition, type CollectionSchema, type Face, type Props } from '@/shared/model'
 import { fillMarks, markedIds } from '@/shared/page-text'
+import type { Row } from '@/shared/view'
 import { VIEW, accessWhere, type Reader } from './access'
 
 // Reading page_text (spec: 2026-12-26-page-text). Stored text never leaves the server as it is: its marks hold page ids.
@@ -20,7 +21,7 @@ export async function fillTitles(db: DB, r: Reader, texts: string[]): Promise<st
 export interface PageImage {
   /** A `file:<id>` or an address. */
   image: string | null
-  /** A cover's position set by hand (SYS.coverPosition); null shows the upper part. */
+  /** A cover's position set by hand (SYS.coverPosition), else null. */
   imagePosition: number | null
 }
 /** The image that stands for a page: its cover, else the first one in its body. */
@@ -30,8 +31,32 @@ export const pageImage = (props: Props | undefined, coverFile: string | null): P
     : { image: coverFile && `file:${coverFile}`, imagePosition: null }
 }
 
+const fileOf = (image: string | null | undefined) => image?.startsWith('file:') ? image.slice(5) : null
+/** Faces by file id; files without one, or not looked at yet, are left out. */
+async function facesIn(db: DB, ids: (string | null | undefined)[]): Promise<Record<string, Face>> {
+  const known = [...new Set(ids.filter(id => !!id))]
+  if (!known.length) return {}
+  const rows = await db.all<{ id: string, face: string }>(sql`
+    select f.id as id, f.face as face from json_each(${JSON.stringify(known)}) j cross join file f on f.id = j.value where f.face <> '[]'`)
+  return Object.fromEntries(rows.map(x => [x.id, JSON.parse(x.face)]))
+}
+/** Collection members with the faces in the pictures a gallery may show for them (see Row.faces). */
+export async function withFaces(db: DB, rows: Row[], schema: CollectionSchema): Promise<Row[]> {
+  const files = schema.properties.filter(p => p.type === 'files')
+  const picturesOf = (r: Row) => [fileOf(r.image), r.coverFile, ...files.map(p => listOf(r.props[p.id])[0])].filter(id => !!id) as string[]
+  const faces = await facesIn(db, rows.flatMap(picturesOf))
+  return rows.map(r => {
+    const own = picturesOf(r).filter(id => faces[id])
+    return own.length ? { ...r, faces: Object.fromEntries(own.map(id => [id, faces[id]])) } : r
+  })
+}
+
 /** What stands for a page where only a glimpse of it fits: its image (see pageImage), and its description, else its excerpt. */
-export interface PageCard extends PageImage { text: string }
+export interface PageCard extends PageImage {
+  /** The face in the image, when it is a file known to have one. */
+  face?: Face
+  text: string
+}
 
 /** Cards of those of `ids` the reader may see; the others are left out. */
 export async function pageCards(db: DB, r: Reader, ids: string[]): Promise<Record<string, PageCard>> {
@@ -44,6 +69,7 @@ export async function pageCards(db: DB, r: Reader, ids: string[]): Promise<Recor
       left join prop_value o on o.page_id = p.id and o.property_id = ${SYS.coverPosition}
       left join prop_value d on d.page_id = p.id and d.property_id = ${SYS.description}
     where p.deleted_at is null and ${accessWhere(r, VIEW, 'p', true)}`)
-  const excerpts = await fillTitles(db, r, rows.map(x => x.description ? '' : x.excerpt ?? ''))
-  return Object.fromEntries(rows.map((x, i) => [x.id, { ...pageImage({ [SYS.cover]: x.cover, [SYS.coverPosition]: x.position }, x.coverFile), text: x.description || excerpts[i] }]))
+  const images = rows.map(x => pageImage({ [SYS.cover]: x.cover, [SYS.coverPosition]: x.position }, x.coverFile))
+  const [excerpts, faces] = await Promise.all([fillTitles(db, r, rows.map(x => x.description ? '' : x.excerpt ?? '')), facesIn(db, images.map(i => fileOf(i.image)))])
+  return Object.fromEntries(rows.map((x, i) => [x.id, { ...images[i], face: faces[fileOf(images[i].image) ?? ''], text: x.description || excerpts[i] }]))
 }

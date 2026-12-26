@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { Handle, NodeResizer, Position, useViewportStore, type Node, type NodeProps } from '@xyflow/react'
 import { ExternalLink, FileX2, Link2 } from 'lucide-react'
 import { canvasColor, canvasTarget, type CanvasNode, type FileNode, type GroupNode, type LinkNode, type TextNode } from '@/shared/canvas'
-import { fileUrl, objectPosition, refUrl } from '@/shared/model'
+import { cropPosition, fileUrl, refUrl } from '@/shared/model'
 import { usePageCard } from '../../pageCards'
 import { useNode } from '../../store'
 import { EmbeddedView } from '../collection/EmbeddedView'
@@ -90,13 +90,13 @@ function ViewCard({ id, active }: { id: string, active: boolean }) {
 function PageCard({ id, item, canWrite }: { id: string, item: FileNode, canWrite: boolean }) {
   const board = useBoard()
   const node = useNode(id)
-  const { image: ref, imagePosition = null, text } = usePageCard(node ? id : null) ?? {}
+  const { image: ref, imagePosition, face, text } = usePageCard(node ? id : null) ?? {}
   if (node === null) return <Gone text="不存在或无权查看" />
   if (!node) return <div className="p-3 text-sm text-muted">…</div>
   const image = ref && item.height >= 120 ? refUrl(ref, f => fileUrl(f, item.width > 500 ? 1600 : 800)) : null
   const body = (
     <>
-      {image && <img src={image} alt="" draggable={false} className="flex-1 min-h-0 w-full object-cover object-top rounded-[3px] bg-sunken" style={imagePosition === null ? undefined : { objectPosition: objectPosition(imagePosition) }} />}
+      {image && <span className="flex-1 min-h-0 rounded-[3px] overflow-hidden bg-sunken [container-type:size]"><img src={image} alt="" draggable={false} className="block w-full h-full object-cover" style={{ objectPosition: cropPosition('card', imagePosition, face) }} /></span>}
       <span className={cx('min-w-0 flex gap-2', image ? 'px-1 pt-2 pb-0.5' : 'px-2 py-1.5 min-h-0', !image && !text && 'items-center flex-1')}>
         <NodeIcon node={node} size={image || !text ? 18 : 20} className="mt-px" />
         <span className="min-w-0 flex-1 flex flex-col">

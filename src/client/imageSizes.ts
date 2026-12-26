@@ -1,10 +1,13 @@
+import type { Face } from '@/shared/model'
+import { useEffect, useReducer } from 'react'
 import { api } from './api'
 import { wsApi } from './store'
 
-export type ImageSize = { width: number, height: number, mime: string }
-type Info = Record<string, { width: number | null, height: number | null, mime: string }>
+export type ImageSize = { width: number, height: number, mime: string, face?: Face | null }
+type Info = Record<string, { width: number | null, height: number | null, mime: string, face?: Face | null }>
 
-// Stored image size and type, read once per file. Body images need them for their URLs and srcset (see RenderResolver.image).
+// Stored image size, type and face, read once per file. Body images need the first two for their URLs and srcset (see
+// RenderResolver.image), covers the face.
 const sizes = new Map<string, ImageSize | null>()
 const requested = new Set<string>()
 const listeners = new Set<() => void>()
@@ -17,7 +20,7 @@ export function applyImageSizes(ids: string[], info: Info, quiet = false) {
   for (const id of ids) {
     const f = info[id]
     requested.add(id)
-    sizes.set(id, f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime } : null)
+    sizes.set(id, f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime, face: f.face } : null)
   }
   if (!quiet) listeners.forEach(l => l())
 }
@@ -27,4 +30,12 @@ export function requestImageSizes(wanted: string[]) {
   if (!ids.length) return
   ids.forEach(id => requested.add(id))
   void api<Info>(wsApi('/files/info'), { body: { ids } }).then(info => applyImageSizes(ids, info)).catch(() => ids.forEach(id => requested.delete(id)))
+}
+
+/** The face in a stored picture, once known. */
+export function useFace(id: string | null): Face | null {
+  const [, update] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => onImageSizes(update), [])
+  useEffect(() => { if (id) requestImageSizes([id]) }, [id])
+  return id ? imageSize(id)?.face ?? null : null
 }

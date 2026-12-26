@@ -1,6 +1,6 @@
 import { CANVAS_GRID, canvasColor, canvasTarget, type Canvas, type CanvasLook, type CanvasNode } from '@/shared/canvas'
 import { ARROW, lineShape, routes, type Box, type Mark } from '@/shared/canvas-lines'
-import { fileUrl, objectPosition, thumbShrinks, type ThumbWidth } from '@/shared/model'
+import { cropPosition, fileUrl, thumbShrinks, type Face, type ThumbWidth } from '@/shared/model'
 
 // A canvas drawn as static HTML for the public site (spec: 2026-12-26-canvas-pages, 14): cards placed absolutely over
 // an SVG of the lines, in a box that scrolls. Everything here comes from a body anyone with edit access wrote: text is
@@ -12,7 +12,7 @@ export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '
 export interface CanvasParts {
   /** A note as HTML, by node id. */
   note(id: string): string
-  page(id: string): { title: string, /** HTML */ icon: string, image: string | null, imagePosition: number | null, text: string } | null
+  page(id: string): { title: string, /** HTML */ icon: string, image: string | null, imagePosition: number | null, face?: Face, text: string } | null
   view(id: string): { name: string, collection: string, /** The collection's. */ title: string } | null
   file(id: string): { name: string, mime: string, width?: number | null } | null
 }
@@ -86,7 +86,7 @@ function card(n: CanvasNode, box: Box, parts: CanvasParts, place: (n: CanvasNode
   if (target?.kind === 'page') {
     const p = parts.page(target.id)
     if (!p) return place(n, '', HIDDEN)
-    const cover = p.image && box.height >= 120 ? `<img class="canvas-cover" src="${esc(p.image)}" alt="" loading="lazy"${p.imagePosition === null ? '' : ` style="object-position:${objectPosition(p.imagePosition)}"`}>` : ''
+    const cover = p.image && box.height >= 120 ? `<span class="canvas-cover"><img src="${esc(p.image)}" alt="" loading="lazy" style="object-position:${cropPosition('card', p.imagePosition, p.face)}"></span>` : ''
     return place(n, 'canvas-page', `${cover}<div class="canvas-about"><a href="myo:page/${esc(target.id)}" class="canvas-title">${p.icon}${esc(p.title || '未命名')}</a>${p.text ? `<span class="canvas-sub">${esc(p.text)}</span>` : ''}</div>`)
   }
   if (target?.kind === 'view') {
@@ -120,7 +120,7 @@ export const CANVAS_CSS = `@layer myo{
 .canvas-note-text{height:100%;box-sizing:border-box;overflow:auto;font-family:var(--font-body);overflow-wrap:anywhere;scrollbar-width:thin;scrollbar-color:var(--myo-line-strong) transparent}
 .canvas-page,.canvas-link{display:flex;flex-direction:column;justify-content:center}.canvas-link,.canvas-view{gap:2px;padding:6px 12px}.canvas .canvas-link .canvas-sub{-webkit-line-clamp:1}.canvas-page{padding:6px}
 .canvas-card:has(>a,>.canvas-about>a){transition:border-color .15s}.canvas-card:has(>a,>.canvas-about>a):hover{border-color:var(--c,var(--myo-accent))}
-.canvas .canvas-cover{flex:1 1 0;min-height:0;width:100%;max-height:none;margin:0 0 6px;border-radius:3px;object-fit:cover;object-position:top}
+.canvas .canvas-cover{flex:1 1 0;min-height:0;width:100%;margin:0 0 6px;border-radius:3px;overflow:hidden;container-type:size}.canvas .canvas-cover img{display:block;width:100%;height:100%;max-height:none;margin:0;border-radius:0;object-fit:cover}
 .canvas-about{display:flex;flex-direction:column;gap:2px;min-height:0;overflow:hidden;padding:0 8px 2px}
 .canvas .canvas-title{color:inherit;font-size:15px;line-height:1.45;font-weight:500;text-decoration:none;overflow-wrap:anywhere}.canvas a.canvas-title::after{content:'';position:absolute;inset:0}
 .canvas-sub{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12.5px;line-height:1.5;color:var(--myo-muted);overflow-wrap:anywhere}

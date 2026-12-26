@@ -5,7 +5,7 @@ import * as t from '../db/schema'
 import { HttpError } from './pages'
 import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
-import { THUMB_WIDTHS, thumbShrinks } from '@/shared/model'
+import { THUMB_WIDTHS, isFace, thumbShrinks } from '@/shared/model'
 
 export const MAX_SIZE = 50 * 1024 * 1024
 
@@ -178,11 +178,36 @@ export async function workspaceFile(db: DB, workspaceId: string, id: string) {
   return row
 }
 
-/** Pixel size and type of a workspace's files, by id; unknown ids are left out. */
+/** Pixel size, type and face of a workspace's files, by id; unknown ids are left out. */
 export async function filesInfo(db: DB, workspaceId: string, ids: string[]) {
   const rows = (await Promise.all(chunk([...new Set(ids)], 1).map(c =>
-    db.select({ id: t.file.id, width: t.file.width, height: t.file.height, mime: t.file.mime }).from(t.file).where(and(inArray(t.file.id, c), ownedBy(workspaceId)))))).flat()
+    db.select({ id: t.file.id, width: t.file.width, height: t.file.height, mime: t.file.mime, face: t.file.face }).from(t.file).where(and(inArray(t.file.id, c), ownedBy(workspaceId)))))).flat()
   return Object.fromEntries(rows.map(({ id, ...f }) => [id, f]))
+}
+
+const UNSEEN_PAGE = 100
+/** Pictures nobody has looked for a face in, newest first, in workspaces `userId` may edit; `before` continues after an id. */
+export async function unseenFiles(db: DB, userId: string, before?: string) {
+  // The condition on `face` and `mime` is spelled as in file_unseen_idx, or SQLite reads the whole table instead.
+  return db.all<{ id: string, workspaceId: string }>(sql`
+    select f.id as id, min(w.workspace_id) as workspaceId
+    from file f cross join file_workspace w on w.file_id = f.id
+      join workspace_member m on m.workspace_id = w.workspace_id and m.user_id = ${userId} and m.role in ('owner', 'member')
+    where f.face is null and f.mime like 'image/%' ${before ? sql`and f.id < ${before}` : sql``}
+    group by f.id order by f.id desc limit ${UNSEEN_PAGE}`)
+}
+
+/**
+ * Note the face a browser found in a picture. Only the first answer counts: workspaces share a file, and one must not change
+ * what another sees.
+ */
+export async function noteFace(db: DB, workspaceId: string, id: string, face: unknown) {
+  if (!isFace(face)) throw new HttpError(400, 'face 须是 [] 或 [x, y, w, h]，各数在 0–1 之间')
+  await workspaceFile(db, workspaceId, id)
+  const noted = await db.update(t.file).set({ face }).where(and(eq(t.file.id, id), isNull(t.file.face))).returning({ id: t.file.id })
+  // Without a face everything looks as it did.
+  if (noted.length && face.length) await bumpEpoch(db)
+  return { noted: noted.length > 0 }
 }
 
 /** Where a file is used in a workspace: pages whose current revision has it, and whether older revisions also do. */

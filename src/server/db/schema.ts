@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 // Relative: drizzle-kit does not resolve the @/ alias.
 import { LOG_ACTIONS, type LogDetail } from '../../shared/log'
+import type { Face } from '../../shared/model'
 
 const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
 
@@ -522,7 +523,13 @@ export const file = sqliteTable('file', {
   /** Pixel size for images, read from the header at upload; null when unknown. */
   width: integer(),
   height: integer(),
-}, t => [uniqueIndex('file_sha256_unique').on(t.sha256)])
+  /** The largest face in the picture (see Face); null until a browser has looked for one. */
+  face: text({ mode: 'json' }).$type<Face>(),
+}, t => [
+  uniqueIndex('file_sha256_unique').on(t.sha256),
+  // Pictures still to be looked at: asked for whenever the admin opens, and nearly always none.
+  index('file_unseen_idx').on(t.id).where(sql`face is null and mime like 'image/%'`),
+])
 
 // Which content rows mention which files. Content is immutable, so this is written once per content.
 export const fileRef = sqliteTable('file_ref', {

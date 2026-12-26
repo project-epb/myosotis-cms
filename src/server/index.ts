@@ -23,7 +23,7 @@ import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings, workspaceCss } from './core/workspaces'
 import { findViewCollection, queryView, queryViews } from './core/collections'
-import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, renameFile, serveFile, sweep, uploadFile, type FileQuery } from './core/files'
+import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, noteFace, renameFile, serveFile, sweep, unseenFiles, uploadFile, type FileQuery } from './core/files'
 import { logAction, recentChanges } from './core/log'
 import { listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
@@ -759,6 +759,12 @@ api.get('/workspaces/:ws/files', async c => {
   await wsReader(c, c.req.param('ws'), ['owner', 'member'])
   const q = c.req.query()
   return c.json(await listFiles(c.var.db, c.req.param('ws'), { q: q.q, kind: q.kind as FileQuery['kind'], sort: q.sort as FileQuery['sort'], offset: Number(q.offset ?? 0), limit: Math.min(200, Number(q.limit ?? 60)) }))
+})
+// Faces are looked for in the browser (spec: 2026-12-26-page-text); these two hand out the pictures and take the answers.
+api.get('/files/unseen', async c => c.json(await unseenFiles(c.var.db, c.var.userId, c.req.query('before'))))
+api.put('/workspaces/:ws/files/:id/face', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner', 'member'])
+  return c.json(await noteFace(c.var.db, c.req.param('ws'), c.req.param('id'), (await c.req.json<{ face: unknown }>()).face))
 })
 api.get('/workspaces/:ws/files/:id/usage', async c => {
   await wsReader(c, c.req.param('ws'), ['owner', 'member'])

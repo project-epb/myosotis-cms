@@ -16,7 +16,8 @@ import { compileCss, styleText } from '@/shared/css'
 import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, SYS, bannerPosition, objectPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type ThumbWidth, type ViewDef } from '@/shared/model'
+import { SYS, cropPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type Face, type ThumbWidth, type ViewDef } from '@/shared/model'
+import { galleryCover } from '@/shared/view'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
 // /s/<workspace>/<page>. Workspace site settings only pick the home page, search indexing and canonical
@@ -146,7 +147,7 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
   const schema: CollectionSchema = col.slots.schema ?? { properties: [] }
   const v = view ?? col.slots.views?.[0]
   const slice = { limit: SITE_ROWS, offset: ((page ?? 1) - 1) * SITE_ROWS }
-  const { rows, total } = await queryRows(db, collectionId, schema, { reader, filters: v?.filters, sorts: v?.sorts, ...slice })
+  const { rows, total } = await queryRows(db, collectionId, schema, { reader, filters: v?.filters, sorts: v?.sorts, ...slice, faces: v?.type === 'gallery' })
   const readable = new Map((await cmsCollection(db, reader, collectionId, '', v?.id, slice).catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
   const more = await pager(hrefOf, collectionId, page, total)
   const links = new Map<string, string>()
@@ -169,12 +170,9 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
   }
   if (v?.type === 'gallery') {
     return `<div class="site-gallery">${rows.map(r => {
-      const cover = v.cover === COVER_FROM_BODY ? (r.coverFile ? fileUrl(r.coverFile, 800) : '')
-        : v.cover === COVER_FROM_PAGE ? (r.image ? refUrl(r.image, id => fileUrl(id, 800)) : '')
-        : v.cover ? (listOf(r.props[v.cover])[0] ? fileUrl(listOf(r.props[v.cover])[0], 800) : '') : ''
+      const { url: cover, position } = galleryCover(v, r)
       const props = readable.get(r.id) ?? {}
-      const at = v.cover === COVER_FROM_PAGE ? r.imagePosition ?? null : null
-      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy"${at === null ? '' : ` style="object-position:${objectPosition(at)}"`}>` : ''}</span>${titled(r)}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
+      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" style="object-position:${position}">` : ''}</span>${titled(r)}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
     }).join('')}</div>${more}`
   }
   return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => {
@@ -242,7 +240,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 .lightbox{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;animation:lightbox-in .15s ease-out}.lightbox img{max-width:96vw;max-height:96vh;object-fit:contain}@keyframes lightbox-in{from{opacity:0}}@media (prefers-reduced-motion:reduce){.lightbox{animation:none}}
 .site{max-width:46rem;margin:0 auto;padding:1.5rem 1.25rem 5rem}
 .site-crumbs{font:13px var(--font-sans);color:var(--myo-muted);margin-bottom:2rem}.site-crumbs a{color:inherit;text-decoration:none}.site-crumbs a:hover{color:var(--myo-ink)}
-.site-cover{height:14rem;overflow:hidden;background:var(--myo-sunken)}.site-cover img{width:100%;height:100%;object-fit:cover}
+.site-cover{height:14rem;overflow:hidden;container-type:size;background:var(--myo-sunken)}.site-cover img{width:100%;height:100%;object-fit:cover}
 .site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon img{width:3.5rem;height:3.5rem;object-fit:contain}
 .site h1.site-title{font-family:var(--font-body);font-size:2.1rem;margin:0 0 1rem;font-weight:600}
 .site-props{display:grid;grid-template-columns:8rem 1fr;gap:.35rem .75rem;font:14px var(--font-sans);border-block:1px solid var(--myo-line);padding:.75rem 0;margin-bottom:2rem}.site-props dt{color:var(--myo-muted)}.site-props dd{margin:0}
@@ -250,7 +248,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 .site-section{margin-top:3rem;font:13px var(--font-sans);color:var(--myo-muted)}.site-section ul{list-style:none;padding:0;margin:.5rem 0 0}.site-section li{margin:.25rem 0}.site-section a{color:var(--myo-accent);text-decoration:none}
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--myo-line);white-space:nowrap}.site-table th{color:var(--myo-muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
 .site-pager{display:flex;gap:1rem;justify-content:center;font-family:var(--font-sans);font-size:14px;color:var(--myo-muted)}.site-pager span{color:var(--myo-muted)}
-.site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--myo-line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--myo-ink);background:var(--myo-surface)}.site-card-cover{position:relative;aspect-ratio:4/5;background:var(--myo-sunken)}.site-card-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500;color:inherit;text-decoration:none}a.site-card-title::after{content:'';position:absolute;inset:0}.site-card-prop a{position:relative;z-index:1}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--myo-ink-soft)}
+.site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--myo-line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--myo-ink);background:var(--myo-surface)}.site-card-cover{position:relative;aspect-ratio:4/5;container-type:size;background:var(--myo-sunken)}.site-card-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500;color:inherit;text-decoration:none}a.site-card-title::after{content:'';position:absolute;inset:0}.site-card-prop a{position:relative;z-index:1}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--myo-ink-soft)}
 .site-board{display:flex;align-items:flex-start;gap:.75rem;overflow-x:auto;padding-bottom:.5rem;font-family:var(--font-sans);line-height:1.5}.site-board .site-card{padding-bottom:.3rem}.site-board-col{flex:0 0 15rem;display:flex;flex-direction:column;gap:.5rem;padding:.5rem;border-radius:8px;background:var(--myo-sunken)}.site-board-head{display:flex;align-items:center;gap:.25rem;min-height:1.5rem;font-size:13px;color:var(--myo-muted)}.site-chip{display:inline-block;padding:1px 6px;margin-right:.25rem;border-radius:4px;color:var(--myo-ink)}
 .safe-mode-bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:60;background:#7a4a12;color:#fff;font:13px var(--font-sans);padding:6px 16px;border-radius:999px}.safe-mode-bar button{color:inherit;background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--myo-muted)}
@@ -344,11 +342,10 @@ function userStyles(css: RenderMode['css'], pageId: string, styles: { id: string
   return out && `${out}<script>try{if(/[?&]safemode=1(&|$)/.test(location.search)||localStorage.getItem('${SAFE_MODE_KEY}')==='1')document.querySelectorAll('style[data-myo-user-css]').forEach(e=>e.remove())}catch{}</script>`
 }
 
-/** The cover across the top of a page. Only the browser can tell the shape of an image that is not a sized file here: it stays hidden until then. */
-function banner(cover: string, own: number | null, files: Record<string, { width?: number | null, height?: number | null }>) {
-  const { width, height } = files[/\/files\/([0-9A-Z]+)$/.exec(cover)?.[1] ?? ''] ?? {}
-  const size = width && height ? { width, height } : null
-  return `<div class="site-cover"><img src="${esc(thumb(cover, 1600))}" alt="" style="object-position:${objectPosition(bannerPosition(own, size))}">${own !== null || size ? '' : `<script>{const i=document.currentScript.previousElementSibling,s=i.style,f=()=>{if(i.naturalHeight>i.naturalWidth)s.objectPosition='${objectPosition(bannerPosition(null, { width: 1, height: 2 }))}';s.visibility=''};s.visibility='hidden';i.complete?f():i.onload=f}</script>`}</div>`
+/** The cover across the top of a page. */
+function banner(cover: string, own: number | null, files: Record<string, { face?: Face }>) {
+  const face = files[/\/files\/([0-9A-Z]+)$/.exec(cover)?.[1] ?? '']?.face
+  return `<div class="site-cover"><img src="${esc(thumb(cover, 1600))}" alt="" style="object-position:${cropPosition('banner', own, face)}"></div>`
 }
 
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {

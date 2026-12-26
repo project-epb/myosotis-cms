@@ -20,7 +20,7 @@ import {
 import { rebuildPersonalAccess } from './access'
 import { noteCodeWrite } from './code'
 import { logAction, logRevision, type By } from './log'
-import { pageImage } from './page-text'
+import { pageImage, withFaces } from './page-text'
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly body?: unknown) { super(message) }
@@ -516,10 +516,10 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     node: { id: pageId, parentId: page.parentId, workspaceId: page.workspaceId, kind: page.kind, title, sortKey: page.sortKey, memberAccess, isPublic, icon, bodyLen, contentModel, updatedAt: page.updatedAt },
     cascaded,
     // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
-    row: col ? {
+    row: schema ? (await withFaces(db, [{
       id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, coverFile, ...pageImage(props, coverFile),
       props: Object.fromEntries(values.map(v => [v.propertyId, JSON.parse(v.valueJson)])),
-    } : undefined,
+    }], schema))[0] : undefined,
   }
 }
 

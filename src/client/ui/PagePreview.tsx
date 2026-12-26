@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router'
-import { fileUrl, objectPosition, refUrl } from '@/shared/model'
+import { cropPosition, fileUrl, refUrl } from '@/shared/model'
 import type { PageCard } from '../api'
 import { readCard } from '../pageCards'
 import { nodeOf, useNode } from '../store'
@@ -131,14 +131,13 @@ export function PagePreview() {
   )
 }
 
-function Preview({ id, card: { image, imagePosition, text } }: Shown) {
+function Preview({ id, card: { image, imagePosition, face, text } }: Shown) {
   const node = useNode(id)
   const pageLink = usePageLink()
   if (!node) return null
   return (
     <a href={`/p/${id}`} onClick={e => pageLink(id).onClick(e)} tabIndex={-1} className="block">
-      {/* Wide pictures fit nearly whole; a tall one shows its upper part, where a standing figure has its face. */}
-      {image && <img src={refUrl(image, f => fileUrl(f, 800))} alt="" className="block w-full h-[190px] object-cover object-top bg-sunken" style={imagePosition === null ? undefined : { objectPosition: objectPosition(imagePosition) }} />}
+      {image && <span className="block h-[190px] bg-sunken [container-type:size]"><img src={refUrl(image, f => fileUrl(f, 800))} alt="" className="block w-full h-full object-cover" style={{ objectPosition: cropPosition('card', imagePosition, face) }} /></span>}
       <span className="flex gap-2 px-3 py-2.5">
         <NodeIcon node={node} size={18} className="mt-px" />
         <span className="min-w-0 flex-1">

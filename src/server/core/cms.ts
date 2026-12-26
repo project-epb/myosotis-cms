@@ -179,7 +179,7 @@ async function drawCanvas(db: DB, r: Reader, canvas: Canvas, look: CanvasLook, n
     page: id => {
       const ref = publicRef(id, l), card = cards[id]
       if (!ref || !card) return null
-      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin))), image: card.image && refUrl(card.image, fid => fileUrl(fid, 800, origin)), imagePosition: card.imagePosition, text: card.text }
+      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin))), image: card.image && refUrl(card.image, fid => fileUrl(fid, 800, origin)), imagePosition: card.imagePosition, face: card.face, text: card.text }
     },
     view: id => views.get(id) ?? null,
     file: id => files.get(id) ?? null,
@@ -196,6 +196,7 @@ function stripPositions(node: unknown): unknown {
 const fileOut = (f: typeof t.file.$inferSelect, origin: string) => ({
   id: f.id, url: `${origin}/files/${f.id}`, name: f.name, mime: f.mime, size: f.size,
   ...(f.width ? { width: f.width, height: f.height } : {}),
+  ...(f.face ? { face: f.face } : {}),
 })
 
 /** Style page `s` confined to the elements naming it in `data-myo-css`, as the text of a <style>; nothing for one that does not parse. */

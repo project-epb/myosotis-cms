@@ -262,11 +262,40 @@ export const ownCoverPosition = (props: Props | undefined): number | null => {
   const v = props?.[SYS.coverPosition]
   return typeof v === 'number' && v !== 0.5 ? v : null
 }
-/** Where a banner cuts the cover. A banner shows a thin strip of a tall picture: unless set by hand, the one a standing figure's face is in. */
-export const bannerPosition = (own: number | null, size: { width: number, height: number } | null) =>
-  own ?? (size && size.height > size.width ? 0.85 : 0.5)
-/** A cover position as CSS object-position. */
-export const objectPosition = (position: number) => `center ${(1 - position) * 100}%`
+/** A position set by hand as it is stored: never exactly 0.5, which would count as not set. */
+export const storedPosition = (position: number) => {
+  const v = Math.round(position * 1000) / 1000
+  return v === 0.5 ? 0.501 : v
+}
+
+/**
+ * The largest face in a picture as [x, y, w, h], shares of the picture's width and height; [] when there is none. Where one
+ * may be missing, null or undefined means nobody has looked yet.
+ * The box is square in pixels, always: w / h is therefore the picture's height / width, and cropPosition reads its shape there.
+ */
+export type Face = [x: number, y: number, w: number, h: number] | []
+export const isFace = (v: unknown): v is Face => Array.isArray(v) && (!v.length || (v.length === 4
+  && v.every(n => typeof n === 'number' && n >= 0 && n <= 1) && v[2] > 0 && v[3] > 0 && v[0] + v[2] <= 1.001 && v[1] + v[3] <= 1.001))
+
+/**
+ * Where a box shows a picture it crops, as CSS object-position. One rule for every such place: the position set by hand, else
+ * the picture's face in the middle, else the middle of a banner and the upper part of a card.
+ * For a face the answer is in container units, right for any size and shape of box: the img must fill a box of its own that
+ * has `container-type: size`.
+ */
+export function cropPosition(place: 'banner' | 'card', own: number | null | undefined, face: Face | null | undefined): string {
+  if (typeof own === 'number') return `50% ${round((1 - own) * 100)}%`
+  if (!face?.length) return place === 'banner' ? '50% 50%' : '50% 0%'
+  const [x, y, w, h] = face, tall = w / h
+  // The size the picture is drawn at, times a share of it, negated: where its edge goes to bring that share to the box's.
+  const across = (share: number) => `max(100cqw,${round(100 / tall)}cqh)*${round(-share)}`
+  const down = (share: number) => `max(100cqh,${round(100 * tall)}cqw)*${round(-share)}`
+  const middle = y + h / 2
+  // Hair starts about half a face above the box. A card has room for it: there a large face goes a little below the middle.
+  const top = place === 'banner' ? `50cqh + ${down(middle)}` : `clamp(50cqh + ${down(middle)},${down(y - h / 2)},62cqh + ${down(middle)})`
+  return `clamp(100cqw + ${across(1)},50cqw + ${across(x + w / 2)},0px) clamp(100cqh + ${down(1)},${top},0px)`
+}
+const round = (n: number) => Math.round(n * 10000) / 10000
 
 /** Error message for an unusable icon (single emoji, or an image reference), or null. */
 export function iconProblem(v: string): string | null {

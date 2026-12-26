@@ -4,7 +4,7 @@ import * as t from '../db/schema'
 import { HttpError, assemblePage, getCollectionSchema, loadPage, pageQueries, pageTitles, type LoadedPage } from './pages'
 import { BOARD_ROWS } from '@/shared/board'
 import { SYS, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
-import { pageImage } from './page-text'
+import { pageImage, withFaces } from './page-text'
 import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type Reader } from './access'
 
 export type { Row } from '@/shared/view'
@@ -21,6 +21,8 @@ export interface RowQuery {
   offset?: number
   /** Also give each row's props sha (`bases`), what a save of its properties is checked against. */
   withBases?: boolean
+  /** Also give the faces in each row's pictures, for galleries. */
+  faces?: boolean
 }
 
 const PAGE_COLUMNS: Record<string, SQL> = {
@@ -75,14 +77,12 @@ export async function queryRows(db: DB, collectionId: string, schema: Collection
   // Before the values: an edit in between then makes a later save conflict instead of overwriting it unseen.
   const bases = q.withBases ? await propsShas(db, members.map(m => m.id)) : undefined
   const byPage = await valuesOf(db, collectionId, members.map(m => m.id), q.limit === undefined)
-  return {
-    total, bases,
-    rows: members.map(m => ({
-      id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
-      ...pageImage(byPage.get(m.id), m.coverFile),
-      props: byPage.get(m.id) ?? {},
-    })),
-  }
+  const rows: Row[] = members.map(m => ({
+    id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
+    ...pageImage(byPage.get(m.id), m.coverFile),
+    props: byPage.get(m.id) ?? {},
+  }))
+  return { total, bases, rows: q.faces ? await withFaces(db, rows, schema) : rows }
 }
 
 async function propsShas(db: DB, ids: string[]) {
@@ -167,7 +167,7 @@ export async function queryView(db: DB, reader: Reader, collectionId: string, q:
   const filters = q.filters ?? view?.filters ?? [], sorts = q.sorts ?? view?.sorts ?? []
   const limit = q.viewId && view?.type === 'board' ? BOARD_ROWS : q.limit
   const [{ rows, total }, members] = await Promise.all([
-    queryRows(db, collectionId, schema, { reader, filters, sorts, limit, offset: q.offset }),
+    queryRows(db, collectionId, schema, { reader, filters, sorts, limit, offset: q.offset, faces: true }),
     filters.length ? countMembers(db, collectionId, reader) : null,
   ])
   const all = members ?? total
