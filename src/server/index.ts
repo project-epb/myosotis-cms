@@ -218,6 +218,9 @@ app.get('/api/query/:id', async c => {
   })
 })
 
+// Fonts load only with this, and a sandboxed preview is an origin of its own. Nothing is given away: files are served to
+// anyone who has their address.
+app.use('/files/*', anyOrigin)
 app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, c.req.param('id'), Number(c.req.query('w')) || undefined))
 
 // ---- tokens ----
