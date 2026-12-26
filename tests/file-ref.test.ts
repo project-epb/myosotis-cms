@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { canvasRefs, canvasTarget, parseCanvas } from '../src/shared/canvas'
-import { dropExt, fileExt, fileIdInUrl, fileIdOf, fileRef } from '../src/shared/file-ref'
+import { dropExt, fileExt, fileIdInUrl, fileIdOf, fileIdsIn, fileRef } from '../src/shared/file-ref'
 import { FILE_IMAGE_RE, imageAt } from '../src/shared/gallery-edit'
 import { extractRefs, imageFiles, parseMd, renderHtml } from '../src/shared/markdown'
 import { COVER_FROM_PAGE, fileUrl, refUrl } from '../src/shared/model'
@@ -68,4 +68,12 @@ describe('both spellings are one file', () => {
     const at = (image: string) => galleryCover(view, { props: {}, image, faces: { [A]: face } })
     expect(at(`file:${A}.png`)).toEqual(at(`file:${A}`))
   })
+})
+
+test('a file counts as used however its content names it', () => {
+  const css = `/* file:${C} */ @font-face{src:url(file:${A}.woff2)} .a{background:url("/files/${B}.png")}`
+  const tsx = `export default () => <img src="/files/${A}?w=320" alt={'https://cms.x/files/${B}'} />`
+  expect(fileIdsIn(css)).toEqual([C, A, B])
+  expect(fileIdsIn(tsx)).toEqual([A, B])
+  expect(fileIdsIn(`{"file":"file:${A}.png"} ![](file:${A})`)).toEqual([A])
 })

@@ -13,6 +13,10 @@ const URL_RE = new RegExp(`^(?:https?://[^/]+)?/files/(${ID})(?:\\.[^/?#]*)?$`)
 /** The id in a file's own address, whole and without a query; null for anything else. */
 export const fileIdInUrl = (url: string) => URL_RE.exec(url)?.[1] ?? null
 
+const ANY_RE = new RegExp(`(?:file:|/files/)(${ID})`, 'g')
+/** Every id written as a reference or an address anywhere in a text of any kind, code and comments included. */
+export const fileIdsIn = (text: string) => [...new Set([...text.matchAll(ANY_RE)].map(m => m[1]))]
+
 /** What is known of a file where it is written down. */
 export interface FileKind { mime: string, name?: string | null }
 

@@ -12,7 +12,7 @@ import * as t from '../db/schema'
 import { canLead, extractRefs, imageFiles, parseMd } from '@/shared/markdown'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { blocksText, canvasBlocks, dropMarks, excerptOf, plainBlocks, propertyText, textBlocks } from '@/shared/page-text'
-import { fileIdOf } from '@/shared/file-ref'
+import { fileIdOf, fileIdsIn } from '@/shared/file-ref'
 import { mentionedIds } from '@/shared/refs'
 import {
   COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
@@ -111,11 +111,12 @@ async function storeContents(db: DB, slots: SlotsPayload): Promise<SlotShas> {
   return shas
 }
 
-async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: unknown) {
+export async function indexFileRefs(db: DB, sha: string, role: SlotRole, value: unknown) {
   let candidates: string[] = []
   // By text alone, whatever the body is: contents are shared by hash and carry no model, and a canvas line that cannot
-  // be read must not lose its image to the sweep. Naming a file without showing it only keeps the file.
-  if (role === 'main') candidates = [...(value as string).matchAll(/file:([0-9A-Z]+)/g)].map(m => m[1])
+  // be read must not lose its image to the sweep. Naming a file without showing it only keeps the file. When this rule
+  // comes to find more, stored contents need backfillFileRefs: each is indexed once.
+  if (role === 'main') candidates = fileIdsIn(value as string)
   else if (role === 'props') {
     // props carry no type info, so any string that is a known file id counts as a reference.
     for (const v of Object.values(value as Props)) {
