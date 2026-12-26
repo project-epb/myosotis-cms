@@ -25,6 +25,8 @@ export interface AuthOptions {
   github?: { clientId: string, clientSecret: string }
   /** Who DEBUG_ONLY_NOAUTH_LOGIN signs in; the endpoint exists only on the dev server. */
   devLogin?: () => Promise<string | null>
+  /** Sessions are read and never renewed: a renewal that is refused would fail the reading too. */
+  readOnly?: boolean
 }
 
 /** Signs in without credentials. Only ever built behind import.meta.env.DEV, so no deployed bundle contains it. */
@@ -94,12 +96,12 @@ export function createAuth(db: DB, o: AuthOptions) {
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
     },
     rateLimit: {
-      enabled: !import.meta.env.DEV,
+      enabled: !import.meta.env.DEV && !o.readOnly,
       storage: 'database',
       // The default sign-in rule (3 per 10 s) still allows ~26k guesses a day.
       customRules: { '/sign-in/email': { window: 600, max: 10 } },
     },
-    session: { expiresIn: 60 * 60 * 24 * 30 },
+    session: { expiresIn: 60 * 60 * 24 * 30, disableSessionRefresh: !!o.readOnly },
     // /update-user accepts any name; the app shows it in member lists and history, so it needs one, and short.
     databaseHooks: {
       user: {

@@ -15,13 +15,13 @@ export interface GrantScope { cap: TokenCap, workspaceIds: string[] | null, page
  * made, or revoked), or when the token predates it: a code or refresh racing a revoke must not come back to life
  * when the app is authorized again. Editing a grant keeps its `createdAt`, so tokens survive edits.
  */
-export async function grantActor(db: DB, userId: string, clientId: string, issuedAt: number, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Extract<Actor, { kind: 'token' }> | null> {
+export async function grantActor(db: DB, userId: string, clientId: string, issuedAt: number, ctx: { waitUntil(p: Promise<unknown>): void, readOnly: boolean }): Promise<Extract<Actor, { kind: 'token' }> | null> {
   const [row] = await db.select({ grant: t.oauthGrant, name: t.oauthClient.name }).from(t.oauthGrant)
     .innerJoin(t.oauthClient, eq(t.oauthClient.clientId, t.oauthGrant.clientId))
     .where(and(eq(t.oauthGrant.userId, userId), eq(t.oauthGrant.clientId, clientId)))
   // `iat` is whole seconds; a token minted in the grant's own second is still after it.
   if (!row || (issuedAt + 1) * 1000 < row.grant.createdAt) return null
-  ctx.waitUntil(db.update(t.oauthGrant).set({ lastUsedAt: Date.now() }).where(and(eq(t.oauthGrant.userId, userId), eq(t.oauthGrant.clientId, clientId))))
+  if (!ctx.readOnly) ctx.waitUntil(db.update(t.oauthGrant).set({ lastUsedAt: Date.now() }).where(and(eq(t.oauthGrant.userId, userId), eq(t.oauthGrant.clientId, clientId))))
   const g = row.grant
   return { kind: 'token', userId, workspaceIds: g.pageId ? null : g.workspaceIds, cap: g.cap, pageId: g.pageId, name: row.name || clientId }
 }

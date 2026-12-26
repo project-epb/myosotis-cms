@@ -38,7 +38,7 @@ export function GraphPage() {
   const centre = graph?.nodes[0]
   const title = centre?.id === id ? centre!.title || '未命名' : graph?.nodes.find(n => n.id === id)?.title ?? (error ? '返回' : '…')
   return (
-    <div className="h-dvh flex flex-col">
+    <div className="h-[calc(100dvh-var(--myo-top,0px))] flex flex-col">
       <div className="h-12 shrink-0 flex items-center gap-2 px-4 pl-12">
         <Link to={`/p/${id}`} className="min-w-0 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} className="shrink-0" /><span className="truncate">{title}</span></Link>
         <span className="shrink-0 text-[13px] text-ink-soft">· 关系图</span>

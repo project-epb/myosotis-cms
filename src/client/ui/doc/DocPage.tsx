@@ -91,7 +91,7 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
     try {
       draft.update('props', { ...(draft.draft.props ?? data.slots.props ?? {}), [SYS.contentModel]: model })
       await draft.save()
-      if (model !== 'canvas' && room?.ready && !room.value.trim()) room.text.insert(0, model === 'tsx' ? COMPONENT_TEMPLATE : CSS_TEMPLATE)
+      if (model !== 'canvas' && room?.ready && room.canWrite && !room.value.trim()) room.text.insert(0, model === 'tsx' ? COMPONENT_TEMPLATE : CSS_TEMPLATE)
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   })
   const editable = data.access >= 2 && data.page.kind === 'page'

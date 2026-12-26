@@ -77,18 +77,21 @@ const thumbKey = (id: string, w: number) => `thumbs-v2/${id}/${w}.webp`
 /**
  * A file, or with `w` one of THUMB_WIDTHS, its webp thumbnail. Thumbnails are made once by the Images binding
  * and kept in R2, so each costs one transformation ever. Anything that cannot or need not be thumbnailed,
- * and any transform failure (including the free plan's monthly limit), falls back to the original.
+ * and any transform failure (including the free plan's monthly limit), falls back to the original;
+ * so does one not made yet while read-only, for a thumbnail that cannot be kept would be made on every view.
  */
-export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding | undefined, id: string, w?: number): Promise<Response> {
+export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding | undefined, readOnly: boolean, id: string, w?: number): Promise<Response> {
   const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
   if (!row) return new Response('Not found', { status: 404 })
+  let forNow = false
   const thumbName = row.name.replace(/\.[^.]*$/, '') + '.webp'
   if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && images && thumbShrinks(row, w)) {
     const stored = await bucket.get(thumbKey(id, w))
     if (stored) return new Response(stored.body, { headers: fileHeaders('image/webp', thumbName) })
-    const src = await bucket.get(row.r2Key)
-    if (!src) return new Response('Not found', { status: 404 })
-    try {
+    forNow = readOnly
+    if (!readOnly) try {
+      const src = await bucket.get(row.r2Key)
+      if (!src) return new Response('Not found', { status: 404 })
       // Without a quality the binding answers with lossless WebP, five times the size, whatever its documentation says.
       const out = await images.input(src.body).transform({ width: w }).output({ format: 'image/webp', quality: 85 })
       // The service copies the original's location into the thumbnail.
@@ -101,7 +104,7 @@ export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding 
   }
   const obj = await bucket.get(row.r2Key)
   if (!obj) return new Response('Not found', { status: 404 })
-  return new Response(obj.body, { headers: fileHeaders(row.mime, row.name) })
+  return new Response(obj.body, { headers: { ...fileHeaders(row.mime, row.name), ...(forNow ? { 'cache-control': 'public, max-age=300' } : {}) } })
 }
 
 const deleteObjects = (bucket: R2Bucket, row: { id: string, r2Key: string }) =>

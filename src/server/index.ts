@@ -43,10 +43,12 @@ import { renderNotFound, renderPreview, renderSharedPage, renderSitePage, render
 import { bumpEpoch, cached, setDeployment } from './cache'
 import { notifyChange, withLive } from './live/notify'
 import { roomStub } from './live/rooms'
+import { ReadOnlyError, WriteGuard, assertWritable, guardBucket, guardD1, readOnlyOf, type ReadOnlyEnv } from './core/read-only'
+import { READ_ONLY_HEADER, readOnlyToHeader, type ReadOnly } from '@/shared/read-only'
 import { BUILD, BUILD_HEADER } from '@/shared/build'
 import { handleMcp, handleV1, v1Catalog, v1OpenApi, type Ctx as OpsCtx } from './mcp'
 
-interface Env {
+interface Env extends ReadOnlyEnv {
   DB: D1Database
   FILES: R2Bucket
   ASSETS: Fetcher
@@ -75,7 +77,8 @@ interface Env {
   DEBUG_ONLY_NOAUTH_LOGIN?: string
 }
 
-type Vars = { db: DB, userId: string }
+/** `db` and `files` refuse writes while read-only (core/read-only.ts); `env.DB` and `env.FILES` do not and are only for making these. */
+type Vars = { db: DB, files: R2Bucket, guard: WriteGuard, userId: string }
 type C = Context<{ Bindings: Env, Variables: Vars }>
 
 const app = new Hono<{ Bindings: Env, Variables: Vars }>()
@@ -93,7 +96,13 @@ function countingD1(d1: D1Database) {
   return { db, stats }
 }
 
+const refused = (state: ReadOnly) => {
+  const e = new ReadOnlyError(state)
+  return Response.json({ error: e.message, ...(e.body as object) }, { status: 503, headers: { 'retry-after': '300' } })
+}
+
 app.onError((err, c) => {
+  if (c.var.guard?.refused) return refused(c.var.guard.state!)
   if (err instanceof HttpError) return c.json({ error: err.message, ...(err.body as object ?? {}) }, err.status as 400)
   console.error(err)
   return c.json({ error: '服务器内部错误' }, 500)
@@ -105,7 +114,10 @@ app.use('*', async (c, next) => {
   if (c.req.header('service-worker') === 'script') return c.text('', 403)
   const started = Date.now()
   const d1 = countingD1(c.env.DB)
-  c.set('db', getDb(d1.db))
+  const guard = new WriteGuard(c.env)
+  c.set('guard', guard)
+  c.set('db', getDb(guardD1(d1.db, guard)))
+  c.set('files', guardBucket(c.env.FILES, guard))
   setDeployment(c.env.CF_VERSION_METADATA?.id)
   // Changes made while handling this request notify the live hub (see live/notify.ts).
   await withLive({ hub: c.env.LIVE, rooms: c.env.ROOMS, waitUntil: p => c.executionCtx.waitUntil(p) }, () => next())
@@ -117,20 +129,35 @@ app.use('*', async (c, next) => {
   if (path === '/mcp' || path.startsWith('/api/v1/')) console.log(JSON.stringify({ timing: path, ms, queries: d1.stats.queries, colo: (c.req.raw as { cf?: { colo?: string } }).cf?.colo }))
   // Lets a page built before the last deploy notice it (client/build.ts). Upgrades and proxied responses
   // carry immutable headers; those simply go without.
-  if (new URL(c.req.url).pathname.startsWith('/api/')) try { c.res.headers.set(BUILD_HEADER, BUILD) } catch { /* immutable */ }
+  if (new URL(c.req.url).pathname.startsWith('/api/')) try {
+    c.res.headers.set(BUILD_HEADER, BUILD)
+    if (guard.state) c.res.headers.set(READ_ONLY_HEADER, readOnlyToHeader(guard.state))
+  } catch { /* immutable */ }
 })
 
-type AuthC = { req: { url: string }, env: Env, var: { db: DB } }
+type AuthC = { req: { url: string }, env: Env, var: { db: DB, files: R2Bucket } }
 const github = (env: Env) => env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } : undefined
 const authFor = (c: AuthC, allowSignUp = false) =>
-  createAuth(c.var.db, { secret: c.env.BETTER_AUTH_SECRET, origin: new URL(c.req.url).origin, allowSignUp, github: github(c.env), devLogin: c.env.DEBUG_ONLY_NOAUTH_LOGIN === 'true' ? () => instanceOwnerId(c.var.db) : undefined })
+  createAuth(c.var.db, { readOnly: !!readOnlyOf(c.env), secret: c.env.BETTER_AUTH_SECRET, origin: new URL(c.req.url).origin, allowSignUp, github: github(c.env), devLogin: c.env.DEBUG_ONLY_NOAUTH_LOGIN === 'true' ? () => instanceOwnerId(c.var.db) : undefined })
 
 app.on(['GET', 'POST', 'PATCH', 'DELETE'], '/api/auth/*', async c => {
   const path = new URL(c.req.url).pathname
+  if (c.var.guard.state && c.req.method !== 'GET') return refusedAuth(c, c.var.guard.state)
   // Accounts are made by email sign-up and by an unlinked GitHub account coming back from GitHub.
   const creates = path.startsWith('/api/auth/sign-up') || path.startsWith('/api/auth/callback/')
-  return authFor(c, creates && await canRegister(c.var.db, c.env.ALLOW_REGISTER)).handler(c.req.raw)
+  const res = await authFor(c, creates && await canRegister(c.var.db, c.env.ALLOW_REGISTER)).handler(c.req.raw)
+  return c.var.guard.refused ? refusedAuth(c, c.var.guard.state!) : res
 })
+function refusedAuth(c: C, state: ReadOnly) {
+  // A person coming back from GitHub, or sent here by an app, gets a page that explains.
+  if (c.req.method === 'GET' && c.req.header('sec-fetch-mode') === 'navigate') return c.redirect('/login')
+  const e = new ReadOnlyError(state), path = new URL(c.req.url).pathname
+  // OAuth clients drop their tokens on most errors; this one is the standard's "try again later". better-auth's own
+  // client shows `message`.
+  const oauth = path.startsWith('/api/auth/oauth2/') || path.startsWith('/api/auth/mcp/')
+  const body = { error: e.message, message: e.message, ...(e.body as object), ...(oauth ? { error: 'temporarily_unavailable', error_description: e.message } : {}) }
+  return Response.json(body, { status: 503, headers: { 'retry-after': '300' } })
+}
 // OAuth and MCP discovery documents sit at the root, outside /api/auth; the provider plugins answer them in the handler.
 app.on(['GET', 'HEAD'], '/.well-known/*', c => authFor(c).handler(c.req.raw))
 app.get('/api/instance', async c => c.json({ ...await instanceInfo(c.var.db, c.env.ALLOW_REGISTER, !!github(c.env)), code: await codePolicy(c.var.db, c.env), css: stylesOn(c.env) }))
@@ -222,7 +249,7 @@ app.get('/api/query/:id', async c => {
 // Fonts load only with this, and a sandboxed preview is an origin of its own. Nothing is given away: files are served to
 // anyone who has their address.
 app.use('/files/*', anyOrigin)
-app.get('/files/:id', c => serveFile(c.var.db, c.env.FILES, c.env.IMAGES, dropExt(c.req.param('id')), Number(c.req.query('w')) || undefined))
+app.get('/files/:id', c => serveFile(c.var.db, c.var.files, c.env.IMAGES, !!c.var.guard.state, dropExt(c.req.param('id')), Number(c.req.query('w')) || undefined))
 
 // ---- tokens ----
 
@@ -231,9 +258,9 @@ async function tokenHash(token: string) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
-async function findToken(db: DB, token: string, ctx: { waitUntil(p: Promise<unknown>): void }) {
+async function findToken(db: DB, token: string, readOnly: boolean, ctx: { waitUntil(p: Promise<unknown>): void }) {
   const [row] = await db.select().from(t.apiToken).where(eq(t.apiToken.tokenHash, await tokenHash(token)))
-  if (row) ctx.waitUntil(db.update(t.apiToken).set({ lastUsedAt: Date.now() }).where(eq(t.apiToken.id, row.id)))
+  if (row && !readOnly) ctx.waitUntil(db.update(t.apiToken).set({ lastUsedAt: Date.now() }).where(eq(t.apiToken.id, row.id)))
   return row ?? null
 }
 
@@ -248,7 +275,7 @@ type CmsVars = Vars & { actor: Actor, readerKey: string }
 const cms = new Hono<{ Bindings: Env, Variables: CmsVars }>()
 cms.use('*', async (c, next) => {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
-  const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
+  const row = token ? await findToken(c.var.db, token, !!readOnlyOf(c.env), c.executionCtx) : null
   if (token && !row) return c.json({ error: 'Invalid token' }, 401)
   if (!row) {
     // Anonymous reads are throttled per client; sites that integrate should use a token.
@@ -317,19 +344,19 @@ app.route('/api/cms', cms)
 type OpsC = AuthC & { req: { header(n: string): string | undefined, raw: Request }, executionCtx: { waitUntil(p: Promise<unknown>): void } }
 const opsCtx = (c: OpsC, actor: Extract<Actor, { kind: 'token' }>): OpsCtx =>
   // `source` keeps a token's or app's revisions apart from the person's own edits.
-  ({ db: c.var.db, userId: actor.userId, source: `agent:${actor.name}`, origin: new URL(c.req.url).origin, actor, files: { bucket: c.env.FILES, secret: c.env.BETTER_AUTH_SECRET }, env: c.env })
+  ({ db: c.var.db, userId: actor.userId, source: `agent:${actor.name}`, origin: new URL(c.req.url).origin, actor, files: { bucket: c.var.files, secret: c.env.BETTER_AUTH_SECRET }, env: c.env })
 /**
  * Runs an operation for an API token or an OAuth access token with the `content` scope. Without either, the answer
  * is a 401 whose WWW-Authenticate points MCP clients at the protected resource metadata, which starts OAuth.
  */
 async function withOps(c: OpsC, run: (req: Request, ctx: OpsCtx) => Promise<Response>): Promise<Response> {
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '')
-  const row = token ? await findToken(c.var.db, token, c.executionCtx) : null
+  const row = token ? await findToken(c.var.db, token, !!readOnlyOf(c.env), c.executionCtx) : null
   if (row) return run(c.req.raw, opsCtx(c, tokenActor(row)))
   const resource = mcpResource(new URL(c.req.url).origin)
   return requireMcpAuth(authFor(c), async (req, claims) => {
     const actor = typeof claims.sub === 'string' && typeof claims.azp === 'string' && typeof claims.iat === 'number'
-      ? await grantActor(c.var.db, claims.sub, claims.azp, claims.iat, c.executionCtx) : null
+      ? await grantActor(c.var.db, claims.sub, claims.azp, claims.iat, { waitUntil: p => c.executionCtx.waitUntil(p), readOnly: !!readOnlyOf(c.env) }) : null
     // Revoked: the token is still a valid JWT, but the grant behind it is gone.
     if (!actor) return Response.json({ error: '授权已撤销，请重新连接' }, { status: 401, headers: { 'www-authenticate': `Bearer error="invalid_token", resource_metadata="${new URL(c.req.url).origin}/.well-known/oauth-protected-resource/mcp"` } })
     return run(req, opsCtx(c, actor))
@@ -354,7 +381,8 @@ app.get('/s/*', c => siteNotFound(c))
 
 // Signed upload links from the create_uploads tool; the ticket is the credential.
 app.put('/api/uploads/:ticket', async c => {
-  const f = await receiveUpload(c.var.db, c.env.FILES, c.env.BETTER_AUTH_SECRET, c.req.param('ticket'), c.req.raw)
+  assertWritable(c.env)
+  const f = await receiveUpload(c.var.db, c.var.files, c.env.BETTER_AUTH_SECRET, c.req.param('ticket'), c.req.raw)
   return c.json({ id: f.id, ref: fileRef(f), name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: fileUrl(f.id, undefined, new URL(c.req.url).origin) })
 })
 app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin)))
@@ -607,6 +635,8 @@ api.put('/pages/:id', async c => {
 api.get('/pages/:id/room', async c => {
   if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') throw new HttpError(426, '需要 WebSocket')
   const id = c.req.param('id')
+  // The room would refuse too, but asking it would start it for nothing.
+  assertWritable(c.env)
   const { level } = await requirePage(c, id, VIEW)
   const req = new Request(c.req.raw)
   req.headers.set('x-myo-user', c.var.userId)
@@ -768,15 +798,17 @@ api.get('/views/:id', async c => {
 
 api.post('/workspaces/:ws/files', async c => {
   await wsReader(c, c.req.param('ws'))
+  assertWritable(c.env)
   const form = await c.req.formData()
   const f = form.get('file')
   if (!f || typeof f === 'string') throw new HttpError(400, '缺少文件')
-  return c.json(await uploadFile(c.var.db, c.env.FILES, c.req.param('ws'), await f.arrayBuffer(), f.name, f.type))
+  return c.json(await uploadFile(c.var.db, c.var.files, c.req.param('ws'), await f.arrayBuffer(), f.name, f.type))
 })
 api.post('/workspaces/:ws/files/import', async c => {
   await wsReader(c, c.req.param('ws'))
+  assertWritable(c.env)
   const { url } = await c.req.json<{ url: string }>()
-  return c.json(await importUrl(c.var.db, c.env.FILES, c.req.param('ws'), url))
+  return c.json(await importUrl(c.var.db, c.var.files, c.req.param('ws'), url))
 })
 api.post('/workspaces/:ws/files/info', async c => {
   await wsReader(c, c.req.param('ws'))
@@ -804,19 +836,19 @@ api.patch('/workspaces/:ws/files/:id', async c => {
 })
 api.delete('/workspaces/:ws/files/:id', async c => {
   await wsReader(c, c.req.param('ws'), ['owner'])
-  return c.json(await deleteFile(c.var.db, c.env.FILES, c.req.param('ws'), c.req.param('id'), c.req.query('force') === '1'))
+  return c.json(await deleteFile(c.var.db, c.var.files, c.req.param('ws'), c.req.param('id'), c.req.query('force') === '1'))
 })
 api.get('/workspaces/:ws/orphans', async c => { await wsReader(c, c.req.param('ws'), ['owner']); return c.json(await listOrphans(c.var.db, c.req.param('ws'))) })
 api.post('/workspaces/:ws/orphans/delete', async c => {
   await wsReader(c, c.req.param('ws'), ['owner'])
   const { ids } = await c.req.json<{ ids: string[] }>()
-  return c.json({ deleted: await deleteOrphans(c.var.db, c.env.FILES, c.req.param('ws'), ids) })
+  return c.json({ deleted: await deleteOrphans(c.var.db, c.var.files, c.req.param('ws'), ids) })
 })
 // Instance maintenance: the sweep and the size backfill work on all files at once.
 api.post('/orphans/sweep', async c => { await requireInstanceOwner(c); return c.json(await sweep(c.var.db)) })
 api.post('/files/backfill-sizes', async c => {
   await requireInstanceOwner(c)
-  return c.json(await backfillImageSizes(c.var.db, c.env.FILES, Math.min(50, Number((await c.req.json<{ limit?: number }>()).limit ?? 20))))
+  return c.json(await backfillImageSizes(c.var.db, c.var.files, Math.min(50, Number((await c.req.json<{ limit?: number }>()).limit ?? 20))))
 })
 
 // ---- API tokens: each person manages their own; scope and level decide what a token reaches ----
@@ -1009,7 +1041,8 @@ app.route('/api', api)
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env) {
-    await sweep(getDb(env.DB))
+    const guard = new WriteGuard(env)
+    if (!guard.state) await sweep(getDb(guardD1(env.DB, guard)))
   },
 } satisfies ExportedHandler<Env>
 

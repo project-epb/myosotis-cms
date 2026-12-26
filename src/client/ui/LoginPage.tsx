@@ -5,6 +5,8 @@ import { iconUrl, loadInstance, useInstance } from '../instance'
 import { authClient, devSignIn, inOAuthFlow } from '../auth'
 import { clearCopies } from '../localCopy'
 import { Button } from './primitives'
+import { useReadOnly } from '../readOnly'
+import { readOnlyLoginText } from '@/shared/read-only'
 
 type AuthResult = { data: unknown, error: { status?: number, code?: string, message?: string } | null }
 
@@ -32,6 +34,7 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false)
   const navigate = useNavigate()
   const register = instance.canRegister
+  const readOnly = useReadOnly()
 
   const finish = async (r: AuthResult, fallback: string) => {
     if (r.error) {
@@ -105,10 +108,11 @@ export function LoginPage() {
           <label className="block text-[13px] text-muted mb-1">密码</label>
           <input value={password} onChange={e => setPassword(e.target.value)} type="password" autoComplete={register ? 'new-password' : 'current-password'} required minLength={register ? 8 : undefined}
             className={field.replace('mb-4', 'mb-6')} />
-          {error && <div className="text-sm text-danger mb-3">{error}</div>}
-          <Button variant="solid" className="w-full justify-center h-10" disabled={busy}>{busy ? '请稍候…' : register ? '创建并登录' : '登录'}</Button>
+          {readOnly ? <div role="status" className="text-sm mb-3">{readOnlyLoginText(readOnly)}</div>
+            : error && <div className="text-sm text-danger mb-3">{error}</div>}
+          <Button variant="solid" className="w-full justify-center h-10" disabled={busy || !!readOnly}>{busy ? '请稍候…' : register ? '创建并登录' : '登录'}</Button>
         </form>
-        {!register && (
+        {!register && !readOnly && (
           <div className="mt-4 space-y-2">
             <div className="flex items-center gap-3 text-xs text-muted"><span className="flex-1 border-t border-line" />或<span className="flex-1 border-t border-line" /></div>
             <Button className="w-full justify-center h-10" onClick={() => void passkey()}><Fingerprint size={16} /> 用 Passkey 登录</Button>

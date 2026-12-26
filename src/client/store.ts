@@ -1,3 +1,4 @@
+import { readOnlyNow, refuseEdit } from './readOnly'
 import { useEffect, useSyncExternalStore } from 'react'
 import { ulid } from 'ulid'
 import { api, type TreeNode } from './api'
@@ -349,12 +350,14 @@ export function patchTreeNode(node: Omit<TreeNode, "children">): boolean {
 
 /** Optimistic local title change so the sidebar follows typing without a round trip. */
 export function setLocalTitle(id: string, title: string) {
+  if (readOnlyNow()) return
   setNode(id, { title })
   emit()
 }
 
 /** Optimistic icon change so the sidebar follows the page header. */
 export function setLocalIcon(id: string, icon: string | null) {
+  if (readOnlyNow()) return
   setNode(id, { icon })
   emit()
 }
@@ -376,6 +379,8 @@ const pending = new Map<string, Promise<unknown>>()
 export function pendingCreate(id: string) { return pending.get(id) }
 /** `model`: a React component or style page, starting from its template, or an empty canvas. `properties`: a member's first values, by property id. */
 export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = '', model?: 'tsx' | 'css' | 'canvas', properties?: Props): string {
+  // Nothing to open: the caller goes no further.
+  if (refuseEdit()) throw new Error('read-only')
   const id = ulid()
   const parent = parentId ? nodes.get(parentId) : undefined
   const workspaceId = current!

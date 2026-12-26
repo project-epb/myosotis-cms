@@ -1,3 +1,5 @@
+import { readOnlyOf, type ReadOnlyEnv } from './core/read-only'
+import { readOnlyToolText, type ReadOnly } from '@/shared/read-only'
 import { mentionedIds } from '@/shared/mentions'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
@@ -122,7 +124,7 @@ const TREE_MAX = 200
 
 export type TokenActor = Extract<Actor, { kind: 'token' }>
 /** `actor` is the token; it is resolved per workspace (readerIn), since its scope may span several. */
-export type Ctx = { db: DB, userId: string, source: string, origin: string, actor: TokenActor, env: CodeEnv, files: { bucket: R2Bucket, secret: string } }
+export type Ctx = { db: DB, userId: string, source: string, origin: string, actor: TokenActor, env: CodeEnv & ReadOnlyEnv, files: { bucket: R2Bucket, secret: string } }
 
 class ToolError extends Error { status = 400 }
 class Forbidden extends ToolError { status = 403 }
@@ -136,6 +138,13 @@ const fail = (e: unknown, status: number) => {
   STATUS.set(r, status)
   return r
 }
+const refuse = (state: ReadOnly) => {
+  const r = fail(new Error(readOnlyToolText(state)), 503)
+  FROZEN.set(r, { code: 'read_only', reason: state.reason })
+  return r
+}
+/** What /api/v1 adds to a refusal while the instance is read-only. */
+const FROZEN = new WeakMap<object, { code: string, reason: string }>()
 const statusOf = (e: unknown) => e instanceof ToolError || e instanceof HttpError ? e.status : 500
 const conflictOf = (e: unknown) => e instanceof HttpError && e.status === 409 ? e.body as { conflict?: boolean, roles?: string[] } | undefined : undefined
 async function run(fn: () => Promise<unknown>) {
@@ -740,7 +749,11 @@ function buildOps(ctx: Ctx): Op[] {
     }
   }
 
-  const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => { ops.push({ name, config, cb, httpOnly }) } }
+  const server = { registerTool: (name: string, config: Op['config'], cb: Op['cb'], httpOnly?: boolean) => {
+    // Refused before it starts: some operations fetch or check a lot before they write, or only sign a ticket for it.
+    const write: Op['cb'] = async args => { const state = readOnlyOf(ctx.env); return state ? refuse(state) : cb(args) }
+    ops.push({ name, config, cb: config.annotations?.readOnlyHint ? cb : write, httpOnly })
+  } }
 
   server.registerTool('search', {
     description: 'Full-text search over page titles, bodies and text properties. Returns the total number of matches you can see, and a page of hits with ids, titles, paths, body_length, last update and a snippet in plain words (the opening of the page when its title holds every term, else the matching text; text properties count as part of the page). Snippets write a mentioned page as its title, or 未知页面 when you may not see it, and an image as [图片：its alt text]. "under" limits it to the pages below one page. Page with limit/offset.',
@@ -1564,7 +1577,7 @@ export function v1OpenApi(origin: string) {
       post: {
         operationId: o.name, summary: o.description,
         requestBody: { required: true, content: { 'application/json': { schema: o.parameters } } },
-        responses: { 200: { description: 'Result as JSON' }, 400: { description: 'Invalid input' }, 403: { description: 'Not allowed for this token' }, 404: { description: 'Not found' }, 409: { description: 'Edit conflict' } },
+        responses: { 200: { description: 'Result as JSON' }, 400: { description: 'Invalid input' }, 403: { description: 'Not allowed for this token' }, 404: { description: 'Not found' }, 409: { description: 'Edit conflict' }, 503: { description: 'Read-only for now (code "read_only"); nothing was changed' } },
       },
     }])),
   }
@@ -1581,7 +1594,7 @@ export async function handleV1(req: Request, ctx: Ctx, name: string) {
   const text = res.content[0].text
   const headers = { 'content-type': 'application/json; charset=utf-8' }
   if (BATCH.has(res)) return new Response(text, { status: STATUS.get(res) ?? 400, headers })
-  if (res.isError) return Response.json({ error: text }, { status: STATUS.get(res) ?? 400 })
+  if (res.isError) return Response.json({ error: text, ...FROZEN.get(res) }, { status: STATUS.get(res) ?? 400 })
   return new Response(text, { headers })
 }
 

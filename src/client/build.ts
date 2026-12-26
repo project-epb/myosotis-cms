@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { BUILD, BUILD_HEADER } from '@/shared/build'
+import { noticeReadOnly } from './readOnly'
 
 // A page that outlived a deploy talks to a newer API with an older bundle, and once its lazy chunks are gone
 // every action needing one fails. The server names its build on every API response and on the live socket;
@@ -14,7 +15,8 @@ export function noticeServerBuild(server: string | null | undefined) {
   outdated = true
   listeners.forEach(l => l())
 }
-export const noticeResponse = (res: Response) => noticeServerBuild(res.headers.get(BUILD_HEADER))
+/** What every API answer says about the deployment that gave it. */
+export const noticeResponse = (res: Response) => { noticeServerBuild(res.headers.get(BUILD_HEADER)); noticeReadOnly(res) }
 
 export function useOutdated() {
   return useSyncExternalStore(l => { listeners.add(l); return () => { listeners.delete(l) } }, () => outdated)

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, ApiError, type PageData, type SaveResult, type SlotShas } from './api'
+import { api, ApiError, refusedReadOnly, type PageData, type SaveResult, type SlotShas } from './api'
 import type { SlotRole, SlotsPayload } from '@/shared/model'
 import { pendingCreate } from './store'
 import { onLive } from './live'
+import { readOnlyNow, refuseEdit } from './readOnly'
 import { cachedPage, fetchPage, storeSaved } from './pageCache'
 
 // Autosave of a page's fields (props, and a collection's schema and views) with a local safety net: unsent
@@ -72,6 +73,7 @@ export type SaveStatus = 'loading' | 'saved' | 'dirty' | 'saving' | 'offline' | 
 export interface Conflict { server: PageData, mine: SlotsPayload }
 
 const DEBOUNCE_MS = 1200
+const HELD = '网站暂时只读，刚才的改动还没有保存。它们留在这台设备上，恢复编辑后会自动保存。'
 
 export function usePageDraft(pageId: string) {
   // The first render already shows a cached copy, so a page opened again never flashes the skeleton.
@@ -108,6 +110,7 @@ export function usePageDraft(pageId: string) {
     if (timer.current) { clearTimeout(timer.current); timer.current = null }
     if (inFlight.current || validating.current || !dirty.current.size) return
     if (!navigator.onLine) { setStatus('offline'); return }
+    if (readOnlyNow()) { setError(HELD); setStatus('error'); return }
     inFlight.current = true
     setStatus('saving')
     const roles = [...dirty.current]
@@ -140,7 +143,7 @@ export function usePageDraft(pageId: string) {
         setConflict({ server, mine: slots })
         setStatus('conflict')
       } else if (err instanceof ApiError) {
-        setError(err.message)
+        setError(refusedReadOnly(err) ? HELD : err.message)
         setStatus('error')
       } else {
         setStatus('offline')
@@ -223,7 +226,9 @@ export function usePageDraft(pageId: string) {
     remoteRef.current = m.type === 'page' ? (m.source ?? 'web') : remoteRef.current
     if (!dirty.current.size) { remoteRef.current = null; void load(); setRemote(null) }
     else if (m.type === 'page') setRemote(m.source ?? 'web')
-  }), [pageId, load])
+    // Edits the server refused or missed go now; it answers with a conflict when the page changed under them.
+    else if (m.type === 'reconnect') void save()
+  }), [pageId, load, save])
 
   // Leaving the page (another page, or the tab closing) seals the revision, so the next visit's edits
   // become a revision of their own and stay separately revertible. keepalive lets the request outlive the
@@ -267,6 +272,7 @@ export function usePageDraft(pageId: string) {
   }, [save, leave, load])
 
   const update = useCallback(<R extends SlotRole>(role: R, value: SlotsPayload[R]) => {
+    if (refuseEdit()) return
     draftRef.current = { ...draftRef.current, [role]: value }
     setDraft(draftRef.current)
     dirty.current.add(role)

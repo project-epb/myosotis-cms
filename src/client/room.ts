@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as Y from 'yjs'
 import YProvider from 'y-partyserver/provider'
-import { IndexeddbPersistence } from 'y-indexeddb'
+import { IndexeddbPersistence, clearDocument } from 'y-indexeddb'
 import { encodeAwarenessUpdate, removeAwarenessStates, type Awareness } from 'y-protocols/awareness'
 import * as encoding from 'lib0/encoding'
+import { ROOM_READ_ONLY, SAVED, STALE_COPY } from '@/shared/room'
+import { keepLeftover } from './leftover'
+import { askServer, readOnlyNow, useReadOnly, useThaws } from './readOnly'
 
 // A page body's live document: the page's room on the server (server/live/room.ts), a local copy in IndexedDB
 // so typing survives a dropped connection or a closed tab, and other tabs of this browser over BroadcastChannel.
 
-/** The room closes with this when the local copy belongs to an older incarnation of it (see room.ts). */
-const STALE_COPY = 4409
+/** A room still refusing although the site is not read-only any more runs the previous deployment: asked again after this. */
+const ROOM_RETRY_MS = 15_000
 
 /** Presence: each tab renews its awareness state this often; one not renewed for the timeout is gone. */
 export const PRESENCE_RENEW_MS = 15_000
@@ -37,8 +40,33 @@ export interface RoomUser { id: string, name: string }
 const BODY_COPY_PREFIX = 'myo-body:'
 const bodyCopyName = (userId: string, pageId: string) => `${BODY_COPY_PREFIX}${userId}:${pageId}`
 
+// Set while the body holds edits made here that the room has not said it saved: tells losing them from merely being
+// behind when the room has started over. In localStorage, which a tab closed right after typing still gets to write.
+const UNSAVED_PREFIX = 'myo-body-unsaved:'
+const unsavedKey = (userId: string, pageId: string) => `${UNSAVED_PREFIX}${userId}:${pageId}`
+
+const genOf = (doc: Y.Doc) => doc.getMap('meta').get('gen') as string | undefined
+async function sha1(text: string) {
+  const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text))
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** Drop the local copy of an incarnation that is over, unless another tab already has: what is there now is then the new one. */
+async function dropCopy(name: string, gen: string | undefined) {
+  const drop = async () => {
+    const doc = new Y.Doc(), copy = new IndexeddbPersistence(name, doc)
+    await copy.whenSynced
+    const now = genOf(doc)
+    await copy.destroy()
+    doc.destroy()
+    if (now === gen) await clearDocument(name)
+  }
+  await (navigator.locks ? navigator.locks.request(`drop:${name}`, drop) : drop())
+}
+
 /** Delete every local body copy in this browser. A database another tab still holds open is left to the browser. */
 export async function clearBodyCopies() {
+  for (const k of Object.keys(localStorage)) if (k.startsWith(UNSAVED_PREFIX)) localStorage.removeItem(k)
   const dbs = await indexedDB.databases?.() ?? []
   await Promise.all(dbs.filter(d => d.name?.startsWith(BODY_COPY_PREFIX)).map(d => new Promise<void>(resolve => {
     const req = indexedDB.deleteDatabase(d.name!)
@@ -70,14 +98,21 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
   const [room, setRoom] = useState<PageRoom | null>(null)
   // A stale local copy is dropped and the room opened again from scratch.
   const [attempt, setAttempt] = useState(0)
+  // While the site is read-only no room is opened: the page shows the saved body. One open when that begins stays on
+  // screen, with everything typed, but disconnected. It opens again from scratch once editing is back.
+  const readOnly = !!useReadOnly(), thaws = useThaws()
+  const connection = useRef<YProvider | null>(null)
+  useEffect(() => { if (readOnly) connection.current?.disconnect() }, [readOnly])
 
   const userId = user?.id
   useEffect(() => {
-    if (!enabled || !userId) return
+    if (!enabled || !userId || readOnlyNow()) return
     let disposed = false
     const doc = new Y.Doc()
     const text = doc.getText('main')
-    const local = new IndexeddbPersistence(bodyCopyName(userId, pageId), doc)
+    const copy = bodyCopyName(userId, pageId), unsaved = unsavedKey(userId, pageId)
+    const local = new IndexeddbPersistence(copy, doc)
+    let marked = false
     let provider: YProvider | null = null
     let synced = false
     // Offline until the first connection fails is too gloomy: a page opens as connecting.
@@ -88,13 +123,37 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
       const hasLocal = doc.getMap('meta').has('gen')
       setRoom({ text, awareness: provider.awareness, ready: synced || hasLocal, status: status === 'online' && !synced ? 'connecting' : status, value: text.toString(), canWrite })
     }
-    text.observe(publish)
+    const changed = (_e: unknown, tr: Y.Transaction) => {
+      if (tr.local && !marked) {
+        marked = true
+        try { localStorage.setItem(unsaved, '1') } catch { /* full */ }
+      }
+      publish()
+    }
+    text.observe(changed)
+    const saved = async (sha: string) => {
+      const now = text.toString()
+      if (localStorage.getItem(unsaved) === null || await sha1(now) !== sha || text.toString() !== now) return
+      marked = false
+      localStorage.removeItem(unsaved)
+    }
 
     void local.whenSynced.then(() => {
-      if (disposed) return
-      const gen = doc.getMap('meta').get('gen') as string | undefined
-      provider = new YProvider(location.host, pageId, doc, { prefix: `/api/pages/${pageId}/room`, params: { gen: gen ?? '' } })
-      provider.on('sync', (s: boolean) => { synced = s; publish() })
+      if (disposed || readOnlyNow()) return
+      // The incarnation is asked for on every connection: a tab that opened without a copy learns it only from the room.
+      const p = provider = connection.current = new YProvider(location.host, pageId, doc, { prefix: `/api/pages/${pageId}/room`, params: () => ({ gen: genOf(doc) ?? '' }), connect: false, disableBc: true })
+      // Tabs of different incarnations must not hear each other: they would merge two documents into a doubled body.
+      const joinTabs = () => {
+        const gen = genOf(doc)
+        if (!gen || !p.disableBc) return
+        p.bcChannel += `#${gen}`
+        p.disableBc = false
+        if (synced) p.connectBc()
+      }
+      joinTabs()
+      void p.connect()
+      provider.on('sync', (s: boolean) => { synced = s; if (s) joinTabs(); publish() })
+      provider.on('custom-message', (m: string) => { if (m.startsWith(SAVED)) void saved(m.slice(SAVED.length)) })
       provider.on('status', ({ status: s }: { status: 'connected' | 'connecting' | 'disconnected' }) => {
         status = s === 'connected' ? 'online' : s === 'disconnected' ? 'offline' : status === 'offline' ? 'offline' : 'connecting'
         publish()
@@ -103,11 +162,23 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
         // A failed attempt closes too, without a 'disconnected' status: a page opened offline would stay connecting.
         status = 'offline'
         publish()
-        if (e?.code !== STALE_COPY || disposed) return
+        if (disposed) return
+        if (e?.code === ROOM_READ_ONLY) {
+          p.disconnect()
+          void askServer().then(() => setTimeout(() => { if (!disposed && !readOnlyNow()) void p.connect() }, ROOM_RETRY_MS))
+          return
+        }
+        if (e?.code !== STALE_COPY) return
         disposed = true
-        provider?.destroy()
-        provider = null
-        void local.clearData().then(() => setAttempt(a => a + 1))
+        provider = connection.current = null
+        p.destroy()
+        const mine = text.toString(), gen = genOf(doc), kept = e.reason
+        void (async () => {
+          if (localStorage.getItem(unsaved) !== null && await sha1(mine) !== kept) keepLeftover(userId, pageId, mine)
+          localStorage.removeItem(unsaved)
+          await local.destroy()
+          await dropCopy(copy, gen)
+        })().finally(() => setAttempt(a => a + 1))
       })
       publish()
     })
@@ -144,16 +215,17 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
 
     return () => {
       disposed = true
-      text.unobserve(publish)
+      text.unobserve(changed)
       window.removeEventListener('pagehide', leave)
       clearInterval(presence)
       leave()
       provider?.destroy()
+      connection.current = null
       void local.destroy()
       doc.destroy()
       setRoom(null)
     }
-  }, [pageId, canWrite, attempt, enabled, userId])
+  }, [pageId, canWrite, attempt, enabled, userId, thaws])
 
   // Who this tab is, for others' cursors; the user's own other tabs and devices show as 「你*」 (see MarkdownEditor).
   useEffect(() => {
@@ -161,5 +233,5 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
     room.awareness.setLocalStateField('user', { id: user.id, name: user.name, color: userColor(user.id) })
   }, [room?.awareness, user?.id, user?.name]) // eslint-disable-line react-hooks/exhaustive-deps -- room changes on every keystroke
 
-  return room
+  return useMemo(() => room && readOnly ? { ...room, canWrite: false } : room, [room, readOnly])
 }
