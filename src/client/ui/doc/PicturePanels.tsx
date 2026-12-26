@@ -49,7 +49,7 @@ export function GalleryPanel({ gallery, canWrite, onClose, onSave, onDelete, onU
           <Row name={mode === 'packed' ? '行高（像素）' : '图片高度（像素）'}>
             {mode === 'packed' && next.perrow
               // Kept in the source, but nothing follows it now.
-              ? <input disabled placeholder="由每行几张决定" className={field} />
+              ? <input disabled placeholder="由每行几张决定" className={cx(field, 'opacity-60')} />
               : <input type="number" min={60} max={800} inputMode="numeric" disabled={!canWrite} value={height} placeholder={String(GALLERY_HEIGHT)} onChange={e => setHeight(e.target.value)} className={field} />}
           </Row>
         )}
