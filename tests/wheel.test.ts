@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { isSwipe } from '../src/client/ui/flow/wheel'
+import { isSwipe } from '../src/client/ui/flow/swipe'
 
 const turn = (deltaY: number, more = {}) => ({ deltaX: 0, deltaY, deltaMode: 0, shiftKey: false, ...more })
 

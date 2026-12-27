@@ -21,6 +21,12 @@ let workspaceFont: BodyFont = 'serif'
 /** Bodies are edited as bare Markdown, without chips and previews. On this device only: it suits the screen. */
 const SOURCE_KEY = 'body-source'
 let source = localStorage.getItem(SOURCE_KEY) === 'on'
+/** What the wheel does in a canvas or graph. On this device only: it depends on the mouse and what drives it. */
+export type WheelMode = 'auto' | 'zoom' | 'move'
+export const WHEEL_MODE_LABEL: Record<WheelMode, string> = { auto: '自动识别', zoom: '总是缩放', move: '总是移动画布' }
+const WHEEL_KEY = 'canvas-wheel'
+const savedWheel = localStorage.getItem(WHEEL_KEY)
+let wheel: WheelMode = savedWheel === 'zoom' || savedWheel === 'move' ? savedWheel : 'auto'
 const listeners = new Set<() => void>()
 
 function applyFont() {
@@ -56,6 +62,12 @@ export function setBodySource(on: boolean) {
   listeners.forEach(l => l())
 }
 
+export function setWheelMode(mode: WheelMode) {
+  wheel = mode
+  localStorage.setItem(WHEEL_KEY, mode)
+  listeners.forEach(l => l())
+}
+
 /** Follows the workspace switcher (see Layout). */
 export function setWorkspaceFont(font: BodyFont) {
   if (font === workspaceFont) return
@@ -68,4 +80,5 @@ applyFont()
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
 export const usePrefs = () => useSyncExternalStore(subscribe, () => prefs)
 export const useCustomFont = () => useSyncExternalStore(subscribe, () => customFont)
+export const useWheelMode = () => useSyncExternalStore(subscribe, () => wheel)
 export const useBodySource = () => useSyncExternalStore(subscribe, () => source)
