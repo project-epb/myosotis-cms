@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { beforeAll, expect, mock, test } from 'bun:test'
+import { eq } from 'drizzle-orm'
 import { readdirSync, readFileSync } from 'node:fs'
 import { getDb, type DB } from '../src/server/db'
 import * as t from '../src/server/db/schema'
@@ -34,7 +35,7 @@ function d1(sqlite: Database) {
     raw: async () => sqlite.query(sql).values(...args),
     run: async () => sqlite.query(sql).run(...args),
   })
-  return { prepare: (sql: string) => prepared(sql) } as unknown as D1Database
+  return { prepare: (sql: string) => prepared(sql), batch: (queries: ReturnType<typeof prepared>[]) => Promise.all(queries.map(q => q.all())) } as unknown as D1Database
 }
 
 let db: DB
@@ -64,4 +65,23 @@ test('a workspace with nothing public is not told from one that does not exist',
   const page = async (seg: string) => (await site.renderNotFound(db, assets, url, seg)).text()
   expect(await page('closed')).toBe(await page('nothing'))
   expect(await page('open')).toContain('Home')
+})
+
+test('every other address of a public page leads to its one address, which does not redirect again', async () => {
+  const page = { kind: 'page' as const, workspaceId: 'W1', sortKey: 'b', createdAt: 0, updatedAt: 0, isPublic: true }
+  await db.insert(t.page).values([{ ...page, id: 'NAMED', title: 'Named', slug: '名字' }, { ...page, id: 'BARE', title: 'Bare' }])
+  await db.insert(t.pageSlug).values([{ workspaceId: 'W1', slug: '名字', pageId: 'NAMED', position: 0 }, { workspaceId: 'W1', slug: 'old', pageId: 'NAMED', position: 1 }])
+  await db.insert(t.content).values([{ sha1: 'P', size: 0, body: JSON.stringify({ 'sys.slugs': ['名字', 'old'] }), createdAt: 0 }])
+  await db.insert(t.revision).values({ id: 'R', pageId: 'NAMED', userId: 'U', createdAt: 0, updatedAt: 0 })
+  await db.insert(t.slot).values({ revId: 'R', role: 'props', contentSha1: 'P' })
+  await db.update(t.page).set({ latestRevId: 'R' }).where(eq(t.page.id, 'NAMED'))
+  const open = async (space: string, seg?: string) => {
+    const r = await site.renderSitePage(db, assets, new URL('https://cms.test/x?page=2'), space, seg)
+    return [r.status, r.headers.get('location') && decodeURIComponent(r.headers.get('location')!.replace('https://cms.test', ''))]
+  }
+  expect(await open('open', 'NAMED')).toEqual([302, '/s/open/名字?page=2'])
+  expect(await open('open', 'old')).toEqual([301, '/s/open/名字?page=2'])
+  expect(await open('open', 'HOME')).toEqual([302, '/s/open?page=2'])
+  expect(await open('W1', 'BARE')).toEqual([302, '/s/open/BARE?page=2'])
+  for (const seg of [undefined, '名字', 'BARE']) expect(await open('open', seg)).toEqual([200, null])
 })
