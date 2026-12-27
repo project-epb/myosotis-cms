@@ -90,7 +90,7 @@ Myosotis 就这样诞生了：MediaWiki 的版本历史与编辑习惯，Obsidia
 
 ## 许可证
 
-本项目采用 [GNU AGPL v3.0](LICENSE) 许可，并附加一项条款：须保留设置中「关于」页面里的「Powered by Myosotis」字样（详见 [ATTRIBUTION.md](ATTRIBUTION.md)）。个人使用、团队使用或公司内部使用，均无其他额外要求。若要提供闭源的公开服务或进行白标，则需取得商业授权，详见 [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md)。
+本项目采用 [GNU AGPL v3.0](LICENSE) 许可，并附加一项条款：须保留设置中「关于」页面，以及公开页面和分享页页脚的「Powered by Myosotis」字样（详见 [ATTRIBUTION.md](ATTRIBUTION.md)）。个人使用、团队使用或公司内部使用，均无其他额外要求。若要提供闭源的公开服务或进行白标，则需取得商业授权，详见 [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md)。
 
 项目名称和 [logo](docs/brand/README.md) 不在上述许可范围内：介绍或链接 Myosotis 时可以直接使用，但你自己的 fork 请换用自己的名称和图标（详见 [TRADEMARKS.md](TRADEMARKS.md)）。
 

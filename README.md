@@ -90,7 +90,7 @@ We are considering a hosted version. If you would use one, tell us in [Discussio
 
 ## License
 
-[GNU AGPL v3.0](LICENSE), with one additional term: keep the "Powered by Myosotis" line on the About tab of the settings ([ATTRIBUTION.md](ATTRIBUTION.md)). Running it for yourself, your team or your company asks nothing more of you. A commercial licence is available for closed public services and white-labelling. See [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md).
+[GNU AGPL v3.0](LICENSE), with one additional term: keep the "Powered by Myosotis" line on the About tab of the settings and in the footer of public and share pages ([ATTRIBUTION.md](ATTRIBUTION.md)). Running it for yourself, your team or your company asks nothing more of you. A commercial licence is available for closed public services and white-labelling. See [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md).
 
 The name and [logo](docs/brand/README.md) are not part of that licence: show them when you write about or link to Myosotis, but give a fork its own ([TRADEMARKS.md](TRADEMARKS.md)).
 
