@@ -230,11 +230,17 @@ export function aliasProblem(alias: string): string | null {
 export const isPageId = (s: string) => /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s)
 
 export const normalizeSlug = (raw: string) => raw.normalize('NFC').trim()
-/** Error message for an unusable slug, or null. Same rules as epb-universe so migrated slugs stay valid. */
+/** Error message for an unusable slug, or null: one that would not lead to its page, or would lead away from another. */
 export function slugProblem(slug: string): string | null {
   if (!slug) return 'slug 不能为空'
   if (/[/\\#?%]/.test(slug)) return `slug「${slug}」不能包含 / \\ # ? %`
   if (/^[0-9a-f]{32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)) return `slug「${slug}」不能是 UUID`
+  // Looked up before ids: it would take over the address of the page that has this id.
+  if (isPageId(slug)) return `slug「${slug}」不能写成页面 ID 的样子`
+  // Browsers resolve these two as directories; the last is the site's own.
+  if (slug === '.' || slug === '..' || slug === 'sitemap.xml') return `「${slug}」是保留词，不能用作 slug`
+  // Two slugs that look alike must be alike. The zero-width joiner stays: emoji are built with it.
+  if (/(?!\u200d)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(slug)) return `slug「${slug}」里有看不见的字符，请删掉后重新输入`
   return null
 }
 export function slugsOf(props: Props): string[] {
