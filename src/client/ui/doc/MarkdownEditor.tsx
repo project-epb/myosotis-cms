@@ -11,8 +11,8 @@ import * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
 import type { ChangeAnchor } from '@/shared/changeRanges'
 import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
-import { nodeOf, requestNodes, titleOf, useTreeVersion, wsApi } from '../../store'
-import { api } from '../../api'
+import { nodeOf, requestNodes, titleOf, useTreeVersion } from '../../store'
+import { pagesTitled } from '../PagePicker'
 import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
 import { FILE_IMAGE_RE, MODE_NAMES, asGallery, emptyGallery, galleries, galleryRange, imageAt, placeFiles, rewriteGalleryHead, rewriteImage, unwrapGallery, type Gallery, type WrittenImage } from '@/shared/gallery-edit'
@@ -416,13 +416,11 @@ async function mentionCompletions(ctx: CompletionContext): Promise<CompletionRes
   const m = ctx.matchBefore(/\[\[[^\]\n]*/)
   if (!m) return null
   const q = m.text.slice(2).trim()
-  type Hit = { id: string, title: string, kind: string, path: string[], inTitle: boolean }
-  const hits = q ? (await api<Hit[]>(wsApi(`/search?q=${encodeURIComponent(q)}`)).catch(() => [] as Hit[])).filter(h => h.inTitle)
-    : (await api<Hit[]>(wsApi('/recent')).catch(() => [] as Hit[]))
+  const hits = await pagesTitled(q).catch(() => [])
   if (ctx.aborted) return null
   const options = hits.slice(0, 50).map(n => ({
     label: n.title || '未命名',
-    detail: n.path.at(-1),
+    detail: n.path?.at(-1),
     type: n.kind === 'collection' ? 'class' : 'text',
     apply: (view: EditorView, _c: unknown, from: number, to: number) => {
       // Swallow a `]]` the writer already typed.

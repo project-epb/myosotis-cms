@@ -51,7 +51,7 @@ export default function CanvasPage({ draft, room }: { draft: Draft, room: PageRo
         <HelpButton model="canvas" />
         {broken > 0 && <span>无法显示的是第 {doc.canvas.problems.map(p => p.line).join('、')} 行</span>}
       </div>
-      <Source room={room} language="canvas" />
+      <Source room={room} pageId={data.page.id} language="canvas" />
     </div>
   )
   return (

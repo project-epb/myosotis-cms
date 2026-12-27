@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useNavigate } from 'react-router'
-import { EditorView, hoverTooltip, keymap, lineNumbers } from '@codemirror/view'
+import { EditorState } from '@codemirror/state'
+import { drawSelection, EditorView, hoverTooltip, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
@@ -13,6 +14,7 @@ import { ArrowUpRight, Check, Copy, ExternalLink, FilePlus2, Play, ShieldAlert, 
 import { api } from '../../api'
 import type { PageRoom } from '../../room'
 import { loadRuntime, setComponentPage } from '../../components'
+import { ComponentTypes } from '../../component-types'
 import { useInstance } from '../../instance'
 import type { Draft } from '../PageRoute'
 import { PagePicker } from '../PagePicker'
@@ -22,6 +24,7 @@ import { nodeOf, requestNodes, useNode, useTreeVersion } from '../../store'
 import { HelpButton } from './SyntaxHelp'
 import { NodeIcon, ModelSuffix } from './PageMedia'
 import { relabelOwn } from './MarkdownEditor'
+import { pageImportAt, typeHints, typesChanged } from './typeHints'
 
 /** server/core/code.ts CodeStatus, plus whether the reader may approve. */
 export interface CodeStatus {
@@ -63,44 +66,47 @@ function ImportCard({ id, onOpen }: { id: string, onOpen: (id: string) => void }
   )
 }
 
-const PAGE_IMPORT = /(['"])myo:page\/([0-9A-HJKMNP-TV-Z]{26})\1/g
-
-function importHover(open: () => (id: string) => void) {
+function importHover(open: (id: string) => void) {
   return hoverTooltip((view, pos) => {
-    const line = view.state.doc.lineAt(pos)
-    for (const m of line.text.matchAll(PAGE_IMPORT)) {
-      const from = line.from + m.index, to = from + m[0].length
-      if (pos < from || pos > to) continue
-      return {
-        pos: from, end: to, above: true,
-        create: () => {
-          const dom = document.createElement('div')
-          const root = createRoot(dom)
-          root.render(<ImportCard id={m[2]} onOpen={id => open()(id)} />)
-          return { dom, destroy: () => queueMicrotask(() => root.unmount()) }
-        },
-      }
+    const found = pageImportAt(view.state, pos)
+    return found && {
+      pos: found.from, end: found.to, above: true,
+      create: () => {
+        const dom = document.createElement('div')
+        const root = createRoot(dom)
+        root.render(<ImportCard id={found.id} onOpen={open} />)
+        return { dom, destroy: () => queueMicrotask(() => root.unmount()) }
+      },
     }
-    return null
   })
 }
 
-/** The source of a component, style or canvas page, edited together. */
-export function Source({ room, language = 'tsx' }: { room: PageRoom, language?: 'tsx' | 'css' | 'canvas' }) {
+/** The source of page `pageId`, a component, a style page or a canvas, edited together. */
+export function Source({ room, pageId, language = 'tsx' }: { room: PageRoom, pageId: string, language?: 'tsx' | 'css' | 'canvas' }) {
   const host = useRef<HTMLDivElement>(null)
+  const types = useRef<ComponentTypes | null>(null)
+  const [noHints, setNoHints] = useState<string | null>(null)
   const userId = useMe()?.id ?? ''
   const { text, awareness } = room
   const navigate = useNavigate()
   const go = useRef(navigate)
   go.current = navigate
   useEffect(() => {
+    const open = (id: string) => void go.current(`/p/${id}`)
+    const hints = types.current = language !== 'tsx' ? null : new ComponentTypes(pageId, {
+      changed: () => view.dispatch({ effects: typesChanged.of(null) }),
+      failed: setNoHints,
+    })
     const view = new EditorView({
       parent: host.current!,
       doc: text.toString(),
       extensions: [
         yCollab(text, relabelOwn(awareness, userId)),
         keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
-        language === 'css' ? [css(), autocompletion()] : language === 'canvas' ? javascript() : [javascript({ jsx: true, typescript: true }), importHover(() => id => go.current(`/p/${id}`))],
+        language === 'css' ? [css(), autocompletion()] : language === 'canvas' ? javascript() : [javascript({ jsx: true, typescript: true }), importHover(open), typeHints({ types: hints!, pageId, canWrite: room.canWrite, open })],
+        // As in VS Code: Alt and click adds a cursor, dragging with the middle button selects a rectangle.
+        EditorState.allowMultipleSelections.of(true), drawSelection(),
+        EditorView.clickAddsSelectionRange.of(e => e.altKey), rectangularSelection({ eventFilter: e => e.button === 1 }),
         lineNumbers(), bracketMatching(), closeBrackets(),
         syntaxHighlighting(TSX_HIGHLIGHT),
         EditorView.lineWrapping,
@@ -112,13 +118,43 @@ export function Source({ room, language = 'tsx' }: { room: PageRoom, language?: 
           '.cm-gutters': { border: 'none', background: 'transparent', color: 'var(--myo-muted)' },
           '.cm-content': { padding: '12px 4px' },
           '&.cm-focused': { outline: 'none' },
-          '.cm-tooltip': { border: '1px solid var(--myo-line)', background: 'var(--myo-surface)', borderRadius: '8px', boxShadow: '0 8px 24px rgb(0 0 0 / 0.08)' },
+          '.cm-cursor': { borderLeftColor: 'var(--myo-ink)' },
+          '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { background: 'color-mix(in srgb, var(--myo-accent) 25%, transparent) !important' },
+          '.cm-tooltip': { border: '1px solid var(--myo-line)', background: 'var(--myo-surface)', color: 'var(--myo-ink)', borderRadius: '8px', boxShadow: '0 8px 24px rgb(0 0 0 / 0.08)' },
+          '.cm-tooltip-section:not(:first-child)': { borderTop: '1px solid var(--myo-line)' },
+          '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-mono)', maxHeight: '16em' },
+          '.cm-tooltip-autocomplete > ul > li': { padding: '2px 8px' },
+          '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--myo-accent-soft)', color: 'var(--myo-ink)' },
+          '.cm-completionDetail': { marginLeft: '0.75em', color: 'var(--myo-muted)', fontStyle: 'normal' },
+          '.cm-tooltip.cm-completionInfo': { padding: '0' },
+          // On a phone, past the end of the list rather than over it. CodeMirror sets its place on the element.
+          '.cm-completionInfo.cm-completionInfo-left-narrow, .cm-completionInfo.cm-completionInfo-right-narrow': { top: '100% !important', bottom: 'auto !important', left: '0', right: 'auto' },
+          '.cm-tooltip-above .cm-completionInfo.cm-completionInfo-left-narrow, .cm-tooltip-above .cm-completionInfo.cm-completionInfo-right-narrow': { top: 'auto !important', bottom: '100% !important' },
+          '.cm-diagnostic': { padding: '6px 10px', borderLeft: '3px solid var(--myo-danger)', fontFamily: 'var(--font-sans)', fontSize: '13px', width: 'max-content', maxWidth: 'min(32rem, 100vw - 2rem)' },
+          '.cm-type-link': { color: 'var(--myo-accent)', textDecoration: 'underline', cursor: 'pointer', '& *': { color: 'inherit' } },
+          '.cm-type-card': {
+            padding: '6px 10px', width: 'max-content', maxWidth: 'min(32rem, 100vw - 2rem)', maxHeight: '16rem', overflowY: 'auto', fontFamily: 'var(--font-sans)', fontSize: '13px', lineHeight: '1.5', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+            '& code': { fontFamily: 'var(--font-mono)', fontSize: '12.5px' },
+            '& p': { margin: '4px 0 0', color: 'var(--myo-ink-soft)' },
+            '& button': { display: 'block', marginTop: '4px', color: 'var(--myo-accent)', cursor: 'pointer' },
+          },
+          '.cm-completionInfo .cm-type-card': { width: 'auto', maxWidth: 'none' },
         }),
       ],
     })
-    return () => view.destroy()
-  }, [text, awareness, userId, room.canWrite, language])
-  return <div ref={host} className="border border-line rounded-lg overflow-hidden" />
+    return () => { hints?.dispose(); view.destroy() }
+  }, [text, awareness, userId, room.canWrite, language, pageId])
+  return (
+    <div>
+      <div ref={host} className="border border-line rounded-lg" />
+      {noHints && (
+        <p role="status" className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+          没有类型提示和检查：{noHints}。编辑、预览和保存不受影响。
+          <Button size="sm" variant="outline" onClick={() => types.current?.start()}>重试</Button>
+        </p>
+      )}
+    </div>
+  )
 }
 
 /** The source as typed, run by the component runtime as if embedded in page `viewing`; rerun a moment after typing stops. */
@@ -246,7 +282,7 @@ export function ComponentWorkbench({ draft, room }: { draft: Draft, room: PageRo
       </div>
       {policy.mode === 'review' && status && <Review draft={draft} status={status} current={source} />}
       <div className="grid gap-4 lg:grid-cols-2 items-start">
-        {room?.ready ? <Source room={room} /> : <pre className="min-h-[24rem] bg-sunken rounded-lg p-3 text-[13px] font-mono whitespace-pre-wrap">{source}</pre>}
+        {room?.ready ? <Source room={room} pageId={data.page.id} /> : <pre className="min-h-[24rem] bg-sunken rounded-lg p-3 text-[13px] font-mono whitespace-pre-wrap">{source}</pre>}
         <div className="rounded-lg border border-line p-4 min-h-[8rem]">
           {blocked ? <p className="text-[13px] text-muted">{blocked}</p>
             : running ? <><ViewingPageBar pageId={data.page.id} viewing={viewing} onChange={setViewing} /><Preview source={source} pageId={data.page.id} viewing={viewing ?? data.page.id} /></>

@@ -11,6 +11,11 @@ export interface Hit {
   snippet?: string, inTitle?: boolean, group?: string
 }
 
+/** Pages whose title matches, for completing one while writing; with nothing typed, those changed lately. */
+export const pagesTitled = (q: string): Promise<Hit[]> => q
+  ? api<Hit[]>(wsApi(`/search?q=${encodeURIComponent(q)}`)).then(hits => hits.filter(h => h.inTitle))
+  : api<Hit[]>(wsApi('/recent'))
+
 /**
  * Page search for ⌘K, mentions, moving and settings, answered by the server: titles first (exact, then
  * starting with the query, then containing it), then, with `fullText`, body matches. With nothing typed it

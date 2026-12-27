@@ -40,7 +40,7 @@ export function StyleWorkbench({ draft, room }: { draft: Draft, room: PageRoom |
         <HelpButton model="css" />
       </div>
       {problem && <p role="alert" className="text-[13px] text-danger">第 {problem.line} 行：{problem.error}。改好之前，整份样式都不会加载。</p>}
-      {room?.ready ? <Source room={room} language="css" /> : <pre className="min-h-[24rem] bg-sunken rounded-lg p-3 text-[13px] font-mono whitespace-pre-wrap">{source}</pre>}
+      {room?.ready ? <Source room={room} pageId={id} language="css" /> : <pre className="min-h-[24rem] bg-sunken rounded-lg p-3 text-[13px] font-mono whitespace-pre-wrap">{source}</pre>}
     </div>
   )
 }

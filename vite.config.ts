@@ -90,5 +90,7 @@ export default defineConfig(({ command }) => ({
   // The first versions with light-dark(). For older ones the build rewrites it into variables settled at :root, and a
   // canvas with a fixed theme would keep the reader's colours.
   build: { cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'] },
+  // Found only once a component's source is opened, which would then reload the page.
+  optimizeDeps: { include: ['typescript-6'] },
   server: { port: 5188 },
 }))
