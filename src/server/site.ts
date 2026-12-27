@@ -233,7 +233,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg: string, pageSeg: string | undefined, safe = false, styles = true): Promise<Response> {
   const space = await resolveSpace(db, spaceSeg)
   if (!space) throw new HttpError(404, 'Not found')
-  // Page segment: a slug in this workspace (aliases redirect to the canonical one) or a page id.
+  // Page segment: a slug in this workspace or a page id.
   let pageId = space.homeId, alias = false
   if (pageSeg) {
     const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
@@ -242,10 +242,17 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
     alias = !!hit && hit.position > 0
   }
   if (!pageId || !(await permitted(db, space.reader, [pageId])).has(pageId)) throw new HttpError(404, 'Not found')
+  const slug = slugsOf((await loadPage(db, pageId)).slots.props ?? {})[0]
+  // One address per page: the home page has the site's, others their slug, else their id.
   // Only for a page the reader may see: the redirect tells that it exists, and its current address. Not
   // Response.redirect(), whose headers nobody can add to (cache.ts does).
-  if (alias) return new Response(null, { status: 301, headers: { location: new URL(await pageHref(db, space, pageId), url).toString(), 'cache-control': `public, max-age=${CACHE_SECONDS}` } })
-  const slug = slugsOf((await loadPage(db, pageId)).slots.props ?? {})[0]
+  if (spaceSeg !== space.seg || (pageSeg ?? '') !== (pageId === space.homeId ? '' : slug ?? pageId)) {
+    const to = new URL(hrefIn(space, pageId, slug), url)
+    to.search = url.search
+    // An alias is a former address, moved for good. An id is not: the slug it leads to may change. Neither may be
+    // kept without asking again: a browser remembers a cached 301 past the next change of the slug.
+    return new Response(null, { status: alias ? 301 : 302, headers: { location: to.toString(), 'cache-control': 'no-cache' } })
+  }
   return renderPage(db, assets, url, pageId, space.reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, safe },
     // Links reach public pages of this workspace only.

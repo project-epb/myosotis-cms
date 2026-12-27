@@ -39,7 +39,7 @@ import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import { SYNTAX, SYNTAX_TOPICS } from '@/shared/syntax'
 import { openPreview, previewCovers } from './core/preview'
-import { renderNotFound, renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
+import { publicPath, renderNotFound, renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
 import { notifyChange, withLive } from './live/notify'
 import { roomStub } from './live/rooms'
@@ -378,7 +378,13 @@ app.get('/preview/:ticket', c => renderPreview(c.var.db, c.env.ASSETS, new URL(c
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
 // ?page=N turns the pages of a collection's rows or of a page's children; any other query string is ignored and shares the cache entry.
 app.get('/s/:space/:page?', c => orNotFound(c, c.req.param('space'), () => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('space'), c.req.param('page'), c.env.SAFE_MODE === 'true', stylesOn(c.env)))))
-app.get('/s/:space/*', c => siteNotFound(c, c.req.param('space')))
+// A slug holds no slash, so one at the end says nothing: the address goes on without it, whether or not there is a page.
+app.get('/s/:space/*', async c => {
+  const url = new URL(c.req.url), path = url.pathname.replace(/\/+$/, '')
+  if (path === url.pathname) return siteNotFound(c, c.req.param('space'))
+  c.header('cache-control', 'no-cache')
+  return c.redirect(path + url.search, 301)
+})
 app.get('/s/*', c => siteNotFound(c))
 
 // Signed upload links from the create_uploads tool; the ticket is the credential.
@@ -691,8 +697,10 @@ async function logShare(c: C, pageId: string, share: 'create' | 'revoke') {
   if (page) await logAction(c.var.db, 'access', page, { userId: c.var.userId }, { share })
 }
 api.get('/pages/:id/shares', async c => {
-  await requirePage(c, c.req.param('id'), FULL)
-  return c.json(await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, c.req.param('id'))).orderBy(desc(t.shareLink.createdAt)))
+  const id = c.req.param('id')
+  await requirePage(c, id, FULL)
+  const [site, links] = await Promise.all([publicPath(c.var.db, id), c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, id)).orderBy(desc(t.shareLink.createdAt))])
+  return c.json({ site, links })
 })
 api.post('/pages/:id/shares', async c => {
   await requirePage(c, c.req.param('id'), FULL)
