@@ -1,8 +1,11 @@
 <div align="center">
 
-<img src="public/icon.svg" alt="" width="72" />
-
-# Myosotis
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.svg" />
+    <img src="docs/images/wordmark-light.svg" alt="Myosotis" height="80" />
+  </picture>
+</h1>
 
 **A self-hosted, Notion-like knowledge base that doubles as your website and headless CMS.**
 
