@@ -1,5 +1,5 @@
 import { BUILD, BUILD_TIME } from '@/shared/build'
-import { DEFAULT_ICON } from '../../instance'
+import { DEFAULT_ICON } from '@/shared/favicon'
 import { formatTime } from '../primitives'
 
 const REPO = 'https://github.com/project-epb/myosotis-cms'

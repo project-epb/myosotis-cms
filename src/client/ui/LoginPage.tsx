@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Fingerprint } from 'lucide-react'
+import { documentTitle } from '@/shared/page-meta'
 import { iconUrl, loadInstance, useInstance } from '../instance'
+import { useBrowserTab } from './browserTab'
 import { authClient, devSignIn, inOAuthFlow } from '../auth'
 import { clearCopies } from '../localCopy'
 import { Button } from './primitives'
@@ -25,6 +27,7 @@ function githubError(error: string | null) {
  */
 export function LoginPage() {
   const instance = useInstance()
+  useBrowserTab(documentTitle('登录', instance.name), iconUrl(instance.icon))
   // Being here means signed out: whoever signs in next must not start from the last person's pages.
   useEffect(() => { void clearCopies(true) }, [])
   const [name, setName] = useState('')

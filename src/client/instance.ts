@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api } from './api'
-import { fileUrl, isImageRef, refUrl } from '@/shared/model'
+import { faviconUrl } from '@/shared/favicon'
 
 export type TsxMode = 'off' | 'review' | 'dangerously-full-access'
 /** server/core/code.ts CodePolicy. */
@@ -11,20 +11,11 @@ const DEFAULT: InstanceInfo = { name: 'Myosotis', icon: null, canRegister: false
 let info = DEFAULT
 const listeners = new Set<() => void>()
 
-export const DEFAULT_ICON = '/icon.svg'
 /** The instance icon as an image URL (uploaded files are served from /files). */
-export const iconUrl = (icon: string | null) => icon && isImageRef(icon) ? refUrl(icon, id => fileUrl(id, 320)) : DEFAULT_ICON
+export const iconUrl = (icon: string | null) => faviconUrl(icon)
 
 export function applyInstance(next: InstanceInfo) {
   info = next
-  document.title = next.name
-  let link = document.querySelector<HTMLLinkElement>('link[rel=icon]')
-  if (!link) {
-    link = document.createElement('link')
-    link.rel = 'icon'
-    document.head.appendChild(link)
-  }
-  link.href = iconUrl(next.icon)
   listeners.forEach(l => l())
 }
 

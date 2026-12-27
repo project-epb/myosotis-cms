@@ -1,5 +1,6 @@
 import { count, eq } from 'drizzle-orm'
 import { fileIdOf } from '@/shared/file-ref'
+import { bumpEpoch } from '../cache'
 import type { DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError } from './pages'
@@ -58,5 +59,7 @@ export async function updateInstance(db: DB, patch: { name?: string | null, icon
     const icon = patch.icon?.trim() || null
     if (icon && !/^[0-9A-Z]{26}$/.test(fileIdOf(icon) ?? '') && !/^https:\/\/\S+$/.test(icon)) throw new HttpError(400, '图标须是上传的图片或 https 地址')
     await writeSetting(db, 'icon', icon)
+    // Cached public pages name it as their icon.
+    await bumpEpoch(db)
   }
 }

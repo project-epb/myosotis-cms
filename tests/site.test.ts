@@ -3,6 +3,7 @@ import { beforeAll, expect, mock, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { getDb, type DB } from '../src/server/db'
 import * as t from '../src/server/db/schema'
+import { faviconUrl } from '../src/shared/favicon'
 import { documentTitle } from '../src/shared/page-meta'
 
 test('a page named like its site is not named twice', () => {
@@ -11,6 +12,13 @@ test('a page named like its site is not named twice', () => {
   expect(documentTitle('角色', 'Myosotis')).toBe('角色 · Myosotis')
   expect(documentTitle('', 'Myosotis')).toBe('未命名 · Myosotis')
   expect(documentTitle('角色', '')).toBe('角色')
+})
+
+test('the tab shows the first icon that is set, an emoji too', () => {
+  expect(faviconUrl(null, null)).toBe('/icon.svg')
+  expect(faviconUrl(null, 'upload:A.png')).toBe('/files/A?w=320')
+  expect(faviconUrl('upload:B', 'upload:A')).toBe('/files/B?w=320')
+  expect(decodeURIComponent(faviconUrl('🌼', 'upload:A'))).toContain('>🌼</text>')
 })
 
 // ---- pages that are not there ----
@@ -37,7 +45,7 @@ beforeAll(async () => {
   for (const f of readdirSync('migrations').filter(f => f.endsWith('.sql')).sort()) sqlite.run(readFileSync(`migrations/${f}`, 'utf8'))
   db = getDb(d1(sqlite))
   const page = { kind: 'page' as const, sortKey: 'a', createdAt: 0, updatedAt: 0 }
-  await db.insert(t.workspace).values([{ id: 'W1', name: 'Open', alias: 'open', createdAt: 0 }, { id: 'W2', name: 'Secret', alias: 'closed', createdAt: 0 }])
+  await db.insert(t.workspace).values([{ id: 'W1', name: 'Open', alias: 'open', createdAt: 0 }, { id: 'W2', name: 'Secret', alias: 'closed', icon: '🔒', createdAt: 0 }])
   await db.insert(t.page).values([
     { ...page, id: 'HOME', workspaceId: 'W1', title: 'Home', isPublic: true },
     { ...page, id: 'PRIVATE', workspaceId: 'W1', title: 'Private', slug: 'now', isPublic: false },
