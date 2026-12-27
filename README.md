@@ -2,8 +2,8 @@
 
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.svg" />
-    <img src="docs/images/wordmark-light.svg" alt="Myosotis" height="80" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.svg" />
+    <img src="docs/brand/wordmark-light.svg" alt="Myosotis" height="80" />
   </picture>
 </h1>
 
@@ -66,6 +66,7 @@ create my account right away.
 - [Migrating from Notion](docs/notion-migration.md)
 - [Migrating from WordPress](docs/wordpress-migration.md)
 - Syntax of [markdown pages](docs/syntax/markdown.md), [canvases](docs/syntax/canvas.md), [style pages](docs/syntax/css.md) and [React components](docs/syntax/tsx.md) (Chinese for now, like the interface)
+- [Logo and brand assets](docs/brand/README.md)
 
 ## Background
 

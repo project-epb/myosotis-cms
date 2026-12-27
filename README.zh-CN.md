@@ -2,8 +2,8 @@
 
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.svg" />
-    <img src="docs/images/wordmark-light.svg" alt="Myosotis" height="80" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.svg" />
+    <img src="docs/brand/wordmark-light.svg" alt="Myosotis" height="80" />
   </picture>
 </h1>
 
@@ -64,6 +64,7 @@
 - [从 Notion 迁移](docs/notion-migration.md)
 - [从 WordPress 迁移](docs/wordpress-migration.md)
 - 写法说明：[正文](docs/syntax/markdown.md)、[白板](docs/syntax/canvas.md)、[样式页](docs/syntax/css.md)、[React 组件](docs/syntax/tsx.md)
+- [Logo 与品牌素材](docs/brand/README.md)
 
 文档目前是英文，正文语法和界面是中文。
 

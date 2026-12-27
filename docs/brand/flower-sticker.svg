@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100" width="512" height="512">
+  <defs>
+    <path id="petal" d="M 0 -4 C -11 -7 -21 -16 -20.5 -28.5 C -20 -39.5 -12 -45.5 -5.5 -44.8 C -2.2 -44.4 -0.8 -42.6 0 -41.8 C 0.8 -42.6 2.2 -44.4 5.5 -44.8 C 12 -45.5 20 -39.5 20.5 -28.5 C 21 -16 11 -7 0 -4 Z"/>
+    <path id="inner" d="M 0 -8 C -7 -10.5 -12.5 -17.5 -12 -26 C -11.5 -32.5 -6.5 -36.5 0 -35 C 6.5 -36.5 11.5 -32.5 12 -26 C 12.5 -17.5 7 -10.5 0 -8 Z"/>
+    <path id="corona" d="M -4 -6.5 C -5.2 -10.8 -2.5 -13.6 0 -13.6 C 2.5 -13.6 5.2 -10.8 4 -6.5 Z"/>
+  </defs>
+  <g fill="#ffffff" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">
+    <use href="#petal" transform="rotate(0)"/>
+    <use href="#petal" transform="rotate(72)"/>
+    <use href="#petal" transform="rotate(144)"/>
+    <use href="#petal" transform="rotate(216)"/>
+    <use href="#petal" transform="rotate(288)"/>
+  </g>
+  <g fill="#5b95ff">
+    <use href="#petal" transform="rotate(0)"/>
+    <use href="#petal" transform="rotate(72)"/>
+    <use href="#petal" transform="rotate(144)"/>
+    <use href="#petal" transform="rotate(216)"/>
+    <use href="#petal" transform="rotate(288)"/>
+  </g>
+  <g fill="#85b4ff">
+    <use href="#inner" transform="rotate(0)"/>
+    <use href="#inner" transform="rotate(72)"/>
+    <use href="#inner" transform="rotate(144)"/>
+    <use href="#inner" transform="rotate(216)"/>
+    <use href="#inner" transform="rotate(288)"/>
+  </g>
+  <g stroke="#3a71dc" stroke-width="1.2" stroke-linecap="round" opacity="0.28">
+    <line x1="0" y1="-14" x2="0" y2="-22" transform="rotate(36)"/>
+    <line x1="0" y1="-14" x2="0" y2="-22" transform="rotate(108)"/>
+    <line x1="0" y1="-14" x2="0" y2="-22" transform="rotate(180)"/>
+    <line x1="0" y1="-14" x2="0" y2="-22" transform="rotate(252)"/>
+    <line x1="0" y1="-14" x2="0" y2="-22" transform="rotate(324)"/>
+  </g>
+  <g fill="#ffffff">
+    <use href="#corona" transform="rotate(0) scale(1.28)"/>
+    <use href="#corona" transform="rotate(72) scale(1.28)"/>
+    <use href="#corona" transform="rotate(144) scale(1.28)"/>
+    <use href="#corona" transform="rotate(216) scale(1.28)"/>
+    <use href="#corona" transform="rotate(288) scale(1.28)"/>
+  </g>
+  <g fill="#ffd44a">
+    <use href="#corona" transform="rotate(0)"/>
+    <use href="#corona" transform="rotate(72)"/>
+    <use href="#corona" transform="rotate(144)"/>
+    <use href="#corona" transform="rotate(216)"/>
+    <use href="#corona" transform="rotate(288)"/>
+    <circle r="8.2"/>
+  </g>
+  <circle r="3.6" fill="#c97d14"/>
+</svg>
