@@ -291,6 +291,14 @@ export const thumbShrinks = (f: { mime: string, width?: number | null }, w: numb
  */
 export const fileUrl = (id: string, w?: ThumbWidth, base = '') => `${base}/files/${id}${w ? `?w=${w}` : ''}`
 
+/** The size of the cover made for a video shown at this size: 480 on the shorter side, never enlarged. */
+export function posterSize(width: number, height: number) {
+  const scale = Math.min(1, 480 / Math.min(width, height))
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+}
+/** The address of a video's cover. Only for one known to have it: any other answers 404. */
+export const posterUrl = (id: string, base = '') => `${base}/files/${id}?poster=1`
+
 // Longest real emoji ZWJ sequences (couples with two skin tones) are 10 code points; anything heavier is
 // a combining-mark "bomb" that would spill over its box.
 const MAX_EMOJI_CODE_POINTS = 10

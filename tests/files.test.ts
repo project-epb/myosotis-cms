@@ -3,7 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import type { DB } from '../src/server/db'
-import { serveFile, uploadFile } from '../src/server/core/files'
+import { deleteFile, notePoster, serveFile, servePoster, unseenFiles, uploadFile } from '../src/server/core/files'
+import { keepPreviews, previewKeys, thumbKey, type Previews } from '../src/server/core/previews'
 
 /** The part of R2 the file code uses. */
 function memoryBucket() {
@@ -13,7 +14,7 @@ function memoryBucket() {
       const x = objects.get(key)
       return x ? { body: o?.range ? x.bytes.slice(o.range.offset, o.range.offset + o.range.length) : x.bytes, httpMetadata: x.httpMetadata } : null
     },
-    put: async (key: string, bytes: Uint8Array<ArrayBuffer>, o?: { httpMetadata?: { contentType?: string } }) => { objects.set(key, { bytes: bytes.slice(), httpMetadata: o?.httpMetadata ?? {} }) },
+    put: async (key: string, bytes: Uint8Array<ArrayBuffer>, o?: { httpMetadata?: { contentType?: string }, onlyIf?: object }) => { if (!o?.onlyIf || !objects.has(key)) objects.set(key, { bytes: bytes.slice(), httpMetadata: o?.httpMetadata ?? {} }) },
     delete: async (keys: string | string[]) => { for (const k of [keys].flat()) objects.delete(k) },
   } as unknown as R2Bucket }
 }
@@ -47,5 +48,74 @@ describe('a Range of a file', () => {
   })
   test('none, several or a malformed one: the whole file', async () => {
     for (const range of [undefined, 'bytes=0-1,3-4', 'bytes=5-2', 'bytes=-', 'items=0-1']) expect(await ask(range)).toEqual([200, null, '0123456789'])
+  })
+})
+
+/** Only the headers of pictures this size; `mark` tells one from another. */
+const u16 = (n: number) => [n >> 8, n & 255], u24le = (n: number) => [n & 255, n >> 8 & 255, n >> 16]
+const jpeg = (w: number, h: number, mark = 0) => new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, ...u16(h), ...u16(w), mark, ...Array(20).fill(0)])
+const webp = (w: number, h: number) => new Uint8Array([...Buffer.from('RIFF\0\0\0\0WEBPVP8X'), 10, 0, 0, 0, 0, 0, 0, 0, ...u24le(w - 1), ...u24le(h - 1), 0])
+const png = (w: number, h: number) => new Uint8Array([0x89, ...Buffer.from('PNG\r\n\x1a\n\0\0\0\rIHDR'), 0, 0, ...u16(w), 0, 0, ...u16(h), ...Array(9).fill(0)])
+const only = (w: number, data: Uint8Array): Previews => ({ thumbs: [{ w, data }], poster: null })
+const cover = (width: number, height: number, data: Uint8Array): Previews => ({ thumbs: [], poster: { width, height, data } })
+
+test('of the previews sent along, only those that fit the file are kept, with their own type', async () => {
+  const kept = async (previews: Previews, file: { mime: string, width?: number, height?: number } = { mime: 'image/jpeg', width: 4000, height: 3000 }) => {
+    const { bucket, objects } = memoryBucket()
+    await keepPreviews(bucket, 'F', file, previews)
+    return [...objects.values()].map(o => o.httpMetadata.contentType)
+  }
+  expect(await kept(only(320, webp(320, 240)))).toEqual(['image/webp'])
+  expect(await kept(only(320, jpeg(320, 241)))).toEqual(['image/jpeg'])
+  // Turned by its EXIF orientation.
+  expect(await kept(only(320, webp(320, 427)))).toEqual(['image/webp'])
+  for (const wrong of [webp(300, 240), webp(320, 320), png(320, 240), new Uint8Array(40), new Uint8Array(0)]) expect(await kept(only(320, wrong))).toEqual([])
+  expect(await kept(only(800, webp(800, 600)), { mime: 'image/jpeg', width: 800, height: 600 })).toEqual([])
+  expect(await kept(only(320, webp(320, 240)), { mime: 'image/heic' })).toEqual([])
+  expect(await kept(cover(1080, 1920, webp(480, 853)), { mime: 'video/mp4' })).toEqual(['image/webp'])
+  expect(await kept(cover(320, 240, webp(320, 240)), { mime: 'video/mp4' })).toEqual(['image/webp'])
+  expect(await kept(cover(1080, 1920, webp(1080, 1920)), { mime: 'video/mp4' })).toEqual([])
+  expect(await kept(cover(1080, 1920, webp(1080, 853)), { mime: 'video/mp4' })).toEqual([])
+  expect(await kept(cover(NaN, 0, webp(480, 853)), { mime: 'video/mp4' })).toEqual([])
+  expect(await kept(cover(1080, 1920, webp(480, 853)))).toEqual([])
+})
+
+test('a file stored before keeps its thumbnails, whoever uploads it again', async () => {
+  const { db, bucket, objects } = setup()
+  const upload = (ws: string, mark: number) => uploadFile(db, bucket, ws, jpeg(4000, 3000).buffer, 'a.jpg', 'image/jpeg', undefined, only(320, jpeg(320, 240, mark)))
+  const first = await upload('W', 1), again = await upload('V', 2)
+  expect(again.id).toBe(first.id)
+  expect(objects.get(thumbKey(first.id, 320))!.bytes).toEqual(jpeg(320, 240, 1))
+  const r = await serveFile(db, bucket, undefined, false, first.id, 320)
+  expect([r.headers.get('content-type'), new Uint8Array(await r.arrayBuffer())]).toEqual(['image/jpeg', jpeg(320, 240, 1)])
+})
+
+describe('the cover of a video that came without one', () => {
+  const at = async () => {
+    const s = setup()
+    s.sqlite.exec(`insert into workspace_member (workspace_id, user_id, role, created_at) values ('W', 'U', 'member', 0)`)
+    const { id } = await uploadFile(s.db, s.bucket, 'W', new TextEncoder().encode('video').buffer as ArrayBuffer, 'a.mp4', 'video/mp4')
+    const waiting = async () => (await unseenFiles(s.db, 'U', 'video')).map(f => f.id)
+    return { ...s, id, waiting, note: (poster: Previews['poster']) => notePoster(s.db, s.bucket, 'W', id, poster) }
+  }
+  test('the first one stays, and goes with the file', async () => {
+    const { db, bucket, objects, id, waiting, note } = await at()
+    const none = await servePoster(db, bucket, id)
+    expect([none.status, none.headers.get('cache-control')]).toEqual([404, 'no-store'])
+    expect(await waiting()).toEqual([id])
+    expect(note({ width: 1920, height: 1080, data: jpeg(100, 100) })).rejects.toMatchObject({ status: 400 })
+    expect(await note({ width: 1920, height: 1080, data: jpeg(853, 480, 1) })).toEqual({ noted: true })
+    expect(await note({ width: 1920, height: 1080, data: jpeg(853, 480, 2) })).toEqual({ noted: false })
+    expect(await note(null)).toEqual({ noted: false })
+    expect(new Uint8Array(await (await servePoster(db, bucket, id)).arrayBuffer())).toEqual(jpeg(853, 480, 1))
+    expect(await waiting()).toEqual([])
+    await deleteFile(db, bucket, 'W', id, false)
+    expect(previewKeys(id).filter(k => objects.has(k))).toEqual([])
+  })
+  test('one no browser could read is not asked for again', async () => {
+    const { note, waiting } = await at()
+    expect(await note(null)).toEqual({ noted: true })
+    expect(await waiting()).toEqual([])
+    expect(await note({ width: 1920, height: 1080, data: jpeg(853, 480) })).toEqual({ noted: false })
   })
 })

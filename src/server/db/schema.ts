@@ -524,15 +524,18 @@ export const file = sqliteTable('file', {
   name: text().notNull(),
   createdAt: integer('created_at').notNull(),
   orphanSince: integer('orphan_since'),
-  /** Pixel size for images, read from the header at upload; null when unknown. */
+  /** Pixel size: of images, read from the header at upload; of videos, as shown, noted along with a cover. Null when unknown. */
   width: integer(),
   height: integer(),
   /** The largest face in the picture (see Face); null until a browser has looked for one. */
   face: text({ mode: 'json' }).$type<Face>(),
+  /** Whether a cover is stored for the video; false when a browser could not read it, null until one has tried. */
+  poster: integer({ mode: 'boolean' }),
 }, t => [
   uniqueIndex('file_sha256_unique').on(t.sha256),
   // Pictures still to be looked at: asked for whenever the admin opens, and nearly always none.
   index('file_unseen_idx').on(t.id).where(sql`face is null and mime like 'image/%'`),
+  index('file_no_poster_idx').on(t.id).where(sql`poster is null and mime like 'video/%'`),
 ])
 
 // Which content rows mention which files. Content is immutable, so this is written once per content.

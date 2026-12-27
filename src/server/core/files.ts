@@ -7,6 +7,7 @@ import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
 import { stripExif } from '@/shared/strip-exif'
 import { THUMB_WIDTHS, isFace, thumbShrinks } from '@/shared/model'
+import { keepPreviews, posterKey, posterType, previewKeys, thumbKey, type Poster, type Previews } from './previews'
 
 export const MAX_SIZE = 50 * 1024 * 1024
 
@@ -22,9 +23,10 @@ async function sha256Hex(data: BufferSource) {
 
 /**
  * A file for a workspace, without capture info unless the workspace keeps it. `expectSha256`, when given, must match
- * the bytes as sent or nothing is stored; what is stored may differ from them. `sent` is spent afterwards.
+ * the bytes as sent or nothing is stored; what is stored may differ from them. `sent` is spent afterwards. `previews` are
+ * for a new file only: workspaces share a file, and one must not change what another sees.
  */
-export async function uploadFile(db: DB, bucket: R2Bucket, workspaceId: string, sent: ArrayBuffer, name: string, mime: string, expectSha256?: string) {
+export async function uploadFile(db: DB, bucket: R2Bucket, workspaceId: string, sent: ArrayBuffer, name: string, mime: string, expectSha256?: string, previews?: Previews) {
   if (sent.byteLength > MAX_SIZE) throw new HttpError(413, '文件超过 50 MB')
   if (expectSha256 && await sha256Hex(sent) !== expectSha256.toLowerCase()) throw new HttpError(400, 'Content does not match the sha256 the upload was signed for')
   const data = await keepsExif(db, workspaceId) ? new Uint8Array(sent) : stripExif(new Uint8Array(sent)) as Uint8Array<ArrayBuffer>
@@ -34,17 +36,21 @@ export async function uploadFile(db: DB, bucket: R2Bucket, workspaceId: string, 
   if (existing) { await shareFile(db, existing.id, workspaceId); return existing }
   const id = ulid()
   const r2Key = `files/${id}`
-  await bucket.put(r2Key, data, { httpMetadata: { contentType: mime || 'application/octet-stream' } })
-  // A fresh upload is referenced by nothing until the page that uses it saves; it is not an orphan yet.
   const dims = (mime ?? '').startsWith('image/') ? imageSize(data, mime) : null
-  const row = { id, r2Key, sha256, size: data.byteLength, mime: mime || 'application/octet-stream', name, createdAt: Date.now(), orphanSince: null, width: dims?.width ?? null, height: dims?.height ?? null }
+  const [covered] = await Promise.all([
+    previews ? keepPreviews(bucket, id, { mime, ...dims }, previews) : null,
+    bucket.put(r2Key, data, { httpMetadata: { contentType: mime || 'application/octet-stream' } }),
+  ])
+  const size = dims ?? covered
+  // A fresh upload is referenced by nothing until the page that uses it saves; it is not an orphan yet.
+  const row = { id, r2Key, sha256, size: data.byteLength, mime: mime || 'application/octet-stream', name, createdAt: Date.now(), orphanSince: null, width: size?.width ?? null, height: size?.height ?? null, poster: covered ? true : null }
   try {
     await db.batch([db.insert(t.file).values(row), db.insert(t.fileWorkspace).values({ fileId: id, workspaceId })])
   } catch (e) {
     // Another upload of the same bytes was stored meanwhile (sha256 is unique): that one is the file.
     const [first] = await db.select().from(t.file).where(eq(t.file.sha256, sha256))
     if (!first) throw e
-    await bucket.delete(r2Key)
+    await deleteObjects(bucket, row)
     await shareFile(db, first.id, workspaceId)
     return first
   }
@@ -91,13 +97,22 @@ export function readRange(header: string | undefined, size: number): { start: nu
   return start > end ? 'none' : { start, end }
 }
 
-// Change the prefix whenever thumbnails must be made again. It must not start with an earlier one (`thumbs/`), which
-// is then deleted by prefix.
-const thumbKey = (id: string, w: number) => `thumbs-v2/${id}/${w}.webp`
+/** A stored thumbnail or cover of the file called `name`. */
+function servePreview(o: R2ObjectBody, name: string) {
+  const mime = o.httpMetadata?.contentType ?? 'image/webp'
+  return new Response(o.body, { headers: fileHeaders(mime, name.replace(/\.[^.]*$/, '') + (mime === 'image/jpeg' ? '.jpg' : '.webp')) })
+}
+
+/** The cover of a video. One without may get it any time, so that answer is not to be kept. */
+export async function servePoster(db: DB, bucket: R2Bucket, id: string): Promise<Response> {
+  const [row] = await db.select({ name: t.file.name, poster: t.file.poster }).from(t.file).where(eq(t.file.id, id))
+  const stored = row?.poster ? await bucket.get(posterKey(id)) : null
+  return stored ? servePreview(stored, row.name) : new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } })
+}
 
 /**
- * A file, or with `w` one of THUMB_WIDTHS, its webp thumbnail. Thumbnails are made once by the Images binding
- * and kept in R2, so each costs one transformation ever. Anything that cannot or need not be thumbnailed,
+ * A file, or with `w` one of THUMB_WIDTHS, its thumbnail. Those a browser did not make at the upload are made once by the
+ * Images binding and kept in R2, so each costs one transformation ever. Anything that cannot or need not be thumbnailed,
  * and any transform failure (including the free plan's monthly limit), falls back to the original;
  * so does one not made yet while read-only, for a thumbnail that cannot be kept would be made on every view.
  * `range` is the request's Range header, without which videos cannot be seeked and Safari on iPhone plays none. Thumbnails
@@ -107,12 +122,11 @@ export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding 
   const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
   if (!row) return new Response('Not found', { status: 404 })
   let forNow = false
-  const thumbName = row.name.replace(/\.[^.]*$/, '') + '.webp'
-  if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && images && thumbShrinks(row, w)) {
+  if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && thumbShrinks(row, w)) {
     const stored = await bucket.get(thumbKey(id, w))
-    if (stored) return new Response(stored.body, { headers: fileHeaders('image/webp', thumbName) })
-    forNow = readOnly
-    if (!readOnly) try {
+    if (stored) return servePreview(stored, row.name)
+    forNow = readOnly && !!images
+    if (images && !readOnly) try {
       const src = await bucket.get(row.r2Key)
       if (!src) return new Response('Not found', { status: 404 })
       // Without a quality the binding answers with lossless WebP, five times the size, whatever its documentation says.
@@ -120,7 +134,7 @@ export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding 
       // The service copies the original's location into the thumbnail.
       const bytes = stripExif(new Uint8Array(await new Response(out.image()).arrayBuffer())) as Uint8Array<ArrayBuffer>
       await bucket.put(thumbKey(id, w), bytes, { httpMetadata: { contentType: 'image/webp' } })
-      return new Response(bytes, { headers: fileHeaders('image/webp', thumbName) })
+      return new Response(bytes, { headers: fileHeaders('image/webp', row.name.replace(/\.[^.]*$/, '') + '.webp') })
     } catch (e) {
       console.warn('thumbnail failed', id, w, e)
     }
@@ -137,7 +151,7 @@ export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding 
 }
 
 const deleteObjects = (bucket: R2Bucket, row: { id: string, r2Key: string }) =>
-  bucket.delete([row.r2Key, ...THUMB_WIDTHS.map(w => thumbKey(row.id, w))])
+  bucket.delete([row.r2Key, ...previewKeys(row.id)])
 
 const GRACE_MS = 60 * 60 * 1000
 
@@ -224,7 +238,7 @@ export async function listFiles(db: DB, workspaceId: string, query: FileQuery) {
     query.kind === 'unused' ? sql`${use} = 0` : undefined,
   )
   const order = { new: desc(t.file.createdAt), old: t.file.createdAt, big: desc(t.file.size), name: t.file.name }[query.sort ?? 'new']
-  const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, width: t.file.width, height: t.file.height, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince, pages: use.mapWith(Number) })
+  const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, width: t.file.width, height: t.file.height, poster: t.file.poster, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince, pages: use.mapWith(Number) })
     .from(t.file).where(where).orderBy(order).limit(query.limit ?? 60).offset(query.offset ?? 0)
   const [total] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(where)
   const [all] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(ownedBy(workspaceId))
@@ -238,22 +252,26 @@ export async function workspaceFile(db: DB, workspaceId: string, id: string) {
   return row
 }
 
-/** Pixel size, type and face of a workspace's files, by id; unknown ids are left out. */
+/** Pixel size, type, face and whether there is a cover, of a workspace's files, by id; unknown ids are left out. */
 export async function filesInfo(db: DB, workspaceId: string, ids: string[]) {
   const rows = (await Promise.all(chunk([...new Set(ids)], 1).map(c =>
-    db.select({ id: t.file.id, width: t.file.width, height: t.file.height, mime: t.file.mime, face: t.file.face }).from(t.file).where(and(inArray(t.file.id, c), ownedBy(workspaceId)))))).flat()
+    db.select({ id: t.file.id, width: t.file.width, height: t.file.height, mime: t.file.mime, face: t.file.face, poster: t.file.poster }).from(t.file).where(and(inArray(t.file.id, c), ownedBy(workspaceId)))))).flat()
   return Object.fromEntries(rows.map(({ id, ...f }) => [id, f]))
 }
 
 const UNSEEN_PAGE = 100
-/** Pictures nobody has looked for a face in, newest first, in workspaces `userId` may edit; `before` continues after an id. */
-export async function unseenFiles(db: DB, userId: string, before?: string) {
-  // The condition on `face` and `mime` is spelled as in file_unseen_idx, or SQLite reads the whole table instead.
+/**
+ * Pictures nobody has looked for a face in, or videos nobody has tried to make a cover of, newest first, in workspaces
+ * `userId` may edit; `before` continues after an id.
+ */
+export async function unseenFiles(db: DB, userId: string, kind: 'image' | 'video', before?: string) {
+  // Spelled as in file_unseen_idx and file_no_poster_idx, or SQLite reads the whole table instead.
+  const unseen = kind === 'video' ? sql`f.poster is null and f.mime like 'video/%'` : sql`f.face is null and f.mime like 'image/%'`
   return db.all<{ id: string, workspaceId: string }>(sql`
     select f.id as id, min(w.workspace_id) as workspaceId
     from file f cross join file_workspace w on w.file_id = f.id
       join workspace_member m on m.workspace_id = w.workspace_id and m.user_id = ${userId} and m.role in ('owner', 'member')
-    where f.face is null and f.mime like 'image/%' ${before ? sql`and f.id < ${before}` : sql``}
+    where ${unseen} ${before ? sql`and f.id < ${before}` : sql``}
     group by f.id order by f.id desc limit ${UNSEEN_PAGE}`)
 }
 
@@ -270,6 +288,23 @@ export async function noteFace(db: DB, workspaceId: string, id: string, face: un
     await reconsiderLead(db, noted[0])
     await bumpEpoch(db)
   }
+  return { noted: noted.length > 0 }
+}
+
+/** Note the cover a browser made of a video, or with null that it cannot read it. Only the first answer counts, as for faces. */
+export async function notePoster(db: DB, bucket: R2Bucket, workspaceId: string, id: string, poster: Poster | null) {
+  const row = await workspaceFile(db, workspaceId, id)
+  if (!row.mime.startsWith('video/')) throw new HttpError(400, '只有视频有封面')
+  if (row.poster !== null) return { noted: false }
+  if (poster) {
+    const contentType = posterType(poster)
+    if (!contentType) throw new HttpError(400, '封面须是 WebP 或 JPEG，尺寸与视频相符')
+    // Of two answers at once, the first stays.
+    await bucket.put(posterKey(id), poster.data, { httpMetadata: { contentType }, onlyIf: { etagDoesNotMatch: '*' } })
+  }
+  const noted = await db.update(t.file).set({ poster: !!poster, ...(poster ? { width: poster.width, height: poster.height } : {}) })
+    .where(and(eq(t.file.id, id), isNull(t.file.poster))).returning({ id: t.file.id })
+  if (noted.length && poster) await bumpEpoch(db)
   return { noted: noted.length > 0 }
 }
 
