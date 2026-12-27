@@ -9,7 +9,7 @@ import type { BodyEdit } from './body'
 import type { Row } from '@/shared/view'
 import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
-import { canLead, extractRefs, imageFiles, parseMd } from '@/shared/markdown'
+import { canLead, extractRefs, imageCount, imageFiles, parseMd } from '@/shared/markdown'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { blocksText, canvasBlocks, dropMarks, excerptOf, plainBlocks, propertyText, textBlocks } from '@/shared/page-text'
 import { fileIdOf, fileIdsIn } from '@/shared/file-ref'
@@ -478,6 +478,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
   const contentModel = model
   const coverFile = tree && await leadImage(db, imageFiles(tree))
+  const images = tree ? imageCount(tree) : 0
   const slugRows = slugs.map((s, i) => ({ workspaceId: page.workspaceId, slug: s, pageId, position: i }))
   const viewRows = page.kind === 'collection' ? (slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })) : []
 
@@ -498,10 +499,10 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const dSlugs = diffRows(curSlugs, slugRows, r => `${r.workspaceId}\n${r.slug}`)
   const dViews = diffRows(curViews, viewRows, r => r.viewId)
   const accessChanged = memberAccess !== page.memberAccess || isPublic !== page.isPublic
-  const pageChanged = title !== page.title || slug !== page.slug || accessChanged || coverFile !== page.coverFile || bodyLen !== page.bodyLen || icon !== page.icon || contentModel !== page.contentModel
+  const pageChanged = title !== page.title || slug !== page.slug || accessChanged || coverFile !== page.coverFile || bodyLen !== page.bodyLen || images !== page.imageCount || icon !== page.icon || contentModel !== page.contentModel
 
   const writes = [
-    ...(pageChanged ? [db.update(t.page).set({ title, slug, memberAccess, isPublic, coverFile, bodyLen, icon, contentModel }).where(eq(t.page.id, pageId))] : []),
+    ...(pageChanged ? [db.update(t.page).set({ title, slug, memberAccess, isPublic, coverFile, bodyLen, imageCount: images, icon, contentModel }).where(eq(t.page.id, pageId))] : []),
     ...chunk(dValues.gone, 1).map(c => db.delete(t.propValue).where(and(eq(t.propValue.pageId, pageId), inArray(t.propValue.propertyId, c.map(r => r.propertyId))))),
     ...chunk(dValues.put, 5).map(c => db.insert(t.propValue).values(c).onConflictDoUpdate({
       target: [t.propValue.pageId, t.propValue.propertyId],
@@ -539,7 +540,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     cascaded,
     // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
     row: schema ? (await withFaces(db, [{
-      id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, coverFile, ...pageImage(props, coverFile),
+      id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, images, coverFile, ...pageImage(props, coverFile),
       props: Object.fromEntries(values.map(v => [v.propertyId, JSON.parse(v.valueJson)])),
     }], schema))[0] : undefined,
   }

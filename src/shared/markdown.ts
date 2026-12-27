@@ -101,6 +101,13 @@ export function imageFiles(tree: Node): string[] {
   return [...found]
 }
 
+/** How many different pictures a body has: uploaded files, however each is written, and addresses. */
+export function imageCount(tree: Node): number {
+  const found = new Set<unknown>()
+  walk(tree, node => { if (node.type === 'image' && node.url) found.add(fileOf(node) ?? node.url) })
+  return found.size
+}
+
 /**
  * Whether a picture can stand for its page: not an icon, nor a long screenshot or a strip. A long one with a face in it is
  * a comic, which is cropped around the face. An unknown size (null or 0) passes.

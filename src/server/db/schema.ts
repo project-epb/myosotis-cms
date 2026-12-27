@@ -393,6 +393,8 @@ export const page = sqliteTable('page', {
   icon: text(),
   /** UTF-8 bytes of the latest body, ignoring surrounding whitespace; 0 marks an empty page. */
   bodyLen: integer('body_len').notNull().default(0),
+  /** Different pictures in the latest body; 0 unless it is Markdown. */
+  imageCount: integer('image_count').notNull().default(0),
   /** Mirror of sys.contentModel, so the tree can show a component page as one. */
   contentModel: text('content_model', { enum: ['markdown', 'tsx', 'css', 'canvas'] }).notNull().default('markdown'),
   /**

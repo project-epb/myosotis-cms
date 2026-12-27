@@ -89,7 +89,7 @@ export interface TreeNode {
   children: number
 }
 
-export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, props: Props, coverFile?: string | null, image?: string | null, imagePosition?: number | null, faces?: Record<string, Face> }
+export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, images: number, props: Props, coverFile?: string | null, image?: string | null, imagePosition?: number | null, faces?: Record<string, Face> }
 export interface ViewData {
   collection: { id: string, title: string }
   schema: CollectionSchema

@@ -8,8 +8,12 @@ export interface Row {
   title: string
   /** 路径别名，没有时为 `null` */
   slug: string | null
+  /** 创建时间，毫秒级时间戳 */
+  createdAt: number
   /** 最后修改时间，毫秒级时间戳 */
   updatedAt: number
+  /** 正文里不重复的图片张数 */
+  images: number
   /** 图标，未设置时为 `null` */
   icon: { type: 'emoji', value: string } | { type: 'image', url: string } | null
   /** 封面图地址，未设置时为 `null` */
@@ -33,14 +37,14 @@ export interface Query extends PromiseLike<Result> {
   view(id: string): Query
   /**
    * 添加一个筛选条件，多个条件需同时满足。同一个属性满足几个值之一即可时，把这些值写成数组：`.where('状态', 'is', ['草稿', '待审'])`。
-   * @param property 属性名，或 `title`
+   * @param property 属性名，或 `title`、`images`（图片数）
    * @param op `is` 等于、`is_not` 不等于、`contains` 包含、`empty` 为空、`not_empty` 不为空、`gt` 大于、`lt` 小于
    * @param value 要比较的值；`empty` 和 `not_empty` 不需要。`is`、`contains` 给数组时满足其中任意一个即可，`is_not` 给数组时一个都不能是；最多 100 个，空数组等于没有这个条件
    */
   where(property: string, op: 'is' | 'is_not' | 'contains' | 'empty' | 'not_empty' | 'gt' | 'lt', value?: unknown): Query
   /**
    * 添加一个排序，先添加的优先。
-   * @param property 属性名，或 `title`、`created`、`updated`
+   * @param property 属性名，或 `title`、`created`、`updated`、`images`
    * @param direction `asc` 升序（默认）、`desc` 降序
    */
   sort(property: string, direction?: 'asc' | 'desc'): Query

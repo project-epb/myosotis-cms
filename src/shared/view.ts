@@ -1,5 +1,6 @@
 import { UPLOAD, fileIdOf } from './file-ref'
-import { COVER_FROM_BODY, COVER_FROM_PAGE, cropPosition, fileUrl, listOf, type Face, type Props, type ViewDef } from './model'
+import { COVER_FROM_BODY, COVER_FROM_PAGE, SYSTEM_FIELDS, SYS_CREATED, SYS_IMAGES, SYS_UPDATED, cropPosition, fileUrl, listOf, type CollectionSchema, type Face, type PropertyDef, type PropValue, type Props, type ViewDef } from './model'
+import { formatTime } from './time'
 
 /** A collection member as views list it. Filters, sorts and paging run in SQL (server/core/collections). */
 export interface Row {
@@ -9,6 +10,8 @@ export interface Row {
   isPublic: boolean
   createdAt: number
   updatedAt: number
+  /** Different pictures in the body. */
+  images: number
   props: Props
   /** First uploaded image in the body, by file id. */
   coverFile?: string | null
@@ -18,6 +21,20 @@ export interface Row {
   imagePosition?: number | null
   /** The faces in the row's pictures, by file id: those of `image`, `coverFile` and the first of each files property. */
   faces?: Record<string, Face>
+}
+
+/** The properties and system fields a view shows, in its order; an id that names neither (a deleted property) is left out. */
+export const columnsOf = (view: Pick<ViewDef, 'columns'>, schema: CollectionSchema): (PropertyDef & { term?: string })[] =>
+  view.columns.flatMap(id => schema.properties.find(p => p.id === id) ?? SYSTEM_FIELDS.find(f => f.id === id) ?? [])
+
+/** What a row holds in a column of `columnsOf`. Times are in the browser's zone: not for the server. */
+export function columnValue(r: Pick<Row, 'props' | 'createdAt' | 'updatedAt' | 'images'>, id: string): PropValue | undefined {
+  switch (id) {
+    case SYS_CREATED: return { start: formatTime(r.createdAt) }
+    case SYS_UPDATED: return { start: formatTime(r.updatedAt) }
+    case SYS_IMAGES: return r.images
+    default: return r.props[id]
+  }
 }
 
 /** The picture a gallery shows for a member, and where to crop it; no `url` when it has none. */

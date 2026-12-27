@@ -1,13 +1,15 @@
 import { Fragment, useState } from 'react'
 import { ArrowUpDown, ChevronDown, Columns3, Filter, Plus, X, Image, SquareKanban } from 'lucide-react'
 import { boardGroup } from '@/shared/board'
-import { ANY_OF_OPS, COVER_FROM_BODY, COVER_FROM_PAGE, MAX_FILTER_VALUES, SYS, type CollectionSchema, type FilterOp, type PropertyDef, type SelectOption, type ViewDef, type ViewFilter } from '@/shared/model'
+import { ANY_OF_OPS, COVER_FROM_BODY, COVER_FROM_PAGE, MAX_FILTER_VALUES, SYS, SYSTEM_FIELDS, SYS_IMAGES, type CollectionSchema, type FilterOp, type PropertyDef, type SelectOption, type ViewDef, type ViewFilter } from '@/shared/model'
 import { Button, OptionChip, Popover, cx } from '../primitives'
 
 const OPS: Record<FilterOp, string> = { is: '是', is_not: '不是', contains: '包含', empty: '为空', not_empty: '不为空', gt: '大于', lt: '小于' }
 
 function opsFor(def: PropertyDef | undefined): FilterOp[] {
   if (!def) return ['contains', 'is', 'is_not', 'empty', 'not_empty']
+  // Every page has a number of pictures: it is never empty.
+  if (def.id === SYS_IMAGES) return ['is', 'is_not', 'gt', 'lt']
   switch (def.type) {
     case 'number': return ['is', 'gt', 'lt', 'empty', 'not_empty']
     case 'checkbox': return ['is']
@@ -38,7 +40,8 @@ export function ViewToolbar({ view, schema, onChange, panel, onPanel }: { view: 
   const open = onPanel ? panel ?? null : ownOpen
   const setOpen = onPanel ?? setOwnOpen
   const allProps = [{ id: SYS.title, name: '标题', type: 'text' } as PropertyDef, ...schema.properties]
-  const defOf = (id: string) => allProps.find(p => p.id === id)
+  const filterable = [...allProps, ...SYSTEM_FIELDS.filter(f => f.id === SYS_IMAGES)]
+  const defOf = (id: string) => filterable.find(p => p.id === id)
 
   const setFilter = (i: number, f: ViewFilter) => onChange({ ...view, filters: view.filters.map((x, j) => j === i ? f : x) })
 
@@ -54,7 +57,7 @@ export function ViewToolbar({ view, schema, onChange, panel, onPanel }: { view: 
             return (
               <div key={i} className="flex items-start gap-1.5 mb-1.5">
                 <select className={cx(sel, 'max-w-36 shrink-0')} value={f.property} onChange={e => setFilter(i, newFilter(e.target.value, defOf(e.target.value)))}>
-                  {allProps.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {filterable.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
                 <select className={cx(sel, 'shrink-0')} value={f.op} onChange={e => setFilter(i, withOp(f, e.target.value as FilterOp))}>
                   {ops.map(o => <option key={o} value={o}>{OPS[o]}</option>)}
@@ -74,7 +77,7 @@ export function ViewToolbar({ view, schema, onChange, panel, onPanel }: { view: 
           {view.sorts.map((s, i) => (
             <div key={i} className="flex items-center gap-1.5 mb-1.5">
               <select className={sel} value={s.property} onChange={e => onChange({ ...view, sorts: view.sorts.map((x, j) => j === i ? { ...x, property: e.target.value } : x) })}>
-                {[...allProps, { id: 'sys.created', name: '创建时间' }, { id: 'sys.updated', name: '编辑时间' }].map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {[...allProps, ...SYSTEM_FIELDS].map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
               <select className={sel} value={s.direction} onChange={e => onChange({ ...view, sorts: view.sorts.map((x, j) => j === i ? { ...x, direction: e.target.value as 'asc' | 'desc' } : x) })}>
                 <option value="asc">升序</option><option value="desc">降序</option>
@@ -109,17 +112,19 @@ export function ViewToolbar({ view, schema, onChange, panel, onPanel }: { view: 
               </select>
             </div>
           )}
-          {schema.properties.map(p => {
+          {[...schema.properties, ...SYSTEM_FIELDS].map(p => {
             const on = view.columns.includes(p.id)
             return (
-              <label key={p.id} className="flex items-center gap-2 px-2 py-1 rounded hover:bg-sunken text-sm cursor-pointer">
+              <Fragment key={p.id}>
+              {p === SYSTEM_FIELDS[0] && schema.properties.length > 0 && <div className="my-1 border-t border-line" />}
+              <label className="flex items-center gap-2 px-2 py-1 rounded hover:bg-sunken text-sm cursor-pointer">
                 <input type="checkbox" checked={on} className="accent-[var(--myo-accent)]"
                   onChange={() => onChange({ ...view, columns: on ? view.columns.filter(c => c !== p.id) : [...view.columns, p.id] })} />
                 <span className="truncate">{p.name}</span>
               </label>
+              </Fragment>
             )
           })}
-          {!schema.properties.length && <div className="px-2 py-1.5 text-sm text-muted">还没有属性</div>}
         </Popover>
       </div>
     </>
