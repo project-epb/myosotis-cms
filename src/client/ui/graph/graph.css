@@ -22,11 +22,21 @@
 .graph-node:focus-visible .graph-circle, .graph-node.is-picked .graph-circle { border-color: var(--myo-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--myo-accent) 28%, transparent); }
 .graph-node.is-picked .graph-title { color: var(--myo-ink); font-weight: 600; }
 .graph-node.is-dim { opacity: 0.22; }
+/* A page outside the collection: there for what it is linked to. */
+.is-outside .graph-circle { border-style: dashed; background: var(--myo-paper); }
+.is-outside:not(.is-picked) .graph-circle > * { opacity: 0.6; }
+.is-outside .graph-title { color: var(--myo-muted); }
 
 .react-flow__edge-path.graph-line { stroke: var(--myo-line-strong); stroke-width: 1.25; transition: opacity 180ms ease-out, stroke 150ms; }
 .react-flow__edge-path.graph-line.is-lit { stroke: var(--myo-accent); stroke-width: 1.75; }
 .react-flow__edge-path.graph-line.is-outer:not(.is-lit) { opacity: 0.55; }
 .react-flow__edge-path.graph-line.is-dim:not(.is-lit) { opacity: 0.2; }
+/* In layers, height tells the direction. A line that runs against it says so. */
+.react-flow__edge-path.graph-line.is-against { stroke-dasharray: 5 4; }
+/* Relations that made no layers cut across them, so they wait until a page is pointed at or picked. */
+.react-flow__edge-path.graph-line.is-aside { stroke: var(--myo-muted); stroke-width: 1.25; stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.react-flow__edge-path.graph-line.is-aside:not(.is-lit) { opacity: 0; }
+.myo-graph .graph-names.is-aside:not(.is-lit) { opacity: 0; }
 
 .graph-names { opacity: 0; transition: opacity 180ms ease-out; }
 .myo-graph[data-near] .graph-names:not(.is-dim), .graph-names.is-lit { opacity: 1; }
@@ -42,3 +52,4 @@
 .myo-graph:not([data-close]) .has-no-room { opacity: 0; }
 /* Shown at any zoom when a neighbour is picked, so they grow back to a readable size. */
 .graph-names.is-lit .graph-name span { color: var(--myo-accent); scale: var(--grow); }
+.graph-names.is-lit.is-aside .graph-name span { color: var(--myo-muted); }
