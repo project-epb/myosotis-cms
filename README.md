@@ -23,7 +23,7 @@ English · [简体中文](README.zh-CN.md)
 
 - **Pages and databases.** Nest pages as deep as you like. A database is a page too: give it properties (select, number, date, relation, files…) and show it as a table, a gallery or a board, with filters and sorts. Embed any view in any page.
 - **Markdown-first.** Callouts, toggles, columns, tabs, page mentions, code highlighting and diagrams, all in plain text with a toolbar and live preview. Paste or drop files to upload them.
-- **Canvases.** Arrange notes, pages, database views and images freely and connect them with labelled lines: story clues, family trees, plans. Several people can edit at once, and public canvases show on your site. Imports and exports `.canvas` files ([JSON Canvas](https://jsoncanvas.org/)).
+- **Canvases.** Arrange notes, pages, database views and images freely and connect them with labelled lines: story clues, family trees, plans. Public canvases show on your site. Imports and exports `.canvas` files ([JSON Canvas](https://jsoncanvas.org/)).
 - **React components.** A page can be a React component: write TSX in the editor, save, and embed it in any page. It can read your databases, and the editor has type hints.
 - **Fully versioned.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it, and a graph shows how a page and those around it are related. Give a page several slugs and the old ones redirect.
 - **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Notion-style page access (private, members, published to the web) is inherited down the tree, workspaces keep unrelated projects apart, and responses revalidate with ETags.
@@ -74,7 +74,15 @@ create my account right away.
 
 ## Background
 
-Myosotis was written for the setting wiki of one novel series, and it shows: it is strong at linked pages, structured character and place records, revision history and feeding a website, and it skips what a team office suite needs. There is a single owner account for now, and the interface is in Chinese. If you need something it does not do, issues and pull requests are welcome.
+I write novels, and their setting wiki needs a home. Over the years it has moved a lot.
+
+It started on Wikia, which later became Fandom. Living on someone else's site never felt right, so I rented a server and ran MediaWiki on it. Now the place was mine, but I was miserable writing wikitext.
+
+Then I found Notion, and it was a new world: its databases beat Semantic MediaWiki by a mile. So the wiki moved again. In time the cracks showed. My notes were not in my own hands, and using Notion as a headless CMS for a website was awkward. When the free plan got storage and block limits in 2026, I had had enough and wrote my own.
+
+That is Myosotis: the revision history and editing habits of MediaWiki, the plain text and backlinks of Obsidian, the databases of Notion and the whiteboards of AFFiNE, in a place where I make the rules. Today it runs the whole setting wiki of [epb.wiki](https://www.epb.wiki).
+
+Having grown out of one novel series, it has clear leanings: it is strong at linked pages, structured character and place records, revision history and feeding a website, and it skips what a team office suite needs. There is a single owner account for now, and the interface is in Chinese. If you need something it does not do, issues and pull requests are welcome.
 
 ## Would you rather not host it yourself?
 
