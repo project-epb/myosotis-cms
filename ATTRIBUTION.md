@@ -33,8 +33,8 @@ interact with over a network, must preserve both attributions:
 - **legible**: the first where users would look for the program's legal
   notices, such as a settings page or an About page; the second on every public
   page and share page the Program renders, at a size and contrast an ordinary
-  reader can read. Hiding it with a style sheet or a script counts as removing
-  it;
+  reader can read. Hiding it with a style sheet or a script, with nothing
+  in its place, counts as removing it;
 - **with the link** to the upstream repository, as an ordinary link that
   visitors can follow;
 - **saying so**: "Powered by" followed by the name. In the footer the name may be
@@ -45,8 +45,10 @@ interact with over a network, must preserve both attributions:
   names may be added after it.
 
 You may restyle them to match your design, move them to another reasonable
-place on the same page, and add your own notices beside them. The rest of the
-About tab is a description and may be changed.
+place on the same page, and add your own notices beside them. You may also
+hide the default footer and write your own, as long as yours carries the line and
+the link. The rest of the About tab is a description
+and may be changed.
 
 ## What it does not require
 
