@@ -16,7 +16,7 @@ import { fileIdOf, fileIdsIn } from '@/shared/file-ref'
 import { mentionedIds } from '@/shared/refs'
 import {
   COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
-  type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
+  type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef, type Face,
 } from '@/shared/model'
 import { rebuildPersonalAccess } from './access'
 import { noteCodeWrite } from './code'
@@ -412,8 +412,18 @@ const LEAD_CANDIDATES = 50
 async function leadImage(db: DB, ids: string[]): Promise<string | null> {
   const first = ids.slice(0, LEAD_CANDIDATES)
   if (!first.length) return null
-  const sizes = new Map((await db.select({ id: t.file.id, width: t.file.width, height: t.file.height }).from(t.file).where(inArray(t.file.id, first))).map(f => [f.id, f]))
-  return first.find(id => { const f = sizes.get(id); return canLead(f?.width, f?.height) }) ?? null
+  const sizes = new Map((await db.select({ id: t.file.id, width: t.file.width, height: t.file.height, face: t.file.face }).from(t.file).where(inArray(t.file.id, first))).map(f => [f.id, f]))
+  return first.find(id => { const f = sizes.get(id); return canLead(f?.width, f?.height, f?.face) }) ?? null
+}
+
+/** Once a face is noted in a picture that could not stand for a page without one, look again at the pages it is on. */
+export async function reconsiderLead(db: DB, file: { id: string, width: number | null, height: number | null, face: Face | null }) {
+  if (canLead(file.width, file.height) || !canLead(file.width, file.height, file.face)) return
+  const pages = await db.selectDistinct({ id: t.page.id }).from(t.fileRef)
+    .innerJoin(t.slot, and(eq(t.slot.contentSha1, t.fileRef.contentSha1), eq(t.slot.role, 'main')))
+    .innerJoin(t.page, and(eq(t.page.latestRevId, t.slot.revId), isNull(t.page.deletedAt)))
+    .where(eq(t.fileRef.fileId, file.id))
+  for (const { id } of pages) await materialize(db, id)
 }
 
 /**
