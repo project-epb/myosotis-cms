@@ -1,7 +1,8 @@
-import { Fragment, useState } from 'react'
-import { ArrowUpDown, ChevronDown, Columns3, Filter, Plus, X, Image, SquareKanban } from 'lucide-react'
+import { Fragment, useEffect, useState } from 'react'
+import { ArrowUpDown, ChevronDown, Columns3, Filter, GripVertical, Plus, X, Image, SquareKanban } from 'lucide-react'
 import { boardGroup } from '@/shared/board'
-import { ANY_OF_OPS, COVER_FROM_BODY, COVER_FROM_PAGE, MAX_FILTER_VALUES, SYS, SYSTEM_FIELDS, SYS_IMAGES, type CollectionSchema, type FilterOp, type PropertyDef, type SelectOption, type ViewDef, type ViewFilter } from '@/shared/model'
+import { ANY_OF_OPS, COVER_FROM_BODY, COVER_FROM_PAGE, MAX_FILTER_VALUES, SYS, SYSTEM_FIELDS, SYS_IMAGES, type CollectionSchema, type FilterOp, type PropertyDef, type SelectOption, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
+import { draggedId, endDrag, registerTouchDrop, reorder, startDrag, touchDragProps } from '../dnd'
 import { Button, OptionChip, Popover, cx } from '../primitives'
 
 const OPS: Record<FilterOp, string> = { is: '是', is_not: '不是', contains: '包含', empty: '为空', not_empty: '不为空', gt: '大于', lt: '小于' }
@@ -74,17 +75,7 @@ export function ViewToolbar({ view, schema, onChange, panel, onPanel }: { view: 
       <div className="relative">
         <Button size="sm" onClick={() => setOpen('sort')} className={cx(view.sorts.length > 0 && 'text-accent')}><ArrowUpDown size={14} /> 排序</Button>
         <Popover open={open === 'sort'} onClose={() => setOpen(null)} align="right" className="w-80 p-2">
-          {view.sorts.map((s, i) => (
-            <div key={i} className="flex items-center gap-1.5 mb-1.5">
-              <select className={sel} value={s.property} onChange={e => onChange({ ...view, sorts: view.sorts.map((x, j) => j === i ? { ...x, property: e.target.value } : x) })}>
-                {[...allProps, ...SYSTEM_FIELDS].map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-              <select className={sel} value={s.direction} onChange={e => onChange({ ...view, sorts: view.sorts.map((x, j) => j === i ? { ...x, direction: e.target.value as 'asc' | 'desc' } : x) })}>
-                <option value="asc">升序</option><option value="desc">降序</option>
-              </select>
-              <button className="ml-auto text-muted hover:text-danger" onClick={() => onChange({ ...view, sorts: view.sorts.filter((_, j) => j !== i) })}><X size={14} /></button>
-            </div>
-          ))}
+          <SortList sorts={view.sorts} fields={[...allProps, ...SYSTEM_FIELDS]} onChange={sorts => onChange({ ...view, sorts })} />
           <Button size="sm" onClick={() => onChange({ ...view, sorts: [...view.sorts, { property: SYS.title, direction: 'asc' }] })}><Plus size={13} /> 添加排序</Button>
         </Popover>
       </div>
@@ -129,6 +120,75 @@ export function ViewToolbar({ view, schema, onChange, panel, onPanel }: { view: 
       </div>
     </>
   )
+}
+
+const SORT_KIND = 'view-sort'
+type Side = 'before' | 'after'
+const sideOf = (el: Element, y: number): Side => { const r = el.getBoundingClientRect(); return y - r.top < r.height / 2 ? 'before' : 'after' }
+
+/** The sorts of a view, first to last: each one only orders what those above it leave equal. */
+function SortList({ sorts, fields, onChange }: { sorts: ViewSort[], fields: PropertyDef[], onChange: (sorts: ViewSort[]) => void }) {
+  const [over, setOver] = useState<{ id: string, side: Side } | null>(null)
+  // A sort has no id, and two may be on the same property: its place names it.
+  const items = sorts.map((sort, i) => ({ id: String(i), sort }))
+  const canMove = sorts.length > 1
+  const set = (i: number, patch: Partial<ViewSort>) => onChange(sorts.map((x, j) => j === i ? { ...x, ...patch } : x))
+  const drop = (dragged: string, target: string, side: Side) => {
+    const next = reorder(items, dragged, target, side)
+    if (next.some((x, i) => x !== items[i])) onChange(next.map(x => x.sort))
+  }
+  // Registered anew on every render: it drops into the sorts as they are now.
+  useEffect(() => registerTouchDrop(SORT_KIND, {
+    zone: (el, _x, y) => sideOf(el, y),
+    over: (target, zone) => setOver(target && zone ? { id: target, side: zone as Side } : null),
+    drop: (dragged, target, zone) => drop(dragged, target, zone as Side),
+  }))
+  return items.map(({ id, sort }, i) => {
+    const touch = touchDragProps(SORT_KIND, id, () => document.querySelector(`[data-drop-kind="${SORT_KIND}"][data-drop-id="${id}"]`))
+    return (
+      <div key={id} data-drop-kind={SORT_KIND} data-drop-id={id}
+        className={cx('flex items-center gap-1.5 py-[3px]', over?.id === id && (over.side === 'before' ? 'shadow-[inset_0_2px_0_var(--myo-accent)]' : 'shadow-[inset_0_-2px_0_var(--myo-accent)]'))}
+        onDragOver={e => {
+          const dragged = draggedId(SORT_KIND)
+          if (!dragged || dragged === id) return
+          e.preventDefault()
+          const side = sideOf(e.currentTarget, e.clientY)
+          if (over?.id !== id || over.side !== side) setOver({ id, side })
+        }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null) }}
+        onDrop={e => {
+          const dragged = draggedId(SORT_KIND)
+          if (!dragged) return
+          e.preventDefault()
+          if (dragged !== id) drop(dragged, id, sideOf(e.currentTarget, e.clientY))
+          setOver(null)
+        }}>
+        {canMove && (
+          <button type="button" draggable title="拖动或按 ↑/↓ 调整先后" aria-label={`第 ${i + 1} 条排序，按上下方向键调整先后`} {...touch}
+            style={{ ...touch.style, touchAction: 'none' }}
+            onDragStart={e => startDrag(e, SORT_KIND, id, e.currentTarget.parentElement)} onDragEnd={() => { endDrag(); setOver(null) }}
+            onKeyDown={e => {
+              const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : -1
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              e.preventDefault()
+              if (!items[to]) return
+              drop(id, String(to), to < i ? 'before' : 'after')
+              // The handle stays with its place; the focus goes along with the sort.
+              document.querySelector<HTMLElement>(`[data-drop-kind="${SORT_KIND}"][data-drop-id="${to}"] button`)?.focus()
+            }}
+            className="h-7 shrink-0 text-muted cursor-grab active:cursor-grabbing select-none"><GripVertical size={14} /></button>
+        )}
+        {canMove && <span className="shrink-0 text-xs text-muted">{i ? '再按' : '先按'}</span>}
+        <select className={cx(sel, 'min-w-0 max-w-40')} value={sort.property} onChange={e => set(i, { property: e.target.value })}>
+          {fields.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <select className={cx(sel, 'shrink-0')} value={sort.direction} onChange={e => set(i, { direction: e.target.value as ViewSort['direction'] })}>
+          <option value="asc">升序</option><option value="desc">降序</option>
+        </select>
+        <button title="删除这条排序" className="ml-auto h-7 shrink-0 text-muted hover:text-danger" onClick={() => onChange(sorts.filter((_, j) => j !== i))}><X size={14} /></button>
+      </div>
+    )
+  })
 }
 
 function FilterValue({ def, op, value, onChange }: { def: PropertyDef | undefined, op: FilterOp, value: unknown, onChange: (v: unknown) => void }) {
