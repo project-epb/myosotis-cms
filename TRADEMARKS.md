@@ -13,6 +13,8 @@ present your version as Myosotis.
 - **Show the unmodified logo** when linking to, writing about, reviewing or
   teaching the project. Scaling it and cropping a square one to a circle do not
   count as modifying it.
+- **Keep the logo in the "Powered by Myosotis" attribution** (`ATTRIBUTION.md`),
+  in a fork and in a Public Service too.
 - **Keep the name and logo on your own deployment**, modified or not, as long as
   it is not a Public Service as defined in `COMMERCIAL-LICENSING.md`.
 

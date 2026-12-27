@@ -18,6 +18,8 @@ the footer (source `siteFoot` in `src/server/site.ts`):
 
 > Powered by Myosotis
 
+where the logo stands for the name.
+
 Both link to <https://github.com/project-epb/myosotis-cms>. Both are part of the
 Appropriate Legal Notices the Program displays: the first to the people who use
 the application, the second to the people who read what it publishes.
@@ -43,7 +45,8 @@ About tab is a description and may be changed.
 
 ## What it does not require
 
-- No logo and no badge: one line of text is enough.
+- Not the logo: the footer line may use the logo in place of the word "Myosotis",
+  or be plain text.
 - Nothing on a website you build yourself from the CMS API, and nothing in API
   responses, feeds, or content and components embedded in other sites. The term
   covers only the pages Myosotis itself renders.

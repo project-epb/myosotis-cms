@@ -22,6 +22,7 @@ import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
 import { SYS, cropPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type Face, type ThumbWidth, type ViewDef } from '@/shared/model'
 import { fileIdInUrl } from '@/shared/file-ref'
+import { LOGO } from './logo'
 import { galleryCover } from '@/shared/view'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
@@ -222,7 +223,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 .site-board{display:flex;align-items:flex-start;gap:.75rem;overflow-x:auto;padding-bottom:.5rem;font-family:var(--font-sans);line-height:1.5}.site-board .site-card{padding-bottom:.3rem}.site-board-col{flex:0 0 15rem;display:flex;flex-direction:column;gap:.5rem;padding:.5rem;border-radius:8px;background:var(--myo-sunken)}.site-board-head{display:flex;align-items:center;gap:.25rem;min-height:1.5rem;font-size:13px;color:var(--myo-muted)}.site-chip{display:inline-block;padding:1px 6px;margin-right:.25rem;border-radius:4px;color:var(--myo-ink)}
 .safe-mode-bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:60;background:#7a4a12;color:#fff;font:13px var(--font-sans);padding:6px 16px;border-radius:999px}.safe-mode-bar button{color:inherit;background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--myo-muted)}
-.site-foot a{color:inherit;text-decoration:none}.site-foot a:hover{color:var(--myo-ink);text-decoration:underline}}`
+.site-foot a{color:inherit;text-decoration:none;white-space:nowrap}.site-foot svg{display:inline-block;height:1.7em;width:auto;margin-left:.15em;vertical-align:-.504em}.site-foot a:hover{color:var(--myo-ink);text-decoration:underline}}`
 
 export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg: string, pageSeg: string | undefined, safe = false, styles = true): Promise<Response> {
   const space = await resolveSpace(db, spaceSeg)
@@ -322,7 +323,7 @@ function banner(cover: string, own: number | null, files: Record<string, { face?
 }
 
 // Keeping this line on public and share pages is a licence term (ATTRIBUTION.md); removing or hiding it requires a commercial licence.
-const siteFoot = (site = '') => `<footer class="site-foot">${esc(site)}<span class="site-powered">${site && ' · '}<a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener" title="© dragon-fish 及 Myosotis 贡献者，AGPL-3.0">Powered by Myosotis</a></span></footer>`
+const siteFoot = (site = '') => `<footer class="site-foot">${esc(site)}<span class="site-powered">${site && ' · '}<a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener" title="© dragon-fish 及 Myosotis 贡献者，AGPL-3.0">Powered by ${LOGO}</a></span></footer>`
 
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind, coverPosition: t.propValue.valueNum }).from(t.page)
