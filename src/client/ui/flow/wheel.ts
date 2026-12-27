@@ -13,7 +13,7 @@ const LEAST = 50
 type Pinch = UIEvent & { scale: number, clientX: number, clientY: number }
 
 /**
- * What wheel events do in a canvas or graph while `active`: zoom, or move it, as the reader set. Unless they chose, a
+ * What the wheel does in a canvas or graph. Turned while `active`: zoom, or move it, as the reader set. Unless they chose, a
  * mouse wheel zooms and two fingers on a Mac's trackpad move. A pinch arrives as a wheel with Ctrl held, which React
  * Flow zooms by itself; Safari's comes as events of its own.
  */
@@ -46,13 +46,23 @@ export function useWheel(box: RefObject<HTMLElement | null>, active: boolean, mi
         zoomTo(flow.getZoom() * 2 ** (-0.002 * (MAC && !swipe ? Math.sign(d) * Math.max(Math.abs(d), LEAST) : d)), e)
       }
     }
+    // Pressed, the wheel moves the canvas; on Windows the browser would start scrolling the page as well.
+    const press = (e: MouseEvent) => { if (e.button === 1 && inside(e)) { e.preventDefault(); el.dataset.grip = '' } }
+    const release = () => { delete el.dataset.grip }
     const start = (e: Event) => { if (inside(e)) { e.preventDefault(); from = flow.getZoom() } }
     const change = (e: Event) => { if (inside(e)) { e.preventDefault(); zoomTo(from * (e as Pinch).scale, e as Pinch) } }
     el.addEventListener('wheel', wheel, { capture: true, passive: false })
+    el.addEventListener('mousedown', press, true)
+    window.addEventListener('mouseup', release, true)
+    window.addEventListener('blur', release)
     el.addEventListener('gesturestart', start)
     el.addEventListener('gesturechange', change)
     return () => {
       el.removeEventListener('wheel', wheel, { capture: true })
+      release()
+      el.removeEventListener('mousedown', press, true)
+      window.removeEventListener('mouseup', release, true)
+      window.removeEventListener('blur', release)
       el.removeEventListener('gesturestart', start)
       el.removeEventListener('gesturechange', change)
     }

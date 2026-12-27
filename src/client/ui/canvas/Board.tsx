@@ -351,7 +351,7 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
 
   return (
     <BoardContext value={api}>
-      <div ref={box} tabIndex={-1} data-in-use={inUse || undefined} data-linking={linking ? '' : undefined} data-writable={canWrite || undefined} data-theme={look.theme}
+      <div ref={box} tabIndex={-1} data-in-use={inUse || undefined} data-linking={linking ? '' : undefined} data-hand={panning ? '' : undefined} data-writable={canWrite || undefined} data-theme={look.theme}
         className={cx('canvas relative h-full w-full outline-none', inUse && !full && 'canvas-in-use')}
         // Dialogs opened from here are not in the canvas, though React sends their keys along.
         onKeyDown={e => { if (e.currentTarget.contains(e.target as Element) && !e.nativeEvent.isComposing) onKey(e) }}
