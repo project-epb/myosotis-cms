@@ -5,7 +5,7 @@ import type { ViewRow } from '../../api'
 import { boardColumns, boardGroup, dropPlace } from '@/shared/board'
 import { columnValue, columnsOf } from '@/shared/view'
 import { SYS, listOf, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
-import { PropValueView } from '../props/PropEditor'
+import { CardProp } from '../props/PropEditor'
 import { PropIcon } from '../props/PropertyMenu'
 import { PageIcon } from '../doc/PageMedia'
 import { Button, OptionChip, cx, useMediaQuery } from '../primitives'
@@ -148,7 +148,7 @@ function Columns({ rows, schema, view, className, onMove, manual, onAdd, group }
                         <span className="min-w-0 break-words">{r.title || <span className="text-muted">未命名</span>}</span>
                       </div>
                       {defs.filter(d => filled(d, columnValue(r, d.id))).map(d => (
-                        <div key={d.id} title={d.name} className="mt-1 flex items-center overflow-hidden whitespace-nowrap text-[12.5px] leading-5 text-ink-soft"><PropValueView def={d} value={columnValue(r, d.id)} compact />{d.type === 'checkbox' && <span className="ml-1.5">{d.name}</span>}</div>
+                        <div key={d.id} title={d.name} className="mt-1 flex items-center overflow-hidden whitespace-nowrap text-[12.5px] leading-5 text-ink-soft"><CardProp def={d} value={columnValue(r, d.id)} /></div>
                       ))}
                     </Link>
                   </div>

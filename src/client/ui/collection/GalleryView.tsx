@@ -4,7 +4,7 @@ import { Images } from 'lucide-react'
 import type { ViewRow } from '../../api'
 import { columnValue, columnsOf, galleryCover } from '@/shared/view'
 import { SYS, SYS_IMAGES, type CollectionSchema, type ViewDef } from '@/shared/model'
-import { PropValueView } from '../props/PropEditor'
+import { CardProp } from '../props/PropEditor'
 import { PageIcon } from '../doc/PageMedia'
 import { cx, useMediaQuery } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, startDrag, touchDragProps } from '../dnd'
@@ -74,7 +74,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
               <div className="font-medium text-[14px] truncate flex items-center gap-1.5"><PageIcon icon={icon} size={15} />{r.title || <span className="text-muted">未命名</span>}</div>
               {defs.map(d => (
                 <div key={d.id} className="text-[12.5px] text-ink-soft truncate mt-0.5 flex items-center gap-1.5">
-                  <PropValueView def={d} value={columnValue(r, d.id)} compact />
+                  <CardProp def={d} value={columnValue(r, d.id)} />
                 </div>
               ))}
             </div>
