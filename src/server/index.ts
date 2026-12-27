@@ -39,7 +39,7 @@ import { convertProperty, convertValues } from './core/convert'
 import { importCheck, importFinish, importPages, rematerializeAll, type ImportPage } from './core/import'
 import { SYNTAX, SYNTAX_TOPICS } from '@/shared/syntax'
 import { openPreview, previewCovers } from './core/preview'
-import { renderNotFound, renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
+import { publicPath, renderNotFound, renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
 import { notifyChange, withLive } from './live/notify'
 import { roomStub } from './live/rooms'
@@ -691,8 +691,10 @@ async function logShare(c: C, pageId: string, share: 'create' | 'revoke') {
   if (page) await logAction(c.var.db, 'access', page, { userId: c.var.userId }, { share })
 }
 api.get('/pages/:id/shares', async c => {
-  await requirePage(c, c.req.param('id'), FULL)
-  return c.json(await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, c.req.param('id'))).orderBy(desc(t.shareLink.createdAt)))
+  const id = c.req.param('id')
+  await requirePage(c, id, FULL)
+  const [site, links] = await Promise.all([publicPath(c.var.db, id), c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, id)).orderBy(desc(t.shareLink.createdAt))])
+  return c.json({ site, links })
 })
 api.post('/pages/:id/shares', async c => {
   await requirePage(c, c.req.param('id'), FULL)

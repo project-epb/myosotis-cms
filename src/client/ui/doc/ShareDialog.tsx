@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Copy, ExternalLink, Globe, Link2 } from 'lucide-react'
 import { api } from '../../api'
-import { useNode, useWorkspaces } from '../../store'
 import { Button, Modal, Spinner, cx, formatTime, useOnce } from '../primitives'
 
 /** Unlisted read links: anyone with the link can read this page, whatever its visibility. */
-export function ShareDialog({ open, pageId, workspaceId, slug, onClose }: { open: boolean, pageId: string, workspaceId: string, slug: string | null, onClose: () => void }) {
+export function ShareDialog({ open, pageId, onClose }: { open: boolean, pageId: string, onClose: () => void }) {
   const [links, setLinks] = useState<{ token: string, createdAt: number }[] | null>(null)
+  // The page's address on the public site, when it is published. Only the server knows it: the home page has none of its own.
+  const [site, setSite] = useState<string | null>(null)
   const [copied, setCopied] = useState('')
   const [revoking, setRevoking] = useState<string | null>(null)
-  const load = () => api<{ token: string, createdAt: number }[]>(`/api/pages/${pageId}/shares`).then(setLinks)
+  const load = () => api<{ site: string | null, links: { token: string, createdAt: number }[] }>(`/api/pages/${pageId}/shares`)
+    .then(r => { setSite(r.site && location.origin + r.site); setLinks(r.links) })
   useEffect(() => { if (open) void load() }, [open, pageId])
   const url = (token: string) => `${location.origin}/share/${token}`
   const copyText = (key: string, text: string) => { void navigator.clipboard.writeText(text); setCopied(key) }
@@ -23,10 +25,6 @@ export function ShareDialog({ open, pageId, workspaceId, slug, onClose }: { open
     setRevoking(token)
     try { await api(`/api/shares/${token}`, { method: 'DELETE' }); await load() } finally { setRevoking(null) }
   }
-  // Published to the web: the public site's address too; the page's tree entry knows (inherited publication included).
-  const isPublic = useNode(pageId)?.isPublic
-  const ws = useWorkspaces().find(w => w.id === workspaceId)
-  const site = isPublic && ws ? `${location.origin}/s/${encodeURIComponent(ws.alias ?? ws.id)}/${encodeURIComponent(slug ?? pageId)}` : null
   return (
     <Modal open={open} onClose={onClose} title="分享链接">
       <div className="px-5 pb-5 text-sm space-y-3">

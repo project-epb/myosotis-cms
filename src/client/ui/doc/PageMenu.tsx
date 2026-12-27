@@ -17,7 +17,7 @@ export function MenuItem({ icon, danger, onClick, children }: { icon: ReactNode,
   return <button type="button" role="menuitem" onClick={onClick} className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-sm text-left', danger && 'text-danger')}>{icon} {children}</button>
 }
 
-export interface MenuPage { id: string, parentId: string | null, workspaceId: string, title: string, slug?: string | null }
+export interface MenuPage { id: string, parentId: string | null, workspaceId: string, title: string }
 
 /**
  * What can be done with a page: the ⋯ of its own top bar and the menu of its row in the tree. Opens under the
@@ -109,7 +109,7 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
         {canImport && <MenuItem icon={<Import size={14} />} onClick={then(() => navigate(`/settings/workspace/import?parent=${page.id}`))}>导入…</MenuItem>}
         {full && <MenuItem icon={<Trash2 size={14} />} danger onClick={then(() => void askRemove())}>删除</MenuItem>}
       </Popover>
-      <ShareDialog open={dialog === 'share'} pageId={page.id} workspaceId={page.workspaceId} slug={page.slug ?? null} onClose={() => setDialog(null)} />
+      <ShareDialog open={dialog === 'share'} pageId={page.id} onClose={() => setDialog(null)} />
       <PagePicker open={dialog === 'move'} onClose={() => setDialog(null)} onPick={id => void move(id)} title={`移动「${page.title || '未命名'}」到…`} placeholder="搜索目标页面…" filter={n => n.id !== page.id} />
       <Modal open={dialog === 'delete'} onClose={() => setDialog(null)} title={`删除「${page.title || '未命名'}」？`}>
         <div className="px-5 pb-4 text-sm text-ink-soft">子页面会一起删除。引用它的地方会显示为红链。</div>
