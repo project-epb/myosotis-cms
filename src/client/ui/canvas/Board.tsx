@@ -12,6 +12,7 @@ import { FilePicker } from '../FileBrowser'
 import { PagePicker } from '../PagePicker'
 import { SyntaxHelp } from '../doc/SyntaxHelp'
 import { ViewBar } from '../flow/ViewBar'
+import { useWheel } from '../flow/wheel'
 import { usePageLink } from '../peek'
 import { cx, useMediaQuery } from '../primitives'
 import { BoardContext, type BoardApi } from './boardApi'
@@ -32,6 +33,7 @@ const GROUP_ROOM = 40
 const OVER_WORDS = 20_000
 /** The bars along the top and bottom, and names of groups at the very top, stay clear of the cards. */
 const FIT = { padding: { top: 56, right: 32, bottom: 76, left: 32 }, maxZoom: 1 } as const
+const ZOOM = [0.1, 2] as const
 const NOTHING: { nodes: string[], edges: string[] } = { nodes: [], edges: [] }
 const HELD_NONE = new Map<string, Partial<Box>>()
 /** Held for a box around cards, and for adding to what is selected. On a Mac, Ctrl with a click is a right click. */
@@ -84,6 +86,7 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
     return () => document.removeEventListener('pointerdown', down, true)
   }, [])
   const inUse = engaged || full
+  useWheel(box, inUse, ...ZOOM)
   /** With the space bar held a drag moves the canvas wherever it starts, on a card too. */
   const panKey = inUse && !writing ? 'Space' : null, panning = useKeyPress(panKey)
 
@@ -383,14 +386,14 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
           }}
           nodesDraggable={canWrite} nodesConnectable={canWrite && !coarse} elementsSelectable={canWrite} nodesFocusable={canWrite} edgesFocusable={canWrite}
           connectionMode={ConnectionMode.Loose} connectOnClick={false} connectionRadius={24} isValidConnection={c => c.source !== c.target}
-          // As in ComfyUI: a drag on the empty canvas moves it, the wheel zooms, and with Ctrl or ⌘ held a drag draws a
+          // As in ComfyUI: a drag on the empty canvas moves it, the wheel zooms (useWheel tells a trackpad apart), and with Ctrl or ⌘ held a drag draws a
           // box around cards.
           panOnDrag={canWrite && !coarse ? [0, 1] : true} selectionKeyCode={canWrite && !coarse ? BOX_KEY : null} multiSelectionKeyCode={ADD_KEYS} selectionMode={SelectionMode.Partial}
           onSelectionStart={e => { corner.current = pointOf(e) }} onSelectionEnd={onSelectionEnd}
           snapToGrid={look.snap} snapGrid={[CANVAS_GRID, CANVAS_GRID]} elevateNodesOnSelect={false} elevateEdgesOnSelect={false}
           deleteKeyCode={null} panActivationKeyCode={panKey} zoomOnDoubleClick={false}
           zoomOnScroll={inUse} zoomOnPinch preventScrolling={inUse}
-          minZoom={0.1} maxZoom={2} fitView fitViewOptions={FIT} ariaLabelConfig={ARIA} attributionPosition={coarse ? 'top-left' : 'bottom-right'}>
+          minZoom={ZOOM[0]} maxZoom={ZOOM[1]} fitView fitViewOptions={FIT} ariaLabelConfig={ARIA} attributionPosition={coarse ? 'top-left' : 'bottom-right'}>
           <Ground pattern={look.pattern} />
         </ReactFlow>
 

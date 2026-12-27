@@ -11,6 +11,7 @@ import type { GraphEdge, GraphNode, PageGraph } from '@/shared/graph'
 import { NodeIcon, ModelSuffix } from '../doc/PageMedia'
 import { usePageLink } from '../peek'
 import { PANEL, ViewBar } from '../flow/ViewBar'
+import { useWheel } from '../flow/wheel'
 import { Button, IconButton, cx, useMediaQuery } from '../primitives'
 import { layOut, placeNames, spring, type Body, type Flight, type Layout, type NameSpots } from './layout'
 
@@ -24,6 +25,7 @@ const VIEW_MS = 620, LAST_OUT = 48
 /** Zoom from which the names on the lines can be read, and from which those with no room of their own show as well (graph.css). */
 const NAMES_ZOOM = 0.8, ALL_NAMES_ZOOM = 1.3
 const NAME_SIZE = 11
+const ZOOM = [0.2, 2.5] as const
 /** How much the names around a picked page grow at a zoom that would make them too small (graph.css reads it as --grow). */
 const nameScale = (zoom: number) => Math.min(1.8, Math.max(1, 1 / zoom))
 /** Height the card of the picked page takes at the bottom. */
@@ -58,6 +60,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
   const still = useMediaQuery('(prefers-reduced-motion: reduce)')
   // On a touch screen a finger that lands on a page must pan and pinch as well, which dragging pages would take over.
   const touch = useMediaQuery('(pointer: coarse)')
+  useWheel(box, true, ...ZOOM)
   const [picked, setPicked] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const focus = picked ?? hovered
@@ -215,7 +218,7 @@ function Canvas({ graph, onCentre }: { graph: PageGraph, onCentre: (id: string) 
         onNodeClick={(_, n) => pick(n)} onNodeMouseEnter={touch ? undefined : (_, n) => setHovered(n.id)} onNodeMouseLeave={() => setHovered(null)} onPaneClick={() => setPicked(null)}
         onNodeDragStart={(_, n) => drag(n, 'start')} onNodeDrag={(_, n) => drag(n, 'move')} onNodeDragStop={(_, n) => drag(n, 'end')}
         nodesDraggable={!touch} nodeDragThreshold={6} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false}
-        zoomOnDoubleClick={false} deleteKeyCode={null} selectionKeyCode={null} minZoom={0.2} maxZoom={2.5}
+        zoomOnDoubleClick={false} deleteKeyCode={null} selectionKeyCode={null} minZoom={ZOOM[0]} maxZoom={ZOOM[1]}
       >
         <ZoomLevel box={box} />
       </ReactFlow>
