@@ -9,6 +9,7 @@ type Same<A, B> = [A] extends [B] ? [B] extends [A] ? [keyof A] extends [keyof B
 /** Compared by parameters and result: methods as such accept narrower parameters. */
 type SameCall<A, B> = A extends (...a: infer P) => infer R ? B extends (...a: infer Q) => infer S ? [Same<P, Q>, Same<R, S>] extends [true, true] ? true : false : false : false
 type Overloads<F> = F extends { (...a: infer A): infer R, (...a: infer B): infer S } ? [A, R, B, S] : never
+type UsePage = Overloads<typeof Context.usePage>
 
 /** Public in the class for the runtime's own use, and not for authors. */
 type Internal = 'collection' | 'spec' | 'key' | 'fetch'
@@ -20,7 +21,9 @@ export type Checks = Check<[
   Same<keyof typeof Context, keyof typeof ContextDeclared>,
   Same<typeof Context.site, typeof ContextDeclared.site>,
   SameCall<typeof Context.useViewingPage, typeof ContextDeclared.useViewingPage>,
-  Same<Overloads<typeof Context.usePage>, Overloads<typeof ContextDeclared.usePage>>,
+  Same<UsePage[0][0] | UsePage[2][0], Parameters<typeof ContextDeclared.usePage>[0]>,
+  Same<UsePage[1], ReturnType<typeof ContextDeclared.usePage<string>>>,
+  Same<UsePage[3], ReturnType<typeof ContextDeclared.usePage<string[]>>>,
   Same<ReturnType<typeof Context.useViewingPage>, ContextDeclared.Page>,
   SameCall<typeof Context.href, typeof ContextDeclared.href>,
 

@@ -177,8 +177,9 @@ export class TypeEnvironment {
     if (!list) return null
     const word = /[\p{ID_Continue}$]*$/u.exec(this.source.slice(0, pos))![0]
     const from = list.optionalReplacementSpan?.start ?? pos - word.length
-    // After a space or a line break the list comes up only for the attributes of a tag and the members of an object.
-    if (!asked && list.isGlobalCompletion && from === pos) return null
+    // With no word begun, a list of everything in scope would only be in the way, unless a tag has been opened.
+    // `isGlobalCompletion` is not that: it is false among a call's arguments.
+    if (!asked && from === pos && this.source[pos - 1] !== '<' && list.entries.some(e => e.name === 'globalThis')) return null
     return {
       from,
       candidates: list.entries.map(e => ({

@@ -113,27 +113,35 @@ test('what runs all right is not marked', async () => {
   const { marked } = await open(`import { useRef } from 'react'
 import Chart, { type Options } from 'https://esm.sh/chart.js@4'
 import * as d3 from 'https://esm.sh/d3@7'
+import { usePage, useViewingPage } from 'myo:context'
 interface Props { children?: React.ReactNode }
 const add = (a, b) => a + b
 export default function X({ children }: Props) {
   const chart = useRef<Chart | null>(null), all = [], byName = {}
   let s: d3.Selection<any>, o: Options
-  all.push(add(1, 2))
+  const { 好友 = [], 宿敌 } = useViewingPage().properties
+  all.push(add(1, 2), ...usePage(好友.map(p => p.id)).map(p => p.title), usePage(宿敌?.[0]?.id).title, usePage(null).title, usePage(['x', null])[1].title)
   byName['x'] = 1
   return <div style={{ '--size': 3, width: d3.max(all) }}>{children}</div>
 }`)
   expect(marked()).toEqual([])
   expect((await open(COMPONENT_TEMPLATE)).marked()).toEqual([])
+  expect((await open(`import { usePage } from 'myo:context'\nusePage('x').map; usePage(['x']).title; usePage(1)`)).marked()).toEqual(['map', 'title', '1'])
   // React is not in scope by itself at run time, only its types are.
   expect((await open('export default () => { React.useState(0); return <b clasName="x" /> }')).marked()).toEqual(['React', 'clasName'])
 })
 
-test('after a space, completion comes up in a tag and not between statements', async () => {
+test('after a space or a quote, completion comes up in a tag and not where anything goes', async () => {
   const tag = await open(`function Card(p: { tone?: '灰' | '蓝' }) { return null }\nexport default () => <Card />`)
   expect(tag.env.complete(tag.at('/>'), false)!.candidates.map(c => c.name)).toContain('tone')
   const statement = await open('const a = 1\nconst b = ')
   expect(statement.env.complete(statement.at('b = ', 4), false)).toBeNull()
   expect(statement.env.complete(statement.at('b = ', 4), true)!.candidates.map(c => c.name)).toContain('a')
+  const call = await open('parseInt("1", )')
+  expect(call.env.complete(call.at(', ', 2), false)).toBeNull()
+  expect(call.env.complete(call.at('",', 1), false)).toBeNull()
+  const element = await open('const Card = () => null\nexport default () => <')
+  expect(element.env.complete(element.at('=> <', 4), false)!.candidates.map(c => c.name)).toContain('Card')
 })
 
 test('completing a member that needs another way of writing replaces the dot too', async () => {

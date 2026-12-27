@@ -40,10 +40,15 @@ export declare const site: {
 /** 读者正在看的页面。组件被层层嵌入时，指最外层的那个页面。 */
 export declare function useViewingPage(): Page
 
-/** 读取指定页面。加载期间组件自动显示占位，不需要判断 loading。 */
-export declare function usePage(id: string | null | undefined): Page
-/** 同时读取多个页面，按传入的顺序返回。 */
-export declare function usePage(ids: (string | null | undefined)[]): Page[]
+type Id = string | null | undefined
+
+// Not two overloads: a property's value is `any`, for which TypeScript takes the first, and `usePage(好友.map(p => p.id))`
+// would be one page. What `any` gives has the members of both.
+/**
+ * 读取指定页面；传入 ID 数组则同时读取多个，按传入的顺序返回数组。
+ * 加载期间组件自动显示占位，不需要判断 loading。
+ */
+export declare function usePage<T extends Id | Id[]>(id: T): 0 extends 1 & T ? Page & Page[] : T extends unknown[] ? Page[] : Page
 
 /** 指向某个页面的链接地址，自动适配后台、公开站点与分享页。 */
 export declare function href(id: string): string
