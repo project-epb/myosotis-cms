@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { composes, expandTree, formatInclude, INCLUDE_HEAD_RE, MAX_DEPTH, parseInclude, type ContentModel } from '../src/shared/include'
+import { MAX_PAGES } from '../src/shared/model'
 import { parseMd, renderHtml } from '../src/shared/markdown'
 
 const resolver = { page: () => null, file: (id: string) => id }
@@ -74,6 +75,21 @@ test('nesting stops at the depth limit', async () => {
   expect(html).toContain(`L${MAX_DEPTH - 1}`)
   expect(html).not.toContain(`L${MAX_DEPTH + 1}`)
   expect(html).toContain('嵌入超过')
+})
+
+test('one template may be used any number of times, and only different pages count', async () => {
+  const icon = { model: 'markdown' as const, body: '图标' }
+  expect(await render(Array(200).fill(':include{#icon}').join(' '), { icon })).not.toContain('最多嵌入')
+  const pages = Object.fromEntries(Array.from({ length: MAX_PAGES + 1 }, (_, i) => ['p' + i, icon]))
+  const html = await render(Object.keys(pages).map(id => `::include{#${id}}`).join('\n\n'), pages)
+  expect(html.split('图标').length - 1).toBe(MAX_PAGES)
+  expect(html).toContain('最多嵌入')
+})
+
+test('a long text used over and over stops at the size limit', async () => {
+  const html = await render('::include{#long}\n\n'.repeat(500), { long: { model: 'markdown', body: '字'.repeat(50_000) } })
+  expect(html).toContain('嵌入内容过多')
+  expect(html.length).toBeLessThan(3_000_000)
 })
 
 test('a TSX page becomes a component container that keeps its props and slot', async () => {

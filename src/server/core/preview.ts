@@ -3,7 +3,7 @@ import { compileCss } from '@/shared/css'
 import { includedIds } from '@/shared/include'
 import { extractRefs } from '@/shared/markdown'
 import { canvasRefs, canvasTarget, parseCanvas, type Canvas } from '@/shared/canvas'
-import { contentModelOf, tsxImports, type ContentModel } from '@/shared/model'
+import { MAX_PAGES, contentModelOf, tsxImports, type ContentModel } from '@/shared/model'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { permitted, readerFor, workspaceOf, type Actor, type Reader } from './access'
@@ -39,7 +39,8 @@ export async function openPreview(db: DB, secret: string, ticket: string): Promi
 }
 
 interface Part { id: string, title: string, model: ContentModel, isPublic: boolean, body: string, /** For a component: whether this source is approved, `old` when only an earlier one is. */ approved?: 'yes' | 'old' | 'no' }
-const MAX_PARTS = 64
+/** Room for a page that includes as many as it may, and for what their components import. */
+const MAX_PARTS = 2 * MAX_PAGES
 
 /** The page and everything it is made of that `reader` may read: included pages, components and their imports. */
 async function partsOf(db: DB, reader: Reader, rootId: string): Promise<Part[]> {

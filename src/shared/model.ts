@@ -109,6 +109,9 @@ export const ownStyle = (props: Props | undefined): { id: string, pageOnly: bool
   return typeof id === 'string' && id ? { id, pageOnly: props![SYS.styleScope] === 'page' } : null
 }
 
+/** Different pages one page may include, and one component import, counting what those lead to. Each is read once however often it is used. */
+export const MAX_PAGES = 64
+
 /** Pages a TSX source imports (`myo:page/<id>`). */
 export function tsxImports(source: string): string[] {
   return [...new Set([...source.matchAll(/['"]myo:page\/([0-9A-HJKMNP-TV-Z]{26})['"]/g)].map(m => m[1]))]

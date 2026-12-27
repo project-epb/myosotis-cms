@@ -16,7 +16,7 @@ export type { Node } from './markdown'
 import type { Node } from './markdown'
 
 export type { ContentModel } from './model'
-import type { ContentModel } from './model'
+import { MAX_PAGES, type ContentModel } from './model'
 export type IncludeTarget = { model: ContentModel, body: string } | { error: string }
 /** Reads a page for the current reader; an error is shown in place of the include. */
 export type IncludeLoader = (id: string) => Promise<IncludeTarget>
@@ -48,13 +48,14 @@ export interface ExpandOptions {
 }
 
 export const MAX_DEPTH = 6
-export const MAX_EXPANSIONS = 32
-/** Nodes expansion may add in one render. Each ::slot copies its content, so copies count too. */
+/** Nodes expansion may add in one render, long text counting as several. Each ::slot copies its content, so copies count too. */
 export const MAX_NODES = 20_000
+/** Characters of text that count as one more node. */
+const TEXT_PER_NODE = 100
 
 function countNodes(list: Node[]): number {
   let n = 0
-  for (const node of list) n += 1 + (node.children ? countNodes(node.children) : 0)
+  for (const node of list) n += 1 + Math.floor((typeof node.value === 'string' ? node.value.length : 0) / TEXT_PER_NODE) + (node.children ? countNodes(node.children) : 0)
   return n
 }
 
@@ -120,10 +121,9 @@ interface Ctx {
 
 /**
  * Expand the includes, props and slots of a parsed body. Returns a new tree; the input is not modified.
- * Each include costs one expansion out of MAX_EXPANSIONS for the whole render.
+ * MAX_PAGES and MAX_NODES are for the whole render.
  */
 export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node> {
-  let budget = MAX_EXPANSIONS
   let room = MAX_NODES
   /** Spend room for `list`; false when it does not fit. */
   const fits = (list: Node[]) => (room -= countNodes(list)) >= 0
@@ -180,7 +180,9 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
     if (!id) return problem(inline ? '嵌入缺少页面 ID：写成 :include{#页面ID}' : '嵌入缺少页面 ID：写成 ::include{#页面ID}')
     if (ctx.path.includes(id)) return problem('循环嵌入：页面嵌入了自己')
     if (ctx.path.length > MAX_DEPTH) return problem(`嵌入超过 ${MAX_DEPTH} 层`)
-    if (--budget < 0) return problem(`一个页面最多展开 ${MAX_EXPANSIONS} 次嵌入`)
+    if (!cache.has(id) && cache.size >= MAX_PAGES) return problem(`一个页面最多嵌入 ${MAX_PAGES} 个不同的页面`)
+    // Once full, stop here: parsing what cannot be shown anyway would still cost, include after include.
+    if (room < 0) return problem('嵌入内容过多，后面的部分没有展开')
     const props = includeProps(node)
     // The slot belongs to the including page: its props, slots and includes resolve there first.
     const slot = await nodes(inline ? node.children ?? [] : slotChildren(node), ctx)

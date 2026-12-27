@@ -41,6 +41,8 @@ export default function Latest({ title = '最新文章' }: Props) {
 | `myo:page/<页面 ID>` | 将其他页面作为组件导入：React 组件页导出其默认组件；Markdown 页面渲染为正文组件，`props` 映射到 `:param`，`children` 映射到 `::slot` |
 | `https://…` | 任意 ES 模块 URL（如 esm.sh）。引入 React 组件库时请附加 `?external=react,react-dom`，确保共享同一份 React 实例 |
 
+一个组件最多导入 64 个不同的页面，被导入的页面再导入的也算；超过时组件不运行，原位显示原因。
+
 ## 样式
 
 直接在 `className` 里写 [Tailwind CSS 4](https://tailwindcss.com/docs) 的类名即可，无需配置。优先用类名，不用行内 `style`：悬停、窄屏和深色模式只有类名能写。行内 `style` 留给运行时算出的值，如 ``style={{ width: `${percent}%` }}``。

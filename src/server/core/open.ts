@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import { SYS, contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
-import { MAX_EXPANSIONS, includedIds, type IncludeTarget } from '@/shared/include'
+import { MAX_PAGES, SYS, contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
+import { includedIds, type IncludeTarget } from '@/shared/include'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { fileIdOf } from '@/shared/file-ref'
 import { imageIds, mentionedIds } from '@/shared/refs'
@@ -130,7 +130,7 @@ async function loadIncludes(db: DB, r: Reader, body: string) {
   const out: Record<string, IncludeTarget> = {}
   let want = includedIds(body)
   while (want.length) {
-    const ids = want.filter(id => isPageId(id) && !out[id]).slice(0, MAX_EXPANSIONS - Object.keys(out).length)
+    const ids = [...new Set(want)].filter(id => isPageId(id) && !out[id]).slice(0, MAX_PAGES - Object.keys(out).length)
     if (!ids.length) break
     const rows = await db.select({ id: t.page.id, kind: t.page.kind, model: t.page.contentModel, body: t.content.body }).from(t.page)
       .leftJoin(t.slot, and(eq(t.slot.revId, t.page.latestRevId), eq(t.slot.role, 'main')))

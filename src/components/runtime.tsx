@@ -8,6 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { init as lexerReady, parse as parseImports } from 'es-module-lexer'
 import { api, context, credential, safeMode, type MyoContext } from './context'
 import { ViewingPage, forgetFailed, refreshPages, useViewingPage } from './pages'
+import { MAX_PAGES } from '../shared/model'
 import { applySafeModeParam } from '../shared/safe-mode'
 
 // A page may mount before its other scripts read ?safemode=1: honour it here first.
@@ -86,6 +87,7 @@ class Loader {
   /** A blob URL for page `id` as an ES module. `stack` is the import chain, to report cycles. */
   page(id: string, stack: string[] = []): Promise<string> {
     if (stack.includes(id)) return Promise.reject(new Error('组件循环导入了自己'))
+    if (!this.modules.has(id) && this.modules.size >= MAX_PAGES) return Promise.reject(new Error(`一个组件最多导入 ${MAX_PAGES} 个不同的页面，被导入的页面再导入的也算`))
     if (!this.modules.has(id)) this.modules.set(id, this.read(id).then(p => p.model === 'tsx'
       ? this.module(p.source, [...stack, id])
       : blob(`import { markdownPage } from ${JSON.stringify(BASE + 'runtime.js')}\nexport default markdownPage(${JSON.stringify(p.html)}, ${JSON.stringify(p.css ?? '')}, ${JSON.stringify(p.cssPages ?? '')})`)))

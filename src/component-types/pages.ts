@@ -1,4 +1,5 @@
 import ts from 'typescript-6'
+import { MAX_PAGES } from '../shared/model'
 
 /** An imported page as the type environment sees it. */
 export type PageFile = { source: string, /** Declarations only: a Markdown page. */ declaration: boolean }
@@ -44,6 +45,11 @@ export class ImportedPages {
   follow(source: string) {
     for (const { id } of pageImports(source)) {
       if (id === this.self || this.entries.has(id)) continue
+      if (this.entries.size >= MAX_PAGES) {
+        // The runtime refuses the component too (Loader.page in src/components/runtime.tsx).
+        this.entries.set(id, { answer: { problem: `一个组件最多导入 ${MAX_PAGES} 个不同的页面，被导入的页面再导入的也算` }, turn: 0 })
+        continue
+      }
       this.entries.set(id, { answer: null, turn: 0 })
       void this.load(id)
     }
