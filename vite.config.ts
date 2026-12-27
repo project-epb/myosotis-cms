@@ -1,5 +1,5 @@
 import { build, type Plugin as EsbuildPlugin } from 'esbuild'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
@@ -17,6 +17,15 @@ function buildVersion(command: 'build' | 'serve') {
   if (command === 'serve') return 'dev'
   if (process.env.WORKERS_CI_COMMIT_SHA) return process.env.WORKERS_CI_COMMIT_SHA
   try { return execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim() } catch { return 'dev' }
+}
+
+/** For esbuild, as in Vite: a file's text. */
+const raw: EsbuildPlugin = {
+  name: 'myo-raw',
+  setup(b) {
+    b.onResolve({ filter: /\?raw$/ }, async a => ({ path: (await b.resolve(a.path.slice(0, -'?raw'.length), { resolveDir: a.resolveDir, kind: 'import-statement' })).path, namespace: 'myo-raw' }))
+    b.onLoad({ filter: /.*/, namespace: 'myo-raw' }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' }))
+  },
 }
 
 /**
@@ -38,14 +47,6 @@ function componentRuntime(): Plugin {
       })
     },
   }
-  // As in Vite: a file's text.
-  const raw: EsbuildPlugin = {
-    name: 'myo-raw',
-    setup(b) {
-      b.onResolve({ filter: /\?raw$/ }, async a => ({ path: (await b.resolve(a.path.slice(0, -'?raw'.length), { resolveDir: a.resolveDir, kind: 'import-statement' })).path, namespace: 'myo-raw' }))
-      b.onLoad({ filter: /.*/, namespace: 'myo-raw' }, async a => ({ contents: await readFile(a.path, 'utf8'), loader: 'text' }))
-    },
-  }
   return {
     name: 'myo-component-runtime',
     async configResolved() {
@@ -59,6 +60,56 @@ function componentRuntime(): Plugin {
         outdir: 'public/myo-components', entryNames: '[name]', chunkNames: 'chunks/[name]-[hash]',
         bundle: true, splitting: true, format: 'esm', minify: true, platform: 'browser', jsx: 'automatic',
         define: { 'process.env.NODE_ENV': '"production"' }, plugins: [shims, raw], logLevel: 'warning',
+      })
+    },
+  }
+}
+
+/** Type errors for agents (docs/deployment.md): needs a paid plan, so a build has them only when asked. */
+const AGENT_TYPE_CHECK = process.env.AGENT_TYPE_CHECK === '1'
+
+/**
+ * The type checker the server loads as a Worker of its own (src/component-types/checker.ts), in public/myo-type-check/.
+ * Built when Vite starts, like the component runtime.
+ */
+function typeChecker(): Plugin {
+  const OUT = 'public/myo-type-check'
+  const libraries: EsbuildPlugin = {
+    name: 'myo-type-libraries',
+    setup(b) {
+      b.onResolve({ filter: /^virtual:myo-type-libraries$/ }, a => ({ path: a.path, namespace: 'myo-type-libraries' }))
+      b.onLoad({ filter: /.*/, namespace: 'myo-type-libraries' }, async () => {
+        const { default: ts } = await import('typescript-6')
+        const lib = 'node_modules/typescript-6/lib/'
+        // The same files as in src/client/component-types.worker.ts.
+        const files = [
+          ...(await readdir(lib)).filter(f => /^lib\.(es|dom|decorators).*\.d\.ts$/.test(f) && !f.endsWith('.full.d.ts')).map(f => [`/lib/${f}`, lib + f]),
+          ...['@types/react/index', '@types/react/global', '@types/react/jsx-runtime', '@types/react-dom/index', '@types/react-dom/client', 'csstype/index'].map(f => [`/node_modules/${f}.d.ts`, `node_modules/${f}.d.ts`]),
+        ]
+        const printer = ts.createPrinter({ removeComments: true })
+        // Without comments: nothing shows them here, and they are a fifth of the memory it takes. A file's references go
+        // with them and are what loads the other files.
+        const bare = (path: string, text: string) => [...text.matchAll(/^\/\/\/ *<reference .*$/gm)].map(m => m[0] + '\n').join('')
+          + printer.printFile(ts.createSourceFile(path, text, ts.ScriptTarget.ESNext))
+        const all = await Promise.all(files.map(async ([path, file]) => [path, bare(path, await readFile(file, 'utf8'))]))
+        return { contents: `export const libraries = ${JSON.stringify(Object.fromEntries(all))}`, loader: 'js' }
+      })
+      // TypeScript asks for these only in Node.
+      b.onResolve({ filter: /^(fs|path|os|inspector|perf_hooks|crypto|source-map-support)$/ }, a => ({ path: a.path, namespace: 'myo-none' }))
+      b.onLoad({ filter: /.*/, namespace: 'myo-none' }, () => ({ contents: 'module.exports = {}' }))
+    },
+  }
+  return {
+    name: 'myo-type-checker',
+    async configResolved() {
+      // public/ is copied into every build, so one left there by an earlier build would go along.
+      await rm(OUT, { recursive: true, force: true })
+      if (!AGENT_TYPE_CHECK) return
+      await build({
+        entryPoints: ['src/component-types/checker.ts'], outdir: OUT,
+        bundle: true, format: 'esm', minify: true, platform: 'browser', target: 'esnext', charset: 'utf8',
+        // With a `process`, TypeScript takes the Worker for Node and calls what is not there.
+        define: { process: 'undefined' }, plugins: [raw, libraries], logLevel: 'error',
       })
     },
   }
@@ -85,7 +136,7 @@ export default defineConfig(({ command }) => ({
     'import.meta.env.BUILD_VERSION': JSON.stringify(buildVersion(command)),
     'import.meta.env.BUILD_TIME': JSON.stringify(command === 'serve' ? 0 : Date.now()),
   },
-  plugins: [componentRuntime(), siteScript(), react(), tailwindcss(), cloudflare()],
+  plugins: [componentRuntime(), typeChecker(), siteScript(), react(), tailwindcss(), cloudflare(AGENT_TYPE_CHECK ? { config: { worker_loaders: [{ binding: 'LOADER' }] } } : {})],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The first versions with light-dark(). For older ones the build rewrites it into variables settled at :root, and a
   // canvas with a fixed theme would keep the reader's colours.

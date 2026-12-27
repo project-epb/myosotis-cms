@@ -9,3 +9,8 @@ declare module 'virtual:myo-site-script' {
   const script: string
   export default script
 }
+
+/** Declaration files for src/component-types/checker.ts, by the paths EnvironmentOptions names (vite.config.ts). */
+declare module 'virtual:myo-type-libraries' {
+  export const libraries: Record<string, string>
+}

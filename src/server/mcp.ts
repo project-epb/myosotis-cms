@@ -36,6 +36,7 @@ import { approvalOf } from './core/code'
 import { publicPath } from './site'
 import { previewProblems, signPreview } from './core/preview'
 import type { CodeEnv } from './core/code'
+import { typeCheckOn, typeErrors, type TypeCheckEnv } from './core/type-check'
 import { fetchUrl, signUpload } from './core/ingest'
 
 // MCP over stateless streamable HTTP: a fresh server per request, nothing kept between calls.
@@ -124,7 +125,7 @@ const TREE_MAX = 200
 
 export type TokenActor = Extract<Actor, { kind: 'token' }>
 /** `actor` is the token; it is resolved per workspace (readerIn), since its scope may span several. */
-export type Ctx = { db: DB, userId: string, source: string, origin: string, actor: TokenActor, env: CodeEnv & ReadOnlyEnv, files: { bucket: R2Bucket, secret: string } }
+export type Ctx = { db: DB, userId: string, source: string, origin: string, actor: TokenActor, env: CodeEnv & ReadOnlyEnv & TypeCheckEnv, files: { bucket: R2Bucket, secret: string } }
 
 class ToolError extends Error { status = 400 }
 class Forbidden extends ToolError { status = 403 }
@@ -194,6 +195,18 @@ async function eachItem<T>(items: T[], width: number, id: (item: T) => Record<st
     }
   }))
   return out
+}
+
+const TYPE_ERRORS = ' React component pages are type-checked once saved: "type_errors" lists what is wrong in the source, empty when nothing is; the page is saved either way.'
+
+/** The outcomes with "type_errors" added for the components among them; `component` gives an item's page when it is one and its source was written. */
+async function withTypeErrors(ctx: Ctx, outcomes: Outcome[], component: (i: number, value: Record<string, unknown>) => { id: string, reader: Reader } | null): Promise<Outcome[]> {
+  if (!typeCheckOn(ctx.env)) return outcomes
+  const saved = outcomes.map((o, i) => 'value' in o ? component(i, o.value) : null)
+  const list = saved.filter(s => s !== null)
+  if (!list.length) return outcomes
+  const errors = await typeErrors(ctx.db, ctx.env, ctx.origin, list)
+  return outcomes.map((o, i) => 'value' in o && saved[i] ? { ...o, value: { ...o.value, type_errors: errors[saved[i].id] } } : o)
 }
 
 function assertDistinct(ids: string[]) {
@@ -1041,7 +1054,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('create_pages', {
-    description: `Create up to ${CREATE_MAX} pages under parent_id (null for the top level of a workspace), in the order given. Under a collection, they become members and may take properties by name. Each result has the page's id, url and the "base" for update_pages, or why that page was not created.`,
+    description: `Create up to ${CREATE_MAX} pages under parent_id (null for the top level of a workspace), in the order given. Under a collection, they become members and may take properties by name. Each result has the page's id, url and the "base" for update_pages, or why that page was not created.${typeCheckOn(ctx.env) ? TYPE_ERRORS : ''}`,
     inputSchema: {
       parent_id: z.string().nullable(),
       pages: z.array(z.object({
@@ -1072,17 +1085,18 @@ function buildOps(ctx: Ctx): Op[] {
     // Siblings sort by this key; made up front and rising, so the pages keep the order given.
     const nextKey = monotonicFactory()
     const keys = pages.map(() => nextKey())
-    return batchOut(await eachItem(pages, SAVES, p => ({ title: p.title }), async (p, i) => {
+    const out = await eachItem(pages, SAVES, p => ({ title: p.title }), async (p, i) => {
       const r = ready[i]
       if ('error' in r) throw r.error
       const id = await createPage(db, { userId: ctx.userId, parentId: parent_id, workspaceId: reader.workspaceId, kind: 'page', title: p.title, main: r.value.main as string, props: r.value.props as Props, sortKey: keys[i], source: ctx.source })
       // The base update_pages needs, so a new page can be edited without reading it back first.
       return { id, url: adminUrl(ctx, id), base: (await loadPage(db, id)).shas }
-    }))
+    })
+    return batchOut(await withTypeErrors(ctx, out, (i, value) => pages[i].content_model === 'tsx' ? { id: value.id as string, reader } : null))
   }))
 
   server.registerTool('update_pages', {
-    description: `Edit up to ${UPDATE_MAX} pages in one call, each on its own: one failing does not stop the others. Pass each page's "base" unchanged from read_page, or from query_collection when its body is not replaced. Change the body with "edits" (exact find-and-replace, preferred: applied to the body as it is now, so they succeed while others edit elsewhere in it) or "markdown" (replaces the whole body; fails if the body changed since "base"), not both. In a canvas, let each edit replace whole lines; "markdown" there is checked, and refused with the line number when an item is not valid. Properties merge by name (null clears one). "slugs" replaces the page addresses (unique within the workspace). Only given fields change. Results come in the order given, with the new "base"; a conflicting page gives its current values and a "base" to retry with.`,
+    description: `Edit up to ${UPDATE_MAX} pages in one call, each on its own: one failing does not stop the others. Pass each page's "base" unchanged from read_page, or from query_collection when its body is not replaced. Change the body with "edits" (exact find-and-replace, preferred: applied to the body as it is now, so they succeed while others edit elsewhere in it) or "markdown" (replaces the whole body; fails if the body changed since "base"), not both. In a canvas, let each edit replace whole lines; "markdown" there is checked, and refused with the line number when an item is not valid. Properties merge by name (null clears one). "slugs" replaces the page addresses (unique within the workspace). Only given fields change. Results come in the order given, with the new "base"; a conflicting page gives its current values and a "base" to retry with.${typeCheckOn(ctx.env) ? TYPE_ERRORS : ''}`,
     inputSchema: {
       pages: z.array(z.object({
         page_id: z.string(),
@@ -1145,7 +1159,7 @@ function buildOps(ctx: Ctx): Op[] {
           : next
       }
       if (!Object.keys(slots).length && !edits?.length) throw new ToolError('Nothing to change.')
-      return { slots, parentId: p.page.parentId }
+      return { slots, parentId: p.page.parentId, component: p.page.contentModel === 'tsx' && (slots.main !== undefined || !!edits?.length) ? await readerIn(ctx, p.page.workspaceId) : null }
     }, (item, e) => conflictNow(item, e))
 
     for (const [collectionId, c] of collections) {
@@ -1155,7 +1169,7 @@ function buildOps(ctx: Ctx): Op[] {
 
     // Addresses must be free and access is inherited, so pages changing either are saved one after another.
     const ordered = pages.some(p => p.slugs !== undefined || p.access !== undefined || p.public !== undefined)
-    return batchOut(await eachItem(pages, ordered ? 1 : SAVES, id, async (item, i) => {
+    const out = await eachItem(pages, ordered ? 1 : SAVES, id, async (item, i) => {
       const r = ready[i]
       if ('error' in r) throw r.error
       const { slots, parentId } = r.value as { slots: Record<string, unknown>, parentId: string | null }
@@ -1174,7 +1188,11 @@ function buildOps(ctx: Ctx): Op[] {
       ? { ...o, error: new HttpError(409, conflictOf(o.error)?.roles?.includes('main')
           ? 'Conflict: the body changed since you read it. Call read_page again, merge your edit into the new body, and retry with its base.'
           : 'Conflict: the page changed since you read it. "current" is what it holds now in the fields you gave: check it, then retry with this "base".') }
-      : o)))
+      : o))
+    return batchOut(await withTypeErrors(ctx, out, i => {
+      const r = ready[i], reader = 'value' in r ? r.value.component as Reader | null : null
+      return reader && { id: pages[i].page_id, reader }
+    }))
   }))
 
   server.registerTool('query_collection', {
@@ -1555,8 +1573,8 @@ function buildServer(ctx: Ctx) {
 
 // ---- /api/v1: the same operations as plain JSON over HTTP ----
 
-export function v1Catalog(origin: string) {
-  const ops = buildOps({} as Ctx)
+export function v1Catalog(origin: string, env: Ctx['env']) {
+  const ops = buildOps({ env } as Ctx)
   return {
     description: 'Myosotis operations. `POST /api/v1/<name>` with a JSON body of the parameters and `Authorization: Bearer <token>`. The same operations are available over MCP at `/mcp`.',
     instructions: instructions(origin),
@@ -1565,8 +1583,8 @@ export function v1Catalog(origin: string) {
   }
 }
 
-export function v1OpenApi(origin: string) {
-  const cat = v1Catalog(origin)
+export function v1OpenApi(origin: string, env: Ctx['env']) {
+  const cat = v1Catalog(origin, env)
   return {
     openapi: '3.1.0',
     info: { title: 'Myosotis', version: '1', description: cat.description },

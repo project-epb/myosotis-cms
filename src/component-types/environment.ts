@@ -13,7 +13,7 @@ export interface Definition { from: number, to: number, target: Target }
 /** A symbol's type and what is written about it. */
 export interface Description { signature: string, text: string, tags: { name: string, text: string }[] }
 export interface Hover extends Description { from: number, to: number, target: Target | null }
-export interface Problem { from: number, to: number, message: string }
+export interface Problem { from: number, to: number, message: string, /** The source cannot be parsed there, which may put other problems anywhere. */ syntax?: true }
 export interface Candidate {
   name: string, kind: string
   /** As TypeScript ranks it, lower first. */
@@ -75,6 +75,8 @@ export interface EnvironmentOptions {
   /** The component's page. */
   pageId: string
   read: ReadPage
+  /** What to say of an import past MAX_PAGES. */
+  tooManyPages?: string
   /** What imported pages declare has changed: earlier answers may no longer hold. */
   onChange?: () => void
 }
@@ -85,12 +87,13 @@ export class TypeEnvironment {
   /** Moves with every change to the imported pages. Part of their importers' versions, so that imports are resolved again. */
   private epoch = 0
   private snapshots = new Map<string, ts.IScriptSnapshot>()
-  private pages: ImportedPages
+  private pageId!: string
+  private pages!: ImportedPages
   private service: ts.LanguageService
   private host: ts.LanguageServiceHost
 
   constructor(private options: EnvironmentOptions) {
-    this.pages = new ImportedPages(options.pageId, options.read, () => { this.epoch++; options.onChange?.() })
+    this.open(options.pageId)
     this.host = {
       getCompilationSettings: () => OPTIONS,
       getScriptFileNames: () => [SOURCE, EXTRAS, STYLE, UNREAD],
@@ -107,6 +110,18 @@ export class TypeEnvironment {
     }
     this.service = ts.createLanguageService(this.host)
   }
+
+  /** Starts over with another component's page. What was parsed of the libraries is kept: that is most of the time and memory. */
+  open(pageId: string) {
+    this.pageId = pageId
+    this.pages = new ImportedPages(pageId, this.options.read, () => { this.epoch++; this.options.onChange?.() }, this.options.tooManyPages)
+    this.source = ''
+    this.version++
+    this.epoch++
+  }
+
+  /** Once everything the source leads to has been read. */
+  settled() { return this.pages.settled() }
 
   /** The component's source as it is now. Positions in every question and answer are in it. */
   update(source: string) {
@@ -154,7 +169,7 @@ export class TypeEnvironment {
   private resolve(name: string, from: string): ts.ResolvedModuleFull | undefined {
     if (from.startsWith('/node_modules/')) return ts.resolveModuleName(name, from, OPTIONS, this.host).resolvedModule
     const id = pageIdOf(name), answer = id && this.pages.get(id)
-    const path = id === this.options.pageId ? SOURCE
+    const path = id === this.pageId ? SOURCE
       : answer && 'source' in answer ? `/pages/${id}${answer.declaration ? '.d.ts' : '.tsx'}`
         : Object.hasOwn(MODULES, name) ? MODULES[name] : undefined
     return path ? { resolvedFileName: path, extension: /(\.d)?\.tsx?$/.exec(path)![0] } : undefined
@@ -165,10 +180,11 @@ export class TypeEnvironment {
       const answer = this.pages.get(id)
       return answer && 'problem' in answer ? [{ from, to, message: answer.problem }] : []
     })
-    const found = [...this.service.getSyntacticDiagnostics(SOURCE), ...this.service.getSemanticDiagnostics(SOURCE)].flatMap(d =>
+    const found = (list: ts.Diagnostic[]) => list.flatMap(d =>
       d.start === undefined || IMPLICIT_ANY.has(d.code) || isUntyped(d) ? []
         : [{ from: d.start, to: d.start + (d.length ?? 0), message: unescapeText(ts.flattenDiagnosticMessageText(d.messageText, '\n')) }])
-    return [...failed, ...found]
+    const syntax = found(this.service.getSyntacticDiagnostics(SOURCE)).map(p => ({ ...p, syntax: true as const }))
+    return [...failed, ...syntax, ...found(this.service.getSemanticDiagnostics(SOURCE))]
   }
 
   /** What may be written at `pos`. `asked`: the writer wants the list, rather than having typed something. */

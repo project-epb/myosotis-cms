@@ -66,6 +66,8 @@ interface Env extends ReadOnlyEnv {
   /** A GitHub OAuth App's credentials; without both, GitHub sign-in is hidden. */
   GITHUB_CLIENT_ID?: string
   GITHUB_CLIENT_SECRET?: string
+  /** Runs the type checker for agents (core/type-check.ts). Only in builds made with AGENT_TYPE_CHECK=1. */
+  LOADER?: WorkerLoader
   /** This deployment's version; part of every public cache key. */
   CF_VERSION_METADATA?: WorkerVersionMetadata
   /** off | review | dangerously-full-access; the instance setting overrides it (core/code.ts). */
@@ -385,8 +387,8 @@ app.put('/api/uploads/:ticket', async c => {
   const f = await receiveUpload(c.var.db, c.var.files, c.env.BETTER_AUTH_SECRET, c.req.param('ticket'), c.req.raw)
   return c.json({ id: f.id, ref: fileRef(f), name: f.name, mime: f.mime, size: f.size, width: f.width ?? null, height: f.height ?? null, url: fileUrl(f.id, undefined, new URL(c.req.url).origin) })
 })
-app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin)))
-app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin)))
+app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin, c.env)))
+app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin, c.env)))
 // An API sandbox over the OpenAPI document: Swagger UI from a CDN, nothing bundled. The token typed into
 // "Authorize" stays in this browser's localStorage.
 app.get('/api/v1/docs', c => c.html(`<!doctype html>

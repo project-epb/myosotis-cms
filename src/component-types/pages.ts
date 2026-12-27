@@ -33,13 +33,17 @@ interface Entry { answer: PageAnswer, /** Reads started: only the newest counts.
 /** The pages a component imports, and those they import in turn, each read once. */
 export class ImportedPages {
   private entries = new Map<string, Entry>()
+  private loading = new Set<Promise<void>>()
 
   /** `self` is the component being edited: its source is at hand and not read. `changed` is told when what is known differs. */
-  constructor(private self: string, private read: ReadPage, private changed: () => void) {}
+  constructor(private self: string, private read: ReadPage, private changed: () => void,
+    private tooMany = `一个组件最多导入 ${MAX_PAGES} 个不同的页面，被导入的页面再导入的也算`) {}
 
   get(id: string): PageAnswer { return this.entries.get(id)?.answer ?? null }
 
   ids() { return [...this.entries.keys()] }
+
+  async settled() { while (this.loading.size) await Promise.all(this.loading) }
 
   /** Starts reading what `source` imports and is not known. */
   follow(source: string) {
@@ -47,11 +51,11 @@ export class ImportedPages {
       if (id === this.self || this.entries.has(id)) continue
       if (this.entries.size >= MAX_PAGES) {
         // The runtime refuses the component too (Loader.page in src/components/runtime.tsx).
-        this.entries.set(id, { answer: { problem: `一个组件最多导入 ${MAX_PAGES} 个不同的页面，被导入的页面再导入的也算` }, turn: 0 })
+        this.entries.set(id, { answer: { problem: this.tooMany }, turn: 0 })
         continue
       }
       this.entries.set(id, { answer: null, turn: 0 })
-      void this.load(id)
+      this.start(id)
     }
   }
 
@@ -60,7 +64,7 @@ export class ImportedPages {
     const used = this.reachable(source)
     for (const id of [...this.entries.keys()]) {
       if (!used.has(id)) this.entries.delete(id)
-      else if (!ids || ids.includes(id)) void this.load(id)
+      else if (!ids || ids.includes(id)) this.start(id)
     }
   }
 
@@ -72,6 +76,11 @@ export class ImportedPages {
       if (entry.answer && 'source' in entry.answer) this.reachable(entry.answer.source, seen)
     }
     return seen
+  }
+
+  private start(id: string) {
+    const load = this.load(id).finally(() => this.loading.delete(load))
+    this.loading.add(load)
   }
 
   private async load(id: string) {
