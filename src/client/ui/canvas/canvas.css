@@ -2,14 +2,21 @@
    React Flow's own rules are in layer `xyflow`, below these. */
 @layer myo {
   .canvas::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 20; transition: box-shadow .15s; }
-  /* Shows that the wheel now moves the canvas, not the page. */
+  /* Shows that the wheel now zooms the canvas instead of scrolling the page. */
   .canvas-in-use::after { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--myo-accent) 45%, transparent); }
   .canvas[data-linking] .react-flow__node { cursor: crosshair; }
+
+  /* A hand over everything would say nothing: cards have it, the empty canvas only while it moves. */
+  .canvas[data-writable] .react-flow__pane.draggable::before { cursor: default; }
+  .canvas .react-flow__pane.dragging::before { cursor: grabbing; }
+  .canvas[data-writable] .react-flow__pane.selection, .canvas[data-writable] .react-flow__pane.selection::before { cursor: crosshair; }
 
   /* ---- cards ---- */
 
   .canvas .react-flow__node { cursor: default; }
   .canvas[data-writable] .react-flow__node.draggable { cursor: grab; }
+  .canvas[data-writable] .react-flow__node:has(> .canvas-group):not(.selected) { cursor: default; }
+  .canvas[data-writable] .canvas-group [data-name] { cursor: grab; }
   .canvas[data-writable] .react-flow__node.dragging { cursor: grabbing; }
   .canvas .react-flow__node:focus-visible { outline: 2px solid var(--myo-accent); outline-offset: 3px; border-radius: 6px; }
   .canvas-card { height: 100%; transition: box-shadow .15s; }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ConnectionMode, Position, ReactFlow, SelectionMode, useReactFlow, useViewportStore, type Connection, type EdgeChangeset, type FinalConnectionState, type NodeChangeset } from '@xyflow/react'
+import { ConnectionMode, Position, ReactFlow, SelectionMode, useKeyPress, useReactFlow, useViewportStore, type Connection, type EdgeChangeset, type FinalConnectionState, type NodeChangeset } from '@xyflow/react'
 import { CANVAS_GRID, canvasBody, type CanvasEdge, type CanvasLook, type CanvasNode, type CanvasSide } from '@/shared/canvas'
 import { lineShape, routes, type Box, type Point } from '@/shared/canvas-lines'
 import { fileRef } from '@/shared/file-ref'
@@ -34,6 +34,8 @@ const OVER_WORDS = 20_000
 const FIT = { padding: { top: 56, right: 32, bottom: 76, left: 32 }, maxZoom: 1 } as const
 const NOTHING: { nodes: string[], edges: string[] } = { nodes: [], edges: [] }
 const HELD_NONE = new Map<string, Partial<Box>>()
+/** Held for a box around cards, and for adding to what is selected. On a Mac, Ctrl with a click is a right click. */
+const BOX_KEY = /Mac/.test(navigator.userAgent) ? 'Meta' : 'Control', ADD_KEYS = [BOX_KEY, 'Shift']
 const ARIA = {
   'node.a11yDescription.default': '按回车或空格选中卡片，选中后用方向键移动，按 Delete 删除，按 Esc 取消选中。',
   'node.a11yDescription.keyboardDisabled': '按回车或空格选中卡片，按 Delete 删除，按 Esc 取消选中。',
@@ -82,6 +84,8 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
     return () => document.removeEventListener('pointerdown', down, true)
   }, [])
   const inUse = engaged || full
+  /** With the space bar held a drag moves the canvas wherever it starts, on a card too. */
+  const panKey = inUse && !writing ? 'Space' : null, panning = useKeyPress(panKey)
 
   // ---- what is drawn ----
 
@@ -95,13 +99,15 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
       const { id } = item, b = boxes.get(id)!, selected = chosen.has(id), isWriting = writing === id
       const zIndex = item.type === 'group' ? groups.indexOf(id) - groups.length : i + 1 + (selected ? OVER_WORDS : 0)
       // On a touch screen a finger on a card moves the canvas until the card is selected.
-      const draggable = canWrite && !isWriting && !linking && (!coarse || selected)
-      const key = [b.x, b.y, b.width, b.height, selected, isWriting, zIndex, draggable, canWrite].join()
+      const draggable = canWrite && !isWriting && !linking && !panning && (!coarse || selected)
+      // The inside of a group is as good as empty canvas: until it is selected, it moves by its name.
+      const dragHandle = item.type === 'group' && !selected ? '[data-name]' : undefined
+      const key = [b.x, b.y, b.width, b.height, selected, isWriting, zIndex, draggable, dragHandle, canWrite].join()
       const was = nodeCache.current.get(id)
       const entry = was?.key === key && was.item === item ? was : {
         key, item, node: {
           id, type: 'card' as const, position: { x: b.x, y: b.y }, width: b.width, height: b.height, measured: { width: b.width, height: b.height },
-          handles: sides(b), selected, zIndex, draggable, data: { item, writing: isWriting, canWrite },
+          handles: sides(b), selected, zIndex, draggable, dragHandle, data: { item, writing: isWriting, canWrite },
         },
       }
       next.set(id, entry)
@@ -109,7 +115,7 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
     })
     nodeCache.current = next
     return out
-  }, [canvas, boxes, picked, writing, linking, canWrite, coarse])
+  }, [canvas, boxes, picked, writing, linking, panning, canWrite, coarse])
 
   const edgeCache = useRef(new Map<string, { key: string, item: CanvasEdge, edge: LineEdge }>())
   const edges = useMemo(() => {
@@ -346,9 +352,14 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
         className={cx('canvas relative h-full w-full outline-none', inUse && !full && 'canvas-in-use')}
         // Dialogs opened from here are not in the canvas, though React sends their keys along.
         onKeyDown={e => { if (e.currentTarget.contains(e.target as Element) && !e.nativeEvent.isComposing) onKey(e) }}
-        // React Flow keeps the canvas still under a press on a line. A thin line would then stop a finger that happens
-        // to land on it, so the mark goes; a press without moving still selects the line.
-        onPointerDownCapture={e => (e.target as Element).closest('.react-flow__edge')?.classList.remove('nopan')}
+        // React Flow keeps the canvas still under a press on what is marked `nopan`. A line or the inside of a group
+        // must not stop a drag that happens to start on it, so the mark goes; a press without moving still selects it.
+        onPointerDownCapture={e => {
+          const t = e.target as Element, node = t.closest<HTMLElement>('.react-flow__node')
+          t.closest('.react-flow__edge')?.classList.remove('nopan')
+          const item = node && nodes.find(n => n.id === node.dataset.id)
+          if (item?.data.item.type === 'group') node!.classList.toggle('nopan', !!item.draggable && (!item.dragHandle || !!t.closest(item.dragHandle)))
+        }}
         onPointerDown={e => { if (!isTyping(e.target) && e.currentTarget.contains(e.target as Element)) box.current?.focus({ preventScroll: true }) }}
         onDragStart={e => e.preventDefault()}
         onDoubleClick={e => {
@@ -372,13 +383,13 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
           }}
           nodesDraggable={canWrite} nodesConnectable={canWrite && !coarse} elementsSelectable={canWrite} nodesFocusable={canWrite} edgesFocusable={canWrite}
           connectionMode={ConnectionMode.Loose} connectOnClick={false} connectionRadius={24} isValidConnection={c => c.source !== c.target}
-          // With a mouse, as in design tools: a drag on the empty canvas draws a box around cards, the middle button or
-          // the space bar moves the canvas. A finger, or someone who can only look, moves it directly.
-          panOnDrag={canWrite && !coarse ? [1] : true} selectionOnDrag={canWrite && !coarse} selectionMode={SelectionMode.Partial}
+          // As in ComfyUI: a drag on the empty canvas moves it, the wheel zooms, and with Ctrl or ⌘ held a drag draws a
+          // box around cards.
+          panOnDrag={canWrite && !coarse ? [0, 1] : true} selectionKeyCode={canWrite && !coarse ? BOX_KEY : null} multiSelectionKeyCode={ADD_KEYS} selectionMode={SelectionMode.Partial}
           onSelectionStart={e => { corner.current = pointOf(e) }} onSelectionEnd={onSelectionEnd}
           snapToGrid={look.snap} snapGrid={[CANVAS_GRID, CANVAS_GRID]} elevateNodesOnSelect={false} elevateEdgesOnSelect={false}
-          deleteKeyCode={null} panActivationKeyCode={inUse && !writing ? 'Space' : null} zoomOnDoubleClick={false}
-          panOnScroll={inUse} zoomOnScroll={false} zoomOnPinch preventScrolling={inUse}
+          deleteKeyCode={null} panActivationKeyCode={panKey} zoomOnDoubleClick={false}
+          zoomOnScroll={inUse} zoomOnPinch preventScrolling={inUse}
           minZoom={0.1} maxZoom={2} fitView fitViewOptions={FIT} ariaLabelConfig={ARIA} attributionPosition={coarse ? 'top-left' : 'bottom-right'}>
           <Ground pattern={look.pattern} />
         </ReactFlow>
