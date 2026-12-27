@@ -79,3 +79,5 @@ Myosotis 最初是为一部系列小说的设定集写的，所以功能有明�
 ## 许可证
 
 [GNU AGPL v3.0](LICENSE)，附加一条：保留设置里「关于」中「Powered by Myosotis」这一行（[ATTRIBUTION.md](ATTRIBUTION.md)）。自己用、团队用、公司内部用，都没有其他要求。闭源的公开服务和白标需要商业授权，见 [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md)。
+
+名称和 [logo](docs/brand/README.md) 不在这份许可里：介绍、链接 Myosotis 时可以直接用，但你自己的 fork 请换成自己的名字和图标（[TRADEMARKS.md](TRADEMARKS.md)）。

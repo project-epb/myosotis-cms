@@ -2,6 +2,8 @@
 
 The forget-me-not (*Myosotis*) and its lettering. All lettering is outlined, so no font is needed.
 
+They are not under the code's licence: © dragon-fish, all rights reserved. You may show them unmodified when you link to, write about or teach Myosotis, and keep them on an instance of your own. They may not brand a fork, another product or a public service. [TRADEMARKS.md](../../TRADEMARKS.md) has the details.
+
 | | File | Use |
 |---|---|---|
 | <img src="../../public/icon.svg" alt="" height="48" /> | [`icon.svg`](../../public/icon.svg) | The flower by itself: favicon and small icons, on any background |
