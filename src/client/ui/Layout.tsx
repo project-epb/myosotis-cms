@@ -15,6 +15,7 @@ import { PagePicker } from './PagePicker'
 import { PagePreview } from './PagePreview'
 import { PeekPanel } from './PeekPanel'
 import { usePageScroll } from './pageScroll'
+import { useAppTab } from './browserTab'
 import { PEEK_QUERY, usePeekId } from './peek'
 import { installHoverPrefetch } from '../pageCache'
 import { NodeIcon, ModelSuffix } from './doc/PageMedia'
@@ -59,6 +60,7 @@ export function Layout() {
   const location = useLocation()
   const navigate = useNavigate()
   usePageScroll()
+  useAppTab()
   useEffect(() => { setDrawer(false) }, [location.pathname])
   // In the settings the sidebar is the settings nav; its back button returns to where the reader came from.
   // /trash is the trash tab's old address and redirects there; it must not become the way back.

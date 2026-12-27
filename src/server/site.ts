@@ -22,6 +22,8 @@ import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
 import { SYS, cropPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type Face, type ThumbWidth, type ViewDef } from '@/shared/model'
 import { fileIdInUrl } from '@/shared/file-ref'
+import { faviconUrl } from '@/shared/favicon'
+import { readSetting } from './core/instance'
 import { LOGO } from './logo'
 import { galleryCover } from '@/shared/view'
 
@@ -42,7 +44,10 @@ async function stylesheetHref(assets: Fetcher, origin: string) {
   return href ?? '/src/client/styles.css?direct'
 }
 
-interface Space { workspaceId: string, homeId: string | null, seg: string, title: string, settings: SiteSettings, reader: Reader, font: BodyFont, mentionIcons: boolean, css: string | null }
+interface Space { workspaceId: string, homeId: string | null, seg: string, title: string, settings: SiteSettings, reader: Reader, font: BodyFont, mentionIcons: boolean, css: string | null, favicon: string }
+
+/** The workspace's icon, else the instance's, which is looked up only then. */
+const faviconOf = async (db: DB, workspaceIcon: string | null) => faviconUrl(workspaceIcon || await readSetting<string>(db, 'icon'))
 
 async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   // The workspace segment is its alias, or its id for workspaces without one.
@@ -59,7 +64,7 @@ async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   }
   // The site is named after its home page when that is public, else after the workspace.
   const [home] = homeId ? await db.select({ title: t.page.title, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, homeId)) : []
-  return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader, font: ws.font, mentionIcons: ws.mentionIcons, css: await workspaceCss(db, ws) }
+  return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader, font: ws.font, mentionIcons: ws.mentionIcons, css: await workspaceCss(db, ws), favicon: await faviconOf(db, ws.icon) }
 }
 
 const hrefIn = (space: Space, pageId: string, slug: string | null | undefined) =>
@@ -245,7 +250,7 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, safe },
     // Links reach public pages of this workspace only.
     hrefsOf: ids => publicHrefs(db, space, ids),
-    siteTitle: space.title, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
+    siteTitle: space.title, favicon: space.favicon, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
     index: !!space.settings.index,
     canonical: space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null,
   })
@@ -263,7 +268,7 @@ export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token:
   return renderPage(db, assets, url, share.pageId, space.reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, share: token, safe },
     hrefsOf: ids => publicHrefs(db, space, ids),
-    siteTitle: space.title, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
+    siteTitle: space.title, favicon: space.favicon, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
   })
 }
 
@@ -275,7 +280,7 @@ export async function renderPreview(db: DB, assets: Fetcher, url: URL, ticket: s
   return renderPage(db, assets, url, pageId, reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, preview: ticket, safe: env.SAFE_MODE === 'true' },
     hrefsOf: async ids => new Map([...await publicHrefs(db, space, ids), [pageId, url.pathname]]),
-    siteTitle: space.title, home: null, index: false, canonical: null, font: space.font, mentionIcons: space.mentionIcons, css: stylesOn(env) ? { workspace: space.css } : null,
+    siteTitle: space.title, favicon: space.favicon, home: null, index: false, canonical: null, font: space.font, mentionIcons: space.mentionIcons, css: stylesOn(env) ? { workspace: space.css } : null,
     preview: { problems: await previewProblems(db, env, reader, pageId) },
   })
 }
@@ -299,7 +304,7 @@ function componentScripts(host: ComponentHost, page: PageMeta) {
 interface RenderMode {
   /** Present when components may mount. */
   components: ComponentHost
-  hrefsOf: HrefsOf, siteTitle: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
+  hrefsOf: HrefsOf, siteTitle: string, favicon: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
   /** The workspace's typography settings. */
   font: BodyFont, mentionIcons: boolean
   /** A preview: never stored by anyone, and its problems go to the browser's console. */
@@ -367,6 +372,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
   const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${mode.font})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(documentTitle(page.title, mode.siteTitle))}</title>
+<link rel="icon" href="${esc(mode.favicon)}">
 <meta name="description" content="${esc(description)}">
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
@@ -406,6 +412,7 @@ export async function renderNotFound(db: DB, assets: Fetcher, url: URL, spaceSeg
   const home = space && esc(hrefIn(space, space.homeId!, null))
   const html = `<!doctype html><html lang="zh-CN" style="--body-font: var(--font-${space?.font ?? 'serif'})"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(documentTitle('找不到页面', space?.title ?? ''))}</title>
+<link rel="icon" href="${esc(space?.favicon ?? await faviconOf(db, null))}">
 <meta name="robots" content="noindex, nofollow">
 <link rel="stylesheet" href="${esc(await stylesheetHref(assets, url.origin))}"><style>${SITE_CSS}</style>${userStyles(styles && space ? { workspace: space.css } : null, '', [])}</head><body>
 <main class="site">
