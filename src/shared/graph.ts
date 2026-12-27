@@ -1,10 +1,13 @@
 import { MENTION_RE } from './mentions'
 
-// The relation graph (spec: 2026-12-26-relation-graph): what the server answers, and how a relation gets its name.
+// The relation graph (specs: 2026-12-26-relation-graph, 2026-12-28-collection-graph): what the server answers, and how a
+// relation gets its name.
 
-export interface GraphNode {
-  id: string, title: string, kind: 'page' | 'collection', icon: string | null, bodyLen: number, contentModel: string
-  /** Links between it and the centre, whichever way they point; the centre is 0. */
+/** What it takes to show and name a page. */
+export interface GraphPage { id: string, title: string, kind: 'page' | 'collection', icon: string | null, bodyLen: number, contentModel: string }
+
+export interface GraphNode extends GraphPage {
+  /** Links between it and the centre, whichever way they point; the centre is 0. In a collection's graph, which has no centre, 1 for a member and 2 for a page outside. */
   depth: number
   /** The collection it is a member of, when the reader may see that. */
   collection: { id: string, title: string } | null
@@ -15,9 +18,28 @@ export interface GraphEdge {
   from: string, to: string
   /** What `from` calls `to` (「哥哥」), and what `to` calls `from`. */
   labels: string[], back: string[]
+  /** The ends that the property the graph was asked `by` points at; absent on every other line. */
+  above?: ('from' | 'to')[]
 }
 
-export interface PageGraph { nodes: GraphNode[], edges: GraphEdge[], /** The reader may see more pages than were taken. */ truncated: boolean }
+export interface PageGraph {
+  nodes: GraphNode[], edges: GraphEdge[]
+  /** The reader may see more pages than were taken. */
+  truncated: boolean
+  /** Set when the graph is of a collection: its members and the lines between them. */
+  collection?: {
+    title: string
+    /** Members without a line. `pages` stops at UNLINKED_MAX. */
+    unlinked: { total: number, pages: GraphPage[] }
+    /** The relation properties that point at the collection itself, by which its members can stand in layers. */
+    properties: { id: string, name: string }[]
+    /** The one of them that alone decided what is linked, if one was asked for. */
+    by: string | null
+    /** Asked for only when there is nothing to draw: whether members are linked to pages outside. */
+    outside: boolean
+  }
+}
+export const UNLINKED_MAX = 1000
 
 // Links with their words, unlike in refs.ts: the words must not be read as part of a name.
 const MENTION = new RegExp(`${MENTION_RE.source}|\\[(?:\\\\.|\\[[^\\[\\]\\n]*\\]|[^\\\\\\[\\]\\n])*\\]\\(page:([^)\\s]+)\\)`, 'g')

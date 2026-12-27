@@ -104,7 +104,7 @@ function tangle(bodies: Body[], links: Link[], a?: Body, b?: Body): number {
 }
 
 /**
- * Lets pages change places two by two as long as that untangles lines. The centre, first in the list, stays.
+ * Lets pages change places two by two as long as that untangles lines. One that is pinned, first in the list, stays.
  * Stops where the work would go past `left`, and returns what remains of it.
  */
 function swap(bodies: Body[], links: Link[], left: number): number {
@@ -112,7 +112,7 @@ function swap(bodies: Body[], links: Link[], left: number): number {
   const degree = new Map(bodies.map(b => [b, links.filter(l => l.source === b || l.target === b).length]))
   for (let better = true, rounds = 3; better && rounds > 0; rounds--) {
     better = false
-    for (let i = 1; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+    for (let i = bodies[0].fx != null ? 1 : 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j]
       left -= (degree.get(a)! + degree.get(b)! + 2) * (links.length + bodies.length)
       if (left < 0) return left
@@ -127,24 +127,28 @@ function swap(bodies: Body[], links: Link[], left: number): number {
 }
 
 /**
- * Finds a place for every body around `origin`, where the centre stays. Forces alone stop at the first balance
+ * Finds a place for every body around `origin`, where the first one stays if it is the `centre`. Forces alone stop at the first balance
  * they reach, often a tangled one, so several starts are tried and the least tangled is kept. With `keep`, the only
  * start is where the bodies are now, so that a picture already on screen changes no more than it must.
  * `aspect` is width / height of the space it has to fill.
  */
-export function layOut(bodies: Body[], edges: PageGraph['edges'], origin: { x: number, y: number }, aspect: number, keep = false): Layout {
+export function layOut(bodies: Body[], edges: PageGraph['edges'], origin: { x: number, y: number }, aspect: number, { keep = false, centre = true } = {}): Layout {
   const byId = new Map(bodies.map(b => [b.id, b]))
   const links: Link[] = edges.map(e => ({ source: byId.get(e.from)!, target: byId.get(e.to)!, names: +!!e.labels.length + +!!e.back.length }))
   const wide = Math.min(2.2, Math.max(0.8, aspect)) ** 1.5
+  // Without a centre nothing holds the groups that no line joins. They are pulled in harder and pushed only by what is
+  // near, but not by what is on the same spot: that would throw a group a thousand pixels off, out of everyone's reach.
+  const pull = centre ? 0.04 : 0.09, near = centre ? 1 : 40, far = centre ? 1400 : 420
   const simulate = (ticks: number, alpha: number) => forceSimulation<Body>(bodies).stop()
     .alpha(alpha).alphaDecay(1 - 0.001 ** (1 / ticks))
     .force('link', forceLink<Body, Link>(links).distance(l => 84 + l.source.r + l.target.r))
-    .force('repel', forceManyBody<Body>().strength(b => -600 - b.r * 14).distanceMax(1400))
-    .force('x', forceX<Body>(origin.x).strength(0.04 / wide))
-    .force('y', forceY<Body>(origin.y).strength(0.04 * wide))
-  const centre = bodies[0]
-  centre.fx = origin.x
-  centre.fy = origin.y
+    .force('repel', forceManyBody<Body>().strength(b => -600 - b.r * 14).distanceMin(near).distanceMax(far))
+    .force('x', forceX<Body>(origin.x).strength(pull / wide))
+    .force('y', forceY<Body>(origin.y).strength(pull * wide))
+  if (centre) {
+    bodies[0].fx = origin.x
+    bodies[0].fy = origin.y
+  }
 
   const starts = keep || bodies.length > 80 ? 1 : bodies.length > 40 ? 2 : 5
   // Untangling grows with the square of the pages times that of the lines and holds up the window meanwhile. It is

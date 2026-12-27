@@ -750,11 +750,11 @@ api.get('/pages/:id/backlinks', async c => {
     relations: back.relations.map(r => ({ ...r, pages: r.pages.filter(p => seen.has(p.id)) })).filter(r => r.pages.length),
   })
 })
-// The pages around this one and how they are linked (spec: 2026-12-26-relation-graph).
+// The pages around this one, or the members of this collection, and how they are linked (specs: 2026-12-26-relation-graph, 2026-12-28-collection-graph).
 api.get('/pages/:id/graph', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), VIEW)
   const depth = Math.min(3, Math.max(1, Math.floor(Number(c.req.query('depth'))) || 2))
-  return c.json(await pageGraph(c.var.db, reader, c.req.param('id'), depth))
+  return c.json(await pageGraph(c.var.db, reader, c.req.param('id'), { depth, outer: c.req.query('outer') === '1', by: c.req.query('by') }))
 })
 api.get('/pages/:id/revisions', async c => { await requirePage(c, c.req.param('id'), VIEW); return c.json(await listRevisions(c.var.db, c.req.param('id'))) })
 api.get('/revisions/:id', async c => {
