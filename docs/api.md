@@ -234,7 +234,8 @@ Files belong to workspaces: `search_files` finds one workspace's files,
 and adding one needs an `edit` or `full` token of an owner or member. The same
 bytes uploaded in two workspaces are stored once.
 For each file `create_uploads` takes either a `url` (http(s), downloaded by the server, or a
-`data:` URL) or a file's `name`, `mime`, `size` and `sha256`. Content that is
+`data:` URL) or a file's `name`, `mime`, `size` and `sha256`. With a `url`, `referer` is sent as the
+`Referer` header, for image hosts that answer 403 without it. Content that is
 already stored comes back at once; otherwise it returns a signed link, valid for
 10 minutes and only for those exact bytes:
 

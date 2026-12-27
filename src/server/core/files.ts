@@ -38,7 +38,16 @@ export async function uploadFile(db: DB, bucket: R2Bucket, workspaceId: string, 
   // A fresh upload is referenced by nothing until the page that uses it saves; it is not an orphan yet.
   const dims = (mime ?? '').startsWith('image/') ? imageSize(data, mime) : null
   const row = { id, r2Key, sha256, size: data.byteLength, mime: mime || 'application/octet-stream', name, createdAt: Date.now(), orphanSince: null, width: dims?.width ?? null, height: dims?.height ?? null }
-  await db.batch([db.insert(t.file).values(row), db.insert(t.fileWorkspace).values({ fileId: id, workspaceId })])
+  try {
+    await db.batch([db.insert(t.file).values(row), db.insert(t.fileWorkspace).values({ fileId: id, workspaceId })])
+  } catch (e) {
+    // Another upload of the same bytes was stored meanwhile (sha256 is unique): that one is the file.
+    const [first] = await db.select().from(t.file).where(eq(t.file.sha256, sha256))
+    if (!first) throw e
+    await bucket.delete(r2Key)
+    await shareFile(db, first.id, workspaceId)
+    return first
+  }
   return row
 }
 
