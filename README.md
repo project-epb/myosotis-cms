@@ -1,8 +1,11 @@
 <div align="center">
 
-<img src="public/icon.svg" alt="" width="72" />
-
-# Myosotis
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.svg" />
+    <img src="docs/brand/wordmark-light.svg" alt="Myosotis" height="80" />
+  </picture>
+</h1>
 
 **A self-hosted, Notion-like knowledge base that doubles as your website and headless CMS.**
 
@@ -63,6 +66,7 @@ create my account right away.
 - [Migrating from Notion](docs/notion-migration.md)
 - [Migrating from WordPress](docs/wordpress-migration.md)
 - Syntax of [markdown pages](docs/syntax/markdown.md), [canvases](docs/syntax/canvas.md), [style pages](docs/syntax/css.md) and [React components](docs/syntax/tsx.md) (Chinese for now, like the interface)
+- [Logo and brand assets](docs/brand/README.md)
 
 ## Background
 
@@ -75,3 +79,5 @@ We are considering a hosted version. If you would use one, tell us in [Discussio
 ## License
 
 [GNU AGPL v3.0](LICENSE), with one additional term: keep the "Powered by Myosotis" line on the About tab of the settings ([ATTRIBUTION.md](ATTRIBUTION.md)). Running it for yourself, your team or your company asks nothing more of you. A commercial licence is available for closed public services and white-labelling. See [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md).
+
+The name and [logo](docs/brand/README.md) are not part of that licence: show them when you write about or link to Myosotis, but give a fork its own ([TRADEMARKS.md](TRADEMARKS.md)).

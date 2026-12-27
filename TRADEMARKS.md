@@ -1,7 +1,7 @@
 # Name and logo
 
-The name **Myosotis** (also written "myosotis-cms", or "myo" for short) and its logo — `public/icon.svg`,
-wherever it appears in the repository — are not covered by `LICENSE`. All rights
+The name **Myosotis** (also written "myosotis-cms", "myocms", or "myo" for short) and its logo — `public/icon.svg` and the
+files in `docs/brand/`, wherever they appear in the repository — are not covered by `LICENSE`. All rights
 in them are reserved by dragon-fish.
 
 The code licence lets you fork, modify and run the code. It does not let you
@@ -11,7 +11,8 @@ present your version as Myosotis.
 
 - **Refer to the project accurately**: "built on Myosotis", "a fork of Myosotis".
 - **Show the unmodified logo** when linking to, writing about, reviewing or
-  teaching the project.
+  teaching the project. Scaling it and cropping a square one to a circle do not
+  count as modifying it.
 - **Keep the name and logo on your own deployment**, modified or not, as long as
   it is not a Public Service as defined in `COMMERCIAL-LICENSING.md`.
 
@@ -28,7 +29,7 @@ the settings page are yours to set.
 
 ## Renaming a fork
 
-Replace `public/icon.svg`, the default name in `src/server/core/instance.ts` and
+Replace `public/icon.svg`, remove `docs/brand/`, and replace the default name in `src/server/core/instance.ts` and
 `src/client/instance.ts`, the `<title>` in `index.html` and `README.md` — but not
 the "Powered by Myosotis" attribution. Package names, database names and code
 symbols are not branding and may stay.
