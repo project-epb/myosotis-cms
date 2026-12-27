@@ -99,6 +99,9 @@ export function touchDragProps(kind: string, id: string, ghostOf?: () => Element
         navigator.vibrate?.(10)
         const r = source.getBoundingClientRect()
         ghost = source.cloneNode(true) as HTMLElement
+        // A cloned select falls back to its first option.
+        const picked = source.querySelectorAll('select')
+        ghost.querySelectorAll('select').forEach((x, i) => { x.value = picked[i].value })
         Object.assign(ghost.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, opacity: '0.85', pointerEvents: 'none', zIndex: '100', boxShadow: '0 8px 24px rgb(0 0 0 / 0.15)', transform: 'scale(1.02)', background: 'var(--myo-surface)' })
         ghost.dataset.offsetY = String(t0.clientY - r.top)
         ghost.dataset.offsetX = String(t0.clientX - r.left)
