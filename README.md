@@ -15,7 +15,7 @@ English · [简体中文](README.zh-CN.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/project-epb/myosotis-cms)
 
-<img src="docs/images/home.jpg" alt="A workspace home page with a cover, a callout and linked pages" />
+<img src="docs/images/overview-en.webp" alt="Change it once, it changes everywhere: one property edited by an AI shows up in a database, a whiteboard, a React component and the public website" />
 
 </div>
 
@@ -24,6 +24,7 @@ English · [简体中文](README.zh-CN.md)
 - **Pages and databases.** Nest pages as deep as you like. A database is a page too: give it properties (select, number, date, relation, files…) and show it as a table, a gallery or a board, with filters and sorts. Embed any view in any page.
 - **Markdown-first.** Callouts, toggles, columns, tabs, page mentions, code highlighting and diagrams, all in plain text with a toolbar and live preview. Paste or drop files to upload them.
 - **Canvases.** Arrange notes, pages, database views and images freely and connect them with labelled lines: story clues, family trees, plans. Several people can edit at once, and public canvases show on your site. Imports and exports `.canvas` files ([JSON Canvas](https://jsoncanvas.org/)).
+- **React components.** A page can be a React component: write TSX in the editor, save, and embed it in any page. It can read your databases, and the editor has type hints.
 - **Fully versioned.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it, and a graph shows how a page and those around it are related. Give a page several slugs and the old ones redirect.
 - **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Notion-style page access (private, members, published to the web) is inherited down the tree, workspaces keep unrelated projects apart, and responses revalidate with ETags.
 - **AI-native.** An MCP server and a matching HTTP API let agents search, read and edit with find-and-replace instead of rewriting whole pages. Edits made with a token are labelled in the history, and they appear live in any editor that has the page open.
@@ -32,6 +33,9 @@ English · [简体中文](README.zh-CN.md)
 - **Comes from Notion easily.** A migration script brings over published pages, databases, views and files.
 
 <table>
+  <tr>
+    <td colspan="2"><img src="docs/images/home.jpg" alt="A workspace home page with a cover, a callout and linked pages" /></td>
+  </tr>
   <tr>
     <td><img src="docs/images/collection.jpg" alt="A database shown as a gallery of character cards" /></td>
     <td><img src="docs/images/character.jpg" alt="A database row: cover, properties and body" /></td>
@@ -81,3 +85,5 @@ We are considering a hosted version. If you would use one, tell us in [Discussio
 [GNU AGPL v3.0](LICENSE), with one additional term: keep the "Powered by Myosotis" line on the About tab of the settings ([ATTRIBUTION.md](ATTRIBUTION.md)). Running it for yourself, your team or your company asks nothing more of you. A commercial licence is available for closed public services and white-labelling. See [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md).
 
 The name and [logo](docs/brand/README.md) are not part of that licence: show them when you write about or link to Myosotis, but give a fork its own ([TRADEMARKS.md](TRADEMARKS.md)).
+
+Neither are the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.

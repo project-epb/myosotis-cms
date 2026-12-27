@@ -15,7 +15,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/project-epb/myosotis-cms)
 
-<img src="docs/images/home.jpg" alt="工作区首页：封面、提示块与页面链接" />
+<img src="docs/images/overview-zh.webp" alt="改一处，处处生效：AI 改了一个属性，数据库、白板、React 组件和公开的网站都跟着变" />
 
 </div>
 
@@ -24,6 +24,7 @@
 - **页面与数据库**：页面可以无限嵌套。数据库本身也是页面，可以加属性（单选、数字、日期、关联、文件……），用表格、画廊或看板展示，支持筛选和排序，任何视图都能嵌进任何页面。
 - **用 markdown 写作**：提示块、折叠块、分栏、选项卡、页面提及、代码高亮和流程图，都是纯文本写法，配工具栏和实时预览。粘贴或拖入文件即可上传。
 - **白板**：自由摆放便签、页面、数据库视图和图片，用带文字的线连起来，适合整理线索、人物关系和计划。可以多人同时编辑，公开后访客在网站上也能看到；支持导入和导出 `.canvas` 文件（[JSON Canvas](https://jsoncanvas.org/)）。
+- **React 组件**：页面也可以是一个 React 组件。在编辑器里写 TSX，保存后就能嵌进任何页面，可以读取数据库里的内容，编辑时有类型提示。
 - **完整版本历史**：每次保存都是一个版本，可以对比、回滚。链接指向页面 id，改名不会断链，每个页面都列出谁链接了它，还能打开关系图，看清它和周围页面的关系。一个页面可以有多个 slug，旧地址自动跳转。
 - **无头 CMS**：你的网站通过只读接口读取公开页面，拿到 markdown 和它引用的一切，或者直接拿渲染好的 HTML。页面权限像 Notion 一样（私人、成员可见、发布到网络）按页面设置并向下继承，不同用途的内容放在各自的工作区里；响应支持 ETag 再验证。
 - **AI 原生**：MCP 服务和对应的 HTTP 接口，让 Agent 搜索、阅读，并用查找替换的方式修改页面，不必整页重写。通过 Token 的修改在历史里单独标注，打开着该页面的编辑器会实时看到变化。
@@ -32,6 +33,9 @@
 - **从 Notion 搬家很方便**：迁移脚本能搬来已发布的页面、数据库、视图和文件。
 
 <table>
+  <tr>
+    <td colspan="2"><img src="docs/images/home.jpg" alt="工作区首页：封面、提示块与页面链接" /></td>
+  </tr>
   <tr>
     <td><img src="docs/images/collection.jpg" alt="以画廊展示的角色数据库" /></td>
     <td><img src="docs/images/character.jpg" alt="数据库里的一行：封面、属性与正文" /></td>
@@ -81,3 +85,5 @@ Myosotis 最初是为一部系列小说的设定集写的，所以功能有明�
 [GNU AGPL v3.0](LICENSE)，附加一条：保留设置里「关于」中「Powered by Myosotis」这一行（[ATTRIBUTION.md](ATTRIBUTION.md)）。自己用、团队用、公司内部用，都没有其他要求。闭源的公开服务和白标需要商业授权，见 [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md)。
 
 名称和 [logo](docs/brand/README.md) 不在这份许可里：介绍、链接 Myosotis 时可以直接用，但你自己的 fork 请换成自己的名字和图标（[TRADEMARKS.md](TRADEMARKS.md)）。
+
+截图（`docs/images/`）里的角色和画作也不在这份许可里，版权归 dragon-fish 所有。
