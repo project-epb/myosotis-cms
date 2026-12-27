@@ -293,6 +293,8 @@ token and edit access to the parent. `add_properties`, `update_property` and
 `remove_property` need full access to the collection. `update_view` and
 `remove_view` need edit access. A view is a `table`, a `gallery` or a `board`;
 a board's columns are the options of the select property named in `group_by`.
+The first view is the default one, shown to people opening the collection for the first time;
+`position` in `update_view` moves a view (0 is first).
 
 The `filters` of `query_collection` and `update_view` all have to hold. With `is`, `is_not` and
 `contains`, `value` may be a list of up to 100: `is` and `contains` match any of the values,

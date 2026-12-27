@@ -1415,7 +1415,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_view', {
-    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover (that image where it has none), or null. "group_by" (board): the select property whose options are the board's columns; default the first one. Needs edit access.`,
+    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover (that image where it has none), or null. "group_by" (board): the select property whose options are the board's columns; default the first one. "position" moves the view: the first one is the default, shown to people opening the collection for the first time. Needs edit access.`,
     inputSchema: {
       collection_id: z.string(),
       view: z.string().optional().describe('Id or name of the view to change; omit to create one'),
@@ -1426,8 +1426,9 @@ function buildOps(ctx: Ctx): Op[] {
       columns: z.array(z.string()).optional(),
       cover: z.string().nullable().optional(),
       group_by: z.string().optional(),
+      position: z.number().int().min(0).optional().describe('Index among the collection\'s views, 0 first; a new view goes last by default'),
     },
-  }, ({ collection_id, view, name, type, filters, sorts, columns, cover, group_by }) => run(async () => {
+  }, ({ collection_id, view, name, type, filters, sorts, columns, cover, group_by, position }) => run(async () => {
     await assertLevel(ctx, collection_id, EDIT, 'Changing views')
     const col = await loadCollection(db, collection_id)
     const schema = col.slots.schema ?? { properties: [] }
@@ -1468,10 +1469,11 @@ function buildOps(ctx: Ctx): Op[] {
     }
     // The columns show the grouping value already.
     if (!before && !columns) v.columns = v.columns.filter(id => id !== v.group)
-    if (before && JSON.stringify(v) === JSON.stringify(before)) throw new ToolError('Nothing to change.')
+    const next = moveTo(before ? views.map(x => x.id === v.id ? v : x) : [...views, v], v.id, position)
+    if (JSON.stringify(next) === JSON.stringify(views)) throw new ToolError('Nothing to change.')
     await savePage(db, collection_id, {
       userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source, forceNew: true,
-      slots: { views: before ? views.map(x => x.id === v.id ? v : x) : [...views, v] },
+      slots: { views: next },
       comment: before ? `修改视图「${before.name}」` : `新增视图「${v.name}」`,
     })
     return { view: viewOut(schema, v) }
