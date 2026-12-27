@@ -16,6 +16,10 @@ Set secrets with `bunx wrangler secret put <NAME>`, and variables in the `vars` 
 `wrangler.jsonc` or in the dashboard. For local development, put both in
 `.dev.vars` (copy `.dev.vars.example`).
 
+One is read by the build, not by the Worker: `AGENT_TYPE_CHECK=1` gives agents the type
+errors of the components they save. It needs a paid plan: see
+[Type errors for agents](deployment.md#type-errors-for-agents).
+
 ## Bindings
 
 Declared in `wrangler.jsonc`. The names on the left are what the code expects;
@@ -30,6 +34,7 @@ the resources behind them are yours.
 | `ANON_CMS_LIMIT` | Rate limiting | Anonymous CMS reads: 60 a minute per IP |
 | `ANON_COMPONENT_LIMIT` | Rate limiting | Code and data components load for visitors: 300 a minute per IP |
 | `ASSETS` | Static assets | The admin web app |
+| `LOADER` | Dynamic Worker loader | Runs the type checker for agents. Not in `wrangler.jsonc`: the build adds it with `AGENT_TYPE_CHECK=1` |
 
 A daily cron (`0 4 * * *`) marks files no page references any more, so the file
 manager can offer them for deletion. It skips days when the instance is read-only.

@@ -56,5 +56,9 @@ the code is left out of every build. To see the login page again, turn it off.
 - **What components can import**: what the source editor says of `myo:context` and `myo:query` is written by hand in
   `src/component-types/declarations/`; `bun run typecheck` fails when it no longer matches the runtime. The checking runs in
   the browser on TypeScript 6 (`typescript-6`), since 7 is a native program; the repository itself is checked with 7.
+- **Type errors for agents**: `AGENT_TYPE_CHECK=1 bun run dev` turns them on; it works locally without a paid plan.
+  `src/component-types/checker.ts` is bundled into `public/myo-type-check/` (ignored) when Vite starts, and
+  `src/server/core/type-check.ts` loads it as a Dynamic Worker. Restart the dev server after editing anything in
+  `src/component-types/`. The local runtime has no memory limit per Worker: running out of it stops the whole dev server.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) before opening a pull request.

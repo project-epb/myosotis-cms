@@ -304,6 +304,11 @@ canvas body is checked and refused with the line number when an item is not vali
 page history as "AI · token name", and editors with the page open see them
 straight away.
 
+On an instance built with [type errors for agents](deployment.md#type-errors-for-agents), `create_pages` and
+`update_pages` add `type_errors` to the result of each React component page whose source they wrote: a list of
+messages with line numbers, empty when nothing is wrong, or a sentence saying why it was not checked. The page
+is saved in every case.
+
 `recent_changes` lists what changed in a workspace, and `page_history` a page's
 versions: what each one changed, or what has changed since. Times are given with a
 time zone. Both only read; to bring text back, write it with `update_pages`.

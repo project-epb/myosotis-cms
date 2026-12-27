@@ -69,6 +69,21 @@ In the Cloudflare dashboard, open the Worker, then **Settings → Domains & Rout
 Add → Custom domain**. Keep domains out of `wrangler.jsonc`: deploys leave
 dashboard domains alone when the file lists none.
 
+## Type errors for agents
+
+Optional, and needs **Workers Paid**: it uses Dynamic Workers, which the free plan does
+not have. When an agent saves a React component page through MCP or `/api/v1`, the
+answer then lists the type errors in its source, as the source editor shows them.
+
+Set `AGENT_TYPE_CHECK=1` for the build:
+
+- Workers Builds: **Settings → Build → Variables and secrets**, then retry the latest
+  build or push.
+- By hand: `AGENT_TYPE_CHECK=1 bun run deploy`, every time. A deploy without it turns
+  the feature off again.
+
+It is read when building, so setting it as a variable of the Worker does nothing.
+
 ## Updating
 
 Pull the upstream changes into your fork. `bun run deploy`, and the Workers Builds
