@@ -232,6 +232,13 @@
       "when": 1798287449669,
       "tag": "0032_keep_exif",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798399379639,
+      "tag": "0033_soft_silver_samurai",
+      "breakpoints": true
     }
   ]
 }

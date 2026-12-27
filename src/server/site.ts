@@ -20,12 +20,12 @@ import { compileCss, styleText } from '@/shared/css'
 import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
-import { SYS, cropPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type Face, type ThumbWidth, type ViewDef } from '@/shared/model'
+import { SYS, SYS_CREATED, SYS_IMAGES, SYS_UPDATED, cropPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type Face, type PropertyDef, type ThumbWidth, type ViewDef } from '@/shared/model'
 import { fileIdInUrl } from '@/shared/file-ref'
 import { faviconUrl } from '@/shared/favicon'
 import { readSetting } from './core/instance'
 import { LOGO } from './logo'
-import { galleryCover } from '@/shared/view'
+import { columnsOf, galleryCover, type Row } from '@/shared/view'
 
 // Read-only public site, like Notion's "publish to web": every public page is readable under
 // /s/<workspace>/<page>. Workspace site settings only pick the home page, search indexing and canonical
@@ -145,6 +145,12 @@ function cell(v: unknown, links: Map<string, string>, mentions: Mentions): strin
   return esc(v)
 }
 
+/** A moment, in UTC until the page's script puts it in the reader's time zone: pages are cached, and the server does not know the zone. */
+const moment = (at: number) => { const iso = new Date(at).toISOString(); return `<time datetime="${iso}">${iso.slice(0, 16).replace('T', ' ')} UTC</time>` }
+
+// Pixiv's mark for a work of several pictures (Lucide's `images`, ISC).
+const IMAGES_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16"/><path d="M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2"/><circle cx="13" cy="7" r="1" fill="currentColor"/><rect x="8" y="2" width="14" height="14" rx="2"/></svg>'
+
 /** Rows a site view shows at once. */
 const SITE_ROWS = 100
 
@@ -163,33 +169,35 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
   const more = await pager(hrefOf, collectionId, page, total)
   const links = new Map<string, string>()
   for (const r of rows) { const h = await hrefOf(r.id); if (h) links.set(r.id, h) }
-  const defs = (v?.columns ?? []).map(id => schema.properties.find(p => p.id === id)).filter((d): d is NonNullable<typeof d> => !!d && !d.internal)
+  const defs = v ? columnsOf(v, schema).filter(d => !d.internal) : []
   const mentions = await mentionTargets(db, hrefOf, [...readable.values()].flatMap(props => defs.map(d => props[d.name])))
+  const value = (r: Row, d: PropertyDef) => d.id === SYS_CREATED ? moment(r.createdAt) : d.id === SYS_UPDATED ? moment(r.updatedAt) : d.id === SYS_IMAGES ? String(r.images)
+    : cell(readable.get(r.id)?.[d.name], links, mentions)
+  /** On a card, where no header names it: as CardProp in the admin. */
+  const cardValue = (r: Row, d: PropertyDef) => {
+    const html = value(r, d)
+    if (d.type === 'checkbox') return `<span${html ? '' : ' class="site-card-name"'}><input type="checkbox" tabindex="-1"${html ? ' checked' : ''}> ${esc(d.name)}</span>`
+    return html && (d.type === 'number' || d.type === 'date') ? `<span class="site-card-name">${esc(d.name)}</span> ${html}` : html
+  }
   // The title link covers the card (::after); links inside property values sit above it, since links cannot nest.
   const titled = (r: { id: string, title: string }) => links.get(r.id) ? `<a class="site-card-title" href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : `<span class="site-card-title">${esc(r.title || '未命名')}</span>`
   // An internal property's options and values stay off the site: such a board shows as a table, like one without its property.
   const group = v?.type === 'board' ? boardGroup(v, schema) : undefined
   if (group && !group.internal) {
     return `<div class="site-board">${boardColumns(rows, group).map(c => {
-      const cards = c.rows.map(r => {
-        const props = readable.get(r.id) ?? {}
-        return `<div class="site-card">${titled(r)}${defs.map(d => { const html = cell(props[d.name], links, mentions); return html && d.type === 'checkbox' ? `${html} ${esc(d.name)}` : html }).filter(Boolean).map(html => `<span class="site-card-prop">${html}</span>`).join('')}</div>`
-      }).join('')
+      const cards = c.rows.map(r => `<div class="site-card">${titled(r)}${defs.filter(d => value(r, d)).map(d => `<span class="site-card-prop">${cardValue(r, d)}</span>`).join('')}</div>`).join('')
       // Paged, a column holds only this page's share of its members, so no count.
       return `<div class="site-board-col"><div class="site-board-head">${c.option ? `<span class="site-chip opt-${esc(c.option.color)}">${esc(c.option.name)}</span>` : '未设置'}${total <= SITE_ROWS ? ` ${c.rows.length}` : ''}</div>${cards}</div>`
     }).join('')}</div>${more}`
   }
   if (v?.type === 'gallery') {
+    const counted = defs.some(d => d.id === SYS_IMAGES), listed = defs.filter(d => d.id !== SYS_IMAGES).slice(0, 3)
     return `<div class="site-gallery">${rows.map(r => {
       const { url: cover, position } = galleryCover(v, r)
-      const props = readable.get(r.id) ?? {}
-      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" style="object-position:${position}">` : ''}</span>${titled(r)}${defs.slice(0, 3).map(d => `<span class="site-card-prop">${cell(props[d.name], links, mentions)}</span>`).join('')}</div>`
+      return `<div class="site-card"><span class="site-card-cover">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" style="object-position:${position}">` : ''}${counted && r.images > 1 ? `<span class="site-card-images" title="${r.images} 张图">${IMAGES_ICON}${r.images}</span>` : ''}</span>${titled(r)}${listed.map(d => cardValue(r, d)).filter(Boolean).map(html => `<span class="site-card-prop">${html}</span>`).join('')}</div>`
     }).join('')}</div>${more}`
   }
-  return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => {
-    const props = readable.get(r.id) ?? {}
-    return `<tr><td>${links.get(r.id) ? `<a href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : esc(r.title || '未命名')}</td>${defs.map(d => `<td>${cell(props[d.name], links, mentions)}</td>`).join('')}</tr>`
-  }).join('')}</tbody></table></div>${more}`
+  return `<div class="site-table"><table><thead><tr><th>标题</th>${defs.map(d => `<th>${esc(d.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td>${links.get(r.id) ? `<a href="${esc(links.get(r.id))}">${esc(r.title || '未命名')}</a>` : esc(r.title || '未命名')}</td>${defs.map(d => `<td>${value(r, d)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${more}`
 }
 
 /** Page links under a collection page's view, or a link to the collection under an embedded one. */
@@ -224,7 +232,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 .site-section{margin-top:3rem;font:13px var(--font-sans);color:var(--myo-muted)}.site-section ul{list-style:none;padding:0;margin:.5rem 0 0}.site-section li{margin:.25rem 0}.site-section a{color:var(--myo-accent);text-decoration:none}
 .site-table{overflow-x:auto;font-family:var(--font-sans)}.site-table table{width:100%;border-collapse:collapse;font-size:14px}.site-table th,.site-table td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--myo-line);white-space:nowrap}.site-table th{color:var(--myo-muted);font-weight:400}.cell-img{height:1.5rem;width:auto;border-radius:3px;margin:0}
 .site-pager{display:flex;gap:1rem;justify-content:center;font-family:var(--font-sans);font-size:14px;color:var(--myo-muted)}.site-pager span{color:var(--myo-muted)}
-.site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--myo-line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--myo-ink);background:var(--myo-surface)}.site-card-cover{position:relative;aspect-ratio:4/5;container-type:size;background:var(--myo-sunken)}.site-card-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;margin:0;border-radius:0;max-height:none}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500;color:inherit;text-decoration:none}a.site-card-title::after{content:'';position:absolute;inset:0}.site-card-prop a{position:relative;z-index:1}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--myo-ink-soft)}
+.site-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:.75rem;font-family:var(--font-sans)}.site-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--myo-line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--myo-ink);background:var(--myo-surface)}.site-card-cover{position:relative;aspect-ratio:4/5;container-type:size;background:var(--myo-sunken)}.site-card-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;margin:0;border-radius:0;max-height:none}.site-card-images{position:absolute;top:.4rem;right:.4rem;display:inline-flex;align-items:center;gap:.25rem;height:1.25rem;padding:0 .4rem;border-radius:999px;background:rgb(0 0 0/.55);color:#fff;font-size:11.5px;font-weight:500;font-variant-numeric:tabular-nums}.site-card-title{padding:.5rem .6rem .2rem;font-size:14px;font-weight:500;color:inherit;text-decoration:none}a.site-card-title::after{content:'';position:absolute;inset:0}.site-card-prop a{position:relative;z-index:1}.site-card-name{color:var(--myo-muted)}.site-card-prop input{pointer-events:none;margin:0 .15rem 0 0;vertical-align:-.1em;accent-color:var(--myo-accent)}.site-card-prop{padding:0 .6rem .3rem;font-size:12px;color:var(--myo-ink-soft)}
 .site-board{display:flex;align-items:flex-start;gap:.75rem;overflow-x:auto;padding-bottom:.5rem;font-family:var(--font-sans);line-height:1.5}.site-board .site-card{padding-bottom:.3rem}.site-board-col{flex:0 0 15rem;display:flex;flex-direction:column;gap:.5rem;padding:.5rem;border-radius:8px;background:var(--myo-sunken)}.site-board-head{display:flex;align-items:center;gap:.25rem;min-height:1.5rem;font-size:13px;color:var(--myo-muted)}.site-chip{display:inline-block;padding:1px 6px;margin-right:.25rem;border-radius:4px;color:var(--myo-ink)}
 .safe-mode-bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:60;background:#7a4a12;color:#fff;font:13px var(--font-sans);padding:6px 16px;border-radius:999px}.safe-mode-bar button{color:inherit;background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit}
 .site-foot{margin-top:4rem;font:12px var(--font-sans);color:var(--myo-muted)}

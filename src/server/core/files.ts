@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError } from './pages'
+import { HttpError, reconsiderLead } from './pages'
 import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
 import { stripExif } from '@/shared/strip-exif'
@@ -244,9 +244,12 @@ export async function unseenFiles(db: DB, userId: string, before?: string) {
 export async function noteFace(db: DB, workspaceId: string, id: string, face: unknown) {
   if (!isFace(face)) throw new HttpError(400, 'face 须是 [] 或 [x, y, w, h]，各数在 0–1 之间')
   await workspaceFile(db, workspaceId, id)
-  const noted = await db.update(t.file).set({ face }).where(and(eq(t.file.id, id), isNull(t.file.face))).returning({ id: t.file.id })
+  const noted = await db.update(t.file).set({ face }).where(and(eq(t.file.id, id), isNull(t.file.face))).returning()
   // Without a face everything looks as it did.
-  if (noted.length && face.length) await bumpEpoch(db)
+  if (noted.length && face.length) {
+    await reconsiderLead(db, noted[0])
+    await bumpEpoch(db)
+  }
   return { noted: noted.length > 0 }
 }
 

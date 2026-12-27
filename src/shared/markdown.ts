@@ -9,7 +9,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
 import { galleryPlaces, gallerySettings, imageAttrsAt, imageSettings } from './gallery'
 import { fileIdOf } from './file-ref'
-import { THUMB_WIDTHS, iconProblem, isImageRef, refUrl, thumbShrinks, type ThumbWidth } from './model'
+import { THUMB_WIDTHS, iconProblem, isImageRef, refUrl, thumbShrinks, type Face, type ThumbWidth } from './model'
 
 // Body syntax (see spec): CommonMark + GFM + directives + whitelisted raw HTML.
 //   :page{#<id>} / :page[text]{#<id>}   page mention; [text](page:<id>) is accepted as the same thing
@@ -101,9 +101,19 @@ export function imageFiles(tree: Node): string[] {
   return [...found]
 }
 
-/** Whether a picture of this size can stand for its page: not an icon, nor a long screenshot or a strip. An unknown size (null or 0) passes. */
-export const canLead = (width: number | null | undefined, height: number | null | undefined) =>
-  !width || !height || (Math.min(width, height) >= 200 && Math.max(width, height) <= 3 * Math.min(width, height))
+/** How many different pictures a body has: uploaded files, however each is written, and addresses. */
+export function imageCount(tree: Node): number {
+  const found = new Set<unknown>()
+  walk(tree, node => { if (node.type === 'image' && node.url) found.add(fileOf(node) ?? node.url) })
+  return found.size
+}
+
+/**
+ * Whether a picture can stand for its page: not an icon, nor a long screenshot or a strip. A long one with a face in it is
+ * a comic, which is cropped around the face. An unknown size (null or 0) passes.
+ */
+export const canLead = (width: number | null | undefined, height: number | null | undefined, face?: Face | null) =>
+  !width || !height || (Math.min(width, height) >= 200 && (Math.max(width, height) <= 3 * Math.min(width, height) || !!face?.length))
 
 /**
  * What a page mention shows before its text: the page's own icon (an emoji, or an image URL already resolved),

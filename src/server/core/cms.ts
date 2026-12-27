@@ -16,7 +16,8 @@ import { composedNotes, composedTree } from './compose'
 import type { PageMeta } from '@/shared/page-meta'
 import { fileIdOf } from '@/shared/file-ref'
 import { compileCss, styleText } from '@/shared/css'
-import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, ownCoverPosition, refUrl, fileUrl, type CollectionSchema, type PropertyDef, type Props, type ViewFilter } from '@/shared/model'
+import { columnsOf } from '@/shared/view'
+import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, ownCoverPosition, refUrl, fileUrl, SYSTEM_FIELDS, type CollectionSchema, type PropertyDef, type Props, type ViewDef, type ViewFilter } from '@/shared/model'
 
 // The read model for websites: what a reader (anonymous, or a token) may see inside one workspace.
 // Internal properties never leave through here.
@@ -258,7 +259,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     const v = col.slots.views?.find(x => x.id === viewId)
     const colSchema = col.slots.schema ?? { properties: [] }
     if (v) viewCards.set(viewId, { collection: col.page.id, title: col.page.title, name: v.name })
-    viewRefs[viewId] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: (v?.columns ?? []).map(cid => colSchema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) }
+    viewRefs[viewId] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: v ? columnNames(v, colSchema) : [] }
   }
   const html = !opts.html ? undefined
     : canvas && opts.drawCanvas ? await drawCanvas(db, r, canvas, canvasLook(props[SYS.canvas]), new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin)
@@ -310,6 +311,9 @@ export async function cmsSlug(db: DB, r: Reader, raw: string) {
   return { id: hit.pageId, slug: page.slug, redirect: hit.position > 0 }
 }
 
+/** What a view shows, by name. */
+const columnNames = (v: ViewDef, schema: CollectionSchema) => columnsOf(v, schema).filter(p => !p.internal).map(p => p.term ?? p.name)
+
 /** Gallery cover source as the CMS names it: the page cover (else the body's first image), that image, or a files property. */
 function viewCover(cover: string | undefined, schema: CollectionSchema) {
   if (!cover) return null
@@ -330,15 +334,15 @@ export const CMS_MAX = 500
  */
 /**
  * Extra conditions from a component's query (`myo:query`): filters add to the view's, sorts replace them.
- * Properties are named as readers see them; `title`, `created` and `updated` name the page's own fields.
+ * Properties are named as readers see them; `title` and the terms of SYSTEM_FIELDS name the page's own.
  */
 export interface ExtraCriteria { where: [string, string, unknown?][], sort: [string, string][] }
 
 const FILTER_OPS = new Set(['is', 'is_not', 'contains', 'empty', 'not_empty', 'gt', 'lt'])
 function propertyIdOf(schema: CollectionSchema, name: string) {
   if (name === 'title' || name === '标题') return SYS.title
-  if (name === 'created') return 'sys.created'
-  if (name === 'updated') return 'sys.updated'
+  const own = SYSTEM_FIELDS.find(f => f.term === name)
+  if (own) return own.id
   const p = schema.properties.find(p => !p.internal && (p.name === name || p.id === name))
   if (!p) throw new HttpError(400, `集合没有属性「${name}」`)
   return p.id
@@ -376,10 +380,10 @@ export async function cmsCollection(db: DB, r: Reader, id: string, origin: strin
     id, title: loaded.page.title, slug: loaded.page.slug, ...media(loaded.slots.props ?? {}, origin),
     properties: schema.properties.filter(p => !p.internal).map(p => ({ name: p.name, type: p.type, ...(p.options ? { options: p.options.map(o => ({ name: o.name, color: o.color })) } : {}) })),
     views: (loaded.slots.views ?? []).map(v => ({ id: v.id, name: v.name, type: v.type })),
-    ...(view ? { view: { id: view.id, name: view.name, type: view.type, cover: viewCover(view.cover, schema), columns: view.columns.map(cid => schema.properties.find(p => p.id === cid)).filter(p => p && !p.internal).map(p => p!.name) } } : {}),
+    ...(view ? { view: { id: view.id, name: view.name, type: view.type, cover: viewCover(view.cover, schema), columns: columnNames(view, schema) } } : {}),
     total,
     pages: rows.map(x => ({
-      id: x.id, title: x.title, slug: x.slug, updatedAt: x.updatedAt, ...media(x.props, origin),
+      id: x.id, title: x.title, slug: x.slug, createdAt: x.createdAt, updatedAt: x.updatedAt, images: x.images, ...media(x.props, origin),
       bodyImage: x.coverFile ? fileUrl(x.coverFile, undefined, origin) : null,
       properties: resolveProps(x.props, schema, l, origin, files),
     })),

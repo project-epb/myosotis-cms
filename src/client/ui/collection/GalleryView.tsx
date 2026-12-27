@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { Images } from 'lucide-react'
 import type { ViewRow } from '../../api'
-import { galleryCover } from '@/shared/view'
-import { SYS, type CollectionSchema, type PropertyDef, type ViewDef } from '@/shared/model'
-import { PropValueView } from '../props/PropEditor'
+import { columnValue, columnsOf, galleryCover } from '@/shared/view'
+import { SYS, SYS_IMAGES, type CollectionSchema, type ViewDef } from '@/shared/model'
+import { CardProp } from '../props/PropEditor'
 import { PageIcon } from '../doc/PageMedia'
 import { cx, useMediaQuery } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, startDrag, touchDragProps } from '../dnd'
@@ -28,7 +29,8 @@ export function GalleryView({ rows, schema, view, onMove }: {
       drop: (dragged, target, zone) => onMove(dragged, target, zone as 'before' | 'after'),
     })
   }, [onMove, coarse])
-  const defs = view.columns.map(id => schema.properties.find(p => p.id === id)).filter((d): d is PropertyDef => !!d && d.type !== 'files').slice(0, 3)
+  const counted = view.columns.includes(SYS_IMAGES)
+  const defs = columnsOf(view, schema).filter(d => d.type !== 'files' && d.id !== SYS_IMAGES).slice(0, 3)
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3 sm:gap-4 pt-3">
       {rows.map(r => {
@@ -58,16 +60,21 @@ export function GalleryView({ rows, schema, view, onMove }: {
             })}
             className={cx('flex flex-col text-left rounded-lg border border-line bg-surface overflow-hidden hover:border-line-strong hover:shadow-sm transition',
               over?.id === r.id && (over.side === 'before' ? 'shadow-[-3px_0_0_var(--myo-accent)]' : 'shadow-[3px_0_0_var(--myo-accent)]'))}>
-            <div className="aspect-[4/5] [container-type:size] bg-sunken flex items-center justify-center overflow-hidden">
+            <div className="relative aspect-[4/5] [container-type:size] bg-sunken flex items-center justify-center overflow-hidden">
               {url
                 ? <img src={url} alt="" draggable={false} className="w-full h-full object-cover" style={{ objectPosition: position }} loading="lazy" />
                 : <span className="font-serif text-3xl text-muted/40">{(r.title || '?').slice(0, 1)}</span>}
+              {counted && r.images > 1 && (
+                <span title={`${r.images} 张图`} className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 h-5 px-1.5 rounded-full bg-black/55 text-white text-[11.5px] font-medium tabular-nums">
+                  <Images size={12} />{r.images}
+                </span>
+              )}
             </div>
             <div className="px-3 py-2.5">
               <div className="font-medium text-[14px] truncate flex items-center gap-1.5"><PageIcon icon={icon} size={15} />{r.title || <span className="text-muted">未命名</span>}</div>
               {defs.map(d => (
                 <div key={d.id} className="text-[12.5px] text-ink-soft truncate mt-0.5 flex items-center gap-1.5">
-                  <PropValueView def={d} value={r.props[d.id]} compact />
+                  <CardProp def={d} value={columnValue(r, d.id)} />
                 </div>
               ))}
             </div>

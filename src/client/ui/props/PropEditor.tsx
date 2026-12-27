@@ -19,6 +19,26 @@ const linkable = (v: unknown): string | null => {
   try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:' ? v : null } catch { return null }
 }
 
+/**
+ * A property on a card, where no header names it: checkboxes, numbers and dates come with their name, which the value
+ * alone does not tell. The value goes to a second line where both do not fit in one.
+ */
+export function CardProp({ def, value }: { def: PropertyDef, value: PropValue | undefined }) {
+  if (def.type === 'checkbox') {
+    return (
+      <span className={cx('inline-flex items-center gap-1.5 min-w-0', value !== true && 'text-muted')}>
+        <PropValueView def={def} value={value === true} compact /><span className="truncate">{def.name}</span>
+      </span>
+    )
+  }
+  if ((def.type !== 'number' && def.type !== 'date') || value === undefined || value === null) return <PropValueView def={def} value={value} compact />
+  return (
+    <span className="flex flex-wrap gap-x-1.5 min-w-0">
+      <span className="min-w-0 truncate text-muted">{def.name}</span><PropValueView def={def} value={value} compact />
+    </span>
+  )
+}
+
 export function PropValueView({ def, value, compact }: { def: PropertyDef, value: PropValue | undefined, compact?: boolean }) {
   const pageLink = usePageLink()
   // Relation targets and text mentions: titles come by id, batched with every other cell's.

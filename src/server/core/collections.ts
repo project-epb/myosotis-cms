@@ -3,7 +3,7 @@ import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, assemblePage, getCollectionSchema, loadPage, pageQueries, pageTitles, type LoadedPage } from './pages'
 import { BOARD_ROWS } from '@/shared/board'
-import { ANY_OF_OPS, MAX_FILTER_VALUES, SYS, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
+import { ANY_OF_OPS, MAX_FILTER_VALUES, SYS, SYS_CREATED, SYS_IMAGES, SYS_UPDATED, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
 import { pageImage, withFaces } from './page-text'
 import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type Reader } from './access'
 
@@ -27,8 +27,9 @@ export interface RowQuery {
 
 const PAGE_COLUMNS: Record<string, SQL> = {
   [SYS.title]: sql`"page"."title"`,
-  'sys.created': sql`"page"."created_at"`,
-  'sys.updated': sql`"page"."updated_at"`,
+  [SYS_CREATED]: sql`"page"."created_at"`,
+  [SYS_UPDATED]: sql`"page"."updated_at"`,
+  [SYS_IMAGES]: sql`"page"."image_count"`,
 }
 const EMPTY_JSON = sql`('null', '""', '[]', 'false')`
 const LIST_TYPES = new Set(['multi_select', 'relation', 'files'])
@@ -64,9 +65,9 @@ export async function queryRows(db: DB, collectionId: string, schema: Collection
   })
   const where = sql.join([sql`"page"."parent_id" = ${collectionId}`, sql`"page"."deleted_at" is null`, ...readable(q.reader, collectionId), ...conds], sql` and `)
   const slice = q.limit === undefined ? sql`` : sql` limit ${q.limit} offset ${q.offset ?? 0}`
-  const members = await db.all<{ id: string, title: string, slug: string | null, isPublic: number, createdAt: number, updatedAt: number, coverFile: string | null }>(sql`
+  const members = await db.all<{ id: string, title: string, slug: string | null, isPublic: number, createdAt: number, updatedAt: number, images: number, coverFile: string | null }>(sql`
     select "page"."id" as id, "page"."title" as title, "page"."slug" as slug, "page"."is_public" as isPublic,
-      "page"."created_at" as createdAt, "page"."updated_at" as updatedAt, "page"."cover_file" as coverFile
+      "page"."created_at" as createdAt, "page"."updated_at" as updatedAt, "page"."image_count" as images, "page"."cover_file" as coverFile
     from page${sql.join(joins, sql``)} where ${where}
     order by ${sql.join([...order, sql`"page"."sort_key"`], sql`, `)}${slice}`)
   // A short page ends the list, unless it is empty past the end; only then is the count unknown.
@@ -78,7 +79,7 @@ export async function queryRows(db: DB, collectionId: string, schema: Collection
   const bases = q.withBases ? await propsShas(db, members.map(m => m.id)) : undefined
   const byPage = await valuesOf(db, collectionId, members.map(m => m.id), q.limit === undefined)
   const rows: Row[] = members.map(m => ({
-    id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, coverFile: m.coverFile,
+    id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, images: m.images, coverFile: m.coverFile,
     ...pageImage(byPage.get(m.id), m.coverFile),
     props: byPage.get(m.id) ?? {},
   }))
@@ -130,6 +131,18 @@ function filterSql(f: ViewFilter, def: PropertyDef | undefined, col: (prop: stri
       default: return sql`0`
     }
   }
+  const numbers = wants.filter(w => w !== '').map(Number).filter(Number.isFinite)
+  if (f.property === SYS_IMAGES) {
+    const n = PAGE_COLUMNS[SYS_IMAGES], is = numbers.length ? sql`(${among(n, numbers)})` : sql`0`
+    switch (f.op) {
+      case 'is': return is
+      case 'is_not': return sql`not ${is}`
+      case 'gt': return numbers.length ? sql`${n} > ${numbers[0]}` : sql`0`
+      case 'lt': return numbers.length ? sql`${n} < ${numbers[0]}` : sql`0`
+      case 'not_empty': return sql`1`
+      default: return sql`0`
+    }
+  }
   const v = col(f.property)
   const empty = sql`(${v}.value_json is null or ${v}.value_json in ${EMPTY_JSON})`
   // A member without a value counts as the empty string.
@@ -140,7 +153,6 @@ function filterSql(f: ViewFilter, def: PropertyDef | undefined, col: (prop: stri
       return states.size > 1 ? sql`1` : sql`((coalesce(${v}.value_json, '') = 'true') = ${states.has(true) ? 1 : 0})`
     }
     if (def?.type === 'number') {
-      const numbers = wants.filter(w => w !== '').map(Number).filter(Number.isFinite)
       const any = [
         ...(wants.includes('') ? [empty] : []),
         ...(numbers.length ? [sql`(json_type(${v}.value_json) in ('integer', 'real') and ${among(sql`${v}.value_num`, numbers)})`] : []),

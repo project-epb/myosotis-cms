@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react'
 import { VIEW_NAME, VIEW_TYPES, type ViewDef } from '@/shared/model'
 import { draggedId, endDrag, registerTouchDrop, reorder, startDrag, touchDragProps } from '../dnd'
 import { MenuItem } from '../doc/PageMenu'
-import { Popover, cx } from '../primitives'
+import { ConfirmModal, Popover, cx } from '../primitives'
 import { ViewIcon } from './ViewIcon'
 
 const DRAG_KIND = 'view'
@@ -36,6 +36,7 @@ export function ViewTabs({ views, current, editable, onPick, onRename, onRemove,
   onPick: (id: string) => void, onRename: (v: ViewDef) => void, onRemove: (id: string) => void, onReorder: (views: ViewDef[]) => void,
 }) {
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<ViewDef | null>(null)
   const tabs = useRef(new Map<string, HTMLElement>())
   const [over, setOver] = useState<{ id: string, side: Side } | null>(null)
   const drop = (dragged: string, target: string, side: Side) => {
@@ -55,7 +56,7 @@ export function ViewTabs({ views, current, editable, onPick, onRename, onRemove,
   const drag = (id: string) => ({ draggable: true, onDragStart: (e: React.DragEvent) => startDrag(e, DRAG_KIND, id, e.currentTarget), onDragEnd: () => { endDrag(); setOver(null) } })
   const canMove = editable && views.length > 1
 
-  return views.map(v => {
+  const tab = (v: ViewDef) => {
     const active = v.id === current
     const naming = editable && renaming === v.id
     return (
@@ -99,10 +100,18 @@ export function ViewTabs({ views, current, editable, onPick, onRename, onRemove,
           : <span onDoubleClick={editable ? () => setRenaming(v.id) : undefined}>{v.name}</span>}
         {/* Keeps its room on the other tabs: were it to appear on the picked one only, the first press of a double click
             would move the tabs from under the second. */}
-        {canMove && <button type="button" title="删除视图" aria-label={`删除视图「${v.name}」`} onClick={e => { e.stopPropagation(); onRemove(v.id) }} className={cx('ml-1 text-muted hover:text-danger', active ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100' : 'invisible')}><X size={12} /></button>}
+        {canMove && <button type="button" title="删除视图" aria-label={`删除视图「${v.name}」`} onClick={e => { e.stopPropagation(); setRemoving(v) }} className={cx('ml-1 text-muted hover:text-danger', active ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100' : 'invisible')}><X size={12} /></button>}
       </div>
     )
-  })
+  }
+  return (
+    <>
+      {views.map(tab)}
+      <ConfirmModal open={!!removing} title={`删除视图「${removing?.name ?? ''}」`} confirmLabel="删除" onClose={() => setRemoving(null)} onConfirm={() => onRemove(removing!.id)}>
+        它的筛选、排序和显示方式会一起删除，集合里的页面都还在。嵌入了它的页面，那里会显示「视图不存在或已删除」。
+      </ConfirmModal>
+    </>
+  )
 }
 
 /** The + after the tabs: every kind of view, one of which it adds. */

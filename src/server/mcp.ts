@@ -23,8 +23,9 @@ import { lineDiff, listVersions, versionsById, type Version } from './core/histo
 import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
 import { dropExt, fileIdOf, fileRef } from '@/shared/file-ref'
-import { ACCESS, ANY_OF_OPS, MAX_FILTER_VALUES, fileUrl, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, normalizeSlug, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
+import { ACCESS, ANY_OF_OPS, MAX_FILTER_VALUES, fileUrl, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, SYSTEM_FIELDS, SYS_IMAGES, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, normalizeSlug, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
 import { boardGroup } from '@/shared/board'
+import { columnsOf } from '@/shared/view'
 import { MAX_SIZE, listFiles, reuseFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
@@ -539,7 +540,7 @@ async function publicUrl(ctx: Ctx, pageId: string) {
 // of them.
 
 const PROP_TYPES = Object.keys(PROP_TYPE_LABEL) as [PropType, ...PropType[]]
-const SYSTEM_TERMS: Record<string, string> = { title: SYS.title, created: 'sys.created', updated: 'sys.updated' }
+const SYSTEM_TERMS: Record<string, string> = { title: SYS.title, ...Object.fromEntries(SYSTEM_FIELDS.map(f => [f.term, f.id])) }
 const SYSTEM_NAMES: Record<string, string> = Object.fromEntries(Object.entries(SYSTEM_TERMS).map(([k, v]) => [v, k]))
 /** Gallery covers not taken from a property: each member's first body image, or its page cover (else that image). */
 const BODY_COVER = '@body', PAGE_COVER = '@page'
@@ -647,12 +648,12 @@ function moveTo<T extends { id: string }>(list: T[], id: string, position: numbe
   return rest
 }
 
-/** A filter or sort term: a property by name, or "title" (and "created", "updated" for sorts). */
+/** A filter or sort term: a property by name, "title" or "images" (and "created", "updated" for sorts). */
 function termOf(schema: CollectionSchema, name: string, sortable: boolean): { id: string, def?: PropertyDef } {
   const sys = SYSTEM_TERMS[name]
-  if (sys && (sortable || sys === SYS.title)) return { id: sys }
+  if (sys && (sortable || sys === SYS.title || sys === SYS_IMAGES)) return { id: sys, def: SYSTEM_FIELDS.find(f => f.id === sys) }
   const def = schema.properties.find(d => d.name === name)
-  if (!def) throw new ToolError(`Unknown property "${name}". Properties: ${['title', ...schema.properties.map(d => d.name)].join(', ')}.`)
+  if (!def) throw new ToolError(`Unknown property "${name}". Properties: ${['title', 'images', ...schema.properties.map(d => d.name)].join(', ')}.`)
   return { id: def.id, def }
 }
 
@@ -690,7 +691,7 @@ export function viewOut(schema: CollectionSchema, v: ViewDef) {
       return { property: term(f.property), op: f.op, ...(f.value !== undefined ? { value: Array.isArray(f.value) ? f.value.map(named) : named(f.value) } : {}) }
     }),
     sorts: v.sorts.map(s => ({ property: term(s.property), direction: s.direction })),
-    columns: v.columns.flatMap(id => defs.has(id) ? [defs.get(id)!.name] : []),
+    columns: columnsOf(v, schema).map(d => d.term ?? d.name),
     ...(v.type === 'gallery' ? { cover: v.cover ? COVER_OUT[v.cover] ?? defs.get(v.cover)?.name ?? null : null } : {}),
     ...(v.type === 'board' ? { group_by: boardGroup(v, schema)?.name ?? null } : {}),
   }
@@ -1230,7 +1231,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('query_collection', {
-    description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. For "or" on one property give "is", "is_not" or "contains" a list of values: {"property": "Status", "op": "is", "value": ["Draft", "Review"]} matches either, and "is_not" matches neither; an empty list does nothing. Returns the collection\'s "id" and "workspace", and "total" (members matching); page through with limit and offset. Each row has its icon and cover when set, and a "base" for changing everything but its body with update_pages.',
+    description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" and "images", the number of different pictures in the body (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. For "or" on one property give "is", "is_not" or "contains" a list of values: {"property": "Status", "op": "is", "value": ["Draft", "Review"]} matches either, and "is_not" matches neither; an empty list does nothing. Returns the collection\'s "id" and "workspace", and "total" (members matching); page through with limit and offset. Each row has its "images", its icon and cover when set, and a "base" for changing everything but its body with update_pages.',
     inputSchema: {
       collection_id: z.string().describe('Collection id, or one of its slugs together with "workspace"'),
       workspace: z.string().optional().describe('With a slug: its workspace (id or alias); needed when your token reaches several'),
@@ -1254,7 +1255,7 @@ function buildOps(ctx: Ctx): Op[] {
       id: collection_id, workspace: await workspaceOut(ctx, reader),
       properties: visible.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total,
       rows: rows.map(r => ({
-        id: r.id, title: r.title,
+        id: r.id, title: r.title, images: r.images,
         ...(r.props[SYS.icon] ? { icon: r.props[SYS.icon] } : {}), ...(r.props[SYS.cover] ? { cover: r.props[SYS.cover] } : {}),
         properties: readableProps(schema, r.props, titles, ctx.origin) as Record<string, unknown>,
         base: { ...(bases?.has(r.id) ? { props: bases.get(r.id) } : {}) },
@@ -1416,7 +1417,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_view', {
-    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover (that image where it has none), or null. "group_by" (board): the select property whose options are the board's columns; default the first one. "position" moves the view: the first one is the default, shown to people opening the collection for the first time. Needs edit access.`,
+    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed); "created", "updated" and "images" (how many pictures the body has) can be shown too. "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover (that image where it has none), or null. "group_by" (board): the select property whose options are the board's columns; default the first one. "position" moves the view: the first one is the default, shown to people opening the collection for the first time. Needs edit access.`,
     inputSchema: {
       collection_id: z.string(),
       view: z.string().optional().describe('Id or name of the view to change; omit to create one'),
@@ -1445,7 +1446,9 @@ function buildOps(ctx: Ctx): Op[] {
     if (sorts) v.sorts = sortsIn(schema, sorts as SortIn[])
     if (columns) {
       if (columns.includes('title') && !schema.properties.some(p => p.name === 'title')) throw new ToolError('The title is always shown first; leave it out of "columns".')
-      v.columns = [...new Set((columns as string[]).map(c => propByName(schema, c).id))]
+      // A property goes before a system field of the same name: columns read from a view and written back stay what they were.
+      const system = (c: string) => schema.properties.some(p => p.name === c) ? undefined : SYSTEM_FIELDS.find(f => f.term === c)
+      v.columns = [...new Set((columns as string[]).map(c => (system(c) ?? propByName(schema, c)).id))]
     }
     if (cover !== undefined) {
       if (finalType !== 'gallery') throw new ToolError('"cover" is for gallery views.')

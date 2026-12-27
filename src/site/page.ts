@@ -1,6 +1,7 @@
 // The script of every page on the public site, share links and previews. vite.config.ts bundles it, and
 // server/site.ts writes it into the page.
 import { applySafeModeParam, inSafeMode, leaveSafeMode } from '@/shared/safe-mode'
+import { formatTime } from '@/shared/time'
 import { enhanceGalleries, enhanceTabs, findIn, watchBodies } from '@/shared/widgets'
 
 applySafeModeParam(location.search)
@@ -54,6 +55,8 @@ function enhance(root: Element) {
   enhanceCode(root)
 }
 enhance(document.body)
+// Times in views come in UTC (`moment` in server/site.ts).
+for (const time of document.querySelectorAll<HTMLTimeElement>('.site-table time, .site-card time')) time.textContent = formatTime(Date.parse(time.dateTime))
 if (document.querySelector('[data-myo-component]')) watchBodies(enhance)
 
 // Body images open their original full screen; any click or Esc closes it. The thumbnail shows until it loads.

@@ -9,14 +9,14 @@ import type { BodyEdit } from './body'
 import type { Row } from '@/shared/view'
 import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
-import { canLead, extractRefs, imageFiles, parseMd } from '@/shared/markdown'
+import { canLead, extractRefs, imageCount, imageFiles, parseMd } from '@/shared/markdown'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { blocksText, canvasBlocks, dropMarks, excerptOf, plainBlocks, propertyText, textBlocks } from '@/shared/page-text'
 import { fileIdOf, fileIdsIn } from '@/shared/file-ref'
 import { mentionedIds } from '@/shared/refs'
 import {
   COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
-  type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef,
+  type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef, type Face,
 } from '@/shared/model'
 import { rebuildPersonalAccess } from './access'
 import { noteCodeWrite } from './code'
@@ -412,8 +412,18 @@ const LEAD_CANDIDATES = 50
 async function leadImage(db: DB, ids: string[]): Promise<string | null> {
   const first = ids.slice(0, LEAD_CANDIDATES)
   if (!first.length) return null
-  const sizes = new Map((await db.select({ id: t.file.id, width: t.file.width, height: t.file.height }).from(t.file).where(inArray(t.file.id, first))).map(f => [f.id, f]))
-  return first.find(id => { const f = sizes.get(id); return canLead(f?.width, f?.height) }) ?? null
+  const sizes = new Map((await db.select({ id: t.file.id, width: t.file.width, height: t.file.height, face: t.file.face }).from(t.file).where(inArray(t.file.id, first))).map(f => [f.id, f]))
+  return first.find(id => { const f = sizes.get(id); return canLead(f?.width, f?.height, f?.face) }) ?? null
+}
+
+/** Once a face is noted in a picture that could not stand for a page without one, look again at the pages it is on. */
+export async function reconsiderLead(db: DB, file: { id: string, width: number | null, height: number | null, face: Face | null }) {
+  if (canLead(file.width, file.height) || !canLead(file.width, file.height, file.face)) return
+  const pages = await db.selectDistinct({ id: t.page.id }).from(t.fileRef)
+    .innerJoin(t.slot, and(eq(t.slot.contentSha1, t.fileRef.contentSha1), eq(t.slot.role, 'main')))
+    .innerJoin(t.page, and(eq(t.page.latestRevId, t.slot.revId), isNull(t.page.deletedAt)))
+    .where(eq(t.fileRef.fileId, file.id))
+  for (const { id } of pages) await materialize(db, id)
 }
 
 /**
@@ -468,6 +478,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
   const contentModel = model
   const coverFile = tree && await leadImage(db, imageFiles(tree))
+  const images = tree ? imageCount(tree) : 0
   const slugRows = slugs.map((s, i) => ({ workspaceId: page.workspaceId, slug: s, pageId, position: i }))
   const viewRows = page.kind === 'collection' ? (slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })) : []
 
@@ -488,10 +499,10 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const dSlugs = diffRows(curSlugs, slugRows, r => `${r.workspaceId}\n${r.slug}`)
   const dViews = diffRows(curViews, viewRows, r => r.viewId)
   const accessChanged = memberAccess !== page.memberAccess || isPublic !== page.isPublic
-  const pageChanged = title !== page.title || slug !== page.slug || accessChanged || coverFile !== page.coverFile || bodyLen !== page.bodyLen || icon !== page.icon || contentModel !== page.contentModel
+  const pageChanged = title !== page.title || slug !== page.slug || accessChanged || coverFile !== page.coverFile || bodyLen !== page.bodyLen || images !== page.imageCount || icon !== page.icon || contentModel !== page.contentModel
 
   const writes = [
-    ...(pageChanged ? [db.update(t.page).set({ title, slug, memberAccess, isPublic, coverFile, bodyLen, icon, contentModel }).where(eq(t.page.id, pageId))] : []),
+    ...(pageChanged ? [db.update(t.page).set({ title, slug, memberAccess, isPublic, coverFile, bodyLen, imageCount: images, icon, contentModel }).where(eq(t.page.id, pageId))] : []),
     ...chunk(dValues.gone, 1).map(c => db.delete(t.propValue).where(and(eq(t.propValue.pageId, pageId), inArray(t.propValue.propertyId, c.map(r => r.propertyId))))),
     ...chunk(dValues.put, 5).map(c => db.insert(t.propValue).values(c).onConflictDoUpdate({
       target: [t.propValue.pageId, t.propValue.propertyId],
@@ -529,7 +540,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     cascaded,
     // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
     row: schema ? (await withFaces(db, [{
-      id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, coverFile, ...pageImage(props, coverFile),
+      id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, images, coverFile, ...pageImage(props, coverFile),
       props: Object.fromEntries(values.map(v => [v.propertyId, JSON.parse(v.valueJson)])),
     }], schema))[0] : undefined,
   }

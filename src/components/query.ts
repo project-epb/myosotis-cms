@@ -5,7 +5,7 @@ import type { PageMeta } from '../shared/page-meta'
 import { api, credential } from './context'
 
 export interface Row {
-  id: string, title: string, slug: string | null, updatedAt: number
+  id: string, title: string, slug: string | null, createdAt: number, updatedAt: number, images: number
   icon: PageMeta['icon'], cover: string | null, bodyImage: string | null
   properties: Record<string, unknown>
 }

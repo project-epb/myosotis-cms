@@ -263,11 +263,7 @@ export function Spinner() {
   return <span className="inline-block size-3.5 rounded-full border-2 border-line-strong border-t-accent animate-spin" />
 }
 
-export function formatTime(ms: number) {
-  const d = new Date(ms)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
+export { formatTime } from '@/shared/time'
 
 /** A yes/no question before something that cannot be undone. Focus starts on cancel, so Enter right after opening does nothing. */
 export function ConfirmModal({ open, title, children, confirmLabel, onConfirm, onClose }: {

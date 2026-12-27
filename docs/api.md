@@ -71,7 +71,7 @@ workspace come back as missing.
 | --- | --- |
 | `pages/:id` | A page: title, slugs, icon, cover, description, `kind`, `contentModel`, `createdAt` and `updatedAt` (milliseconds), properties, `ancestors` (for breadcrumbs), its first 100 children with `childrenTotal`, backlinks, the markdown body and `refs` |
 | `pages/:id/children?limit=&offset=` | A page's children in sort order, with `total` |
-| `collections/:id?view=<view id>&limit=&offset=` | A collection's properties and rows, with `total`; with `view`, that view's filters, sorts and columns |
+| `collections/:id?view=<view id>&limit=&offset=` | A collection's properties and rows, with `total`; with `view`, that view's filters, sorts and columns. Rows carry `createdAt`, `updatedAt` (milliseconds) and `images`, the number of different pictures in the body; a view showing these lists them in `columns` as `created`, `updated` and `images` |
 | `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
 | `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20). `snippet` is plain text: mentioned pages by title (`未知页面` when the reader may not see them), images as `[图片：alt]` |
 | `spaces/:workspace/pages?limit=&offset=` | The readable pages of a workspace (or the token's connected page's subtree), oldest first, with `total`; `parentId` rebuilds the tree |
@@ -301,6 +301,11 @@ The `filters` of `query_collection` and `update_view` all have to hold. With `is
 `contains`, `value` may be a list of up to 100: `is` and `contains` match any of the values,
 `is_not` none of them. `{ "property": "Status", "op": "is", "value": ["Draft", "Review"] }`
 finds both. An empty list does nothing.
+
+Besides properties, `title` and `images` (the number of different pictures in the body, compared like a
+number) can be filtered and sorted by, `created` and `updated` sorted by. `columns` in `update_view` takes
+`created`, `updated` and `images`. A property that shares one of these names is out of reach for filters and sorts;
+in `columns` the property is meant.
 
 Changing a property's type converts members'
 values as the admin's property menu does, a batch per call starting with the call

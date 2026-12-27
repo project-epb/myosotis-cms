@@ -1,0 +1,1 @@
+ALTER TABLE `page` ADD `image_count` integer DEFAULT 0 NOT NULL;

@@ -119,6 +119,10 @@ describe('gallery', () => {
     const lead = (md: string) => imageFiles(parseMd(md)).find(id => canLead(...SIZES[id]))
     expect(lead(gallery(['TINY', 'STRIP', 'TALL', 'WIDE']) + '\n\n![](upload:SQUARE)')).toBe('TALL')
     expect(lead('![](upload:SQUARE)\n\n' + md)).toBe('SQUARE')
+    // A comic is long and has faces; a long screenshot has none.
+    expect(canLead(...SIZES.STRIP, [0.3, 0.1, 0.4, 0.1])).toBe(true)
+    expect(canLead(...SIZES.STRIP, [])).toBe(false)
+    expect(canLead(...SIZES.TINY, [0.3, 0.3, 0.4, 0.4])).toBe(false)
   })
 })
 

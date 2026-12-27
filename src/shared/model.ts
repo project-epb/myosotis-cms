@@ -29,6 +29,14 @@ export interface PropertyDef {
 
 export interface CollectionSchema { properties: PropertyDef[] }
 
+export const SYS_CREATED = 'sys.created', SYS_UPDATED = 'sys.updated', SYS_IMAGES = 'sys.images'
+/** What every page has that a view can show and sort by like a property. `term` is its name in the APIs. */
+export const SYSTEM_FIELDS: (PropertyDef & { term: string })[] = [
+  { id: SYS_CREATED, name: '创建时间', type: 'date', term: 'created' },
+  { id: SYS_UPDATED, name: '编辑时间', type: 'date', term: 'updated' },
+  { id: SYS_IMAGES, name: '图片数', type: 'number', term: 'images' },
+]
+
 export type FilterOp = 'is' | 'is_not' | 'contains' | 'empty' | 'not_empty' | 'gt' | 'lt'
 /**
  * `value` is one value, or for ANY_OF_OPS a list of several: `is` and `contains` hold when any of them does, `is_not`
@@ -51,7 +59,7 @@ export interface ViewDef {
   type: typeof VIEW_TYPES[number]
   filters: ViewFilter[]
   sorts: ViewSort[]
-  /** Visible property ids in order; sys.title is always shown first. */
+  /** Visible property and SYSTEM_FIELDS ids in order; sys.title is always shown first. */
   columns: string[]
   /** gallery: a files property id, or COVER_FROM_BODY for the first image in the body */
   cover?: string

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { api, newId } from '../../api'
 import { useCollections } from '../../store'
-import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, type CollectionSchema, type PropertyDef, type PropType, type SelectOption, type ViewDef } from '@/shared/model'
+import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, SYSTEM_FIELDS, SYS_IMAGES, type CollectionSchema, type PropertyDef, type PropType, type SelectOption, type ViewDef } from '@/shared/model'
 import { draggedId, endDrag, reorder, startDrag } from '../dnd'
 import { newFilter } from '../collection/ViewToolbar'
 import { Button, OptionChip, Popover, Spinner, cx } from '../primitives'
@@ -73,7 +73,7 @@ type Pane = 'main' | 'type' | 'sort' | 'options' | 'relation' | 'delete' | { con
 
 /**
  * Notion-style property menu, portaled (tables clip). Rendered inside the element it opens from. `propId` may
- * be SYS.title: the title column offers view actions only.
+ * be SYS.title or a system field's: those columns offer view actions only.
  */
 export function PropertyMenu({ open, onClose, host, propId, view, onOpenProperty }: {
   open: boolean
@@ -88,9 +88,10 @@ export function PropertyMenu({ open, onClose, host, propId, view, onOpenProperty
   const [error, setError] = useState('')
   useEffect(() => { if (open) { setPane('main'); setError('') } }, [open])
   const isTitle = propId === SYS.title
-  const def = isTitle ? undefined : host.schema.properties.find(p => p.id === propId)
+  const system = SYSTEM_FIELDS.find(f => f.id === propId)
+  const def = isTitle ? undefined : system ?? host.schema.properties.find(p => p.id === propId)
   if (!isTitle && !def) return null
-  const edit = host.canEditSchema && !!def
+  const edit = host.canEditSchema && !!def && !system
   const busy = typeof pane === 'object' && 'running' in pane
   const close = () => { if (!busy) onClose() }
 
@@ -227,7 +228,7 @@ export function PropertyMenu({ open, onClose, host, propId, view, onOpenProperty
       </>}
       {view && <>
         <Sep />
-        <Item icon={<Filter size={14} />} onClick={addFilter}>筛选</Item>
+        {(!system || propId === SYS_IMAGES) && <Item icon={<Filter size={14} />} onClick={addFilter}>筛选</Item>}
         <Item icon={<ArrowUpDown size={14} />} onClick={() => setPane('sort')} trail={<ChevronRight size={14} />}>排序</Item>
         {!isTitle && <Item icon={<EyeOff size={14} />} onClick={hide}>隐藏</Item>}
       </>}

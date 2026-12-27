@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { ArrowDown, ArrowUp, GripVertical, Plus } from 'lucide-react'
 import { patchProps, samePropValue, type ViewRow } from '../../api'
-import { SYS, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
+import { SYS, SYSTEM_FIELDS, type CollectionSchema, type PropertyDef, type PropValue, type ViewDef } from '@/shared/model'
+import { columnValue, columnsOf } from '@/shared/view'
 import { PropEditor, PropValueView } from '../props/PropEditor'
 import { Button, inOtherLayer, useMediaQuery, cx } from '../primitives'
 import { draggedId, endDrag, registerTouchDrop, reorder, startDrag, touchDragProps } from '../dnd'
@@ -42,7 +43,7 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
       drop: (dragged, target, zone) => onMove(dragged, target, zone as 'before' | 'after'),
     })
   }, [onMove, coarse])
-  const defs = view.columns.map(id => schema.properties.find(p => p.id === id)).filter((d): d is PropertyDef => !!d)
+  const defs = columnsOf(view, schema)
   const sortOf = (prop: string) => view.sorts.find(s => s.property === prop)?.direction
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -137,8 +138,8 @@ export function TableView({ rows, schema, view, collectionId, onRowsChange, onVi
               </td>
               {defs.map(d => (
                 <td key={d.id} className="border-b border-line p-0 max-w-72">
-                  {readOnly || locked
-                    ? <ReadCell def={d} value={r.props[d.id]} />
+                  {readOnly || locked || SYSTEM_FIELDS.some(f => f.id === d.id)
+                    ? <ReadCell def={d} value={columnValue(r, d.id)} />
                     : <Cell def={d} row={r} collectionId={collectionId} onSaved={onRowsChange} canEditSchema={host?.canEditSchema} />}
                 </td>
               ))}
@@ -247,7 +248,7 @@ function useCellDismiss(cell: React.RefObject<HTMLElement | null>, layer: React.
   }, [cell, layer, close, active])
 }
 
-/** Read-only cell (embedded views): a cut-off value opens in full on click. */
+/** Read-only cell (embedded views, system fields): a cut-off value opens in full on click. */
 function ReadCell({ def, value }: { def: PropertyDef, value: PropValue | undefined }) {
   const ref = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
