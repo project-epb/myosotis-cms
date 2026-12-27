@@ -378,7 +378,13 @@ app.get('/preview/:ticket', c => renderPreview(c.var.db, c.env.ASSETS, new URL(c
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
 // ?page=N turns the pages of a collection's rows or of a page's children; any other query string is ignored and shares the cache entry.
 app.get('/s/:space/:page?', c => orNotFound(c, c.req.param('space'), () => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('space'), c.req.param('page'), c.env.SAFE_MODE === 'true', stylesOn(c.env)))))
-app.get('/s/:space/*', c => siteNotFound(c, c.req.param('space')))
+// A slug holds no slash, so one at the end says nothing: the address goes on without it, whether or not there is a page.
+app.get('/s/:space/*', async c => {
+  const url = new URL(c.req.url), path = url.pathname.replace(/\/+$/, '')
+  if (path === url.pathname) return siteNotFound(c, c.req.param('space'))
+  c.header('cache-control', 'no-cache')
+  return c.redirect(path + url.search, 301)
+})
 app.get('/s/*', c => siteNotFound(c))
 
 // Signed upload links from the create_uploads tool; the ticket is the credential.
