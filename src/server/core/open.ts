@@ -5,7 +5,7 @@ import { MAX_PAGES, SYS, contentModelOf, isPageId, type CollectionSchema, type P
 import { includedIds, type IncludeTarget } from '@/shared/include'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { fileIdOf } from '@/shared/file-ref'
-import { imageIds, mentionedIds } from '@/shared/refs'
+import { mentionedIds, sizedIds } from '@/shared/refs'
 import type { DB } from '../db'
 import * as t from '../db/schema'
 import { NONE, VIEW, accessWhere, pageReaderQuery, personReader, resolvePageReader, type Reader } from './access'
@@ -86,7 +86,7 @@ export interface PageExtra {
   missing: string[]
   /** Pages the body includes, directly or through another include. */
   includes: Record<string, IncludeTarget>
-  /** Size and type of the images in the body or on the canvas, and of the cover. */
+  /** Size and type of the images and videos in the body or on the canvas, and of the cover. */
   files: Awaited<ReturnType<typeof filesInfo>>
   /** Canvas pages: what the cards of pages show besides their tree entries, for the visible ones. */
   cards: Record<string, PageCard>
@@ -109,7 +109,7 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
   if (want.kids && (p.page.kind === 'page' || !p.ancestors.length)) parents.set(p.page.id, limitOf(p.page.kind))
   const [lists, files, includes, views, cards] = await Promise.all([
     Promise.all([...parents].map(([parent, limit]) => treeList(db, r, { parent, limit }))),
-    filesInfo(db, p.page.workspaceId, [...new Set([...onCanvas.files, ...imageIds(body), ...(coverFile ? [coverFile] : [])])]),
+    filesInfo(db, p.page.workspaceId, [...new Set([...onCanvas.files, ...sizedIds(body), ...(coverFile ? [coverFile] : [])])]),
     loadIncludes(db, r, body),
     onCanvas.views.length && r.userId ? queryViews(db, r.userId, onCanvas.views.slice(0, MAX_VIEWS).map(id => ({ id, limit: VIEW_ROWS }))) : [],
     pageCards(db, r, onCanvas.pages),

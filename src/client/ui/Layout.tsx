@@ -24,7 +24,7 @@ import { ulid } from 'ulid'
 import { childrenLabel } from '@/shared/model'
 import { keyBetween } from '@/shared/order'
 import { onLive, startLive } from '../live'
-import { fillFaces } from '../faces'
+import { fillFiles } from '../faces'
 import { ReadOnlyBanner } from './ReadOnlyNotice'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 import { TreeSkeleton, useLoading } from './skeletons'
@@ -82,7 +82,7 @@ export function Layout() {
   // The tree waits for the preferences before settling which rows start expanded (see Tree).
   const [prefsReady, setPrefsReady] = useState(false)
   useEffect(() => { boot().catch(() => {}).finally(() => setPrefsReady(true)) }, [])
-  useEffect(() => { void boot().then(fillFaces, () => {}) }, [])
+  useEffect(() => { void boot().then(fillFiles, () => {}) }, [])
   useEffect(() => installHoverPrefetch(), [])
   const wsFont = useCurrentWorkspace()?.font
   useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])

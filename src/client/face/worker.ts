@@ -1,5 +1,7 @@
+import type { Face } from '@/shared/model'
 import { SCAN, findFace, readCascade, type Cascade } from './detect'
-import type { Answer, Question } from '../faces'
+import { answering } from '../worker'
+import type { Question } from '../faces'
 
 // Looks for a face in one picture at a time, away from the page's thread.
 
@@ -19,7 +21,7 @@ async function read(url: string): Promise<Blob | null> {
   throw new Error(`HTTP ${r.status}`)
 }
 
-async function look(source: Blob | string): Promise<Answer['face']> {
+async function look(source: Blob | string): Promise<Face | null> {
   const blob = typeof source === 'string' ? await read(source) : source
   const whole = blob && await createImageBitmap(blob).catch(() => null)
   if (!whole) return null
@@ -39,8 +41,4 @@ async function look(source: Blob | string): Promise<Answer['face']> {
   return findFace(await loadCascade(), g.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)
 }
 
-let last: Promise<unknown> = Promise.resolve()
-self.onmessage = (e: MessageEvent<Question>) => {
-  const { n, source } = e.data
-  last = last.then(() => look(source)).then(face => self.postMessage({ n, face } satisfies Answer), () => self.postMessage({ n, failed: true } satisfies Answer))
-}
+answering<Question, Face | null>(({ source }) => look(source))

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { FileArchive, FileCode, FolderOpen, Search } from 'lucide-react'
-import { api, ApiError } from '../../api'
+import { api, ApiError, uploadFile } from '../../api'
 import { refreshTree, useNode, wsApi } from '../../store'
 import type { BundleFile, BundlePage } from '@/shared/notion/html'
 import { contentModelOf, type CollectionSchema } from '@/shared/model'
@@ -163,9 +163,7 @@ export function ImportTab() {
       const uploader = async () => {
         while (next < prepared.files.length) {
           const f = prepared.files[next++]
-          const form = new FormData()
-          form.append('file', new File([prepared.blob(f.path)], f.name, { type: f.mime }))
-          fileIds[f.key] = (await api<{ id: string }>(wsApi('/files'), { form })).id
+          fileIds[f.key] = (await uploadFile(new File([prepared.blob(f.path)], f.name, { type: f.mime }))).id
           step(`上传文件 ${++doneFiles}/${prepared.files.length}`)
         }
       }

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FileText, Play, RefreshCw, Search, Upload } from 'lucide-react'
 import { fileRef } from '@/shared/file-ref'
-import { fileUrl } from '@/shared/model'
+import { fileUrl, posterUrl } from '@/shared/model'
 import { api } from '../api'
 import { useCurrentWorkspace, wsApi } from '../store'
 import { Button, Modal, Spinner, cx } from './primitives'
 import { FileGridSkeleton, useLoading } from './skeletons'
 
-export interface FileItem { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null, pages: number }
+export interface FileItem { id: string, name: string, mime: string, size: number, poster: boolean | null, createdAt: number, orphanSince: number | null, pages: number }
 export interface FileTotal { n: number, bytes: number }
 interface FileList { files: FileItem[], matched: number, total: FileTotal }
 type Kind = '' | 'image' | 'other' | 'unused' | 'orphan'
@@ -87,8 +87,9 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
               {f.mime.startsWith('image/') ? <img src={fileUrl(f.id, 320)} loading="lazy" alt="" className="w-full h-full object-cover" />
                 : f.mime.startsWith('video/') ? (
                   <>
-                    {/* The start fragment makes iOS Safari paint the first frame instead of nothing. */}
-                    <video src={`${fileUrl(f.id)}#t=0.001`} muted playsInline preload="metadata" className="w-full h-full object-cover pointer-events-none" />
+                    {f.poster ? <img src={posterUrl(f.id)} loading="lazy" alt="" className="w-full h-full object-cover" />
+                      // The start fragment makes iOS Safari paint the first frame instead of nothing.
+                      : <video src={`${fileUrl(f.id)}#t=0.001`} muted playsInline preload="metadata" className="w-full h-full object-cover pointer-events-none" />}
                     <span className="absolute inset-0 m-auto size-9 rounded-full bg-black/50 text-white flex items-center justify-center"><Play size={16} className="ml-0.5" fill="currentColor" /></span>
                   </>
                 )

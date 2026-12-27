@@ -6,8 +6,8 @@ import { composes, expandTree } from '@/shared/include'
 import { propertyPageIds, type PageProperties } from '@/shared/page-properties'
 import { adminIncludeLoader } from '../compose'
 import { loadRuntime, setComponentPage } from '../components'
-import { fileUrl } from '@/shared/model'
-import { imageIds, mentionedIds } from '@/shared/refs'
+import { fileUrl, posterUrl } from '@/shared/model'
+import { mentionedIds, sizedIds } from '@/shared/refs'
 import { enhanceGalleries, enhanceTabs } from '@/shared/widgets'
 import { imageSize, onImageSizes, requestImageSizes } from '../imageSizes'
 import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion } from '../store'
@@ -39,6 +39,7 @@ export const bodyResolver = (mentionIcons: boolean, track?: boolean): RenderReso
   },
   file: (id, w) => fileUrl(id, w),
   image: id => imageSize(id),
+  poster: id => imageSize(id)?.poster ? posterUrl(id) : null,
   track,
 })
 
@@ -92,7 +93,7 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
   const mounted = useRef(false)
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
   const [view, setView] = useState<ImageView | null>(null)
-  const sizesVersion = useImageSizes(useMemo(() => imageIds(md), [md]))
+  const sizesVersion = useImageSizes(useMemo(() => sizedIds(md), [md]))
   const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true
 
   const html = useMemo(() => {

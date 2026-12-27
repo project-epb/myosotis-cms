@@ -6,7 +6,7 @@ import { wsApi } from '../store'
 import { Button, IconButton, Modal, Spinner, formatTime } from './primitives'
 import { ImageViewer, type ImageView } from './ImageViewer'
 import { fileRef } from '@/shared/file-ref'
-import { fileUrl } from '@/shared/model'
+import { fileUrl, posterUrl } from '@/shared/model'
 import { FileBrowser, fileMarkdown, formatSize, type FileItem, type FileTotal } from './FileBrowser'
 
 interface Usage { file: FileItem, pages: { id: string, title: string }[], inHistory: boolean }
@@ -77,7 +77,7 @@ function FileDetail({ file, onClose, onChanged }: { file: FileItem | null, onClo
                 <img src={fileUrl(shown.id, 1600)} alt="" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full object-contain rounded" />
               </button>
             )
-            : shown.mime.startsWith('video/') ? <video key={shown.id} src={`${fileUrl(shown.id)}#t=0.001`} controls playsInline preload="metadata" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full rounded" />
+            : shown.mime.startsWith('video/') ? <video key={shown.id} {...(shown.poster ? { src: fileUrl(shown.id), poster: posterUrl(shown.id) } : { src: `${fileUrl(shown.id)}#t=0.001` })} controls playsInline preload="metadata" className="max-h-[60dvh] max-sm:max-h-[40dvh] max-w-full rounded" />
             : shown.mime.startsWith('audio/') ? <audio key={shown.id} src={fileUrl(shown.id)} controls preload="metadata" className="w-full" />
             : <FileText size={48} className="text-muted" />}
         </div>
