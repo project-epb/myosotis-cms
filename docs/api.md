@@ -282,9 +282,10 @@ then use the authorization code flow with PKCE. Discovery is at
 public, its address on the workspace's site (`public_url`); `create_pages` and
 `create_collection` return `url`.
 
-`read_page` and `query_collection` take a page id or one of its slugs, looked up in
-every workspace the token reaches; when several have it, the error lists the pages to
-choose from. Both return the page's `id` and its `workspace` (`id`, `name`, `alias`).
+`read_page` and `query_collection` take a page id, or one of its slugs together with
+`workspace` (id or alias). A token reaching only one workspace may leave `workspace` out;
+otherwise the error lists the workspaces that have a page at that slug. Both return
+the page's `id` and its `workspace` (`id`, `name`, `alias`).
 
 Collections are edited by property and view names. `read_page` on a collection
 returns its property definitions and views. `create_collection` needs a `full`
