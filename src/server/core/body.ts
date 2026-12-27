@@ -1,6 +1,6 @@
 import { diffChars, diffLines } from 'diff'
-import type * as Y from 'yjs'
-import { joinRanges, type TextRange } from '@/shared/changeRanges'
+import * as Y from 'yjs'
+import { anchorRanges, joinRanges, type ChangeAnchor, type TextRange } from '@/shared/changeRanges'
 import { HttpError } from './pages'
 
 export interface BodyEdit { old_text: string, new_text: string, replace_all?: boolean }
@@ -51,4 +51,23 @@ export function applyTextDiff(text: Y.Text, next: string, byLine = false): TextR
     else index += part.value.length
   }
   return joinRanges(changed)
+}
+
+/**
+ * The change that turns the body of `doc` into `next`, worked out on a copy: `doc` stays as it is until the update is
+ * applied to it, which merges with whatever was typed in between.
+ */
+export function planTextDiff(doc: Y.Doc, next: string, byLine = false): { update: Uint8Array, changes: ChangeAnchor[] } {
+  const copy = new Y.Doc()
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc))
+  const text = copy.getText('main')
+  const changed = copy.transact(() => applyTextDiff(text, next, byLine))
+  return { update: Y.encodeStateAsUpdate(copy, Y.encodeStateVector(doc)), changes: anchorRanges(text, changed) }
+}
+
+/** The body these updates of one document add up to. */
+export function bodyOf(...updates: Uint8Array[]) {
+  const doc = new Y.Doc()
+  for (const u of updates) Y.applyUpdate(doc, u)
+  return doc.getText('main').toString()
 }
