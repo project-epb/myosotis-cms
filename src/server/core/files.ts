@@ -79,6 +79,18 @@ const fileHeaders = (mime: string, name: string) => ({
   'x-content-type-options': 'nosniff',
 })
 
+/**
+ * The bytes a Range header asks of a file of `size`, both ends included; 'none' when they lie outside it. Null serves the
+ * whole file, which is allowed for any header: several ranges, or one that is not understood.
+ */
+export function readRange(header: string | undefined, size: number): { start: number, end: number } | 'none' | null {
+  const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? '') ?? []
+  if (!from && !to || (from && to && Number(to) < Number(from))) return null
+  const start = from ? Number(from) : Math.max(0, size - Number(to))
+  const end = from && to ? Math.min(Number(to), size - 1) : size - 1
+  return start > end ? 'none' : { start, end }
+}
+
 // Change the prefix whenever thumbnails must be made again. It must not start with an earlier one (`thumbs/`), which
 // is then deleted by prefix.
 const thumbKey = (id: string, w: number) => `thumbs-v2/${id}/${w}.webp`
@@ -88,8 +100,10 @@ const thumbKey = (id: string, w: number) => `thumbs-v2/${id}/${w}.webp`
  * and kept in R2, so each costs one transformation ever. Anything that cannot or need not be thumbnailed,
  * and any transform failure (including the free plan's monthly limit), falls back to the original;
  * so does one not made yet while read-only, for a thumbnail that cannot be kept would be made on every view.
+ * `range` is the request's Range header, without which videos cannot be seeked and Safari on iPhone plays none. Thumbnails
+ * are always sent whole.
  */
-export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding | undefined, readOnly: boolean, id: string, w?: number): Promise<Response> {
+export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding | undefined, readOnly: boolean, id: string, w?: number, range?: string): Promise<Response> {
   const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
   if (!row) return new Response('Not found', { status: 404 })
   let forNow = false
@@ -111,9 +125,15 @@ export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding 
       console.warn('thumbnail failed', id, w, e)
     }
   }
-  const obj = await bucket.get(row.r2Key)
+  const part = readRange(range, row.size)
+  if (part === 'none') return new Response(null, { status: 416, headers: { 'content-range': `bytes */${row.size}` } })
+  const obj = await bucket.get(row.r2Key, part ? { range: { offset: part.start, length: part.end - part.start + 1 } } : undefined)
   if (!obj) return new Response('Not found', { status: 404 })
-  return new Response(obj.body, { headers: { ...fileHeaders(row.mime, row.name), ...(forNow ? { 'cache-control': 'public, max-age=300' } : {}) } })
+  return new Response(obj.body, { status: part ? 206 : 200, headers: {
+    ...fileHeaders(row.mime, row.name), 'accept-ranges': 'bytes',
+    ...(part ? { 'content-range': `bytes ${part.start}-${part.end}/${row.size}` } : {}),
+    ...(forNow ? { 'cache-control': 'public, max-age=300' } : {}),
+  } })
 }
 
 const deleteObjects = (bucket: R2Bucket, row: { id: string, r2Key: string }) =>
