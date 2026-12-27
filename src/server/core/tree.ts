@@ -48,7 +48,7 @@ const TREE_MAX = 500
  * the pages shared with the reader whose parent they cannot see (few, and outside the cursor's order).
  */
 export async function treeList(db: DB, r: Reader, req: TreeListRequest): Promise<TreeList> {
-  const live = and(isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', req.parent !== null), req.parent === null ? eq(t.page.workspaceId, r.workspaceId) : undefined)
+  const live = and(isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', req.parent !== null && { childrenOf: req.parent }), req.parent === null ? eq(t.page.workspaceId, r.workspaceId) : undefined)
   const limit = Math.min(TREE_MAX, Math.max(1, req.limit ?? TREE_PAGE))
   if (req.parent === null) {
     const top$ = db.select(entryFor(r)).from(t.page)
@@ -57,7 +57,7 @@ export async function treeList(db: DB, r: Reader, req: TreeListRequest): Promise
     const shared$ = !req.after && r.userId && r.personal ? db.select(entryFor(r)).from(t.page)
       .innerJoin(t.pageGrant, eq(t.pageGrant.pageId, t.page.id))
       .where(and(eq(t.pageGrant.userId, r.userId), sql`${t.page.parentId} is not null`, isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', true),
-        sql`not exists (select 1 from page pp where pp.id = "page"."parent_id" and pp.deleted_at is null and ${accessWhere(r, VIEW, 'pp')})`)) : null
+        sql`not exists (select 1 from page pp where pp.id = "page"."parent_id" and pp.deleted_at is null and ${accessWhere(r, VIEW, 'pp', true)})`)) : null
     const [rows, shared] = shared$ ? await db.batch([top$, shared$]) : [await top$, []]
     const top = rows.slice(0, limit)
     const nodes = [...top, ...shared].sort((a, b) => a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0)
@@ -75,7 +75,7 @@ export async function treeList(db: DB, r: Reader, req: TreeListRequest): Promise
 export async function treeEntries(db: DB, r: Reader, ids: string[]): Promise<TreeEntry[]> {
   // accessWhere and the entry bind up to ~8 parameters of their own.
   const rows = (await Promise.all(chunk([...new Set(ids)], 1.2).map(c =>
-    db.select(entryFor(r)).from(t.page).where(and(inArray(t.page.id, c), isNull(t.page.deletedAt), accessWhere(r, VIEW)))))).flat()
+    db.select(entryFor(r)).from(t.page).where(and(inArray(t.page.id, c), isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', true)))))).flat()
   return withAccess(r, rows)
 }
 
@@ -99,7 +99,7 @@ export async function ancestorChains(db: DB, r: Reader, ids: string[]): Promise<
   await Promise.all(chunk([...new Set(ids)], 1.2).map(async c => {
     const [own, above] = await db.batch([
       db.select({ id: t.page.id, parentId: t.page.parentId }).from(t.page).where(inArray(t.page.id, c)),
-      db.select(entryFor(r)).from(t.page).where(and(isAncestorOf(c), isNull(t.page.deletedAt), accessWhere(r, VIEW))),
+      db.select(entryFor(r)).from(t.page).where(and(isAncestorOf(c), isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', true))),
     ])
     for (const o of own) parentOf.set(o.id, o.parentId)
     for (const e of withAccess(r, above)) known.set(e.id, e)

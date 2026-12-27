@@ -136,7 +136,7 @@ export async function pendingConversion(db: DB, reader: Reader, collectionId: st
     const ids = members.filter(m => !converted.has(m.id) && JSON.stringify(convertValue(m.value, from, current, titles)) !== JSON.stringify(m.value)).map(m => m.id)
     const editable = new Set<string>()
     for (const c of chunk(ids, 1)) {
-      for (const x of await db.select({ id: t.page.id }).from(t.page).where(and(inArray(t.page.id, c), accessWhere(reader, EDIT)))) editable.add(x.id)
+      for (const x of await db.select({ id: t.page.id }).from(t.page).where(and(inArray(t.page.id, c), accessWhere(reader, EDIT, 'page', true)))) editable.add(x.id)
     }
     return { from, ids: ids.filter(id => editable.has(id)) }
   }

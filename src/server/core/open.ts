@@ -135,7 +135,7 @@ async function loadIncludes(db: DB, r: Reader, body: string) {
     const rows = await db.select({ id: t.page.id, kind: t.page.kind, model: t.page.contentModel, body: t.content.body }).from(t.page)
       .leftJoin(t.slot, and(eq(t.slot.revId, t.page.latestRevId), eq(t.slot.role, 'main')))
       .leftJoin(t.content, eq(t.content.sha1, t.slot.contentSha1))
-      .where(and(inArray(t.page.id, ids), isNull(t.page.deletedAt), accessWhere(r, VIEW)))
+      .where(and(inArray(t.page.id, ids), isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', true)))
     const byId = new Map(rows.map(row => [row.id, row]))
     want = []
     for (const id of ids) {

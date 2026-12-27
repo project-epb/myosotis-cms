@@ -883,7 +883,7 @@ function buildOps(ctx: Ctx): Op[] {
     const scope = reader.scopePageId
     const where = and(
       page_id ? eq(t.page.parentId, page_id) : scope ? eq(t.page.id, scope) : and(isNull(t.page.parentId), eq(t.page.workspaceId, reader.workspaceId)), isNull(t.page.deletedAt),
-      accessWhere(reader, VIEW),
+      accessWhere(reader, VIEW, 'page', page_id ? { childrenOf: page_id } : !!scope),
     )
     const [{ total }] = await db.select({ total: sql<number>`count(*)` }).from(t.page).where(where)
     const top = await db.select({ id: t.page.id, parentId: t.page.parentId, title: t.page.title, kind: t.page.kind }).from(t.page)

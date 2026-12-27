@@ -41,7 +41,7 @@ async function collect(db: DB, reader: Reader, ids: string[], take: (size: numbe
     const rows = (await Promise.all(chunk(next, 1.2).map(c => db.select({ id: t.page.id, title: t.page.title, kind: t.page.kind, model: t.page.contentModel, body: t.content.body }).from(t.page)
       .leftJoin(t.slot, and(eq(t.slot.revId, t.page.latestRevId), eq(t.slot.role, 'main')))
       .leftJoin(t.content, eq(t.content.sha1, t.slot.contentSha1))
-      .where(and(inArray(t.page.id, c), isNull(t.page.deletedAt), accessWhere(reader, VIEW)))))).flat()
+      .where(and(inArray(t.page.id, c), isNull(t.page.deletedAt), accessWhere(reader, VIEW, 'page', true)))))).flat()
     const byId = new Map(rows.map(r => [r.id, r]))
     await Promise.all(next.map(async id => {
       const row = byId.get(id), body = row?.body ?? ''

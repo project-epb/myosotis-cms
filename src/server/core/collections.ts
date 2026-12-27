@@ -10,7 +10,7 @@ import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type 
 export type { Row } from '@/shared/view'
 import type { Row } from '@/shared/view'
 
-const readable = (r: Reader | undefined): SQL[] => r ? [accessWhere(r, VIEW, 'page', true)] : []
+const readable = (r: Reader | undefined, collectionId: string): SQL[] => r ? [accessWhere(r, VIEW, 'page', { childrenOf: collectionId })] : []
 
 export interface RowQuery {
   reader?: Reader
@@ -62,7 +62,7 @@ export async function queryRows(db: DB, collectionId: string, schema: Collection
     const v = col(s.property)
     return [sql`${v}.value_num ${dir} nulls last`, sql`${v}.value_text ${dir} nulls last`]
   })
-  const where = sql.join([sql`"page"."parent_id" = ${collectionId}`, sql`"page"."deleted_at" is null`, ...readable(q.reader), ...conds], sql` and `)
+  const where = sql.join([sql`"page"."parent_id" = ${collectionId}`, sql`"page"."deleted_at" is null`, ...readable(q.reader, collectionId), ...conds], sql` and `)
   const slice = q.limit === undefined ? sql`` : sql` limit ${q.limit} offset ${q.offset ?? 0}`
   const members = await db.all<{ id: string, title: string, slug: string | null, isPublic: number, createdAt: number, updatedAt: number, coverFile: string | null }>(sql`
     select "page"."id" as id, "page"."title" as title, "page"."slug" as slug, "page"."is_public" as isPublic,
@@ -146,7 +146,7 @@ function filterSql(f: ViewFilter, def: PropertyDef | undefined, col: (prop: stri
 /** How many members `queryRows` would return without filters. Counts the parent index, reads no values. */
 export async function countMembers(db: DB, collectionId: string, reader?: Reader) {
   const [{ n }] = await db.select({ n: count() }).from(t.page)
-    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...readable(reader)))
+    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt), ...readable(reader, collectionId)))
   return n
 }
 

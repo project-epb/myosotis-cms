@@ -134,8 +134,12 @@ export async function workspaceOf(db: DB, pageId: string): Promise<string | null
  * `narrowed`: the query already picks a few rows another way (a parent's children, a person's grants). SQLite has
  * no statistics here and otherwise prefers a workspace index, reading every page of the workspace; the unary plus
  * keeps the workspace condition out of its choice.
+ *
+ * It also decides how the scope is checked. For a scan of the workspace: against the whole subtree, read once. For a
+ * few rows: upwards from each, a few rows per level. For the children of one page, give that page's id instead of
+ * true: they share what is above them, so it is walked once, however many they are.
  */
-export function accessWhere(r: Reader, need: number, alias = 'page', narrowed = false): SQL {
+export function accessWhere(r: Reader, need: number, alias = 'page', narrowed: boolean | { childrenOf: string } = false): SQL {
   const a = sql.raw(`"${alias}"`)
   const parts: SQL[] = []
   if (need <= VIEW) parts.push(sql`${a}.is_public = 1`)
@@ -144,9 +148,11 @@ export function accessWhere(r: Reader, need: number, alias = 'page', narrowed = 
     if (r.personal && r.role && r.userId && r.cap >= need) parts.push(sql`exists (select 1 from page_access pa where pa.page_id = ${a}.id and pa.user_id = ${r.userId} and pa.level >= ${need})`)
   }
   const reach = parts.length ? sql.join(parts, sql` or `) : sql`0`
-  const scope = r.scopePageId
-    ? sql` and ${a}.id in (with recursive sub(id) as (select ${r.scopePageId} union all select c.id from page c join sub on c.parent_id = sub.id) select id from sub)`
-    : sql``
+  const under = (from: SQL) => sql`${r.scopePageId} in (with recursive up(id) as (select ${from} union select u.parent_id from page u join up on u.id = up.id where u.parent_id is not null) select id from up)`
+  const scope = !r.scopePageId ? sql``
+    : typeof narrowed === 'object' ? sql` and (${a}.id = ${r.scopePageId} or ${under(sql`${narrowed.childrenOf}`)})`
+    : narrowed ? sql` and ${under(sql`${a}.id`)}`
+    : sql` and ${a}.id in (with recursive sub(id) as (select ${r.scopePageId} union all select c.id from page c join sub on c.parent_id = sub.id) select id from sub)`
   return sql`(${sql.raw(narrowed ? '+' : '')}${a}.workspace_id = ${r.workspaceId} and (${reach})${scope})`
 }
 
@@ -156,7 +162,7 @@ export async function permitted(db: DB, r: Reader, ids: string[], need = VIEW): 
   // The condition binds up to ~6 parameters of its own; keep the id list well under D1's 100.
   for (const c of chunk([...new Set(ids)], 1.2)) {
     const rows = await db.select({ id: t.page.id }).from(t.page)
-      .where(and(inArray(t.page.id, c), sql`${t.page.deletedAt} is null`, accessWhere(r, need)))
+      .where(and(inArray(t.page.id, c), sql`${t.page.deletedAt} is null`, accessWhere(r, need, 'page', true)))
     for (const row of rows) out.add(row.id)
   }
   return out

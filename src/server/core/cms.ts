@@ -304,7 +304,7 @@ export async function cmsSlug(db: DB, r: Reader, raw: string) {
   const slug = normalizeSlug(raw)
   const [hit] = await db.select({ pageId: t.pageSlug.pageId, position: t.pageSlug.position }).from(t.pageSlug)
     .innerJoin(t.page, eq(t.page.id, t.pageSlug.pageId))
-    .where(and(eq(t.pageSlug.workspaceId, r.workspaceId), eq(t.pageSlug.slug, slug), isNull(t.page.deletedAt), accessWhere(r, VIEW)))
+    .where(and(eq(t.pageSlug.workspaceId, r.workspaceId), eq(t.pageSlug.slug, slug), isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', true)))
   if (!hit) throw new HttpError(404, 'Not found')
   const [page] = await db.select({ slug: t.page.slug }).from(t.page).where(eq(t.page.id, hit.pageId))
   return { id: hit.pageId, slug: page.slug, redirect: hit.position > 0 }
@@ -416,7 +416,7 @@ export async function cmsPages(db: DB, r: Reader, paging: Paging) {
  * the caller's to check: a share link opens a page its reader has no access to.
  */
 export async function cmsChildren(db: DB, r: Reader, id: string, paging: Paging) {
-  const where = and(eq(t.page.parentId, id), isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', true))
+  const where = and(eq(t.page.parentId, id), isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', { childrenOf: id }))
   const children = await db.select({ id: t.page.id, title: t.page.title, slug: t.page.slug, kind: t.page.kind })
     .from(t.page).where(where).orderBy(t.page.sortKey).limit(paging.limit).offset(paging.offset)
   const total = children.length < paging.limit && (children.length || !paging.offset) ? paging.offset + children.length
