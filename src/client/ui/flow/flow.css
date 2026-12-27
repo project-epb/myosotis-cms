@@ -11,4 +11,9 @@
     --xy-attribution-background-color: transparent;
   }
   .react-flow__attribution { opacity: .6; }
+
+  /* The canvas is in the hand, whatever the pointer is over: the space bar held (canvas), the wheel pressed (wheel.ts). */
+  [data-hand] .react-flow *, [data-hand] .react-flow__pane::before { cursor: grab !important; }
+  :is([data-grip], [data-hand]:active) .react-flow *, :is([data-grip], [data-hand]:active) .react-flow__pane::before,
+  .react-flow:has(.react-flow__pane.dragging) *, .react-flow__pane.dragging::before { cursor: grabbing !important; }
 }

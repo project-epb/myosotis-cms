@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { LogOut } from 'lucide-react'
 import { api, ApiError } from '../../api'
 import { Button, cx } from '../primitives'
-import { PEEK_MODE_LABEL, savePrefs, setCustomFont, useCustomFont, usePrefs, type Prefs } from '../../prefs'
+import { PEEK_MODE_LABEL, WHEEL_MODE_LABEL, savePrefs, setCustomFont, setWheelMode, useCustomFont, usePrefs, useWheelMode, type Prefs, type WheelMode } from '../../prefs'
 import { reloadMe, type Me } from '../../me'
 import { clearBodyCopies } from '../../room'
 import { clearLeftovers } from '../../leftover'
@@ -11,10 +11,13 @@ import { Tokens } from './tokens'
 import { SignInMethods } from './signin'
 import { Connections } from './connections'
 
-/** The signed-in person's habits (synced) and this browser's custom font. */
+const choice = (on: boolean) => cx('h-8 px-3 rounded-md border text-sm', on ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-ink-soft hover:border-line-strong')
+
+/** The signed-in person's habits (synced), and this browser's wheel and custom font. */
 export function Preferences() {
   const prefs = usePrefs()
   const custom = useCustomFont()
+  const wheel = useWheelMode()
   const [draft, setDraft] = useState(custom)
   const [error, setError] = useState('')
   const save = (patch: Partial<Prefs>) => { setError(''); savePrefs(patch).catch(e => setError(e instanceof Error ? e.message : '保存失败')) }
@@ -26,8 +29,7 @@ export function Preferences() {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-16 shrink-0 text-muted">页面链接</span>
             {(Object.keys(PEEK_MODE_LABEL) as Prefs['peekMode'][]).map(m => (
-              <button key={m} onClick={() => save({ peekMode: m })}
-                className={cx('h-8 px-3 rounded-md border text-sm', prefs.peekMode === m ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-ink-soft hover:border-line-strong')}>{PEEK_MODE_LABEL[m]}</button>
+              <button key={m} onClick={() => save({ peekMode: m })} className={choice(prefs.peekMode === m)}>{PEEK_MODE_LABEL[m]}</button>
             ))}
           </div>
           <label className="flex items-center gap-2 text-sm">
@@ -36,6 +38,13 @@ export function Preferences() {
           </label>
         </div>
         {error && <div className="text-xs text-danger mt-2">{error}</div>}
+      </div>
+      <div>
+        <h2 className="text-[15px] font-medium mb-1">白板和关系图的滚轮</h2>
+        <p className="text-[13px] text-muted mb-3">只对这台浏览器生效。自动识别时，鼠标滚轮缩放，Mac 触控板双指滑动移动画布。鼠标用了 Mos 之类的平滑滚动软件，会被认成触控板，请选「总是缩放」。双指张合始终是缩放。</p>
+        <div className="flex flex-wrap gap-2">
+          {(Object.keys(WHEEL_MODE_LABEL) as WheelMode[]).map(m => <button key={m} aria-pressed={wheel === m} onClick={() => setWheelMode(m)} className={choice(wheel === m)}>{WHEEL_MODE_LABEL[m]}</button>)}
+        </div>
       </div>
       <div>
         <h2 className="text-[15px] font-medium mb-1">本机字体</h2>
