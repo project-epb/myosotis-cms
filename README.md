@@ -74,7 +74,15 @@ create my account right away.
 
 ## Background
 
-Myosotis was written for the setting wiki of one novel series, and it shows: it is strong at linked pages, structured character and place records, revision history and feeding a website, and it skips what a team office suite needs. There is a single owner account for now, and the interface is in Chinese. If you need something it does not do, issues and pull requests are welcome.
+I write novels, and their setting wiki needs a home. Over the years it has moved a lot.
+
+It started on Wikia, which later became Fandom. Living on someone else's site never felt right, so I rented a server and ran MediaWiki on it. Now the place was mine, but I was miserable writing wikitext.
+
+Then I found Notion, and it was a new world: its databases beat Semantic MediaWiki by a mile. So the wiki moved again. In time the cracks showed. My notes were not in my own hands, and using Notion as a headless CMS for a website was awkward. When the free plan got storage and block limits in 2026, I had had enough and wrote my own.
+
+That is Myosotis: the revision history and editing habits of MediaWiki, the plain text and backlinks of Obsidian, the databases of Notion and the whiteboards of AFFiNE, in a place where I make the rules. Today it runs the whole setting wiki of [epb.wiki](https://www.epb.wiki).
+
+Having grown out of one novel series, it has clear leanings: it is strong at linked pages, structured character and place records, revision history and feeding a website, and it skips what a team office suite needs. There is a single owner account for now, and the interface is in Chinese. If you need something it does not do, issues and pull requests are welcome.
 
 ## Would you rather not host it yourself?
 
