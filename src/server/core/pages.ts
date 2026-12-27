@@ -228,7 +228,7 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
     await noteCodeWrite(db, id, { userId: input.userId, source, before: current.shas.main, after: newShas.main! })
   }
   const { node, cascaded, row } = await materialize(db, id)
-  if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id)
+  if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id, changedIds(current.slots.schema, input.slots.schema))
   if (input.seal) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, revId))
   notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source, userId: input.userId, ...(cascaded ? {} : { node }), ...(row ? { row } : {}) })
   return { revId, shas, merged: !!canMerge }
@@ -603,8 +603,29 @@ async function propagateAccess(db: DB, pageId: string, value: Inherited) {
   }
 }
 
-async function rematerializeMembers(db: DB, collectionId: string) {
-  const members = await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt)))
+/**
+ * Ids of the properties and options whose change shows in what materialize stores for a member holding a value of
+ * them. A new property counts: its values may be there already, when an older version of the collection is restored.
+ */
+export function changedIds(before?: CollectionSchema, after?: CollectionSchema): string[] {
+  const ids: string[] = []
+  const differ = <T extends { id: string }>(a: T[] = [], b: T[] = [], key: (x: T) => string) => {
+    const was = new Map(a.map(x => [x.id, key(x)])), is = new Map(b.map(x => [x.id, key(x)]))
+    for (const id of new Set([...was.keys(), ...is.keys()])) if (was.get(id) !== is.get(id)) ids.push(id)
+  }
+  differ(before?.properties, after?.properties, p => `${p.type} ${!!p.internal}`)
+  differ(before?.properties.flatMap(p => p.options ?? []), after?.properties.flatMap(p => p.options ?? []), o => o.name)
+  return ids
+}
+
+/** Only the members with a value of one of `ids`: a collection may have hundreds, and each costs several round trips. */
+async function rematerializeMembers(db: DB, collectionId: string, ids: string[]) {
+  if (!ids.length) return
+  const members = await db.select({ id: t.page.id }).from(t.page)
+    .innerJoin(t.slot, and(eq(t.slot.revId, t.page.latestRevId), eq(t.slot.role, 'props')))
+    .innerJoin(t.content, eq(t.content.sha1, t.slot.contentSha1))
+    .where(and(eq(t.page.parentId, collectionId), isNull(t.page.deletedAt),
+      sql`exists (select 1 from json_each(${JSON.stringify(ids)}) i where instr(${t.content.body}, '"' || i.value || '"'))`))
   for (const m of members) await materialize(db, m.id)
 }
 
