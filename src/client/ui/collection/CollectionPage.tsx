@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Plus, Settings2, X } from 'lucide-react'
+import { Plus, Settings2 } from 'lucide-react'
 import { api, movePage, newId, patchProps, type ViewData, type ViewRow } from '../../api'
 import { neighbours, reorder } from '../dnd'
 import { refreshTree, createPageOptimistic } from '../../store'
 import { BOARD_ROWS, boardGroup } from '@/shared/board'
-import { COVER_FROM_BODY, VIEW_NAME, VIEW_TYPES, type Props, type ViewDef } from '@/shared/model'
+import { COVER_FROM_BODY, VIEW_NAME, type Props, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
 import { PageBody, useDraftRoom } from '../doc/BodyEditor'
@@ -14,10 +14,10 @@ import { Button, Spinner, cx, useOnce } from '../primitives'
 import { TableView } from './TableView'
 import { GalleryView } from './GalleryView'
 import { BoardView, type CardMove } from './BoardView'
-import { ViewIcon } from './ViewIcon'
 import { NEAR, scrollRoot } from '../lazy'
 import { PageStyles } from '../UserStyles'
 import { BoardSkeleton, GallerySkeleton, RowsSkeleton, useLoading } from '../skeletons'
+import { NewViewMenu, ViewTabs } from './ViewTabs'
 import { ViewToolbar, type ToolbarPanel } from './ViewToolbar'
 import type { CollectionHost } from '../props/PropertyMenu'
 import { SchemaEditor } from './SchemaEditor'
@@ -197,6 +197,11 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     draft.update('views', views.filter(v => v.id !== id))
     setViewId(null)
   }
+  const reorderViews = (next: ViewDef[]) => {
+    // Whoever has picked none sees the first, which may now be another.
+    if (view) setViewId(view.id)
+    draft.update('views', next)
+  }
   // Manual order only exists while the view has no sorts; filtered-out rows keep their keys.
   const moveRow = async (id: string, target: string, side: 'before' | 'after') => {
     if (!rows) return
@@ -266,17 +271,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-1 border-b border-line mb-1">
-          {views.map(v => (
-            <div key={v.id} className={cx('group flex items-center h-9 px-2 -mb-px border-b-2 text-[13.5px] cursor-pointer', v.id === view?.id ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink')}
-              onClick={() => setViewId(v.id)}>
-              <ViewIcon type={v.type} className="mr-1.5" />
-              {v.id === view?.id
-                ? <input value={v.name} onChange={e => updateView({ ...v, name: e.target.value })} className="bg-transparent outline-none w-[6em]" />
-                : v.name}
-              {views.length > 1 && v.id === view?.id && <button onClick={e => { e.stopPropagation(); removeView(v.id) }} className="ml-1 text-muted hover:text-danger opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100"><X size={12} /></button>}
-            </div>
-          ))}
-          {VIEW_TYPES.map(type => <Button key={type} size="sm" className="first-of-type:ml-1" onClick={() => addView(type)} title={`新建${VIEW_NAME[type]}视图`}><Plus size={13} /><ViewIcon type={type} size={13} /></Button>)}
+          <ViewTabs views={views} current={view?.id} editable={canEdit && !locked} onPick={setViewId} onRename={updateView} onRemove={removeView} onReorder={reorderViews} />
+          {canEdit && !locked && <NewViewMenu onAdd={addView} />}
           <div className="ml-auto flex flex-wrap items-center gap-1 max-sm:w-full max-sm:justify-end max-sm:py-1">
             {view && <ViewToolbar view={view} schema={schema} onChange={updateView} panel={panel} onPanel={setPanel} />}
             <Button size="sm" onClick={() => setSchemaOpen(true)}><Settings2 size={14} /> 属性</Button>

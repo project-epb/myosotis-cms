@@ -23,7 +23,7 @@ import { lineDiff, listVersions, versionsById, type Version } from './core/histo
 import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
 import { dropExt, fileIdOf, fileRef } from '@/shared/file-ref'
-import { ACCESS, fileUrl, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, normalizeSlug, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
+import { ACCESS, ANY_OF_OPS, MAX_FILTER_VALUES, fileUrl, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, normalizeSlug, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
 import { boardGroup } from '@/shared/board'
 import { MAX_SIZE, listFiles, reuseFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
@@ -559,15 +559,17 @@ const propertyInput = {
 }
 type PropertyIn = { name: string, type: PropType, options?: string[], target_collection_id?: string, multiple?: boolean }
 
+const filterValue = z.union([z.string(), z.number(), z.boolean()])
 const viewTerms = {
   filters: z.array(z.object({
     property: z.string(),
     op: z.enum(['is', 'is_not', 'contains', 'empty', 'not_empty', 'gt', 'lt']),
-    value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    value: z.union([filterValue, z.array(filterValue)]).optional().describe(`"is", "is_not" and "contains" also take a list (up to ${MAX_FILTER_VALUES}): any of the values, or for "is_not" none of them`),
   })),
   sorts: z.array(z.object({ property: z.string(), direction: z.enum(['asc', 'desc']).optional().describe('Default asc') })),
 }
-type FilterIn = { property: string, op: FilterOp, value?: string | number | boolean }
+type FilterValue = string | number | boolean
+type FilterIn = { property: string, op: FilterOp, value?: FilterValue | FilterValue[] }
 type SortIn = { property: string, direction?: 'asc' | 'desc' }
 
 async function loadCollection(db: DB, id: string) {
@@ -654,18 +656,23 @@ function termOf(schema: CollectionSchema, name: string, sortable: boolean): { id
   return { id: def.id, def }
 }
 
-function filtersIn(schema: CollectionSchema, filters: FilterIn[]): ViewFilter[] {
+export function filtersIn(schema: CollectionSchema, filters: FilterIn[]): ViewFilter[] {
   return filters.map(f => {
     const { id, def } = termOf(schema, f.property, false)
     if ((f.op === 'gt' || f.op === 'lt') && def?.type !== 'number') throw new ToolError(`"${f.op}" compares numbers; "${f.property}" is ${def?.type ?? 'the title'}.`)
-    let value: unknown = f.value
-    // Stored lists hold option ids; the API speaks option names.
-    if (def?.options && (f.op === 'is' || f.op === 'is_not') && value !== undefined && value !== '') {
+    if (f.value === undefined || f.op === 'empty' || f.op === 'not_empty') return { property: id, op: f.op }
+    // Values hold option ids; the API speaks option names.
+    const stored = (value: FilterValue) => {
+      if (!def?.options || (f.op !== 'is' && f.op !== 'is_not') || value === '') return value
       const opt = def.options.find(o => o.name === String(value))
       if (!opt) throw new ToolError(`"${f.property}" has no option "${value}". Options: ${def.options.map(o => o.name).join(', ')}.`)
-      value = opt.id
+      return opt.id
     }
-    return { property: id, op: f.op, ...(value !== undefined ? { value } : {}) }
+    if (!Array.isArray(f.value)) return { property: id, op: f.op, value: stored(f.value) }
+    if (!ANY_OF_OPS.has(f.op)) throw new ToolError(`"${f.op}" takes one value, not a list.`)
+    const values = [...new Set(f.value.map(stored))]
+    if (values.length > MAX_FILTER_VALUES) throw new ToolError(`A filter takes at most ${MAX_FILTER_VALUES} values; "${f.property}" has ${values.length}.`)
+    return { property: id, op: f.op, value: values.length === 1 ? values[0] : values }
   })
 }
 
@@ -673,14 +680,14 @@ const sortsIn = (schema: CollectionSchema, sorts: SortIn[]): ViewSort[] =>
   sorts.map(s => ({ property: termOf(schema, s.property, true).id, direction: s.direction ?? 'asc' }))
 
 /** A view as the API speaks it: properties and options by name. */
-function viewOut(schema: CollectionSchema, v: ViewDef) {
+export function viewOut(schema: CollectionSchema, v: ViewDef) {
   const defs = new Map(schema.properties.map(p => [p.id, p]))
   const term = (id: string) => SYSTEM_NAMES[id] ?? defs.get(id)?.name ?? null
   return {
     id: v.id, name: v.name, type: v.type,
     filters: v.filters.map(f => {
-      const opt = (f.op === 'is' || f.op === 'is_not') ? defs.get(f.property)?.options?.find(o => o.id === f.value) : undefined
-      return { property: term(f.property), op: f.op, ...(f.value !== undefined ? { value: opt ? opt.name : f.value } : {}) }
+      const named = (v: unknown) => (f.op === 'is' || f.op === 'is_not') && defs.get(f.property)?.options?.find(o => o.id === v)?.name || v
+      return { property: term(f.property), op: f.op, ...(f.value !== undefined ? { value: Array.isArray(f.value) ? f.value.map(named) : named(f.value) } : {}) }
     }),
     sorts: v.sorts.map(s => ({ property: term(s.property), direction: s.direction })),
     columns: v.columns.flatMap(id => defs.has(id) ? [defs.get(id)!.name] : []),
@@ -1222,7 +1229,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('query_collection', {
-    description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. Returns the collection\'s "id" and "workspace", and "total" (members matching); page through with limit and offset. Each row has its icon and cover when set, and a "base" for changing everything but its body with update_pages.',
+    description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. For "or" on one property give "is", "is_not" or "contains" a list of values: {"property": "Status", "op": "is", "value": ["Draft", "Review"]} matches either, and "is_not" matches neither; an empty list does nothing. Returns the collection\'s "id" and "workspace", and "total" (members matching); page through with limit and offset. Each row has its icon and cover when set, and a "base" for changing everything but its body with update_pages.',
     inputSchema: {
       collection_id: z.string().describe('Collection id, or one of its slugs together with "workspace"'),
       workspace: z.string().optional().describe('With a slug: its workspace (id or alias); needed when your token reaches several'),
@@ -1408,7 +1415,7 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('update_view', {
-    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover (that image where it has none), or null. "group_by" (board): the select property whose options are the board's columns; default the first one. Needs edit access.`,
+    description: `Create or change a view of a collection; without "view", creates one. Given fields replace the view's own. Filters and sorts take the same terms as query_collection. "columns" lists the properties shown, in order (the title always comes first and is not listed). "cover" (gallery): a files property, "${BODY_COVER}" for the first image in each member's body, "${PAGE_COVER}" for each member's page cover (that image where it has none), or null. "group_by" (board): the select property whose options are the board's columns; default the first one. "position" moves the view: the first one is the default, shown to people opening the collection for the first time. Needs edit access.`,
     inputSchema: {
       collection_id: z.string(),
       view: z.string().optional().describe('Id or name of the view to change; omit to create one'),
@@ -1419,8 +1426,9 @@ function buildOps(ctx: Ctx): Op[] {
       columns: z.array(z.string()).optional(),
       cover: z.string().nullable().optional(),
       group_by: z.string().optional(),
+      position: z.number().int().min(0).optional().describe('Index among the collection\'s views, 0 first; a new view goes last by default'),
     },
-  }, ({ collection_id, view, name, type, filters, sorts, columns, cover, group_by }) => run(async () => {
+  }, ({ collection_id, view, name, type, filters, sorts, columns, cover, group_by, position }) => run(async () => {
     await assertLevel(ctx, collection_id, EDIT, 'Changing views')
     const col = await loadCollection(db, collection_id)
     const schema = col.slots.schema ?? { properties: [] }
@@ -1461,10 +1469,11 @@ function buildOps(ctx: Ctx): Op[] {
     }
     // The columns show the grouping value already.
     if (!before && !columns) v.columns = v.columns.filter(id => id !== v.group)
-    if (before && JSON.stringify(v) === JSON.stringify(before)) throw new ToolError('Nothing to change.')
+    const next = moveTo(before ? views.map(x => x.id === v.id ? v : x) : [...views, v], v.id, position)
+    if (JSON.stringify(next) === JSON.stringify(views)) throw new ToolError('Nothing to change.')
     await savePage(db, collection_id, {
       userId: ctx.userId, base: { views: col.shas.views }, source: ctx.source, forceNew: true,
-      slots: { views: before ? views.map(x => x.id === v.id ? v : x) : [...views, v] },
+      slots: { views: next },
       comment: before ? `修改视图「${before.name}」` : `新增视图「${v.name}」`,
     })
     return { view: viewOut(schema, v) }

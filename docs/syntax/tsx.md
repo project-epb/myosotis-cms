@@ -37,7 +37,7 @@ export default function Latest({ title = '最新文章' }: Props) {
 | --- | --- |
 | `react`、`react-dom`、`react-dom/client` | 所有组件共享同一份 React 运行时实例 |
 | `myo:context` | 运行时上下文：`site` 为站点信息 `{ name, url }`；`useViewingPage()` 获取当前浏览页面（嵌套时指向最外层页面）；`usePage(页面 ID)` 获取指定页面；`href(页面 ID)` 生成指向目标页面的链接，自动适配后台、公开站点与分享页 |
-| `myo:query` | 集合查询构造器 `query(集合 ID)`，支持 `.view(视图 ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`。`await` 返回 `{ total, rows }`，`useQuery(q)` 返回 `{ data, error, loading }`。可用运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；属性名之外还支持 `title`，排序另支持 `created`、`updated` |
+| `myo:query` | 集合查询构造器 `query(集合 ID)`，支持 `.view(视图 ID)`、`.where(属性名, 运算符, 值)`、`.sort(属性名, 'asc' \| 'desc')`、`.limit(1–50)`、`.offset(n)`。`await` 返回 `{ total, rows }`，`useQuery(q)` 返回 `{ data, error, loading }`。可用运算符：`is` `is_not` `contains` `empty` `not_empty` `gt` `lt`；前三种的值可以是数组，如 `.where('状态', 'is', ['草稿', '待审'])`，满足任意一个即可（`is_not` 则一个都不能是）；多个 `.where()` 需同时满足；属性名之外还支持 `title`，排序另支持 `created`、`updated` |
 | `myo:page/<页面 ID>` | 将其他页面作为组件导入：React 组件页导出其默认组件；Markdown 页面渲染为正文组件，`props` 映射到 `:param`，`children` 映射到 `::slot` |
 | `https://…` | 任意 ES 模块 URL（如 esm.sh）。引入 React 组件库时请附加 `?external=react,react-dom`，确保共享同一份 React 实例 |
 

@@ -30,7 +30,15 @@ export interface PropertyDef {
 export interface CollectionSchema { properties: PropertyDef[] }
 
 export type FilterOp = 'is' | 'is_not' | 'contains' | 'empty' | 'not_empty' | 'gt' | 'lt'
+/**
+ * `value` is one value, or for ANY_OF_OPS a list of several: `is` and `contains` hold when any of them does, `is_not`
+ * when the property is none of them. A single value is stored bare; an empty list means nothing is chosen yet, and the
+ * filter does nothing.
+ */
 export interface ViewFilter { property: string, op: FilterOp, value?: unknown }
+export const ANY_OF_OPS: ReadonlySet<FilterOp> = new Set(['is', 'is_not', 'contains'])
+/** The most values one filter takes. */
+export const MAX_FILTER_VALUES = 100
 export interface ViewSort { property: string, direction: 'asc' | 'desc' }
 
 /** The kinds of view, in the order offered, and what each is called; a new view takes that name. */
