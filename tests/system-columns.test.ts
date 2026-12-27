@@ -32,7 +32,7 @@ test('the number of pictures filters and sorts like a number', async () => {
   expect(await ids('is_not', 0)).toBe('bda')
 })
 
-test('system fields go by their API names; a property of the same name keeps its column', () => {
+test('system fields go by their API names, and columns that no longer exist are left out', () => {
   const schema: CollectionSchema = { properties: [{ id: 'p_1', name: '作者', type: 'text' }] }
   const view = { id: 'v', name: '表格', type: 'table' as const, sorts: [], filters: filtersIn(schema, [{ property: 'images', op: 'gt', value: 3 }]), columns: ['sys.images', 'p_1', 'p_gone', 'sys.created'] }
   expect(view.filters).toEqual([{ property: 'sys.images', op: 'gt', value: 3 }])
