@@ -582,7 +582,7 @@ function propByName(schema: CollectionSchema, name: string) {
   return def
 }
 
-type FileIn = { url?: string, name?: string, mime?: string, size?: number, sha256?: string }
+type FileIn = { url?: string, referer?: string, name?: string, mime?: string, size?: number, sha256?: string }
 type NewPageIn = { title: string, markdown?: string, properties?: Record<string, unknown>, icon?: string, cover?: string, description?: string, content_model?: ContentModel }
 type PageEditIn = Look & {
   page_id: string, base: Record<string, string>, title?: string, edits?: { old_text: string, new_text: string, replace_all?: boolean }[], markdown?: string,
@@ -836,6 +836,7 @@ function buildOps(ctx: Ctx): Op[] {
     inputSchema: {
       files: z.array(z.object({
         url: z.string().optional(),
+        referer: z.url({ protocol: /^https?$/ }).max(2048).optional().describe('With url: sent as the Referer header, for image hosts that refuse downloads (403) coming from outside their own site'),
         name: z.string().min(1).max(200).optional().describe('File name; optional with url'), mime: z.string().optional(),
         size: z.number().int().min(1).max(MAX_SIZE).optional(), sha256: z.string().regex(/^[0-9a-fA-F]{64}$/).optional(),
       })).min(1).max(UPLOAD_MAX),
@@ -853,10 +854,10 @@ function buildOps(ctx: Ctx): Op[] {
       storing = p.catch(() => {})
       return p
     }
-    return batchOut(await eachItem(files, DOWNLOADS, f => f.url ? { url: f.url.startsWith('data:') ? f.url.slice(0, 40) + '…' : f.url } : { name: f.name }, async ({ url, name, mime, size, sha256 }) => {
+    return batchOut(await eachItem(files, DOWNLOADS, f => f.url ? { url: f.url.startsWith('data:') ? f.url.slice(0, 40) + '…' : f.url } : { name: f.name }, async ({ url, referer, name, mime, size, sha256 }) => {
       const given = name?.replace(/[\\/]/g, '_')
       if (url) {
-        const f = await fetchUrl(url, max)
+        const f = await fetchUrl(url, max, referer)
         return { file: fileOut(await inTurn(() => uploadFile(db, ctx.files.bucket, ws, f.data, given ?? f.name, f.mime))) }
       }
       if (!given || !size || !sha256) throw new ToolError('Give either url, or name, mime, size and sha256.')
