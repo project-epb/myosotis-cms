@@ -18,7 +18,8 @@ the footer (source `siteFoot` in `src/server/site.ts`):
 
 > Powered by Myosotis
 
-where the logo stands for the name.
+The footer Myosotis ships with, which sets the name as its logo, is a default
+and an example. The look is yours to choose; the line itself has to stay.
 
 Both link to <https://github.com/project-epb/myosotis-cms>. Both are part of the
 Appropriate Legal Notices the Program displays: the first to the people who use
@@ -36,8 +37,12 @@ interact with over a network, must preserve both attributions:
   it;
 - **with the link** to the upstream repository, as an ordinary link that
   visitors can follow;
-- **unaltered** in the words "Powered by Myosotis" and in the copyright line.
-  The copyright line may be translated, and further names may be added after it.
+- **saying so**: "Powered by" followed by the name. In the footer the name may be
+  - plain text: "Myosotis", "myocms" or "myo";
+  - any logo from the [brand assets](docs/brand/README.md) that spells the name;
+  - any other of those logos, with the name in text beside it;
+- **with the copyright line** on the About tab. It may be translated, and further
+  names may be added after it.
 
 You may restyle them to match your design, move them to another reasonable
 place on the same page, and add your own notices beside them. The rest of the
@@ -45,8 +50,8 @@ About tab is a description and may be changed.
 
 ## What it does not require
 
-- Not the logo: the footer line may use the logo in place of the word "Myosotis",
-  or be plain text.
+- No logo: if the flower does not suit your site, one line of plain text with the
+  link is enough.
 - Nothing on a website you build yourself from the CMS API, and nothing in API
   responses, feeds, or content and components embedded in other sites. The term
   covers only the pages Myosotis itself renders.
