@@ -7,58 +7,58 @@
   </picture>
 </h1>
 
-**A self-hosted, Notion-like knowledge base that doubles as your website and headless CMS.**
+**可自托管的类 Notion 知识库，同时也是你的网站和无头 CMS。**
 
-`AI-native` · `Markdown-first` · `Fully versioned`
+`AI 原生` · `Markdown 优先` · `完整版本历史`
 
 [English](README.md) · 简体中文
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/project-epb/myosotis-cms)
 
-<img src="docs/images/overview-zh.webp" alt="改一处，处处生效：AI 改了一个属性，数据库、白板、React 组件和公开的网站都跟着变" />
+<img src="docs/images/overview-zh.webp" alt="改一处，处处生效：AI 修改了一个属性，数据库、白板、React 组件和公开网站随之同步更新" />
 
 </div>
 
 ## 特色
 
-- **页面与数据库**：页面可以无限嵌套。数据库本身也是页面，可以加属性（单选、数字、日期、关联、文件……），用表格、画廊或看板展示，支持筛选和排序，任何视图都能嵌进任何页面。
-- **用 markdown 写作**：提示块、折叠块、分栏、选项卡、页面提及、代码高亮和流程图，都是纯文本写法，配工具栏和实时预览。粘贴或拖入文件即可上传。
-- **白板**：自由摆放便签、页面、数据库视图和图片，用带文字的线连起来，适合整理线索、人物关系和计划。公开后访客在网站上也能看到；支持导入和导出 `.canvas` 文件（[JSON Canvas](https://jsoncanvas.org/)）。
-- **React 组件**：页面也可以是一个 React 组件。在编辑器里写 TSX，保存后就能嵌进任何页面，可以读取数据库里的内容，编辑时有类型提示。
-- **完整版本历史**：每次保存都是一个版本，可以对比、回滚。链接指向页面 id，改名不会断链，每个页面都列出谁链接了它，还能打开关系图，看清它和周围页面的关系。一个页面可以有多个 slug，旧地址自动跳转。
-- **无头 CMS**：你的网站通过只读接口读取公开页面，拿到 markdown 和它引用的一切，或者直接拿渲染好的 HTML。页面权限像 Notion 一样（私人、成员可见、发布到网络）按页面设置并向下继承，不同用途的内容放在各自的工作区里；响应支持 ETag 再验证。
-- **AI 原生**：MCP 服务和对应的 HTTP 接口，让 Agent 搜索、阅读，并用查找替换的方式修改页面，不必整页重写。通过 Token 的修改在历史里单独标注，打开着该页面的编辑器会实时看到变化。
-- **不建网站也能分享**：公开页面自带一个服务端渲染的站点，任何页面都能生成私密分享链接。
-- **Cloudflare 免费套餐就能跑**：一个 Worker 加 D1、R2 和一个 Durable Object，全部在你自己的账号里。
-- **从 Notion 搬家很方便**：迁移脚本能搬来已发布的页面、数据库、视图和文件。
+- **页面与数据库**：页面可无限嵌套。数据库本身也是页面，可以添加单选、数字、日期、关联、文件等各类属性，以表格、画廊或看板呈现，支持筛选与排序；任意视图都能嵌入任意页面。
+- **用 Markdown 写作**：提示块、折叠块、分栏、选项卡、页面提及、代码高亮和流程图，全部采用纯文本语法，并配有工具栏与实时预览。粘贴或拖入文件即可上传。
+- **白板**：自由摆放便签、页面、数据库视图和图片，再用带文字的连线把它们串起来，适合梳理线索、人物关系和计划。白板公开后，访客也能在网站上浏览；支持导入、导出 `.canvas` 文件（[JSON Canvas](https://jsoncanvas.org/)）。
+- **React 组件**：页面也可以是一个 React 组件。直接在编辑器里编写 TSX，保存后即可嵌入任意页面，并能读取数据库中的内容；编辑时提供类型提示。
+- **完整版本历史**：每次保存都会生成一个版本，可随时对比、回滚。链接指向页面 id，改名也不会断链；每个页面都会列出所有反向链接，还能打开关系图，直观查看它与周边页面的联系。一个页面可以拥有多个 slug，旧地址会自动跳转。
+- **无头 CMS**：你的网站可以通过只读接口获取公开页面——既能拿到 Markdown 原文及其引用的全部内容，也能直接拿到渲染好的 HTML。页面权限与 Notion 类似（私人、成员可见、发布到网络），按页面设置并向下继承；不同用途的内容可分别放在各自的工作区中。响应支持 ETag 再验证。
+- **AI 原生**：内置 MCP 服务及对应的 HTTP 接口，Agent 可以搜索、阅读页面，并以查找替换的方式进行修改，无需整页重写。通过 Token 做出的修改会在历史记录中单独标注，正在打开该页面的编辑器也会实时同步变化。
+- **无需建站也能分享**：公开页面自带一个服务端渲染的站点，任何页面都可以生成私密分享链接。
+- **Cloudflare 免费套餐即可运行**：只需一个 Worker，加上 D1、R2 和一个 Durable Object，所有资源都在你自己的账号里。
+- **轻松迁出 Notion**：迁移脚本可以把已发布的页面、数据库、视图和文件一并搬过来。
 
 <table>
   <tr>
     <td colspan="2"><img src="docs/images/home.jpg" alt="工作区首页：封面、提示块与页面链接" /></td>
   </tr>
   <tr>
-    <td><img src="docs/images/collection.jpg" alt="以画廊展示的角色数据库" /></td>
-    <td><img src="docs/images/character.jpg" alt="数据库里的一行：封面、属性与正文" /></td>
+    <td><img src="docs/images/collection.jpg" alt="以画廊形式展示的角色数据库" /></td>
+    <td><img src="docs/images/character.jpg" alt="数据库中的一行：封面、属性与正文" /></td>
   </tr>
   <tr>
-    <td><img src="docs/images/world.jpg" alt="页面里的选项卡、引用和折叠块" /></td>
+    <td><img src="docs/images/world.jpg" alt="页面中的选项卡、引用和折叠块" /></td>
     <td><img src="docs/images/public.jpg" alt="同一工作区的公开站点" /></td>
   </tr>
 </table>
 
 ## 部署
 
-点上面的 **Deploy to Cloudflare**，部署完打开你的新站点、创建账号，就完成了。手动部署、绑定域名和更新见 [docs/deployment.md](docs/deployment.md)。
+点击上方的 **Deploy to Cloudflare** 按钮，部署完成后打开你的新站点并创建账号，就大功告成了。手动部署、绑定域名及后续更新，请参阅 [docs/deployment.md](docs/deployment.md)。
 
-也可以交给你的编程 Agent，复制下面这段：
+你也可以把部署交给编程 Agent，复制下面这段提示即可：
 
 ```text
-把 Myosotis（https://github.com/project-epb/myosotis-cms）部署到我的 Cloudflare 账号。
-按该仓库 docs/deployment.md 的「By hand」一节操作：克隆仓库，用 Bun 安装依赖，
-创建 D1 数据库和 R2 存储桶，把数据库 id 填进 wrangler.jsonc，把 BETTER_AUTH_SECRET
-设为新生成的、至少 32 个字符的随机字符串，然后运行 `bun run deploy`。
-执行 `wrangler login` 之前，以及做任何会影响我账号里其他 Worker 的操作之前，先问我。
-部署完成后告诉我网址，并提醒我立刻打开它创建账号。
+请把 Myosotis（https://github.com/project-epb/myosotis-cms）部署到我的 Cloudflare 账号。
+按照该仓库 docs/deployment.md 中「By hand」一节操作：克隆仓库，用 Bun 安装依赖，
+创建 D1 数据库和 R2 存储桶，将数据库 id 填入 wrangler.jsonc，并把 BETTER_AUTH_SECRET
+设为一个新生成的、不少于 32 个字符的随机字符串，然后运行 `bun run deploy`。
+在执行 `wrangler login` 之前，以及进行任何可能影响我账号中其他 Worker 的操作之前，请先征得我的同意。
+部署完成后，请告诉我站点网址，并提醒我立即打开它创建账号。
 ```
 
 ## 文档
@@ -67,31 +67,31 @@
 - [API、Token 与 MCP](docs/api.md)
 - [从 Notion 迁移](docs/notion-migration.md)
 - [从 WordPress 迁移](docs/wordpress-migration.md)
-- 写法说明：[正文](docs/syntax/markdown.md)、[白板](docs/syntax/canvas.md)、[样式页](docs/syntax/css.md)、[React 组件](docs/syntax/tsx.md)
+- 语法说明：[正文](docs/syntax/markdown.md)、[白板](docs/syntax/canvas.md)、[样式页](docs/syntax/css.md)、[React 组件](docs/syntax/tsx.md)
 - [Logo 与品牌素材](docs/brand/README.md)
 
-文档目前是英文，正文语法和界面是中文。
+文档目前仅提供英文版；正文语法和界面为中文。
 
 ## 项目背景
 
-我写小说，需要一个地方放设定集，这些年它一直在搬家。
+我写小说，需要一个地方存放设定集。这些年来，它一直在搬家。
 
-最早在 Wikia 上，后来 Wikia 改名叫 Fandom。网站搭在别人的地盘上，总归不痛快，我就租了台服务器，自己部署了 MediaWiki。地盘是自己的了，wikitext 又写得我难受。
+最早它住在 Wikia 上，后来 Wikia 改名成了 Fandom。把网站建在别人的地盘上，总归不太痛快，于是我租了台服务器，自己部署了 MediaWiki。地盘倒是自己的了，可 wikitext 写起来实在难受。
 
-这时我发现了 Notion，简直是新大陆：它的数据库可比 Semantic MediaWiki 好用多了，于是又搬了一次家。住久了，毛病也出来了：资料不在自己手上，拿它当无头 CMS 给网站供稿也很别扭。2026 年免费版又加了存储和区块上限，我彻底受不了了，决定自己写一个。
+后来我发现了 Notion，简直像发现了新大陆：它的数据库比 Semantic MediaWiki 好用太多，于是又搬了一次家。可住久了，毛病也渐渐显露出来：资料不在自己手里，拿它当无头 CMS 给网站供稿也相当别扭。到了 2026 年，免费版又加上了存储和区块数量的限制，我终于忍无可忍，决定自己动手写一个。
 
-Myosotis 就是这么来的：MediaWiki 的版本历史和编辑习惯，Obsidian 的纯文本和双向链接，Notion 的数据库，AFFiNE 的白板，放在一个自己说了算的地方。现在，[epb.wiki](https://www.epb.wiki) 的整个设定集都由它驱动。
+Myosotis 就这样诞生了：MediaWiki 的版本历史与编辑习惯，Obsidian 的纯文本与双向链接，Notion 的数据库，AFFiNE 的白板——全都汇聚在一个由自己做主的地方。如今，[epb.wiki](https://www.epb.wiki) 的整个设定集都由它驱动。
 
-因为是从一部小说的设定集长出来的，它的功能有明显的侧重：擅长互相链接的页面、结构化的人物与地点档案、版本历史，以及给网站供稿；不做团队办公套件那一类功能。目前只有一个所有者账号，界面是中文。如果你需要它还没有的功能，欢迎提 issue 和 PR。
+正因为它脱胎于一部小说的设定集，功能上有着明显的侧重：擅长处理相互链接的页面、结构化的人物与地点档案、版本历史，以及为网站供稿；但不打算成为团队协作办公套件。目前仅支持单一所有者账号，界面为中文。如果你需要尚未提供的功能，欢迎提交 issue 和 PR。
 
 ## 不想自己部署？
 
-我们在考虑提供托管版。如果你会用，欢迎到 [Discussions](https://github.com/project-epb/myosotis-cms/discussions) 告诉我们你打算用它做什么，以及你觉得合理的价格。这只是自愿参与的意向调查。
+我们正在考虑推出托管版。如果你有兴趣，欢迎到 [Discussions](https://github.com/project-epb/myosotis-cms/discussions) 告诉我们你打算用它来做什么，以及你心目中合理的价格。这只是一项自愿参与的意向调查。
 
 ## 许可证
 
-[GNU AGPL v3.0](LICENSE)，附加一条：保留设置里「关于」中「Powered by Myosotis」这一行（[ATTRIBUTION.md](ATTRIBUTION.md)）。自己用、团队用、公司内部用，都没有其他要求。闭源的公开服务和白标需要商业授权，见 [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md)。
+本项目采用 [GNU AGPL v3.0](LICENSE) 许可，并附加一项条款：须保留设置中「关于」页面，以及公开页面和分享页页脚的「Powered by Myosotis」字样（详见 [ATTRIBUTION.md](ATTRIBUTION.md)）。个人使用、团队使用或公司内部使用，均无其他额外要求。若要提供闭源的公开服务或进行白标，则需取得商业授权，详见 [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md)。
 
-名称和 [logo](docs/brand/README.md) 不在这份许可里：介绍、链接 Myosotis 时可以直接用，但你自己的 fork 请换成自己的名字和图标（[TRADEMARKS.md](TRADEMARKS.md)）。
+项目名称和 [logo](docs/brand/README.md) 不在上述许可范围内：介绍或链接 Myosotis 时可以直接使用，但你自己的 fork 请换用自己的名称和图标（详见 [TRADEMARKS.md](TRADEMARKS.md)）。
 
-截图（`docs/images/`）里的角色和画作也不在这份许可里，版权归 dragon-fish 所有。
+截图（`docs/images/`）中的角色与画作同样不在上述许可范围内，版权归 dragon-fish 所有。

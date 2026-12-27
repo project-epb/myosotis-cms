@@ -10,7 +10,7 @@
 ## Decisions
 1. 双许可：GNU AGPL-3.0-only 免费授权给所有人，另可与版权人签商业授权。配套文件沿用 only-chat 的结构：`LICENSE`、`COMMERCIAL-LICENSING.md`、`ATTRIBUTION.md`、`NOTICE.md`、`CONTRIBUTING.md`（贡献者授予可再许可的版权与专利许可）、`TRADEMARKS.md`。没有插件体系，不设插件例外。
    Why：与 only-chat 一致，公开服务要么回馈源码、要么购买商业授权。
-2. 附加条款：设置页末尾的「Powered by SILI cms」宣传段必须保留；去掉它（白标）需要商业授权。
+2. 附加条款：设置里「关于」的署名，以及公开页和分享页页脚的「Powered by Myosotis」必须保留；去掉它（白标）需要商业授权。
 3. 对外品牌名写作 **SILI cms**；仓库、包名、命令、域名里的 `sili-cms` 不变。
 4. 实例设置（存于数据库，所有者在设置页修改）：
    - 实例名称：替换界面与浏览器标题中的产品名，缺省为 SILI cms。
