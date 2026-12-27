@@ -18,6 +18,7 @@ export class Query implements PromiseLike<Result> {
   private with(patch: Partial<Spec>) { return new Query(this.collection, { ...this.spec, ...patch }) }
   /** Start from a saved view: its filters apply, its sorts unless sort() is used. */
   view(id: string) { return this.with({ view: id }) }
+  /** A list of values with `is`, `is_not` or `contains`: any of them (`is_not`: none). */
   where(property: string, op: Op, value?: unknown) { return this.with({ where: [...this.spec.where, [property, op, value]] }) }
   sort(property: string, direction: 'asc' | 'desc' = 'asc') { return this.with({ sort: [...this.spec.sort, [property, direction]] }) }
   /** 1–50, default 10. */

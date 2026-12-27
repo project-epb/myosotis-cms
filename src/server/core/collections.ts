@@ -3,7 +3,7 @@ import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, assemblePage, getCollectionSchema, loadPage, pageQueries, pageTitles, type LoadedPage } from './pages'
 import { BOARD_ROWS } from '@/shared/board'
-import { SYS, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
+import { ANY_OF_OPS, MAX_FILTER_VALUES, SYS, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
 import { pageImage, withFaces } from './page-text'
 import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type Reader } from './access'
 
@@ -108,15 +108,25 @@ async function valuesOf(db: DB, collectionId: string, ids: string[], all: boolea
 
 /** One view filter as a condition on the member row ("page") and its value row for the property. */
 function filterSql(f: ViewFilter, def: PropertyDef | undefined, col: (prop: string) => SQL): SQL {
-  const want = String(f.value ?? '')
+  if (Array.isArray(f.value) && f.op !== 'empty' && f.op !== 'not_empty') {
+    if (!ANY_OF_OPS.has(f.op)) throw new HttpError(400, `筛选运算符「${f.op}」只能填一个值`)
+    if (f.value.length > MAX_FILTER_VALUES) throw new HttpError(400, `一个筛选条件最多填 ${MAX_FILTER_VALUES} 个值`)
+    if (!f.value.length) return sql`1`
+  }
+  const values: unknown[] = Array.isArray(f.value) ? f.value : [f.value]
+  const wants = values.map(v => String(v ?? ''))
+  // Several values travel as one JSON parameter: D1 binds at most 100 per statement, which filters would soon use up.
+  const among = (x: SQL, list: (string | number)[]) => list.length === 1 ? sql`${x} = ${list[0]}` : sql`${x} in (select value from json_each(${JSON.stringify(list)}))`
+  const contains = (x: SQL) => wants.length === 1 ? sql`instr(lower(${x}), lower(${wants[0]})) > 0`
+    : sql`exists (select 1 from json_each(${JSON.stringify(wants)}) w where instr(lower(${x}), lower(w.value)) > 0)`
   if (f.property === SYS.title) {
     const title = sql`"page"."title"`
     switch (f.op) {
       case 'empty': return sql`${title} = ''`
       case 'not_empty': return sql`${title} <> ''`
-      case 'is': return sql`${title} = ${want}`
-      case 'is_not': return sql`${title} <> ${want}`
-      case 'contains': return sql`instr(lower(${title}), lower(${want})) > 0`
+      case 'is': return sql`(${among(title, wants)})`
+      case 'is_not': return sql`not (${among(title, wants)})`
+      case 'contains': return contains(title)
       default: return sql`0`
     }
   }
@@ -124,11 +134,21 @@ function filterSql(f: ViewFilter, def: PropertyDef | undefined, col: (prop: stri
   const empty = sql`(${v}.value_json is null or ${v}.value_json in ${EMPTY_JSON})`
   // A member without a value counts as the empty string.
   const is = (): SQL => {
-    if (def && LIST_TYPES.has(def.type)) return sql`(case when ${v}.value_json is null then ${want} = '' else exists (select 1 from json_each(${v}.value_json) j where j.value = ${want}) end)`
-    if (def?.type === 'checkbox') return sql`((coalesce(${v}.value_json, '') = 'true') = ${f.value === true ? 1 : 0})`
-    if (def?.type === 'number') return want === '' ? empty : Number.isFinite(Number(want)) ? sql`(json_type(${v}.value_json) in ('integer', 'real') and ${v}.value_num = ${Number(want)})` : sql`0`
-    if (def?.type === 'date') return sql`(coalesce(json_extract(${v}.value_json, '$.start'), '') = ${want})`
-    return sql`(coalesce(json_extract(${v}.value_json, '$'), '') = ${want})`
+    if (def && LIST_TYPES.has(def.type)) return sql`(case when ${v}.value_json is null then ${wants.includes('') ? 1 : 0} else exists (select 1 from json_each(${v}.value_json) j where ${among(sql`j.value`, wants)}) end)`
+    if (def?.type === 'checkbox') {
+      const states = new Set(values.map(x => x === true))
+      return states.size > 1 ? sql`1` : sql`((coalesce(${v}.value_json, '') = 'true') = ${states.has(true) ? 1 : 0})`
+    }
+    if (def?.type === 'number') {
+      const numbers = wants.filter(w => w !== '').map(Number).filter(Number.isFinite)
+      const any = [
+        ...(wants.includes('') ? [empty] : []),
+        ...(numbers.length ? [sql`(json_type(${v}.value_json) in ('integer', 'real') and ${among(sql`${v}.value_num`, numbers)})`] : []),
+      ]
+      return any.length ? sql`(${sql.join(any, sql` or `)})` : sql`0`
+    }
+    if (def?.type === 'date') return sql`(${among(sql`coalesce(json_extract(${v}.value_json, '$.start'), '')`, wants)})`
+    return sql`(${among(sql`coalesce(json_extract(${v}.value_json, '$'), '')`, wants)})`
   }
   const num = (op: SQL) => Number.isFinite(Number(f.value)) && f.value !== '' && f.value !== null
     ? sql`(json_type(${v}.value_json) in ('integer', 'real') and ${v}.value_num ${op} ${Number(f.value)})` : sql`0`
@@ -137,7 +157,7 @@ function filterSql(f: ViewFilter, def: PropertyDef | undefined, col: (prop: stri
     case 'not_empty': return sql`not ${empty}`
     case 'is': return is()
     case 'is_not': return sql`not ${is()}`
-    case 'contains': return sql`instr(lower(coalesce(${v}.value_text, '')), lower(${want})) > 0`
+    case 'contains': return contains(sql`coalesce(${v}.value_text, '')`)
     case 'gt': return num(sql`>`)
     case 'lt': return num(sql`<`)
   }

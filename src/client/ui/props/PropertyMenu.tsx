@@ -8,6 +8,7 @@ import { api, newId } from '../../api'
 import { useCollections } from '../../store'
 import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, type CollectionSchema, type PropertyDef, type PropType, type SelectOption, type ViewDef } from '@/shared/model'
 import { draggedId, endDrag, reorder, startDrag } from '../dnd'
+import { newFilter } from '../collection/ViewToolbar'
 import { Button, OptionChip, Popover, Spinner, cx } from '../primitives'
 
 export const PROP_TYPE_ICON: Record<PropType, LucideIcon> = {
@@ -160,8 +161,7 @@ export function PropertyMenu({ open, onClose, host, propId, view, onOpenProperty
   }
   const addFilter = () => {
     if (!view) return
-    const op = !def ? 'contains' : def.type === 'number' || def.type === 'checkbox' || def.type === 'select' || def.type === 'multi_select' || def.type === 'relation' ? 'is' : def.type === 'files' ? 'not_empty' : 'contains'
-    view.onChange({ ...view.view, filters: [...view.view.filters, { property: propId, op, ...(def?.type === 'checkbox' ? { value: true } : { value: '' }) }] })
+    view.onChange({ ...view.view, filters: [...view.view.filters, newFilter(propId, def)] })
     onClose()
     view.openFilters?.()
   }

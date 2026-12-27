@@ -32,10 +32,10 @@ export interface Query extends PromiseLike<Result> {
   /** 从已保存的视图开始：沿用视图的筛选；没有调用 `sort()` 时也沿用它的排序。 */
   view(id: string): Query
   /**
-   * 添加一个筛选条件，多个条件需同时满足。
+   * 添加一个筛选条件，多个条件需同时满足。同一个属性满足几个值之一即可时，把这些值写成数组：`.where('状态', 'is', ['草稿', '待审'])`。
    * @param property 属性名，或 `title`
    * @param op `is` 等于、`is_not` 不等于、`contains` 包含、`empty` 为空、`not_empty` 不为空、`gt` 大于、`lt` 小于
-   * @param value 要比较的值；`empty` 和 `not_empty` 不需要
+   * @param value 要比较的值；`empty` 和 `not_empty` 不需要。`is`、`contains` 给数组时满足其中任意一个即可，`is_not` 给数组时一个都不能是；最多 100 个，空数组等于没有这个条件
    */
   where(property: string, op: 'is' | 'is_not' | 'contains' | 'empty' | 'not_empty' | 'gt' | 'lt', value?: unknown): Query
   /**

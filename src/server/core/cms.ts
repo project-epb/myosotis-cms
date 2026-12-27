@@ -343,7 +343,7 @@ function propertyIdOf(schema: CollectionSchema, name: string) {
   if (!p) throw new HttpError(400, `集合没有属性「${name}」`)
   return p.id
 }
-function criteriaOf(schema: CollectionSchema, extra: ExtraCriteria) {
+export function criteriaOf(schema: CollectionSchema, extra: ExtraCriteria) {
   if (extra.where.length > 8 || extra.sort.length > 4) throw new HttpError(400, '最多 8 个筛选条件、4 个排序')
   const filters = extra.where.map(([name, op, value]) => {
     if (!FILTER_OPS.has(op)) throw new HttpError(400, `不支持的筛选运算符「${op}」`)
@@ -353,8 +353,8 @@ function criteriaOf(schema: CollectionSchema, extra: ExtraCriteria) {
     const def = schema.properties.find(p => p.id === property)
     // A relation filter would tell a reader whether a row points at a page they may not see.
     if (def?.type === 'relation') throw new HttpError(400, '不能按关联属性筛选')
-    const option = def?.options?.find(o => o.name === value)
-    return { property, op: op as ViewFilter['op'], value: option && (op === 'is' || op === 'is_not') ? option.id : value }
+    const stored = (v: unknown) => (op === 'is' || op === 'is_not') && def?.options?.find(o => o.name === v)?.id || v
+    return { property, op: op as ViewFilter['op'], value: Array.isArray(value) ? value.map(stored) : stored(value) }
   })
   const sorts = extra.sort.map(([name, dir]) => ({ property: propertyIdOf(schema, name), direction: dir === 'desc' ? 'desc' as const : 'asc' as const }))
   return { filters, sorts }

@@ -292,7 +292,14 @@ returns its property definitions and views. `create_collection` needs a `full`
 token and edit access to the parent. `add_properties`, `update_property` and
 `remove_property` need full access to the collection. `update_view` and
 `remove_view` need edit access. A view is a `table`, a `gallery` or a `board`;
-a board's columns are the options of the select property named in `group_by`. Changing a property's type converts members'
+a board's columns are the options of the select property named in `group_by`.
+
+The `filters` of `query_collection` and `update_view` all have to hold. With `is`, `is_not` and
+`contains`, `value` may be a list of up to 100: `is` and `contains` match any of the values,
+`is_not` none of them. `{ "property": "Status", "op": "is", "value": ["Draft", "Review"] }`
+finds both. An empty list does nothing.
+
+Changing a property's type converts members'
 values as the admin's property menu does, a batch per call starting with the call
 that changes the type; while the answer's `remaining` is above 0, call again with
 the same `type`. Another change of type waits until it is 0.
