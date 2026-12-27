@@ -23,7 +23,7 @@ import { lineDiff, listVersions, versionsById, type Version } from './core/histo
 import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
 import { dropExt, fileIdOf, fileRef } from '@/shared/file-ref'
-import { ACCESS, fileUrl, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
+import { ACCESS, fileUrl, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, normalizeSlug, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
 import { boardGroup } from '@/shared/board'
 import { MAX_SIZE, listFiles, reuseFile, uploadFile } from './core/files'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
@@ -52,7 +52,7 @@ Concepts
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
 - Links between pages: page links in bodies and in the text properties of members, and page cards on canvases, all count as backlinks and are drawn in the page's relation graph (${origin}/p/<page id>/graph, for people). In a text property the words before a colon name the relation, "Brother: :page{#<id>}"; a relation property is named by the property.
 - Access (as in Notion): each page has a member default access (none, view, edit, full) and a public switch, both inherited from the parent unless set; people may also be granted access to a page. public pages are what websites read through the CMS API and the public site. view reads, edit changes bodies and property values, adds select options and edits views, full also changes access, moves, trashes and edits collection properties.
-- Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it.
+- Slugs: a page's addresses; the first is canonical, the rest are aliases that redirect to it. read_page and query_collection take a slug in place of the id and return the id, which every other operation needs.
 - Addresses: a page opens in the admin at ${origin}/p/<page id> (the link to give a person who will edit it); a public page reads on its workspace's site at ${origin}/s/<workspace alias or id>/<slug or page id>. read_page returns both as url and public_url.
 - Files: uploaded images and attachments of a workspace, referenced as upload:<id>.<ext> (an image in the body is ![](upload:<id>.png), a font in a style page url(upload:<id>.woff2)). The extension only shows what the file is: upload:<id> means the same. Find them with search_files; add them with create_uploads, then write the returned ref into a page. Keep existing references intact.
 
@@ -299,6 +299,24 @@ async function assertLevel(ctx: Ctx, pageId: string, need: number, what: string)
   const level = await levelOn(ctx, pageId)
   if (level < VIEW) throw new NotFound(NOT_FOUND)
   if (level < need) throw new Forbidden(`${what} needs ${ACCESS[need]} access to the page; you have ${ACCESS[level]}.`)
+}
+/** The page an agent means by an id or a slug. Slugs are unique only within a workspace, so one may lead to several. */
+async function findPage(ctx: Ctx, idOrSlug: string): Promise<string> {
+  if (await canRead(ctx, idOrSlug)) return idOrSlug
+  const spaces = await reachable(ctx)
+  const rows = (await Promise.all(chunk(spaces, 1).map(c => ctx.db.select({ id: t.page.id, title: t.page.title, workspaceId: t.page.workspaceId }).from(t.pageSlug)
+    .innerJoin(t.page, eq(t.page.id, t.pageSlug.pageId))
+    .where(and(inArray(t.pageSlug.workspaceId, c.map(w => w.id)), eq(t.pageSlug.slug, normalizeSlug(idOrSlug))))))).flat()
+  const seen = await Promise.all(rows.map(p => canRead(ctx, p.id)))
+  const found = rows.filter((_, i) => seen[i])
+  if (!found.length) throw new NotFound(NOT_FOUND)
+  if (found.length > 1) throw new ToolError(`Several workspaces have a page at "${idOrSlug}"; pass the id of the one you mean: ${found.map(p => `${p.id} (${p.title}, in ${spaces.find(w => w.id === p.workspaceId)!.name})`).join(', ')}.`)
+  return found[0].id
+}
+/** The workspace of a page read, for the operations that ask for one. */
+async function workspaceOut(ctx: Ctx, reader: Reader) {
+  const w = (await reachable(ctx)).find(w => w.id === reader.workspaceId)!
+  return { id: w.id, name: w.name, alias: w.alias }
 }
 const assertWrite = (ctx: Ctx, pageId: string) => assertLevel(ctx, pageId, EDIT, 'Changing this page')
 /** New top-level pages: owners and members of the workspace, through a token that is not tied to one page. */
@@ -910,11 +928,11 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('read_page', {
-    description: 'Read a page: title, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx", one JSON object per line when it is "canvas"), and the "base" to pass to update_pages. With outline: true, the body is left out for its headings (# to ###) and its lead (the text before the first heading), both in plain words as in search, and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the params it takes (from its :param directives or its TSX Props interface) and whether it takes content. For a canvas with lines that hold no valid item, "unreadable_lines": they stay in the body but are not shown until repaired.',
-    inputSchema: { page_id: z.string(), outline: z.boolean().optional().describe('Headings, lead and body_length instead of the whole body') },
+    description: 'Read a page by its id or slug: title, workspace, path, its admin url (and public_url when published), who changed it last and when, properties by name, markdown body (TSX source when content_model is "tsx", one JSON object per line when it is "canvas"), and the "base" to pass to update_pages. With outline: true, the body is left out for its headings (# to ###) and its lead (the text before the first heading), both in plain words as in search, and its body_length: read that first when a page may be long. For a collection, also its property definitions and views; for any other page, "embed": how to embed it, the params it takes (from its :param directives or its TSX Props interface) and whether it takes content. For a canvas with lines that hold no valid item, "unreadable_lines": they stay in the body but are not shown until repaired.',
+    inputSchema: { page_id: z.string().describe('Page id, or one of its slugs'), outline: z.boolean().optional().describe('Headings, lead and body_length instead of the whole body') },
     annotations: { readOnlyHint: true },
-  }, ({ page_id, outline }) => run(async () => {
-    await assertRead(ctx, page_id)
+  }, ({ page_id: idOrSlug, outline }) => run(async () => {
+    const page_id = await findPage(ctx, idOrSlug)
     const reader = await pageReader(ctx, page_id)
     const p = await loadPage(db, page_id)
     const col = await parentCollection(db, p.page)
@@ -925,7 +943,7 @@ function buildOps(ctx: Ctx): Op[] {
     const [last] = p.page.latestRevId ? await db.select({ at: t.revision.updatedAt, by: t.user.name }).from(t.revision)
       .leftJoin(t.user, eq(t.user.id, t.revision.userId)).where(eq(t.revision.id, p.page.latestRevId)) : []
     return {
-      id: page_id, kind: p.page.kind, title: p.page.title, path: await path(db, reader, page_id),
+      id: page_id, kind: p.page.kind, title: p.page.title, workspace: await workspaceOut(ctx, reader), path: await path(db, reader, page_id),
       updated_at: new Date(last?.at ?? p.page.updatedAt).toISOString(), updated_by: last?.by ?? null,
       url: adminUrl(ctx, page_id), public_url: await publicUrl(ctx, page_id),
       access: { members: ACCESS[p.page.memberAccess], members_setting: ownAccess(p.slots.props ?? {}) ?? 'inherit', public: p.page.isPublic, public_setting: ownPublic(p.slots.props ?? {}) ?? 'inherit', yours: ACCESS[await levelOn(ctx, page_id)] },
@@ -1196,17 +1214,17 @@ function buildOps(ctx: Ctx): Op[] {
   }))
 
   server.registerTool('query_collection', {
-    description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. Returns "total" (members matching); page through with limit and offset. Each row has its icon and cover when set, and a "base" for changing everything but its body with update_pages.',
+    description: 'List the members of a collection with readable property values, filtered and sorted by the server. Filters (all must hold) and sorts name properties as read_page shows them, plus "title" (and "created", "updated" for sorts). Filter values: select and multi_select take an option name, relation a page id, date "YYYY-MM-DD" (its start), checkbox true/false; "gt" and "lt" compare numbers; "contains" matches text, and an option name inside a list. Returns the collection\'s "id" and "workspace", and "total" (members matching); page through with limit and offset. Each row has its icon and cover when set, and a "base" for changing everything but its body with update_pages.',
     inputSchema: {
-      collection_id: z.string(),
+      collection_id: z.string().describe('Collection id, or one of its slugs'),
       filters: viewTerms.filters.optional(),
       sorts: viewTerms.sorts.optional().describe('Default: the collection\'s manual order'),
       limit: z.number().int().positive().max(500).optional().describe('Default 100'),
       offset: z.number().int().min(0).optional(),
     },
     annotations: { readOnlyHint: true },
-  }, ({ collection_id, filters, sorts, limit, offset }) => run(async () => {
-    await assertRead(ctx, collection_id)
+  }, ({ collection_id: idOrSlug, filters, sorts, limit, offset }) => run(async () => {
+    const collection_id = await findPage(ctx, idOrSlug)
     const reader = await pageReader(ctx, collection_id)
     const schema = await getCollectionSchema(db, collection_id)
     if (!schema) throw new ToolError('Not a collection.')
@@ -1216,6 +1234,7 @@ function buildOps(ctx: Ctx): Op[] {
     const { rows, total, bases } = await queryRows(db, collection_id, schema, { reader, filters: viewFilters, sorts: viewSorts, limit: limit ?? 100, offset: offset ?? 0, withBases: true })
     const titles = await relationTitles(db, reader, schema, rows.map(r => r.props))
     return {
+      id: collection_id, workspace: await workspaceOut(ctx, reader),
       properties: visible.map(d => ({ name: d.name, type: d.type, ...(d.options ? { options: d.options.map(o => o.name) } : {}) })), total,
       rows: rows.map(r => ({
         id: r.id, title: r.title,
