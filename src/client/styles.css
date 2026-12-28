@@ -68,7 +68,7 @@ body {
 .prose-myo :where(code) { background: var(--myo-sunken); padding: 0.1em 0.35em; border-radius: 4px; font-weight: 400; font-size: 0.88em; }
 .prose-myo :where(pre) { background: var(--myo-sunken); color: var(--myo-ink); border: 1px solid var(--myo-line); }
 .prose-myo :where(pre code) { background: transparent; padding: 0; }
-.prose-myo :where(img) { border-radius: 6px; max-height: 38rem; width: auto; margin-left: auto; margin-right: auto; }
+.prose-myo :where(img:not(.view-embed *)) { border-radius: 6px; max-height: 38rem; width: auto; margin-left: auto; margin-right: auto; }
 .prose-myo :where(table) { font-family: var(--font-sans); font-size: 0.9em; }
 /* Pictures beside the text (shared/images.css): what starts below them, what stands beside them as a block of its own,
    and what has to be as high as the pictures in it. */

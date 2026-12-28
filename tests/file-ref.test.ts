@@ -5,7 +5,7 @@ import { dropExt, fileExt, fileIdInUrl, fileIdOf, fileIdsIn, fileRef } from '../
 import { FILE_IMAGE_RE, imageAt } from '../src/shared/gallery-edit'
 import { extractRefs, imageFiles, parseMd, renderHtml } from '../src/shared/markdown'
 import { COVER_FROM_PAGE, fileUrl, isImageRef, refUrl } from '../src/shared/model'
-import { imageIds } from '../src/shared/refs'
+import { sizedIds } from '../src/shared/refs'
 import { galleryCover } from '../src/shared/view'
 
 const A = '01M8GP3KM44RZBFVT3ZH70H8RS', B = '01M8GP3KM44RZBFVT3ZH70H8RT', C = '0ZNYND8BC5G4280C6D74ME6J88'
@@ -52,7 +52,7 @@ describe('both spellings are one file', () => {
   test('in a body', () => {
     expect(extractRefs(md).files).toEqual([A, B, C])
     expect(imageFiles(parseMd(md))).toEqual([A])
-    expect(imageIds(md)).toEqual([A])
+    expect(sizedIds(md)).toEqual([A, C])
   })
   test('when it is shown', () => {
     const out = renderHtml(`${md}\n:::callout{icon="upload:${A}.svg"}\nx\n:::\n\n:emoji[a]{src="upload:${B}.gif"}`, { page: () => null, file: (id, w) => `<${id}|${w ?? ''}>` })

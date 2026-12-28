@@ -61,7 +61,7 @@ export interface ViewDef {
   sorts: ViewSort[]
   /** Visible property and SYSTEM_FIELDS ids in order; sys.title is always shown first. */
   columns: string[]
-  /** gallery: a files property id, or COVER_FROM_BODY for the first image in the body */
+  /** gallery: a files property id, or COVER_FROM_BODY for the first image in the body, else a video's cover */
   cover?: string
   /** board: the select property whose options are the columns. Absent, or no longer a select: the view asks for one. */
   group?: string
@@ -139,7 +139,7 @@ export function tsxImports(source: string): string[] {
   return [...new Set([...source.matchAll(/['"]myo:page\/([0-9A-HJKMNP-TV-Z]{26})['"]/g)].map(m => m[1]))]
 }
 
-/** Gallery cover taken from the page's own cover (sys.cover), else the first image in its body. */
+/** Gallery cover taken from the page's own cover (sys.cover), else as COVER_FROM_BODY. */
 export const COVER_FROM_PAGE = 'sys.cover'
 
 
@@ -290,6 +290,14 @@ export const thumbShrinks = (f: { mime: string, width?: number | null }, w: numb
  * one is accepted: browsers cache by address, and a second spelling is a second download.
  */
 export const fileUrl = (id: string, w?: ThumbWidth, base = '') => `${base}/files/${id}${w ? `?w=${w}` : ''}`
+
+/** The size of the cover made for a video shown at this size: 480 on the shorter side, never enlarged. */
+export function posterSize(width: number, height: number) {
+  const scale = Math.min(1, 480 / Math.min(width, height))
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+}
+/** The address of a video's cover. Only for one known to have it: any other answers 404. */
+export const posterUrl = (id: string, base = '') => `${base}/files/${id}?poster=1`
 
 // Longest real emoji ZWJ sequences (couples with two skin tones) are 10 code points; anything heavier is
 // a combining-mark "bomb" that would spill over its box.

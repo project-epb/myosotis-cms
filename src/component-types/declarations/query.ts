@@ -18,7 +18,7 @@ export interface Row {
   icon: { type: 'emoji', value: string } | { type: 'image', url: string } | null
   /** 封面图地址，未设置时为 `null` */
   cover: string | null
-  /** 正文里第一张图片的地址，没有图片时为 `null` */
+  /** 正文里第一张图片的地址，没有合适的图片时是第一段视频的封面，都没有时为 `null` */
   bodyImage: string | null
   /** 这一行的属性，按属性名取值；没有填写的属性不会出现。取值形式与 `useViewingPage()` 的 `properties` 相同。 */
   properties: Record<string, any>

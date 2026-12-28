@@ -3,6 +3,7 @@ import { wsApi, type ListAnswer } from './store'
 import { noticeResponse } from './build'
 import { noteRefused } from './readOnly'
 import { noteUpload } from './faces'
+import { addPoster, posterOfFile, thumbsOf } from './previews'
 import type { IncludeTarget } from '@/shared/include'
 
 export class ApiError extends Error {
@@ -71,7 +72,7 @@ export interface PageData {
 export interface PageExtra {
   lists: ListAnswer[], nodes: TreeNode[], missing: string[]
   includes: Record<string, IncludeTarget>
-  files: Record<string, { width: number | null, height: number | null, mime: string, face: Face | null }>
+  files: Record<string, { width: number | null, height: number | null, mime: string, face: Face | null, poster: boolean | null }>
   cards: Record<string, PageCard>
   views: { id: string, status: number, data?: ViewData }[]
 }
@@ -92,7 +93,7 @@ export interface TreeNode {
   children: number
 }
 
-export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, images: number, props: Props, coverFile?: string | null, image?: string | null, imagePosition?: number | null, faces?: Record<string, Face> }
+export interface ViewRow { id: string, title: string, slug: string | null, isPublic: boolean, createdAt: number, updatedAt: number, images: number, props: Props, coverFile?: string | null, image?: string | null, imagePosition?: number | null, faces?: Record<string, Face>, noPicture?: string[] }
 export interface ViewData {
   collection: { id: string, title: string }
   schema: CollectionSchema
@@ -106,13 +107,20 @@ export interface ViewData {
 
 export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
 
-export interface FileRow { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null, width: number | null, height: number | null, face: Face | null }
+export interface FileRow { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null, width: number | null, height: number | null, face: Face | null, poster: boolean | null }
 
+/** Upload a file with the smaller pictures of it that this browser can make. */
 export async function uploadFile(file: File): Promise<FileRow> {
+  // Before the wait: the person may turn to another workspace meanwhile.
+  const workspace = wsApi('')
   const form = new FormData()
   form.append('file', file)
-  const row = api<FileRow>(wsApi('/files'), { form })
-  if (file.type.startsWith('image/')) noteUpload(file, row, wsApi(''))
+  const thumbs = await thumbsOf(file)
+  for (const { w, blob } of thumbs) form.append(`thumb${w}`, blob)
+  const poster = file.type.startsWith('video/') ? await posterOfFile(file) : null
+  if (poster) addPoster(form, poster)
+  const row = api<FileRow>(`${workspace}/files`, { form })
+  if (file.type.startsWith('image/')) noteUpload(thumbs.find(t => t.w === 320)?.blob ?? file, row, workspace)
   return row
 }
 

@@ -4,7 +4,7 @@ import * as t from '../db/schema'
 import { HttpError, assemblePage, getCollectionSchema, loadPage, pageQueries, pageTitles, type LoadedPage } from './pages'
 import { BOARD_ROWS } from '@/shared/board'
 import { ANY_OF_OPS, MAX_FILTER_VALUES, SYS, SYS_CREATED, SYS_IMAGES, SYS_UPDATED, type CollectionSchema, type PropertyDef, type Props, type ViewFilter, type ViewSort } from '@/shared/model'
-import { pageImage, withFaces } from './page-text'
+import { pageImage, withPictures } from './page-text'
 import { VIEW, accessWhere, pageReaderQuery, permitted, resolvePageReader, type Reader } from './access'
 
 export type { Row } from '@/shared/view'
@@ -21,8 +21,8 @@ export interface RowQuery {
   offset?: number
   /** Also give each row's props sha (`bases`), what a save of its properties is checked against. */
   withBases?: boolean
-  /** Also give the faces in each row's pictures, for galleries. */
-  faces?: boolean
+  /** Also give what galleries need to know of each row's pictures (see withPictures). */
+  pictures?: boolean
 }
 
 const PAGE_COLUMNS: Record<string, SQL> = {
@@ -83,7 +83,7 @@ export async function queryRows(db: DB, collectionId: string, schema: Collection
     ...pageImage(byPage.get(m.id), m.coverFile),
     props: byPage.get(m.id) ?? {},
   }))
-  return { total, bases, rows: q.faces ? await withFaces(db, rows, schema) : rows }
+  return { total, bases, rows: q.pictures ? await withPictures(db, rows, schema) : rows }
 }
 
 async function propsShas(db: DB, ids: string[]) {
@@ -199,7 +199,7 @@ export async function queryView(db: DB, reader: Reader, collectionId: string, q:
   const filters = q.filters ?? view?.filters ?? [], sorts = q.sorts ?? view?.sorts ?? []
   const limit = q.viewId && view?.type === 'board' ? BOARD_ROWS : q.limit
   const [{ rows, total }, members] = await Promise.all([
-    queryRows(db, collectionId, schema, { reader, filters, sorts, limit, offset: q.offset, faces: true }),
+    queryRows(db, collectionId, schema, { reader, filters, sorts, limit, offset: q.offset, pictures: true }),
     filters.length ? countMembers(db, collectionId, reader) : null,
   ])
   const all = members ?? total

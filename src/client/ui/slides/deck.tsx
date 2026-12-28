@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { propertyPageIds, type PageProperties } from '@/shared/page-properties'
-import { imageIds, mentionedIds } from '@/shared/refs'
+import { mentionedIds, sizedIds } from '@/shared/refs'
 import { composeSlides, deckAttributes, layoutOf, slideHtml, themeOf, type ComposedSlide, type SlideTheme } from '@/shared/slide-render'
 import { isHidden, parseDeck, type Deck } from '@/shared/slides'
 import { enhanceGalleries, enhanceTabs } from '@/shared/widgets'
@@ -34,7 +34,7 @@ export function useDeck(md: string, pageId: string, properties: PageProperties |
   const themeId = themeOf(deck)
   useNodes(useMemo(() => [...mentionedIds(md), ...(properties ? propertyPageIds(properties) : []), ...(themeId ? [themeId] : []), pageId], [md, properties, themeId, pageId]))
   const kids = useChildren(themeId, { enabled: !!themeId, limit: 200 })
-  const pages = useTreeVersion(), sizes = useImageSizes(useMemo(() => imageIds(md), [md]))
+  const pages = useTreeVersion(), sizes = useImageSizes(useMemo(() => sizedIds(md), [md]))
   const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true
   const names = new Set(deck.slides.map(layoutOf))
   const parts = !themeId ? [] : (kids?.nodes ?? []).filter(k => k.kind === 'page' && (k.contentModel === 'css' || ((k.contentModel === 'markdown' || k.contentModel === 'tsx') && names.has(k.title.trim()))))

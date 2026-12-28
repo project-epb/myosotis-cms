@@ -3,11 +3,11 @@ import { useEffect, useReducer } from 'react'
 import { api } from './api'
 import { wsApi } from './store'
 
-export type ImageSize = { width: number, height: number, mime: string, face?: Face | null }
-type Info = Record<string, { width: number | null, height: number | null, mime: string, face?: Face | null }>
+export type ImageSize = { width: number, height: number, mime: string, face?: Face | null, poster?: boolean | null }
+type Info = Record<string, { width: number | null, height: number | null, mime: string, face?: Face | null, poster?: boolean | null }>
 
 // Stored image size, type and face, read once per file. Body images need the first two for their URLs and srcset (see
-// RenderResolver.image), covers the face.
+// RenderResolver.image), covers the face. Of a video, its size and whether it has a cover.
 const sizes = new Map<string, ImageSize | null>()
 const requested = new Set<string>()
 const listeners = new Set<() => void>()
@@ -22,7 +22,7 @@ export function applyImageSizes(ids: string[], info: Info, quiet = false) {
   for (const id of ids) {
     const f = info[id]
     requested.add(id)
-    sizes.set(id, f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime, face: f.face } : null)
+    sizes.set(id, f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime, face: f.face, poster: f.poster } : null)
   }
   if (!quiet) listeners.forEach(l => l())
 }

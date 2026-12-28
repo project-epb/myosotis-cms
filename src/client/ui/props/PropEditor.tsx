@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AtSign, Ellipsis, ExternalLink, Plus, Upload, X } from 'lucide-react'
+import { AtSign, Ellipsis, ExternalLink, FileText, Plus, Upload, X } from 'lucide-react'
 import { fileUrl, listOf, type DateValue, type PropertyDef, type PropValue, type SelectOption } from '@/shared/model'
 import { OPTION_COLORS, SYS } from '@/shared/model'
 import { api, newId, patchCollection, uploadFile, type ViewData } from '../../api'
@@ -39,6 +39,14 @@ export function CardProp({ def, value }: { def: PropertyDef, value: PropValue | 
   )
 }
 
+/** A file of a files property: its picture, or a sign for one that has none (a video without a cover, a document). */
+function FileThumb({ id, className }: { id: string, className: string }) {
+  const [none, setNone] = useState(false)
+  return none
+    ? <span className={cx('inline-flex items-center justify-center bg-sunken text-muted', className)}><FileText className="size-1/2" /></span>
+    : <img src={fileUrl(id, 320)} onError={() => setNone(true)} className={cx('object-cover bg-sunken', className)} alt="" />
+}
+
 export function PropValueView({ def, value, compact }: { def: PropertyDef, value: PropValue | undefined, compact?: boolean }) {
   const pageLink = usePageLink()
   // Relation targets and text mentions: titles come by id, batched with every other cell's.
@@ -74,7 +82,7 @@ export function PropValueView({ def, value, compact }: { def: PropertyDef, value
     )
     case 'files': return (
       <span className="inline-flex flex-wrap gap-1">
-        {listOf(value).map(id => <img key={id} src={fileUrl(id, 320)} className={cx('rounded object-cover bg-sunken', compact ? 'size-6' : 'size-10')} alt="" />)}
+        {listOf(value).map(id => <FileThumb key={id} id={id} className={cx('rounded', compact ? 'size-6' : 'size-10')} />)}
       </span>
     )
     case 'date': {
@@ -388,7 +396,7 @@ function FilesEditor({ value, onChange }: { value: string[], onChange: (v: strin
     <div className="flex flex-wrap items-center gap-2">
       {value.map(id => (
         <span key={id} className="relative group">
-          <a href={fileUrl(id)} target="_blank" rel="noopener"><img src={fileUrl(id, 320)} className="size-16 rounded-md object-cover bg-sunken border border-line" alt="" /></a>
+          <a href={fileUrl(id)} target="_blank" rel="noopener"><FileThumb id={id} className="size-16 rounded-md border border-line" /></a>
           <button onClick={() => onChange(value.filter(v => v !== id))}
             className="absolute -top-1.5 -right-1.5 size-5 rounded-full bg-surface border border-line text-muted hover:text-danger hidden group-hover:inline-flex pointer-coarse:inline-flex items-center justify-center"><X size={11} /></button>
         </span>

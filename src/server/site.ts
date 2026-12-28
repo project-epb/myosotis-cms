@@ -168,7 +168,7 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
   const schema: CollectionSchema = col.slots.schema ?? { properties: [] }
   const v = view ?? col.slots.views?.[0]
   const slice = { limit: SITE_ROWS, offset: ((page ?? 1) - 1) * SITE_ROWS }
-  const { rows, total } = await queryRows(db, collectionId, schema, { reader, filters: v?.filters, sorts: v?.sorts, ...slice, faces: v?.type === 'gallery' })
+  const { rows, total } = await queryRows(db, collectionId, schema, { reader, filters: v?.filters, sorts: v?.sorts, ...slice, pictures: v?.type === 'gallery' })
   const readable = new Map((await cmsCollection(db, reader, collectionId, '', v?.id, slice).catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
   const more = await pager(hrefOf, collectionId, page, total)
   const links = new Map<string, string>()

@@ -24,7 +24,8 @@ import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
   updateSite, updateWorkspace, type SiteSettings, workspaceCss } from './core/workspaces'
 import { findViewCollection, queryView, queryViews } from './core/collections'
-import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, noteFace, renameFile, serveFile, sweep, unseenFiles, uploadFile, type FileQuery } from './core/files'
+import { readPoster, readPreviews } from './core/previews'
+import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, noteFace, notePoster, renameFile, serveFile, servePoster, sweep, unseenFiles, uploadFile, type FileQuery } from './core/files'
 import { logAction, recentChanges } from './core/log'
 import { discardIfBlank, listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
@@ -252,7 +253,11 @@ app.get('/api/query/:id', async c => {
 // Fonts load only with this, and a sandboxed preview is an origin of its own. Nothing is given away: files are served to
 // anyone who has their address.
 app.use('/files/*', anyOrigin)
-app.get('/files/:id', c => serveFile(c.var.db, c.var.files, c.env.IMAGES, !!c.var.guard.state, dropExt(c.req.param('id')), Number(c.req.query('w')) || undefined))
+app.get('/files/:id', c => {
+  const id = dropExt(c.req.param('id'))
+  if (c.req.query('poster')) return servePoster(c.var.db, c.var.files, id)
+  return serveFile(c.var.db, c.var.files, c.env.IMAGES, !!c.var.guard.state, id, Number(c.req.query('w')) || undefined, c.req.header('range'))
+})
 
 // ---- tokens ----
 
@@ -843,7 +848,7 @@ api.post('/workspaces/:ws/files', async c => {
   const form = await c.req.formData()
   const f = form.get('file')
   if (!f || typeof f === 'string') throw new HttpError(400, '缺少文件')
-  return c.json(await uploadFile(c.var.db, c.var.files, c.req.param('ws'), await f.arrayBuffer(), f.name, f.type))
+  return c.json(await uploadFile(c.var.db, c.var.files, c.req.param('ws'), await f.arrayBuffer(), f.name, f.type, undefined, await readPreviews(form)))
 })
 api.post('/workspaces/:ws/files/import', async c => {
   await wsReader(c, c.req.param('ws'))
@@ -861,11 +866,20 @@ api.get('/workspaces/:ws/files', async c => {
   const q = c.req.query()
   return c.json(await listFiles(c.var.db, c.req.param('ws'), { q: q.q, kind: q.kind as FileQuery['kind'], sort: q.sort as FileQuery['sort'], offset: Number(q.offset ?? 0), limit: Math.min(200, Number(q.limit ?? 60)) }))
 })
-// Faces are looked for in the browser (spec: 2026-12-26-page-text); these two hand out the pictures and take the answers.
-api.get('/files/unseen', async c => c.json(await unseenFiles(c.var.db, c.var.userId, c.req.query('before'))))
+// Faces are looked for in the browser (spec: 2026-12-26-page-text), and covers of videos made there (2026-12-28-client-thumbs);
+// these hand out the files and take the answers. Without `kind` only pictures: a tab opened before videos had covers takes
+// whatever it gets for one.
+api.get('/files/unseen', async c => c.json(await unseenFiles(c.var.db, c.var.userId, c.req.query('kind') === 'video' ? 'video' : 'image', c.req.query('before'))))
 api.put('/workspaces/:ws/files/:id/face', async c => {
   await wsReader(c, c.req.param('ws'), ['owner', 'member'])
   return c.json(await noteFace(c.var.db, c.req.param('ws'), c.req.param('id'), (await c.req.json<{ face: unknown }>()).face))
+})
+/** A form with `poster`, `width` and `height`, or with `unreadable` when the browser cannot play the video. */
+api.put('/workspaces/:ws/files/:id/poster', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner', 'member'])
+  const form = await c.req.formData(), poster = await readPoster(form)
+  if (!poster && !form.get('unreadable')) throw new HttpError(400, '缺少封面')
+  return c.json(await notePoster(c.var.db, c.var.files, c.req.param('ws'), c.req.param('id'), poster))
 })
 api.get('/workspaces/:ws/files/:id/usage', async c => {
   await wsReader(c, c.req.param('ws'), ['owner', 'member'])
