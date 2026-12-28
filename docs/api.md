@@ -243,7 +243,8 @@ name, icon and alias, with a `full` token of its owner not connected to a page.
 `/api/v1` also has `import_check`, `import_pages` and `import_finish`, which run the
 admin's import (they are not MCP tools): they need a `full` token of a workspace
 owner or member, not connected to a page. `scripts/notion/upload.ts` uses them
-([Migrating from Notion](notion-migration.md)).
+([Migrating from Notion](notion-migration.md)). A component page (`sys.contentModel` `tsx`) imported this way
+waits for a review before it runs, whatever the instance's TSX mode.
 
 Files belong to workspaces: `search_files` finds one workspace's files,
 and adding one needs an `edit` or `full` token of an owner or member. The same

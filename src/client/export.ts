@@ -27,5 +27,6 @@ export async function exportZip(plan: CopyPlan, progress: (what: 'pages' | 'file
     }
   }
   await Promise.all([fetcher(), fetcher(), fetcher(), fetcher()])
-  return new Promise((resolve, reject) => zip(out, (e, data) => e ? reject(e) : resolve(new Blob([data as BlobPart], { type: 'application/zip' }))))
+  // Marked as made on Unix: the `unzip` of macOS garbles names that are not ASCII otherwise.
+  return new Promise((resolve, reject) => zip(out, { os: 3, attrs: 0o644 << 16 }, (e, data) => e ? reject(e) : resolve(new Blob([data as BlobPart], { type: 'application/zip' }))))
 }

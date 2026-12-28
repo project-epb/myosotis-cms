@@ -30,6 +30,7 @@ English · [简体中文](README.zh-CN.md)
 - **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Notion-style page access (private, members, published to the web) is inherited down the tree, workspaces keep unrelated projects apart, and responses revalidate with ETags.
 - **AI-native.** An MCP server and a matching HTTP API let agents search, read and edit with find-and-replace instead of rewriting whole pages. Edits made with a token are labelled in the history, and they appear live in any editor that has the page open.
 - **Share without a website.** Public pages get a server-rendered site of their own, and any page can have a private share link.
+- **Take it with you.** Copy a page with everything below it to another workspace, or export it as a zip and import that into another Myosotis. The zip holds one plain Markdown or source file per page, readable without any tool.
 - **Runs on Cloudflare's free plan.** One Worker with D1, R2 and Durable Objects, on your own account.
 - **Comes from Notion easily.** A migration script brings over published pages, databases, views and files.
 

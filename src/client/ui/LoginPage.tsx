@@ -36,6 +36,8 @@ export function LoginPage() {
   const [error, setError] = useState(() => githubError(new URLSearchParams(location.search).get('error')))
   const [busy, setBusy] = useState(false)
   const navigate = useNavigate()
+  // Read once: by the time a second sign-in call finishes, the first may have left this address.
+  const [to] = useState(backTo)
   const register = instance.canRegister
   const readOnly = useReadOnly()
 
@@ -47,7 +49,7 @@ export function LoginPage() {
     // The OAuth plugin answers with where to go next and the client follows it.
     if (inOAuthFlow()) return
     await loadInstance()
-    navigate(backTo(), { replace: true })
+    navigate(to, { replace: true })
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -88,7 +90,7 @@ export function LoginPage() {
   const github = async () => {
     setError('')
     // The callback continues an OAuth authorization by itself; outside one it lands on the app.
-    const r = await authClient.signIn.social({ provider: 'github', callbackURL: backTo(), errorCallbackURL: backTo() === '/' ? '/login' : `/login?to=${encodeURIComponent(backTo())}` })
+    const r = await authClient.signIn.social({ provider: 'github', callbackURL: to, errorCallbackURL: to === '/' ? '/login' : `/login?to=${encodeURIComponent(to)}` })
     if (r.error) setError(r.error.message || 'GitHub 登录失败')
   }
 
