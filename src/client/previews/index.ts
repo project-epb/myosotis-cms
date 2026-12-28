@@ -22,11 +22,11 @@ async function moves(file: Blob) {
   return String.fromCharCode(...b.subarray(8, 16)) === 'WEBPVP8X' && (b[20] & 2) !== 0
 }
 
-/** The thumbnails of a picture about to be uploaded. None when they cannot be made here, which is no reason to stop. */
-export async function thumbsOf(file: File): Promise<Drawn[]> {
+/** The thumbnails of a picture. None when they cannot be made here within `ms`, which is no reason to stop an upload. */
+export async function thumbsOf(file: Blob, ms = 15_000): Promise<Drawn[]> {
   try {
     if (!DRAWABLE.test(file.type) || await moves(file)) return []
-    return await within(15_000, draw({ source: file, widths: [...THUMB_WIDTHS] }))
+    return await within(ms, draw({ source: file, widths: [...THUMB_WIDTHS] }))
   } catch { return [] }
 }
 

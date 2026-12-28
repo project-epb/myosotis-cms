@@ -1,4 +1,5 @@
 import { api, ApiError, type ViewData } from './api'
+import { onFaceSet } from './imageSizes'
 import { onLive } from './live'
 import { dropCopy, readCopies, VIEW, writeCopy } from './localCopy'
 
@@ -14,6 +15,7 @@ const views = new Map<string, { data: ViewData, at: number }>()
 /** Any change to any page may show in a view: everything read before it is stale. */
 let changedAt = 0
 onLive(() => { changedAt = Date.now() })
+onFaceSet(() => { changedAt = Date.now() })
 
 export const cachedView = (id: string) => views.get(id)?.data ?? null
 export function storeView(id: string, data: ViewData, at = Date.now()) {

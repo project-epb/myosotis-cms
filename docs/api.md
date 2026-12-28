@@ -86,7 +86,7 @@ workspace come back as missing.
 | `spaces/:workspace/slugs/:slug` | The page a slug points to, and whether it is an alias to redirect |
 | `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20). `snippet` is plain text: mentioned pages by title (`未知页面` when the reader may not see them), images as `[图片：alt]` |
 | `spaces/:workspace/pages?limit=&offset=` | The readable pages of a workspace (or the token's connected page's subtree), oldest first, with `total`; `parentId` rebuilds the tree |
-| `/files/:id?w=320\|800\|1600` | A file; with `w`, a thumbnail that wide, webp or JPEG (the original when it is narrower, or cannot be resized). An extension after the id (`/files/<id>.png`) is ignored. Without `w`, one `Range` is answered with 206. Any origin may read it |
+| `/files/:id?w=320\|800\|1600` | A file; with `w`, a thumbnail that wide, webp or JPEG (the original when it is narrower, or cannot be resized). An extension after the id (`/files/<id>.png`) is ignored. Without `w`, one `Range` is answered with 206. Any origin may read it. A thumbnail may be made again at the same address: it is cached for a day and has an `ETag`; the file itself never changes |
 | `/files/:id?poster=1` | The cover of a video, webp or JPEG, 480 pixels on the shorter side at most; 404 while it has none. `?w=` with one of the three widths gives a video's cover too |
 
 The body comes as markdown. `refs` describes everything it points at: mentioned
@@ -141,7 +141,8 @@ The `?html=1` output already does this.
 
 A video with a cover carries `poster`, the cover's address, and the `width` and `height` it is shown at. The `<video>` in
 `?html=1` then has all three; give it `height: auto` if your CSS limits its width. One uploaded without a cover gets it
-some time after a member opens the admin on a computer.
+some time after a member opens the admin on a computer. So do pictures over 20 MB their thumbnails: until then `?w=` answers
+with the original.
 
 A picture may be followed by its size and position, `{width=40% align=right}`, and pictures may stand in a `:::gallery`
 ([syntax](syntax/markdown.md)). In `ast` these are the `image` node's `attributes` and a `containerDirective` named `gallery`;
@@ -152,9 +153,9 @@ element holding the body, and boxes inside it that may hold a picture, contain f
 [`src/shared/widgets.ts`](../src/shared/widgets.ts) does, with the class names the stylesheet knows. A gallery's captions repeat
 the pictures' `alt` and are hidden from screen readers.
 
-Image files in `refs` also carry `face` once the admin has looked for one: the largest drawn face
-as `[x, y, w, h]`, shares of the picture's width and height, or `[]` when there
-is none. Use it to keep the face in view where you crop a picture; a cover whose
+Image files in `refs` also carry `face` once the admin has looked for one: the largest drawn face, or the one
+a member framed by hand, as `[x, y, w, h]`, shares of the width and height the picture is shown with (turned by its
+EXIF orientation), or `[]` when there is none. Use it to keep the face in view where you crop a picture; a cover whose
 `coverPosition` is not 0.5 was placed by hand, which should win.
 
 A gallery view's `cover` says where its cards take their picture from. `{ "from": "page" }` means a row's `cover`, or its

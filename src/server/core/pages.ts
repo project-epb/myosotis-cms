@@ -436,8 +436,8 @@ export async function reconsiderLead(db: DB, file: { id: string, width: number |
   for (const { id } of await pagesUsing(db, file.id, ['main'])) await materialize(db, id)
 }
 
-/** Once a video has its cover, look again at the pages it is on, and have those on screen show it. */
-export async function coverArrived(db: DB, fileId: string) {
+/** Once a video has its cover, or a person set the face in a picture, look again at the pages it is on, and have those on screen show it. */
+export async function pictureChanged(db: DB, fileId: string) {
   for (const { id } of await pagesUsing(db, fileId, ['main', 'props'])) {
     const { page, revId, shas } = await loadPage(db, id), { node, row } = await materialize(db, id)
     // With the hashes it already had: an open editor then knows that nothing it holds changed.

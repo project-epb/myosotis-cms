@@ -25,7 +25,7 @@ import {
   updateSite, updateWorkspace, type SiteSettings, workspaceCss } from './core/workspaces'
 import { findViewCollection, queryView, queryViews } from './core/collections'
 import { readPoster, readPreviews } from './core/previews'
-import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, listFiles, listOrphans, noteFace, notePoster, renameFile, serveFile, servePoster, sweep, unseenFiles, uploadFile, type FileQuery } from './core/files'
+import { backfillImageSizes, deleteFile, deleteOrphans, fileUsage, filesInfo, largeFiles, listFiles, listOrphans, noteFace, notePoster, redoThumbs, renameFile, serveFile, servePoster, setFace, sweep, unseenFiles, uploadFile, type FileQuery } from './core/files'
 import { logAction, recentChanges } from './core/log'
 import { discardIfBlank, listTrash, purgePage, restorePage } from './core/trash'
 import { search } from './core/search'
@@ -256,7 +256,7 @@ app.use('/files/*', anyOrigin)
 app.get('/files/:id', c => {
   const id = dropExt(c.req.param('id'))
   if (c.req.query('poster')) return servePoster(c.var.db, c.var.files, id)
-  return serveFile(c.var.db, c.var.files, c.env.IMAGES, !!c.var.guard.state, id, Number(c.req.query('w')) || undefined, c.req.header('range'))
+  return serveFile(c.var.db, c.var.files, c.env.IMAGES, !!c.var.guard.state, id, Number(c.req.query('w')) || undefined, c.req.header('range'), c.req.header('if-none-match'))
 })
 
 // ---- tokens ----
@@ -870,9 +870,20 @@ api.get('/workspaces/:ws/files', async c => {
 // these hand out the files and take the answers. Without `kind` only pictures: a tab opened before videos had covers takes
 // whatever it gets for one.
 api.get('/files/unseen', async c => c.json(await unseenFiles(c.var.db, c.var.userId, c.req.query('kind') === 'video' ? 'video' : 'image', c.req.query('before'))))
+// Never through `unseen`: a tab opened before this existed takes whatever it gets there for a picture to look for a face in.
+api.get('/files/large', async c => c.json(await largeFiles(c.var.db, c.var.files, c.var.userId, c.req.query('after') ?? '')))
+/** `manual`: a person's own choice, which replaces what is there. */
 api.put('/workspaces/:ws/files/:id/face', async c => {
   await wsReader(c, c.req.param('ws'), ['owner', 'member'])
-  return c.json(await noteFace(c.var.db, c.req.param('ws'), c.req.param('id'), (await c.req.json<{ face: unknown }>()).face))
+  const { face, manual } = await c.req.json<{ face: unknown, manual?: boolean }>(), ws = c.req.param('ws'), id = c.req.param('id')
+  return c.json(manual === true ? await setFace(c.var.db, ws, id, c.var.userId, face) : await noteFace(c.var.db, ws, id, face))
+})
+/** A form with `thumb320`, `thumb800` and `thumb1600`, those the browser could make; with `fill`, only for the gaps. */
+api.put('/workspaces/:ws/files/:id/thumbs', async c => {
+  await wsReader(c, c.req.param('ws'), ['owner', 'member'])
+  assertWritable(c.env)
+  const form = await c.req.formData(), { thumbs } = await readPreviews(form)
+  return c.json(await redoThumbs(c.var.db, c.var.files, c.req.param('ws'), c.req.param('id'), c.var.userId, thumbs, !!form.get('fill')))
 })
 /** A form with `poster`, `width` and `height`, or with `unreadable` when the browser cannot play the video. */
 api.put('/workspaces/:ws/files/:id/poster', async c => {

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { api, ApiError, type ViewData } from '../../api'
 import { cachedView, fetchView, rememberHeight, storeView, viewFresh, viewHeight, viewsFromCopy } from '../../viewCache'
+import { onFaceSet } from '../../imageSizes'
 import { useNear } from '../lazy'
 import { RowsSkeleton } from '../skeletons'
 import { TableView } from './TableView'
@@ -21,6 +22,9 @@ export function EmbeddedView({ viewId, onGone }: { viewId: string, /** It does n
   const [more, setMore] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const near = useNear(box)
+  // Its rows say where their pictures are cropped.
+  const [faces, reread] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => onFaceSet(reread), [])
   useEffect(() => {
     if (!near || viewFresh(viewId)) return
     let live = true
@@ -34,7 +38,7 @@ export function EmbeddedView({ viewId, onGone }: { viewId: string, /** It does n
       if (live && (gone || !cachedView(viewId))) setError(gone ? '视图不存在或已删除' : '视图加载失败')
     })
     return () => { live = false }
-  }, [near, viewId])
+  }, [near, viewId, faces])
   const loaded = !!data?.view && !error
   useEffect(() => {
     const el = box.current

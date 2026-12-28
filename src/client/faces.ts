@@ -2,13 +2,16 @@ import type { Face } from '@/shared/model'
 import { fileUrl } from '@/shared/model'
 import { api, type FileRow } from './api'
 import { readOnlyNow } from './readOnly'
-import { applyImageSizes } from './imageSizes'
+import { applyImageSizes, imageSize } from './imageSizes'
+import { meNow } from './me'
 import { Unplayable, addPoster, posterOf } from './previews'
+import { fillThumbs } from './thumbs'
 import { asking } from './worker'
 
 // Every picture is looked at once for a face, which then decides where it is cropped (spec: 2026-12-26-page-text): as it is
 // uploaded here, and any other, one after another, while the admin is open and idle. The search runs in a worker.
-// Videos that came without a cover get one in the same idle time (spec: 2026-12-28-client-thumbs).
+// Videos that came without a cover, and large pictures without thumbnails, get them in the same idle time
+// (spec: 2026-12-28-client-thumbs).
 
 export interface Question { source: Blob | string }
 
@@ -26,7 +29,8 @@ export function noteUpload(file: Blob, upload: Promise<FileRow>, workspace: stri
     if (row.face) return
     // A format only the server can read (HEIC) is left to its thumbnail, later.
     const face = await found
-    if (!face) return
+    // Framed by hand meanwhile, which the server keeps to as well.
+    if (!face || imageSize(row.id)?.face) return
     know(face)
     await send(workspace, row.id, face)
   }).catch(() => {})
@@ -54,11 +58,55 @@ async function fillPoster(workspace: string, id: string) {
   await api(`${workspace}/files/${id}/poster`, { method: 'PUT', form })
 }
 
-/** True when there is nothing more to do, false when the tab was hidden first. */
-const fill = async () => await fillAll('image', fillFace) && await fillAll('video', fillPoster)
+type One = (workspace: string, id: string) => Promise<void>
 
-async function fillAll(kind: 'image' | 'video', one: (workspace: string, id: string) => Promise<void>): Promise<boolean> {
-  let failures = 0, before = ''
+/** Goes through files one by one: true when it got to the end, else why it stopped. */
+function walker() {
+  let failures = 0
+  return async (files: { id: string, workspaceId: string }[], one: One): Promise<true | 'hidden' | 'failing'> => {
+    for (const { id, workspaceId } of files) {
+      await idle()
+      if (document.hidden) return 'hidden'
+      try {
+        await one(`/api/workspaces/${workspaceId}`, id)
+        failures = 0
+      } catch {
+        // A hidden tab may be kept from loading.
+        if (document.hidden) return 'hidden'
+        if (++failures === GIVE_UP) return 'failing'
+      }
+    }
+    return true
+  }
+}
+
+/** True when there is nothing more to do, false when the tab was hidden first. Large pictures first: a face is looked for in a thumbnail. */
+const fill = async () => await fillLarge() && await fillAll('image', fillFace) && await fillAll('video', fillPoster)
+
+/** What this browser has been through is remembered, so a picture it cannot read is not downloaded again every time. */
+async function fillLarge(): Promise<boolean> {
+  const key = `large-pictures:${meNow()?.id}`, walk = walker()
+  let after = localStorage.getItem(key) ?? '', missed = false
+  const through = (id: string) => { if (!missed) localStorage.setItem(key, id) }
+  for (;;) {
+    await idle()
+    if (document.hidden) return false
+    if (readOnlyNow()) return true
+    const { files, upTo } = await api<{ files: { id: string, workspaceId: string }[], upTo: string }>(`/api/files/large?after=${after}`)
+    const went = await walk(files, async (workspace, id) => {
+      try { await fillThumbs(workspace, id) } catch (e) { missed = true; throw e }
+      through(id)
+    })
+    if (went !== true) return went === 'failing'
+    through(upTo)
+    if (upTo === after) return true
+    after = upTo
+  }
+}
+
+async function fillAll(kind: 'image' | 'video', one: One): Promise<boolean> {
+  const walk = walker()
+  let before = ''
   for (;;) {
     await idle()
     if (document.hidden) return false
@@ -66,18 +114,8 @@ async function fillAll(kind: 'image' | 'video', one: (workspace: string, id: str
     if (readOnlyNow()) return true
     const files = await api<{ id: string, workspaceId: string }[]>(`/api/files/unseen?kind=${kind}${before && `&before=${before}`}`)
     if (!files.length) return true
-    for (const { id, workspaceId } of files) {
-      await idle()
-      if (document.hidden) return false
-      try {
-        await one(`/api/workspaces/${workspaceId}`, id)
-        failures = 0
-      } catch {
-        // A hidden tab may be kept from loading.
-        if (document.hidden) return false
-        if (++failures === GIVE_UP) return true
-      }
-    }
+    const went = await walk(files, one)
+    if (went !== true) return went === 'failing'
     before = files.at(-1)!.id
   }
 }

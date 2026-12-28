@@ -27,6 +27,14 @@ export function applyImageSizes(ids: string[], info: Info, quiet = false) {
   if (!quiet) listeners.forEach(l => l())
 }
 
+const faceListeners = new Set<() => void>()
+/** After the person set a face by hand here: what the server told about pictures before it is out of date. */
+export const onFaceSet = (fn: () => void) => { faceListeners.add(fn); return () => { faceListeners.delete(fn) } }
+export function faceSet(id: string, file: Info[string]) {
+  applyImageSizes([id], { [id]: file })
+  faceListeners.forEach(l => l())
+}
+
 export function requestImageSizes(wanted: string[]) {
   const ids = wanted.filter(id => !requested.has(id))
   if (!ids.length) return

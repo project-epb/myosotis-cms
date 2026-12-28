@@ -3,24 +3,28 @@ import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import type { DB } from '../src/server/db'
-import { deleteFile, notePoster, serveFile, servePoster, unseenFiles, uploadFile } from '../src/server/core/files'
+import { deleteFile, largeFiles, noteFace, notePoster, redoThumbs, serveFile, servePoster, setFace, unseenFiles, uploadFile } from '../src/server/core/files'
 import { createPage, loadPage } from '../src/server/core/pages'
 import { queryRows } from '../src/server/core/collections'
 import { withLive } from '../src/server/live/notify'
 import type { ChangeMessage } from '../src/server/live/hub'
-import { posterSize, type ViewDef } from '../src/shared/model'
+import { LARGE_PICTURE, posterSize, type Face, type ViewDef } from '../src/shared/model'
 import { galleryCover } from '../src/shared/view'
 import { keepPreviews, previewKeys, thumbKey, type Previews } from '../src/server/core/previews'
 
 /** The part of R2 the file code uses. */
 function memoryBucket() {
   const objects = new Map<string, { bytes: Uint8Array<ArrayBuffer>, httpMetadata: { contentType?: string } }>()
+  const about = (x: { bytes: Uint8Array<ArrayBuffer>, httpMetadata: object }) => { const etag = String(Bun.hash(x.bytes)); return { etag, httpEtag: `"${etag}"`, httpMetadata: x.httpMetadata } }
   return { objects, bucket: {
-    get: async (key: string, o?: { range?: { offset: number, length: number } }) => {
+    get: async (key: string, o?: { range?: { offset: number, length: number }, onlyIf?: { etagDoesNotMatch: string } }) => {
       const x = objects.get(key)
-      return x ? { body: o?.range ? x.bytes.slice(o.range.offset, o.range.offset + o.range.length) : x.bytes, httpMetadata: x.httpMetadata } : null
+      if (!x) return null
+      if (o?.onlyIf?.etagDoesNotMatch === about(x).etag) return about(x)
+      return { ...about(x), body: o?.range ? x.bytes.slice(o.range.offset, o.range.offset + o.range.length) : x.bytes }
     },
-    put: async (key: string, bytes: Uint8Array<ArrayBuffer>, o?: { httpMetadata?: { contentType?: string }, onlyIf?: object }) => { if (!o?.onlyIf || !objects.has(key)) objects.set(key, { bytes: bytes.slice(), httpMetadata: o?.httpMetadata ?? {} }) },
+    head: async (key: string) => { const x = objects.get(key); return x ? about(x) : null },
+    put: async (key: string, bytes: Uint8Array<ArrayBuffer>, o?: { httpMetadata?: { contentType?: string }, onlyIf?: object }) => { if (!o?.onlyIf || !objects.has(key)) objects.set(key, { bytes: bytes.slice(), httpMetadata: o?.httpMetadata ?? {} }); return about(objects.get(key)!) },
     delete: async (keys: string | string[]) => { for (const k of [keys].flat()) objects.delete(k) },
   } as unknown as R2Bucket }
 }
@@ -94,6 +98,109 @@ test('a file stored before keeps its thumbnails, whoever uploads it again', asyn
   expect(objects.get(thumbKey(first.id, 320))!.bytes).toEqual(jpeg(320, 240, 1))
   const r = await serveFile(db, bucket, undefined, false, first.id, 320)
   expect([r.headers.get('content-type'), new Uint8Array(await r.arrayBuffer())]).toEqual(['image/jpeg', jpeg(320, 240, 1)])
+})
+
+describe('thumbnails made again', () => {
+  const at = async () => {
+    const s = setup()
+    s.sqlite.exec(`insert into workspace_member (workspace_id, user_id, role, created_at) values ('W', 'U', 'member', 0), ('V', 'U', 'guest', 0), ('V', 'O', 'owner', 0)`)
+    const { id } = await uploadFile(s.db, s.bucket, 'W', jpeg(4000, 3000).buffer, 'a.jpg', 'image/jpeg', undefined,
+      { thumbs: [{ w: 320, data: jpeg(320, 240, 1) }, { w: 800, data: jpeg(800, 600, 1) }], poster: null })
+    const kept = () => [320, 800, 1600].map(w => s.objects.get(thumbKey(id, w))?.bytes[11] ?? null)
+    const redo = (thumbs: [number, Uint8Array][], fill = false) => redoThumbs(s.db, s.bucket, 'W', id, 'U', thumbs.map(([w, data]) => ({ w, data })), fill)
+    return { ...s, id, kept, redo }
+  }
+  test('by hand: those that fit replace the old ones, the others go', async () => {
+    const { kept, redo } = await at()
+    expect(kept()).toEqual([1, 1, null])
+    expect(await redo([[320, jpeg(320, 240, 2)], [800, jpeg(800, 800, 2)], [1600, jpeg(1600, 1200, 2)]])).toEqual({ made: [320, 1600] })
+    expect(kept()).toEqual([2, null, 2])
+  })
+  test('in the background: only where there is none', async () => {
+    const { kept, redo } = await at()
+    await redo([[320, jpeg(320, 240, 2)], [1600, jpeg(1600, 1200, 2)]], true)
+    expect(kept()).toEqual([1, 1, 2])
+  })
+  test('nor a face set, where another workspace has the file that the person may not edit', async () => {
+    const { sqlite, db, id, kept, redo } = await at()
+    sqlite.exec(`insert into file_workspace (file_id, workspace_id) values ('${id}', 'V')`)
+    const face = () => setFace(db, 'W', id, 'U', [0.1, 0.1, 0.15, 0.2])
+    expect(redo([[320, jpeg(320, 240, 2)]])).rejects.toMatchObject({ status: 403 })
+    expect(face()).rejects.toMatchObject({ status: 403 })
+    expect(kept()).toEqual([1, 1, null])
+    // Filling a gap changes nothing anybody sees.
+    await redo([[1600, jpeg(1600, 1200, 2)]], true)
+    sqlite.exec(`update workspace_member set role = 'member' where workspace_id = 'V' and user_id = 'U'`)
+    await redo([[320, jpeg(320, 240, 2)]])
+    await face()
+    expect(kept()).toEqual([2, null, null])
+  })
+  test('a browser that has the old one is told so until there is a new one', async () => {
+    const { db, bucket, id, redo } = await at()
+    const ask = (w: number, etag?: string | null) => serveFile(db, bucket, undefined, false, id, w, undefined, etag ?? undefined)
+    const first = await ask(320), etag = first.headers.get('etag')
+    expect(first.headers.get('cache-control')).not.toContain('immutable')
+    expect([(await ask(320, etag)).status, (await ask(320, 'W/' + etag)).status]).toEqual([304, 304])
+    await redo([[320, jpeg(320, 240, 2)], [800, jpeg(800, 600, 2)]])
+    const again = await ask(320, etag)
+    expect([again.status, new Uint8Array(await again.arrayBuffer())]).toEqual([200, jpeg(320, 240, 2)])
+    // The original for want of a thumbnail: soon asked for again, and then not sent twice.
+    const whole = await ask(1600)
+    expect([whole.status, whole.headers.get('cache-control')]).toEqual([200, 'public, max-age=300'])
+    expect((await ask(1600, whole.headers.get('etag'))).status).toBe(304)
+    await redo([[1600, jpeg(1600, 1200, 2)]], true)
+    expect((await ask(1600, whole.headers.get('etag'))).status).toBe(200)
+  })
+})
+
+test('large pictures without thumbnails are handed out once, to those who may edit them', async () => {
+  const { sqlite, db, bucket, objects } = setup()
+  sqlite.exec(`insert into workspace_member (workspace_id, user_id, role, created_at) values ('W', 'U', 'member', 0), ('V', 'U', 'guest', 0)`)
+  const add = (id: string, ws: string, size: number, mime = 'image/jpeg', width = 4000) =>
+    sqlite.exec(`insert into file (id, r2_key, sha256, size, mime, name, created_at, width, height) values ('${id}', '${id}', '${id}', ${size}, '${mime}', 'x', 0, ${width}, 3000); insert into file_workspace values ('${id}', '${ws}')`)
+  const large = LARGE_PICTURE + 1
+  expect(await largeFiles(db, bucket, 'U', '')).toEqual({ files: [], upTo: '' })
+  add('A', 'W', large); add('B', 'W', large); add('C', 'V', large); add('D', 'W', LARGE_PICTURE); add('E', 'W', large, 'image/tiff'); add('F', 'W', large, 'image/png', 300); add('G', 'W', large, 'image/png'); add('H', 'W', 5)
+  objects.set(thumbKey('B', 320), { bytes: jpeg(320, 240), httpMetadata: {} })
+  const ids = async (after: string) => { const { files, upTo } = await largeFiles(db, bucket, 'U', after); return [files.map(f => f.id + f.workspaceId).join(), upTo] }
+  expect(await ids('')).toEqual(['AW,GW', 'H'])
+  expect(await ids('A')).toEqual(['GW', 'H'])
+  expect(await ids('H')).toEqual(['', 'H'])
+})
+
+describe('a face set by hand', () => {
+  test('replaces what was found, and what is found later does not replace it', async () => {
+    const { sqlite, db, bucket } = setup()
+    sqlite.exec(`insert into workspace_member (workspace_id, user_id, role, created_at) values ('W', 'U', 'member', 0)`)
+    const { id } = await uploadFile(db, bucket, 'W', jpeg(4000, 3000).buffer, 'a.jpg', 'image/jpeg')
+    const face = () => JSON.parse((sqlite.query('select face from file').get() as { face: string }).face)
+    const hand: Face = [0.3, 0.3, 0.15, 0.2], found: Face = [0.5, 0.5, 0.15, 0.2]
+    await noteFace(db, 'W', id, found)
+    await setFace(db, 'W', id, 'U', hand)
+    expect(face()).toEqual(hand)
+    expect(await noteFace(db, 'W', id, found)).toEqual({ noted: false })
+    await setFace(db, 'W', id, 'U', [])
+    expect(await noteFace(db, 'W', id, found)).toEqual({ noted: false })
+    expect(face()).toEqual([])
+    expect(setFace(db, 'W', id, 'U', [0.9, 0.9, 0.5, 0.5])).rejects.toMatchObject({ status: 400 })
+  })
+  test('settles whether a comic stands for its page, and moves the crop on cards that are open', async () => {
+    const { sqlite, db, bucket } = setup()
+    sqlite.exec(`insert into workspace_member (workspace_id, user_id, role, created_at) values ('W', 'U', 'member', 0)`)
+    const { id } = await uploadFile(db, bucket, 'W', jpeg(800, 4000).buffer, 'a.jpg', 'image/jpeg')
+    const col = await createPage(db, { userId: 'U', workspaceId: 'W', parentId: null, kind: 'collection', title: 'c', schema: { properties: [] } })
+    const page = await createPage(db, { userId: 'U', parentId: col, kind: 'page', title: 'p', main: `![](upload:${id}.jpg)` })
+    const set = async (face: Face) => {
+      const told: ChangeMessage[] = []
+      const hub = { idFromName: () => 'hub', get: () => ({ fetch: async (_: string, r: { body: string }) => { told.push(JSON.parse(r.body)); return new Response() } }) } as unknown as DurableObjectNamespace
+      await withLive({ hub, rooms: hub, waitUntil: () => {} }, () => setFace(db, 'W', id, 'U', face))
+      return told.map(m => [m.pageId, m.row?.coverFile, m.row?.faces?.[id]])
+    }
+    const one: Face = [0.1, 0.1, 0.5, 0.1], other: Face = [0.1, 0.6, 0.5, 0.1]
+    expect(await set(one)).toEqual([[page, id, one]])
+    expect(await set(other)).toEqual([[page, id, other]])
+    expect(await set([])).toEqual([[page, null, undefined]])
+  })
 })
 
 describe('the cover of a video that came without one', () => {
