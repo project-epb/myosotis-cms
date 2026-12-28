@@ -42,7 +42,8 @@ import { openPreview, previewCovers } from './core/preview'
 import { publicPath, renderNotFound, renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
 import { bumpEpoch, cached, setDeployment } from './cache'
 import { notifyChange, withLive } from './live/notify'
-import { roomStub } from './live/rooms'
+import { bodyUntouched, roomStub } from './live/rooms'
+import { copyBatch, exportPages, isCopyable, planCopy, startCopy, undoCopy, type CopyTo } from './core/copy'
 import { ReadOnlyError, WriteGuard, assertWritable, guardBucket, guardD1, readOnlyOf, type ReadOnlyEnv } from './core/read-only'
 import { READ_ONLY_HEADER, readOnlyToHeader, type ReadOnly } from '@/shared/read-only'
 import { BUILD, BUILD_HEADER } from '@/shared/build'
@@ -586,9 +587,11 @@ async function pagePayload(c: C, id: string) {
   // Asked only of an empty page someone may restructure: most pages have a body and skip the history lookup.
   const convertible = level >= FULL && loaded.page.kind === 'page' && !loaded.slots.main && !(await blockedFromCollection(db, loaded.page))
   const code = contentModelOf(loaded.slots.props) === 'tsx'
-    ? { ...await codeStatus(db, c.env, id, loaded.shas.main ?? null), canApprove: c.var.userId === await instanceOwnerId(db) }
+    ? { ...await codeStatus(db, c.env, id, loaded.shas.main ?? null), canApprove: (await approver(c, loaded.slots.props, level)).can, foreign: loaded.slots.props?.[SYS.foreign] === true }
     : null
-  return { reader, payload: { ...loaded, access: level, ancestors, collection, convertible, code, styles: stylesOn(c.env) ? styles : [] } }
+  // Only shown, and only counts, on a public page.
+  const copyableAbove = level >= FULL && loaded.page.isPublic && await isCopyable(db, loaded.page.parentId)
+  return { reader, payload: { ...loaded, access: level, ancestors, collection, convertible, code, copyableAbove, styles: stylesOn(c.env) ? styles : [] } }
 }
 
 // `open`: for showing the page, so what its content names comes along (spec: 2026-12-24-page-load).
@@ -619,7 +622,7 @@ async function levelForSave(db: DB, id: string, slots: SlotsPayload) {
   if (slots.schema && JSON.stringify(slots.schema) !== JSON.stringify(cur.slots.schema ?? null) && !onlyAddsOptions(cur.slots.schema, slots.schema)) return FULL
   if (slots.props) {
     const before = cur.slots.props ?? {}, after = slots.props
-    if (ownAccess(before) !== ownAccess(after) || ownPublic(before) !== ownPublic(after)) return FULL
+    if (ownAccess(before) !== ownAccess(after) || ownPublic(before) !== ownPublic(after) || before[SYS.copyable] !== after[SYS.copyable]) return FULL
     if (JSON.stringify(ownStyle(before)) !== JSON.stringify(ownStyle(after))) return FULL
   }
   return EDIT
@@ -652,16 +655,26 @@ api.get('/pages/:id/room', async c => {
   req.headers.set('x-partykit-room', id)
   return roomStub(c.env.ROOMS, id).fetch(req)
 })
+/** Who may let a component run: the instance owner; under full access also whoever may edit it, for one brought from elsewhere (spec: 2026-12-28-copy-pages). */
+async function approver(c: C, props: Props | undefined, level: number) {
+  const owner = c.var.userId === await instanceOwnerId(c.var.db)
+  return { owner, can: owner || (level >= EDIT && props?.[SYS.foreign] === true && (await codePolicy(c.var.db, c.env)).mode === 'dangerously-full-access') }
+}
 // Let a TSX body run under TSX_MODE=review. Only the current body, so an approval never lands on a version the
 // owner did not see.
 api.post('/pages/:id/approve', async c => {
-  await requirePage(c, c.req.param('id'), VIEW)
-  if (c.var.userId !== await instanceOwnerId(c.var.db)) throw new HttpError(403, '只有实例所有者可以审核代码')
+  const { level } = await requirePage(c, c.req.param('id'), VIEW)
   const { sha } = await c.req.json<{ sha: string }>()
   const { shas, slots } = await loadPage(c.var.db, c.req.param('id'))
+  const { owner, can } = await approver(c, slots.props, level)
+  if (!can) throw new HttpError(403, '只有实例所有者可以审核代码')
   if (contentModelOf(slots.props) !== 'tsx') throw new HttpError(400, '不是 TSX 页面')
   if (!sha || sha !== shas.main) throw new HttpError(409, '代码已经变了，请刷新后再审核')
-  await approve(c.var.db, c.req.param('id'), sha, c.var.userId)
+  if (owner) await approve(c.var.db, c.req.param('id'), sha, c.var.userId)
+  if (slots.props?.[SYS.foreign]) {
+    const { [SYS.foreign]: _, ...props } = slots.props
+    await savePage(c.var.db, c.req.param('id'), { userId: c.var.userId, base: shas, slots: { props } })
+  }
   // Visitors get component code from the cache, and approving changes what they get without changing the page.
   await bumpEpoch(c.var.db)
   notifyChange({ type: 'code', pageId: c.req.param('id'), userId: c.var.userId })
@@ -679,6 +692,24 @@ api.post('/pages/:id/move', async c => {
   if (body.parentId) await requirePage(c, body.parentId, EDIT)
   else if (body.workspaceId) await assertRole(c.var.db, body.workspaceId, c.var.userId, ['owner', 'member'])
   return c.json(await movePage(c.var.db, c.req.param('id'), body, { userId: c.var.userId }))
+})
+
+// Copying a page with everything below it, and reading it for a zip (core/copy.ts).
+api.get('/pages/:id/copy', async c => c.json(await planCopy(c.var.db, c.var.userId, c.req.param('id'))))
+api.post('/pages/:id/copy', async c => {
+  const to = await c.req.json<CopyTo>()
+  await requirePage(c, c.req.param('id'), VIEW)
+  // Typed a moment ago and not saved yet; asking the room saves it.
+  await bodyUntouched(c.req.param('id'))
+  return c.json(await startCopy(c.var.db, c.env.BETTER_AUTH_SECRET, c.var.userId, c.req.param('id'), to))
+})
+api.post('/copies', async c => c.json(await copyBatch(c.var.db, c.env.BETTER_AUTH_SECRET, c.var.userId, await c.req.json())))
+api.post('/copies/undo', async c => c.json(await undoCopy(c.var.db, c.env.BETTER_AUTH_SECRET, { userId: c.var.userId }, (await c.req.json<{ ticket: string }>()).ticket)))
+api.post('/pages/:id/export', async c => {
+  const { pages } = await c.req.json<{ pages: string[] }>()
+  await requirePage(c, c.req.param('id'), VIEW)
+  if (pages[0] === c.req.param('id')) await bodyUntouched(pages[0])
+  return c.json(await exportPages(c.var.db, c.var.userId, c.req.param('id'), pages))
 })
 
 /** `?if=blank` deletes the page only when it was never touched, and for good; otherwise it changes nothing. */

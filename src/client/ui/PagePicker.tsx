@@ -11,6 +11,8 @@ export interface Hit {
   snippet?: string, inTitle?: boolean, group?: string
 }
 
+const inWorkspace = (workspace: string | undefined, path: string) => workspace ? `/api/workspaces/${workspace}${path}` : wsApi(path)
+
 /** Pages whose title matches, for completing one while writing; with nothing typed, those changed lately. */
 export const pagesTitled = (q: string): Promise<Hit[]> => q
   ? api<Hit[]>(wsApi(`/search?q=${encodeURIComponent(q)}`)).then(hits => hits.filter(h => h.inTitle))
@@ -21,7 +23,7 @@ export const pagesTitled = (q: string): Promise<Hit[]> => q
  * starting with the query, then containing it), then, with `fullText`, body matches. With nothing typed it
  * lists pages visited lately in this browser and the workspace's latest changes.
  */
-export function PagePicker({ open, onClose, onPick, title, placeholder, filter, fullText, scope }: {
+export function PagePicker({ open, onClose, onPick, title, placeholder, filter, fullText, scope, workspace }: {
   open: boolean
   /** Omit where the input says it all (search); untitled, it has no close button (Escape or the backdrop). */
   title?: string
@@ -32,6 +34,8 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
   fullText?: boolean
   /** The page being viewed: offers searching only below it (off until turned on). */
   scope?: string
+  /** Search this workspace rather than the current one. */
+  workspace?: string
 }) {
   const [q, setQ] = useState('')
   const [scoped, setScoped] = useState(false)
@@ -39,21 +43,22 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
   const [sel, setSel] = useState(0)
   const [hits, setHits] = useState<Hit[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
-  const recent = useRecentPages(open)
+  const recent = useRecentPages(open, workspace)
 
   useEffect(() => { if (open) { setQ(''); setSel(0); setScoped(false); setTimeout(() => inputRef.current?.focus(), 0) } }, [open])
   const under = scope && scoped ? scope : undefined
+  const at = (path: string) => inWorkspace(workspace, path)
   useEffect(() => {
     const needle = q.trim()
     if (!open || !needle) { setHits([]); return }
     let stale = false
     const timer = setTimeout(() => {
-      api<Hit[]>(wsApi(`/search?q=${encodeURIComponent(needle)}${under ? `&under=${under}` : ''}`))
+      api<Hit[]>(at(`/search?q=${encodeURIComponent(needle)}${under ? `&under=${under}` : ''}`))
         .then(r => { if (!stale) { setHits(fullText ? r : r.filter(h => h.inTitle).map(h => ({ ...h, snippet: undefined }))); setSel(0) } })
         .catch(() => {})
     }, 150)
     return () => { stale = true; clearTimeout(timer) }
-  }, [q, fullText, open, under])
+  }, [q, fullText, open, under, workspace])
 
   const results = useMemo(() => {
     const keep = (h: Hit) => !filter || filter(h)
@@ -111,19 +116,21 @@ export function PagePicker({ open, onClose, onPick, title, placeholder, filter, 
  * What the palette lists with nothing typed: pages visited lately in this browser, then the workspace's latest
  * changes not among them. Read while `active`; the latest changes are asked for each time it turns on.
  */
-export function useRecentPages(active: boolean): { visited: Hit[], updated: Hit[] } {
+export function useRecentPages(active: boolean, workspace?: string): { visited: Hit[], updated: Hit[] } {
   const [latest, setLatest] = useState<Hit[]>([])
   const ws = useCurrentWorkspace()?.id
   // Asked for once the workspace is known: entries are fetched from it, and a switch brings other pages.
-  const ids = useMemo(() => active && ws ? recentVisits().slice(0, 8) : [], [active, ws])
+  // Visits are remembered for the current workspace only.
+  const ids = useMemo(() => active && ws && (!workspace || workspace === ws) ? recentVisits().slice(0, 8) : [], [active, ws, workspace])
   useNodes(ids)
   const version = useTreeVersion()
   useEffect(() => {
     if (!active || !ws) return
     let stale = false
-    api<Hit[]>(wsApi('/recent')).then(r => { if (!stale) setLatest(r) }).catch(() => {})
+    setLatest([])
+    api<Hit[]>(inWorkspace(workspace, '/recent')).then(r => { if (!stale) setLatest(r) }).catch(() => {})
     return () => { stale = true }
-  }, [active, ws])
+  }, [active, ws, workspace])
   return useMemo(() => {
     const visited: Hit[] = ids.map(id => nodeOf(id)).filter((n): n is NonNullable<typeof n> => !!n)
       .map(n => ({ ...n, path: chainOf(n.id)?.map(a => titleOf(a) || '未命名') }))

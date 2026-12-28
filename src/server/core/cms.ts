@@ -61,7 +61,7 @@ function resolveValue(def: PropertyDef, v: unknown, l: Lookup, origin: string, f
   }
 }
 
-async function fileRows(db: DB, ids: string[]) {
+export async function fileRows(db: DB, ids: string[]) {
   const map = new Map<string, typeof t.file.$inferSelect>()
   for (const c of chunk([...new Set(ids)], 1)) for (const row of await db.select().from(t.file).where(inArray(t.file.id, c))) map.set(row.id, row)
   return map

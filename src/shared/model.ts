@@ -106,6 +106,12 @@ export const SYS = {
   styleScope: 'sys.styleScope',
   /** How a canvas looks and helps with placing, as words (canvasLook in canvas.ts). */
   canvas: 'sys.canvas',
+  /** Own "people of other workspaces may copy this" setting (boolean); absent means inherit. Only counts while the page is public. */
+  copyable: 'sys.copyable',
+  /** On a copy: the page it was made from, and that page's revision when it was copied inside the instance. */
+  copiedFrom: 'sys.copiedFrom',
+  /** On a component from another workspace or a zip: true until someone lets it run (core/code.ts). */
+  foreign: 'sys.foreign',
 } as const
 
 export type ContentModel = 'markdown' | 'tsx' | 'css' | 'canvas' | 'slides'

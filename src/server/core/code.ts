@@ -6,7 +6,7 @@ import * as t from '../db/schema'
 import { permitted, type Reader } from './access'
 import { readSetting, writeSetting } from './instance'
 import { HttpError, loadPage, sha1 } from './pages'
-import { contentModelOf } from '@/shared/model'
+import { SYS, contentModelOf } from '@/shared/model'
 import { cmsPage } from './cms'
 
 // Which TSX runs (spec: 2026-12-21-page-components). TSX runs on the page itself, with the reader's session, so
@@ -118,7 +118,8 @@ export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string,
   const policy = await codePolicy(db, env)
   if (policy.safe) throw new HttpError(403, '实例处于安全模式，不运行用户代码')
   if (policy.mode === 'off') throw new HttpError(403, '此实例未启用 TSX')
-  if (latest || policy.mode === 'dangerously-full-access') return { ...base, model: 'tsx' as const, source: slots.main ?? '' }
+  // Full access trusts the people here, not code they brought from elsewhere: that waits for a look in every mode.
+  if (latest || (policy.mode === 'dangerously-full-access' && slots.props?.[SYS.foreign] !== true)) return { ...base, model: 'tsx' as const, source: slots.main ?? '' }
   const a = await approvalOf(db, id)
   if (!a) throw new HttpError(409, '这个组件还没有通过审核')
   if (a.contentSha1 === shas.main) return { ...base, model: 'tsx' as const, source: slots.main ?? '' }
