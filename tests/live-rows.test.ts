@@ -217,6 +217,15 @@ describe('what a change does to the list', () => {
     expect(applyChange(list, { kind: 'joined', row: { ...row, sortKey: undefined }, seen: true }, rules([])).doubt).toBe('rows')
     expect(applyChange(list, { kind: 'joined', row: { ...row, props: { select: 'new' } }, seen: true }, rules(select)).doubt).toBe('rows')
   })
+  test('a member the viewer may no longer see is taken out', async () => {
+    const m = add({ text: 'a' }); add({ text: 'a' })
+    const list = await open([], 5), change: MemberChange = { kind: 'saved', row: await rowOf(m), seen: false }
+    remove(m)
+    const next = applyChange(list, change, rules([]))
+    await expectAsRead(next.list, [])
+    expect(next.doubt).toBeNull()
+    expect(applyChange({ rows: [], total: 0, all: 2 }, change, rules([], { filters })).doubt).toBe('total')
+  })
   test('a board keeps to its size, and rereads when cards beyond it could move up', async () => {
     const list = await manual(3), r = rules([], { max: 3 })
     const next = applyChange(list, { kind: 'joined', row: { ...list.rows[0], id: 'x', sortKey: 'a' }, seen: true }, r)

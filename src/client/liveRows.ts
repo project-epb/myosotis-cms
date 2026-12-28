@@ -97,7 +97,10 @@ export function applyChange(list: RowList, change: MemberChange, rules: RowRules
   }
   const insert = (among: ViewRow[], at: number, row: ViewRow) => [...among.slice(0, at), row, ...among.slice(at)].slice(0, rules.max)
 
-  if (change.kind === 'left') {
+  // Who may see it changed, and the viewer does not. Among the rows not shown, it may have been counted until now.
+  const hidden = change.kind === 'saved' && change.seen === false
+  if (hidden && !held) return same(complete && !filters.length ? null : 'total')
+  if (change.kind === 'left' || hidden) {
     if (held) {
       loose.delete(id)
       appended.delete(id)
