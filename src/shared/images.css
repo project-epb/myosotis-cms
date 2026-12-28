@@ -21,17 +21,17 @@
 /* Where pictures stand close together a caption lies on its picture, or the space between them would differ. Clicks go
    through it to the picture and its link. White on the shade is 4.5:1 or more over a white picture: the text begins where the
    shade is 0.6. The shade is on the border, since a cut text's next line would show in padding. */
-:is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption {
+:is(.gallery-packed, .gallery-waterfall, .gallery-strip, .gallery-slideshow) .gallery-caption {
   position: absolute; inset: 0; container-type: size; display: flex; align-items: flex-end; overflow: hidden; padding: 0;
   border-radius: 6px; pointer-events: none; color: #fff; line-height: 1.45;
 }
-:is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption span {
+:is(.gallery-packed, .gallery-waterfall, .gallery-strip, .gallery-slideshow) .gallery-caption span {
   --fade: 3.6em; --lines: 2; flex: 1; min-width: 0; box-sizing: border-box; border: solid transparent; border-width: var(--fade) 0.7em 0.5em;
   background: linear-gradient(to top, rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.6) calc(100% - var(--fade)), rgb(0 0 0 / 0.42) calc(100% - var(--fade) * 0.72), rgb(0 0 0 / 0.2) calc(100% - var(--fade) * 0.42), rgb(0 0 0 / 0.06) calc(100% - var(--fade) * 0.18), transparent) border-box;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden;
 }
 /* Of the picture: the caption is a container as large. */
-@container (max-width: 7rem) or (max-height: 7rem) { :is(.gallery-packed, .gallery-waterfall, .gallery-strip) .gallery-caption span { --fade: 1.1em; --lines: 1; border-inline-width: 0.4em; border-bottom-width: 0.3em; } }
+@container (max-width: 7rem) or (max-height: 7rem) { :is(.gallery-packed, .gallery-waterfall, .gallery-strip, .gallery-slideshow) .gallery-caption span { --fade: 1.1em; --lines: 1; border-inline-width: 0.4em; border-bottom-width: 0.3em; } }
 
 /* Shares are of what the row's gaps leave. The 0.02px keeps rounding from pushing a row's last picture down. */
 .gallery-packed .gallery-items { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); }
@@ -49,7 +49,7 @@
 @keyframes gallery-start { to { --gallery-start: 2.5rem; } }
 @keyframes gallery-end { from { --gallery-end: 2.5rem; } }
 @supports (animation-timeline: scroll()) {
-  .gallery-strip .gallery-items {
+  .gallery-strip .gallery-items, .gallery-dots {
     mask-image: linear-gradient(to right, transparent, #000 var(--gallery-start), #000 calc(100% - var(--gallery-end)), transparent);
     animation: gallery-start 1ms linear both, gallery-end 1ms linear both; animation-timeline: scroll(self inline); animation-range: 0px 2.5rem, calc(100% - 2.5rem) 100%;
   }
@@ -67,24 +67,48 @@
 .gallery-traditional .gallery-item img { width: min(100%, var(--h) * var(--r) * 1px, var(--max, 9999) * 1px); }
 
 /* As high as its highest picture at full width, within bounds, so that turning moves nothing below. It scrolls sideways by
-   itself; a script may put `.gallery-items` in a `.gallery-stage` with two buttons, and a `.gallery-count` after it. */
-.gallery-slideshow .gallery-items { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
-.gallery-slideshow .gallery-item { flex: 0 0 100%; box-sizing: border-box; scroll-snap-align: center; scroll-snap-stop: always; align-self: center; --high: min(30rem, 100cqw / var(--least, 1)); padding-inline: max(0px, (100% - var(--high) * var(--r)) / 2); }
+   itself; a script may put `.gallery-items` in a `.gallery-stage` after two buttons, and after it
+   `.gallery-dots`, a button for each picture, and a `.gallery-count`. */
+.gallery-slideshow .gallery-items { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.gallery-slideshow .gallery-item { flex: 0 0 100%; box-sizing: border-box; scroll-snap-align: center; scroll-snap-stop: always; display: grid; align-content: center; overflow: hidden; --high: min(30rem, 100cqw / var(--least, 1)); padding-inline: max(0px, (100% - var(--high) * var(--r)) / 2); }
 .gallery-stage { position: relative; }
-.gallery-count { text-align: center; font-family: var(--font-sans, inherit); font-size: 0.75em; line-height: 1.5; color: var(--myo-muted, inherit); margin-top: 0.4em; font-variant-numeric: tabular-nums; }
-.gallery-stage button {
-  position: absolute; z-index: 1; top: calc(50% - 1.1rem); left: 0.5rem; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
-  color: #fff; background: rgb(0 0 0 / 0.45); opacity: 0.35; cursor: pointer; transition: opacity 0.15s;
+/* One box for all of them, whatever their shapes: what a picture leaves of it is filled with the picture itself, blurred. */
+.gallery-slideshow .gallery-stage { border-radius: 10px; overflow: hidden; background: color-mix(in srgb, currentColor 8%, transparent); }
+.gallery-slideshow .gallery-stage .gallery-item::before { content: ""; position: absolute; inset: -2.5rem; background: var(--pic, none) center / cover; filter: blur(1.5rem) saturate(1.2) brightness(0.85); }
+.gallery-slideshow .gallery-stage .gallery-item > :first-child { position: relative; }
+.gallery-slideshow .gallery-stage .gallery-item img { border-radius: 0; outline: 0; opacity: 1; }
+/* In the corners: the caption, the dots under it, and the buttons across from them. A picture without a
+   caption gets a shade too: the dots would not show on a white one. */
+.gallery-slideshow .gallery-caption { border-radius: 0; }
+.gallery-slideshow .gallery-caption span { --lines: 3; --fade: 5em; font-size: 0.875rem; border-inline-width: 1.25rem; border-bottom-width: 1rem; }
+.gallery-slideshow .gallery-stage .gallery-caption span { border-bottom-width: 2.375rem; border-right-width: 8rem; }
+.gallery-slideshow .gallery-stage .gallery-item:not(:has(> .gallery-caption))::after { content: ""; position: absolute; inset: auto 0 0; height: 6rem; pointer-events: none; background: linear-gradient(to top, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.4) 45%, transparent); }
+.gallery-count {
+  position: absolute; z-index: 1; top: 0.75rem; right: 0.75rem; padding: 0.15em 0.7em; border-radius: 0.5rem; pointer-events: none; color: #fff; background: rgb(0 0 0 / 0.45);
+  font-family: var(--font-sans, inherit); font-size: 0.75rem; line-height: 1.6; font-variant-numeric: tabular-nums;
 }
-.gallery-stage button + button { left: auto; right: 0.5rem; }
-.gallery-stage button::before { content: ""; width: 0.55rem; height: 0.55rem; border: solid currentColor; border-width: 2px 0 0 2px; rotate: -45deg; translate: 15% 0; }
-.gallery-stage button + button::before { rotate: 135deg; translate: -15% 0; }
-.gallery-stage:hover button, .gallery-stage button:focus-visible { opacity: 0.85; }
-.gallery-stage button[hidden] { display: none; }
-.gallery-stage button:disabled { opacity: 0.12 !important; cursor: default; }
+/* Ten at once, the current one in the middle where there are more. A button is larger than its dot, to be hit. */
+.gallery-dots { position: absolute; z-index: 1; left: 1.0625rem; bottom: 0.75rem; display: flex; max-width: 13rem; overflow: hidden; }
+.gallery-dots button { flex: none; padding: 0.5rem 0.1875rem; border: 0; background: none; cursor: pointer; }
+.gallery-dots button::before { content: ""; display: block; width: 0.75rem; height: 0.25rem; border-radius: 1rem; background: #fff; opacity: 0.45; transition: width 0.2s, opacity 0.2s; }
+.gallery-dots button:hover::before { opacity: 0.75; }
+.gallery-dots button[aria-current]::before { width: 2.25rem; opacity: 1; }
+.gallery-stage > button {
+  position: absolute; z-index: 1; top: calc(50% - 1.125rem); left: 0.75rem; width: 2.25rem; height: 2.25rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 0.625rem;
+  color: #fff; background: rgb(80 80 80 / 0.5); backdrop-filter: blur(8px); opacity: 0.8; cursor: pointer; transition: opacity 0.15s;
+}
+.gallery-stage > button + button { left: auto; right: 0.75rem; }
+.gallery-slideshow .gallery-stage > button { top: auto; bottom: 1rem; left: auto; right: 4rem; }
+.gallery-slideshow .gallery-stage > button + button { right: 1.25rem; }
+.gallery-stage > button::before { content: ""; width: 0.5rem; height: 0.5rem; border: solid currentColor; border-width: 2px 0 0 2px; border-radius: 1px; rotate: -45deg; translate: 20% 0; }
+.gallery-stage > button + button::before { rotate: 135deg; translate: -20% 0; }
+.gallery-stage > button:hover, .gallery-stage > button:focus-visible { opacity: 1; background: rgb(80 80 80 / 0.75); }
+.gallery-stage > button[hidden] { display: none; }
+.gallery-stage > button:disabled { opacity: 0.35; cursor: default; }
 /* It would lie on the first or last picture for nothing. */
-.gallery-strip .gallery-stage button:disabled { opacity: 0 !important; }
-@media (hover: none) { .gallery-stage button { opacity: 0.7; } .gallery-strip .gallery-stage button { display: none; } }
+.gallery-strip .gallery-stage > button:disabled { opacity: 0; }
+/* A finger swipes: the room is the caption's. */
+@media (hover: none) { .gallery-stage > button { display: none; } .gallery-slideshow .gallery-stage .gallery-caption span { border-right-width: 1.25rem; } }
 
 @container gallery (max-width: 519.98px) {
   :is(.gallery-packed, .gallery-strip) .gallery-item { width: calc(var(--nw) * (100% - var(--ng) * var(--gap)) / 100 - 0.02px); }

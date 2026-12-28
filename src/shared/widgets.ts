@@ -41,9 +41,10 @@ function listen() {
   listening = true
   // Capturing: a component may stop events on their way up.
   document.addEventListener('click', e => {
-    const button = (e.target as Element).closest?.<HTMLButtonElement>('.tabs-live > .tab-bar > button, .gallery-stage > button')
+    const button = (e.target as Element).closest?.<HTMLButtonElement>('.tabs-live > .tab-bar > button, .gallery-stage > button, .gallery-dots > button')
     if (!button) return
     if (button.parentElement!.classList.contains('tab-bar')) pickTab(button)
+    else if (button.parentElement!.classList.contains('gallery-dots')) jump(button)
     else turn(button)
   }, true)
   document.addEventListener('keydown', e => {
@@ -140,18 +141,46 @@ function turn(button: Element) {
   items.scrollBy({ left: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 }
 
+/** To the picture a dot stands for. */
+function jump(dot: Element) {
+  const dots = dot.parentElement!, items = dots.parentElement!.querySelector<HTMLElement>(':scope > .gallery-items')
+  if (!items) return
+  const to = [...dots.children].indexOf(dot), near = Math.abs(to - Math.round(items.scrollLeft / (items.clientWidth || 1))) < 2
+  // Further away, all the pictures between would fly past.
+  items.scrollTo({ left: to * items.clientWidth, behavior: near && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' })
+}
+
 /** Which buttons lead anywhere, and which picture it is. */
 function showPlace(items: HTMLElement) {
-  const stage = items.parentElement!, count = stage.nextElementSibling
+  const stage = items.parentElement!, count = stage.querySelector(':scope > .gallery-count'), dots = stage.querySelector(':scope > .gallery-dots')
   const [back, next] = stage.querySelectorAll<HTMLButtonElement>(':scope > button')
   const most = items.scrollWidth - items.clientWidth
-  if (count?.classList.contains('gallery-count')) count.textContent = `${Math.round(items.scrollLeft / (items.clientWidth || 1)) + 1} / ${items.children.length}`
+  const at = Math.round(items.scrollLeft / (items.clientWidth || 1))
+  if (count) count.textContent = `${at + 1} / ${items.children.length}`
+  if (dots && dots.children[at]?.ariaCurrent !== 'true') {
+    for (const [i, t] of [...dots.children].entries()) t.ariaCurrent = i === at ? 'true' : null
+    const now = dots.children[at] as HTMLElement | undefined
+    // Only the row itself: scrollIntoView would move the page too.
+    if (now) dots.scrollLeft = now.offsetLeft - (dots.clientWidth - now.offsetWidth) / 2
+  }
   back.disabled = items.scrollLeft < 2
   next.disabled = items.scrollLeft > most - 2
   back.hidden = next.hidden = most < 2
 }
 
-/** Buttons for the galleries that scroll sideways, and which picture it is for `slideshow`. Without them they only scroll. */
+/** So many dots are seen at once (`.gallery-dots` in images.css). */
+const MANY = 10
+
+/** The smallest copy of an item's picture, as CSS. */
+function smallest(item: Element) {
+  const img = item.querySelector('img'), src = img?.getAttribute('srcset')?.trim().split(/\s/)[0] || img?.getAttribute('src')
+  return src ? `url(${JSON.stringify(new URL(src, document.baseURI).href)})` : ''
+}
+
+/**
+ * Buttons for the galleries that scroll sideways; for `slideshow` also a dot for each picture, and each
+ * picture blurred behind itself. Without them they only scroll.
+ */
 export function enhanceGalleries(root: Element) {
   listen()
   for (const items of findIn(root, ':is(.gallery-slideshow, .gallery-strip) .gallery-items')) {
@@ -161,11 +190,6 @@ export function enhanceGalleries(root: Element) {
       const stage = document.createElement('div')
       stage.className = 'gallery-stage'
       items.insertAdjacentElement('afterend', stage)
-      if (!isStrip(stage)) {
-        const count = document.createElement('div')
-        count.className = 'gallery-count'
-        stage.insertAdjacentElement('afterend', count)
-      }
       for (const label of isStrip(stage) ? ['往左滑', '往右滑'] : ['上一张', '下一张']) {
         const b = document.createElement('button')
         b.type = 'button'
@@ -173,6 +197,26 @@ export function enhanceGalleries(root: Element) {
         stage.appendChild(b)
       }
       stage.appendChild(items)
+      if (!isStrip(stage)) {
+        const dots = document.createElement('div')
+        dots.className = 'gallery-dots'
+        for (const [i, item] of [...items.children].entries()) {
+          const dot = document.createElement('button')
+          dot.type = 'button'
+          dot.ariaLabel = `第 ${i + 1} 张`
+          // The two buttons do for the keyboard; dozens of stops would be in the way.
+          dot.tabIndex = -1
+          dots.appendChild(dot)
+          ;(item as HTMLElement).style.setProperty('--pic', smallest(item))
+        }
+        // More than fit: the dots say about where, not which.
+        if (items.children.length > MANY) {
+          const count = document.createElement('div')
+          count.className = 'gallery-count'
+          stage.appendChild(count)
+        }
+        stage.appendChild(dots)
+      }
     }
     // Also when a closed tab or toggle it is in opens: it has no width until then.
     new ResizeObserver(() => showPlace(items)).observe(items)
