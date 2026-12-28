@@ -1,6 +1,6 @@
 # 幻灯片
 
-幻灯片的正文是 Markdown，写法与 [Slidev](https://cn.sli.dev/guide/syntax) 相同，现有的 Slidev 文件可以直接贴进来。从「新建 → 幻灯片」创建；已有的页面可以在右上角「⋯」里转为幻灯片，也可以转回去，正文不变。
+幻灯片的正文是 Markdown，写法与 [Slidev](https://cn.sli.dev/guide/syntax) 相同，现有的 Slidev 文件可以直接贴进来。从「新建 → 幻灯片」创建；已有的页面可以在右上角「⋯」里打开「作为幻灯片」，再点一次就变回普通页面，正文不变。
 
 每一页内部可以使用普通页面的全部语法，包括图片、分栏、折叠、`::include` 和 React 组件。
 

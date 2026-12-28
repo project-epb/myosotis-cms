@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { StatusIcon, WARN } from '../StatusIcon'
 import { useLoading } from '../skeletons'
 import type { Staleness } from '../collection/StaleNote'
-import { Check, CloudOff, History, MoreHorizontal, AlertTriangle, Globe, Lock, X, Users, ChevronDown, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, FileText, Paintbrush, Presentation, Download, Waypoints } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, AlertTriangle, Globe, Lock, X, Users, ChevronDown, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Paintbrush, Presentation, Download, Waypoints } from 'lucide-react'
 import { nodeOf, setLocalTitle, useTreeVersion } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props, contentModelOf, modelSuffix } from '@/shared/model'
 import { parseCanvas, toCanvasFile } from '@/shared/canvas'
@@ -78,7 +78,8 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
           <Button size="sm" onClick={() => setMenu(true)}><MoreHorizontal size={15} /></Button>
           <PageMenu page={{ ...page, title: (draft.draft.props?.[SYS.title] as string) ?? '' }} open={menu} onClose={() => setMenu(false)} align="right" onMoved={() => draft.reload()}>
             <MenuItem icon={<Paintbrush size={14} />} onClick={() => { setMenu(false); setStyling(true) }}>样式…</MenuItem>
-            {convertible && <MenuItem icon={model === 'slides' ? <FileText size={14} /> : <Presentation size={14} />} onClick={convert}>{model === 'slides' ? '转为普通页面' : '转为幻灯片'}</MenuItem>}
+            {/* One look for both states, or it seems gone once used. */}
+            {convertible && <MenuItem icon={<Presentation size={14} />} onClick={convert}>作为幻灯片{model === 'slides' && <Check size={14} className="ml-auto text-accent" aria-label="已开启" />}</MenuItem>}
             {isCanvas && <MenuItem icon={<Download size={14} />} onClick={exportCanvas}>导出 .canvas 文件</MenuItem>}
           </PageMenu>
         </div>
