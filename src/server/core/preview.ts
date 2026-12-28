@@ -1,4 +1,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { themePages } from './compose'
+import { LAYOUTS, layoutOf, slidesTree, themeOf } from '@/shared/slide-render'
+import { parseDeck } from '@/shared/slides'
 import { compileCss } from '@/shared/css'
 import { includedIds } from '@/shared/include'
 import { extractRefs } from '@/shared/markdown'
@@ -58,7 +61,10 @@ async function partsOf(db: DB, reader: Reader, rootId: string): Promise<Part[]> 
       parts.push({ id, title: page.title || '未命名', model, isPublic: page.isPublic, body, ...(model === 'tsx' ? { approved: approved?.contentSha1 === shas.main ? 'yes' : approved ? 'old' : 'no' } : {}) })
       if (model === 'tsx') found.push(...tsxImports(body))
       // A canvas embedded in another page shows a warning only, so nothing it includes counts there.
-      else if (model === 'markdown' || (model === 'canvas' && id === rootId)) found.push(...includedIds(body))
+      else if (model === 'slides' && id === rootId) {
+        const deck = parseDeck(body), theme = themeOf(deck)
+        found.push(...includedIds(body), ...(theme ? [theme] : []), ...(await themePages(db, reader, deck)).map(p => p.id))
+      } else if (model === 'markdown' || (model === 'canvas' && id === rootId)) found.push(...includedIds(body))
     }
     next = [...new Set(found)].filter(id => !seen.has(id))
     next.forEach(id => seen.add(id))
@@ -91,6 +97,19 @@ async function canvasProblems(db: DB, reader: Reader, canvas: Canvas): Promise<s
   ]
 }
 
+/** On slides: frontmatter that cannot be read, and layouts or a theme that are not there. */
+async function slideProblems(db: DB, reader: Reader, body: string): Promise<string[]> {
+  const deck = parseDeck(body), theme = themeOf(deck)
+  const known = new Set([...LAYOUTS, ...(await themePages(db, reader, deck)).filter(p => p.model !== 'css').map(p => p.title.trim())])
+  return [
+    ...(deck.settings.theme && !(theme && (await permitted(db, reader, [theme])).has(theme)) ? [`The theme "${deck.settings.theme}" was not found, or is not visible to you: it must be the id of a page in this workspace. The built-in layouts are used.`] : []),
+    ...deck.slides.flatMap((s, i) => [
+      ...(s.problem ? [`Slide ${i + 1}: its frontmatter is not read: ${s.problem}`] : []),
+      ...(known.has(layoutOf(s, i)) ? [] : [`Slide ${i + 1}: there is no layout "${layoutOf(s, i)}"; "default" is used.`]),
+    ]),
+  ]
+}
+
 /** What the preview does not show by itself: what visitors would miss, code awaiting review, style sheets dropped whole. In English, for agents. */
 export async function previewProblems(db: DB, env: CodeEnv, reader: Reader, rootId: string): Promise<string[]> {
   const out: string[] = []
@@ -105,11 +124,13 @@ export async function previewProblems(db: DB, env: CodeEnv, reader: Reader, root
   }
 
   for (const p of parts) if (p.model === 'canvas' && p.id !== rootId) out.push(`${name(p)} is a canvas, which cannot be embedded: a warning is shown in its place.`)
+  for (const p of parts) if (p.model === 'slides' && p.id !== rootId) out.push(`${name(p)} is a slides page, which cannot be embedded: a warning is shown in its place.`)
   const root = parts.find(p => p.id === rootId)
+  if (root?.model === 'slides') out.push(...await slideProblems(db, reader, root.body))
   const canvas = root?.model === 'canvas' ? parseCanvas(root.body) : null
   if (canvas) out.push(...await canvasProblems(db, reader, canvas))
 
-  const viewIds = [...new Set([...parts.filter(p => p.model === 'markdown').flatMap(p => extractRefs(p.body).views), ...(canvas ? canvasRefs(canvas).views : [])])]
+  const viewIds = [...new Set([...parts.filter(p => p.model === 'markdown' || p.model === 'slides').flatMap(p => extractRefs(p.model === 'slides' ? slidesTree(parseDeck(p.body)) : p.body).views), ...(canvas ? canvasRefs(canvas).views : [])])]
   for (const viewId of viewIds) {
     const colId = await findViewCollection(db, viewId)
     const [col] = colId ? await db.select({ id: t.page.id, title: t.page.title, isPublic: t.page.isPublic }).from(t.page).where(and(eq(t.page.id, colId), eq(t.page.workspaceId, reader.workspaceId), isNull(t.page.deletedAt))) : []

@@ -2,6 +2,7 @@
 // server/site.ts writes it into the page.
 import { applySafeModeParam, inSafeMode, leaveSafeMode } from '@/shared/safe-mode'
 import { formatTime } from '@/shared/time'
+import { startShow } from '@/shared/slide-show'
 import { enhanceGalleries, enhanceTabs, findIn, watchBodies } from '@/shared/widgets'
 
 applySafeModeParam(location.search)
@@ -58,6 +59,10 @@ enhance(document.body)
 // Times in views come in UTC (`moment` in server/site.ts).
 for (const time of document.querySelectorAll<HTMLTimeElement>('.site-table time, .site-card time')) time.textContent = formatTime(Date.parse(time.dateTime))
 if (document.querySelector('[data-myo-component]')) watchBodies(enhance)
+
+// Slides: a show, with the page's foot in its bar.
+const stage = document.querySelector<HTMLElement>('.site-deck')
+if (stage) startShow(stage, { hash: true, extra: [...stage.querySelectorAll('.site-foot')] })
 
 // Body images open their original full screen; any click or Esc closes it. The thumbnail shows until it loads.
 document.addEventListener('click', e => {

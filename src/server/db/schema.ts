@@ -396,7 +396,7 @@ export const page = sqliteTable('page', {
   /** Different pictures in the latest body; 0 unless it is Markdown. */
   imageCount: integer('image_count').notNull().default(0),
   /** Mirror of sys.contentModel, so the tree can show a component page as one. */
-  contentModel: text('content_model', { enum: ['markdown', 'tsx', 'css', 'canvas'] }).notNull().default('markdown'),
+  contentModel: text('content_model', { enum: ['markdown', 'tsx', 'css', 'canvas', 'slides'] }).notNull().default('markdown'),
   /**
    * This page's rowid in page_fts, assigned once from meta.fts_seq. FTS5 finds a row by rowid directly but
    * scans the whole index for a column match (`where page_id = ?`), so writes and deletes go by this.

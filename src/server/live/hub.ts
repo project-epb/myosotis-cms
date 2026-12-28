@@ -32,7 +32,7 @@ export interface ChangeMessage {
 /** One entry of the workspace tree, without the viewer's own level. */
 export interface TreeNode {
   id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,
-  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, contentModel: 'markdown' | 'tsx' | 'css' | 'canvas', updatedAt: number
+  memberAccess: number, isPublic: boolean, icon: string | null, bodyLen: number, contentModel: 'markdown' | 'tsx' | 'css' | 'canvas' | 'slides', updatedAt: number
 }
 
 /** What a socket was last told of the deployment. */

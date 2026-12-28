@@ -58,7 +58,7 @@ function ImportCard({ id, onOpen }: { id: string, onOpen: (id: string) => void }
       {node ? <NodeIcon node={node} /> : null}
       <div className="min-w-0">
         <div className="truncate text-ink">{node ? node.title || '未命名' : '…'}{node && <ModelSuffix node={node} />}</div>
-        {node && <div className="text-xs text-muted">{node.contentModel === 'tsx' ? 'React 组件' : node.contentModel === 'css' ? '样式（组件里还不能导入）' : node.contentModel === 'canvas' ? '白板' : node.kind === 'collection' ? '集合' : 'Markdown 页面'}</div>}
+        {node && <div className="text-xs text-muted">{node.contentModel === 'tsx' ? 'React 组件' : node.contentModel === 'css' ? '样式（组件里还不能导入）' : node.contentModel === 'canvas' ? '白板' : node.contentModel === 'slides' ? '幻灯片' : node.kind === 'collection' ? '集合' : 'Markdown 页面'}</div>}
       </div>
       <button type="button" title="打开页面" onClick={() => onOpen(id)} className="ml-2 text-muted hover:text-ink"><ArrowUpRight size={15} /></button>
       <a href={`/p/${id}`} target="_blank" rel="noreferrer" title="在新标签页打开" className="text-muted hover:text-ink"><ExternalLink size={14} /></a>

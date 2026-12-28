@@ -11,6 +11,9 @@ import { excerptOf, textBlocks } from '@/shared/page-text'
 import { parseMd } from '@/shared/markdown'
 import { CANVAS_CSS, esc } from './core/canvas'
 import canvasLook from '@/shared/canvas.css?raw'
+import slidesLook from '@/shared/slides.css?raw'
+import { printRule, slidesTree } from '@/shared/slide-render'
+import { parseDeck } from '@/shared/slides'
 import siteScript from 'virtual:myo-site-script'
 import { findViewCollection, queryRows } from './core/collections'
 import { stylesOn, type CodeEnv } from './core/code'
@@ -313,7 +316,7 @@ const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c')
 function componentScripts(host: ComponentHost, page: PageMeta) {
   const ctx = { site: { name: host.siteName, url: host.siteUrl }, page, pageHref: host.pageHref, share: host.share, preview: host.preview, safe: host.safe }
   return `<script type="importmap">${IMPORT_MAP}</script><script>globalThis.__myo=${scriptJson(ctx)}</script>
-<script type="module">import { mountAll } from '/myo-components/runtime.js'; mountAll(document.querySelector('article'))</script>`
+<script type="module">import { mountAll } from '/myo-components/runtime.js'; mountAll(document.querySelector('article, .site-deck'))</script>`
 }
 
 interface RenderMode {
@@ -381,7 +384,9 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
   // The page's own, else its first paragraph. Pages mentioned there are named by the body's rule: the title only of one
   // this reader may see.
-  const description = page.description || page.contentModel !== 'markdown' ? page.description ?? '' : (await fillTitles(db, reader, [excerptOf(textBlocks(parseMd(page.markdown)))]))[0]
+  const deck = page.contentModel === 'slides' ? parseDeck(page.markdown) : null
+  const words = deck ? slidesTree(deck) : page.contentModel === 'markdown' ? parseMd(page.markdown) : null
+  const description = page.description || !words ? page.description ?? '' : (await fillTitles(db, reader, [excerptOf(textBlocks(words))]))[0]
   const included = (page.styles ?? []).filter(s => s.via === 'include')
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
@@ -392,9 +397,9 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
 ${mode.index ? '' : '<meta name="robots" content="noindex, nofollow">'}
 ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
-<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}${page.contentModel === 'canvas' ? canvasLook + CANVAS_CSS : ''}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
+<link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}${page.contentModel === 'canvas' ? canvasLook + CANVAS_CSS : ''}${deck ? slidesLook + printRule(deck) : ''}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
 ${body.includes('data-myo-component') ? componentScripts(mode.components, pageMeta(page)) : ''}</head><body>
-${page.cover ? banner(page.cover, ownCoverPosition({ [SYS.coverPosition]: meta.coverPosition }), page.refs.files) : ''}
+${deck ? `<main class="site-deck">${body}${siteFoot()}</main>` : `${page.cover ? banner(page.cover, ownCoverPosition({ [SYS.coverPosition]: meta.coverPosition }), page.refs.files) : ''}
 <main class="site">
 <nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>
@@ -403,7 +408,7 @@ ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${
 ${childLinks.length ? `<section class="site-section" id="children">子页面<ul>${childLinks.join('')}</ul>${meta.kind === 'page' ? pageLinks(n, Math.ceil(page.childrenTotal / CMS_PAGE), '#children') : ''}</section>` : ''}
 ${back.length ? `<section class="site-section">引用这一页的页面<ul>${back.join('')}</ul></section>` : ''}
 ${siteFoot(mode.siteTitle)}
-</main>${ENHANCE}${mode.preview?.problems.length ? `<script>for(const p of ${scriptJson(mode.preview.problems)})console.warn('[myo] '+p)</script>` : ''}</body></html>`
+</main>`}${ENHANCE}${mode.preview?.problems.length ? `<script>for(const p of ${scriptJson(mode.preview.problems)})console.warn('[myo] '+p)</script>` : ''}</body></html>`
   const res = new Response(html, { headers: {
     'content-type': 'text/html; charset=utf-8',
     // Browsers revalidate quickly; the edge cache (see cache.ts) carries the load.

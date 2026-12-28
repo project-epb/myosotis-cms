@@ -1,4 +1,6 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { slidesTree, themeOf } from '@/shared/slide-render'
+import { parseDeck } from '@/shared/slides'
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import { keyBetween } from '@/shared/order'
@@ -366,6 +368,7 @@ const defaultViews = (schema: CollectionSchema): ViewDef[] =>
 export async function blockedFromCollection(db: DB, page: typeof t.page.$inferSelect): Promise<string | null> {
   if (page.kind !== 'page') return '已经是集合了'
   if (page.contentModel === 'canvas') return '白板不能转换为集合'
+  if (page.contentModel === 'slides') return '幻灯片不能转换为集合'
   if (await parentCollection(db, page)) return '集合的成员不能转换为集合'
   const [child] = await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.parentId, page.id), isNull(t.page.deletedAt))).limit(1)
   if (child) return '有子页面的页面不能转换为集合'
@@ -455,13 +458,14 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const body = slots.main ?? ''
   const model = contentModelOf(slots.props)
   const canvas = model === 'canvas' ? parseCanvas(body) : null
-  const tree = model === 'markdown' ? parseMd(body) : null
+  const deck = model === 'slides' ? parseDeck(body) : null
+  const tree = model === 'markdown' ? parseMd(body) : deck && slidesTree(deck)
   const refs = canvas ? { pages: canvasRefs(canvas).pages, includes: [] } : model === 'tsx' ? { pages: tsxImports(body), includes: [] }
     : tree ? extractRefs(tree) : { pages: [], includes: [] }
   // A member's text properties are written like prose (「哥哥：:page{#…}」), so pages named there are links too.
   const inProps = (internal: boolean) => [...defs.values()].flatMap(d => d.type === 'text' && !!d.internal === internal && typeof props[d.id] === 'string' ? mentionedIds(props[d.id] as string) : [])
-  const style = ownStyle(props)?.id
-  const open = new Set([...refs.pages, ...refs.includes, ...inProps(false), ...(style ? [style] : [])])
+  const style = ownStyle(props)?.id, theme = deck && themeOf(deck)
+  const open = new Set([...refs.pages, ...refs.includes, ...inProps(false), ...(style ? [style] : []), ...(theme ? [theme] : [])])
   const links = [...new Set([...open, ...inProps(true)])].map(to => ({ fromPage: pageId, toPage: to, internal: !open.has(to) }))
   // The page's words: the body and text-like property values. A React component or style page's body is source code: it
   // stays out, and its description stands in, so searches find the page by what it is, never by matching its code.

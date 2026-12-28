@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { WorkspaceStyle } from './UserStyles'
-import { ArrowLeft, ChevronDown, ChevronRight, FileText, Paintbrush, Plus, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, MoreHorizontal, Images, History, Table2, Workflow } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, FileText, Paintbrush, Plus, Presentation, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, MoreHorizontal, Images, History, Table2, Workflow } from 'lucide-react'
 import { movePage, type TreeNode } from '../api'
 import { boot } from '../boot'
 import { CHILD_PAGE, MEMBER_PAGE, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, nodeOf, patchTreeNode, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
@@ -246,13 +246,13 @@ function Places() {
   )
 }
 
-type NewKind = 'page' | 'collection' | 'canvas' | 'component' | 'style'
+type NewKind = 'page' | 'collection' | 'canvas' | 'slides' | 'component' | 'style'
 
 /** Creates a top-level page, collection, React component or style page in the current workspace and opens it. */
 export function useNewTopLevel() {
   const navigate = useNavigate()
   return useOnce(async (kind: NewKind) => {
-    navigate(`/p/${createPageOptimistic(null, kind === 'collection' ? 'collection' : 'page', '', kind === 'component' ? 'tsx' : kind === 'style' ? 'css' : kind === 'canvas' ? 'canvas' : undefined)}`)
+    navigate(`/p/${createPageOptimistic(null, kind === 'collection' ? 'collection' : 'page', '', kind === 'component' ? 'tsx' : kind === 'style' ? 'css' : kind === 'canvas' || kind === 'slides' ? kind : undefined)}`)
   })
 }
 
@@ -260,6 +260,7 @@ const NEW_KINDS = [
   { kind: 'page', label: '页面', hint: '用 Markdown 写作', icon: FileText },
   { kind: 'collection', label: '集合', hint: '带属性和视图的一组页面', icon: Table2 },
   { kind: 'canvas', label: '白板', hint: '摆开便签、页面和图片，连上线', icon: Workflow },
+  { kind: 'slides', label: '幻灯片', hint: '用 Markdown 写，可以直接放映', icon: Presentation },
   { kind: 'component', label: 'React 组件', hint: '用 TSX 写，可嵌入页面', icon: Puzzle },
   { kind: 'style', label: '样式', hint: '用 CSS 写，给页面和模板引入', icon: Paintbrush },
 ] as const

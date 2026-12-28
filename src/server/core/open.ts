@@ -1,4 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { themeOf } from '@/shared/slide-render'
+import { parseDeck } from '@/shared/slides'
 import { MAX_PAGES, SYS, contentModelOf, isPageId, type CollectionSchema, type Props } from '@/shared/model'
 import { includedIds, type IncludeTarget } from '@/shared/include'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
@@ -98,7 +100,7 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
   const canvas = model === 'canvas' ? parseCanvas(main) : null
   const onCanvas = canvas ? canvasRefs(canvas) : { pages: [], views: [], files: [] }
   // A canvas's notes are written like bodies, so what they name is found the same way.
-  const body = canvas ? canvas.nodes.flatMap(n => n.type === 'text' ? [n.text] : []).join('\n\n') : model === 'markdown' ? main : ''
+  const body = canvas ? canvas.nodes.flatMap(n => n.type === 'text' ? [n.text] : []).join('\n\n') : model === 'markdown' || model === 'slides' ? main : ''
   const cover = p.slots.props?.[SYS.cover], coverFile = typeof cover === 'string' ? fileIdOf(cover) : null
   const parents = new Map<string, number>()
   const limitOf = (kind: string) => kind === 'collection' ? MEMBER_PAGE : CHILD_PAGE
@@ -114,7 +116,8 @@ export async function pageExtra(db: DB, r: Reader, p: LoadedPage & { ancestors: 
   ])
   const have = new Set([...p.ancestors, ...lists.flatMap(l => l.nodes)].map(n => n.id))
   const bodies = [body, ...Object.values(includes).flatMap(i => 'body' in i && i.model === 'markdown' ? [i.body] : [])]
-  const ids = [...new Set([p.page.id, ...Object.keys(includes), ...relatedIds(p.slots.props), ...p.styles.map(s => s.id), ...onCanvas.pages, ...bodies.flatMap(mentionedIds)])]
+  const theme = model === 'slides' ? themeOf(parseDeck(main)) : null
+  const ids = [...new Set([p.page.id, ...(theme ? [theme] : []), ...Object.keys(includes), ...relatedIds(p.slots.props), ...p.styles.map(s => s.id), ...onCanvas.pages, ...bodies.flatMap(mentionedIds)])]
     .filter(id => isPageId(id) && !have.has(id)).slice(0, MAX_NODES)
   const nodes = await treeEntries(db, r, ids)
   const found = new Set(nodes.map(n => n.id))

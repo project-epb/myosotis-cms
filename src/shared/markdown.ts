@@ -119,12 +119,12 @@ export const canLead = (width: number | null | undefined, height: number | null 
  * What a page mention shows before its text: the page's own icon (an emoji, or an image URL already resolved),
  * else a generic glyph for its kind. Absent means no icon, which is what the CMS output uses.
  */
-export type MentionIcon = { emoji: string } | { image: string } | { glyph: 'page' | 'page-empty' | 'collection' | 'component' | 'style' | 'canvas' }
+export type MentionIcon = { emoji: string } | { image: string } | { glyph: 'page' | 'page-empty' | 'collection' | 'component' | 'style' | 'canvas' | 'slides' }
 
 /** Same choice as the sidebar tree: the page's own icon, else a glyph for a collection, a page, or an empty page. */
 export function mentionIconOf(p: { icon: string | null, kind: string, bodyLen: number, contentModel?: string }, file: (id: string) => string): MentionIcon {
   if (p.icon) return isImageRef(p.icon) ? { image: refUrl(p.icon, file) } : { emoji: p.icon }
-  return { glyph: p.kind === 'collection' ? 'collection' : p.contentModel === 'tsx' ? 'component' : p.contentModel === 'css' ? 'style' : p.contentModel === 'canvas' ? 'canvas' : p.bodyLen ? 'page' : 'page-empty' }
+  return { glyph: p.kind === 'collection' ? 'collection' : p.contentModel === 'tsx' ? 'component' : p.contentModel === 'css' ? 'style' : p.contentModel === 'canvas' ? 'canvas' : p.contentModel === 'slides' ? 'slides' : p.bodyLen ? 'page' : 'page-empty' }
 }
 
 function mentionIconHast(icon: MentionIcon) {
@@ -173,6 +173,8 @@ const schema = {
     section: ['className'],
     // Pinned to 'sr-only' (footnote label) by default, which would drop the heading's md-h<n> class.
     h2: ['className'],
+    // Pinned to task lists by default; `:::clicks` marks its items.
+    li: ['className'],
     video: ['src', 'controls', 'preload', 'playsInline'],
     audio: ['src', 'controls', 'preload'],
     code: [...(defaultSchema.attributes?.code ?? []), 'dataTitle'],
@@ -355,6 +357,16 @@ function directivesToHast(resolver: RenderResolver) {
         node.data = { hName: 'span', hProperties: { className: ownClasses(node) } }
       } else if (node.type === 'containerDirective' && node.name === 'div') {
         node.data = { hName: 'div', hProperties: { className: ownClasses(node) } }
+      } else if (node.type === 'containerDirective' && node.name === 'click') {
+        // Steps of a slide (shared/slide-show.ts); anywhere else just their content.
+        node.data = { hName: 'div', hProperties: { className: ['click', ...ownClasses(node)] } }
+      } else if (node.type === 'containerDirective' && node.name === 'clicks') {
+        node.data = { hName: 'div', hProperties: { className: ownClasses(node) } }
+        node.children = (node.children ?? []).map(c => {
+          if (c.type !== 'list') return { type: 'containerDirective', name: 'click', attributes: {}, children: [c] }
+          for (const item of c.children ?? []) item.data = { ...(item.data as object), hProperties: { className: typeof item.checked === 'boolean' ? ['task-list-item', 'click'] : ['click'] } }
+          return c
+        })
       } else if (node.type === 'containerDirective' && node.name === 'toggle') {
         const attrs = (node.attributes ?? {}) as Record<string, string>
         const kids = node.children ?? []

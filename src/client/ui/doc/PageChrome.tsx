@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { StatusIcon, WARN } from '../StatusIcon'
 import { useLoading } from '../skeletons'
 import type { Staleness } from '../collection/StaleNote'
-import { Check, CloudOff, History, MoreHorizontal, AlertTriangle, Globe, Lock, X, Users, ChevronDown, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, Paintbrush, Download, Waypoints } from 'lucide-react'
+import { Check, CloudOff, History, MoreHorizontal, AlertTriangle, Globe, Lock, X, Users, ChevronDown, ChevronsRight, Maximize2, PanelRight, AppWindow, Square, ExternalLink, FileText, Paintbrush, Presentation, Download, Waypoints } from 'lucide-react'
 import { nodeOf, setLocalTitle, useTreeVersion } from '../../store'
 import { ACCESS, ACCESS_HINT, ACCESS_LABEL, SYS, accessAt, level, normalizeSlug, ownAccess, ownPublic, setOwnAccess, slugProblem, slugsOf, type Access, type Props, contentModelOf, modelSuffix } from '@/shared/model'
 import { parseCanvas, toCanvasFile } from '@/shared/canvas'
@@ -14,7 +14,7 @@ import type { Draft } from '../PageRoute'
 import type { PageRoom } from '../../room'
 import { useMe } from '../../me'
 import { dropLeftover, useLeftovers } from '../../leftover'
-import { useReadOnly } from '../../readOnly'
+import { refuseEdit, useReadOnly } from '../../readOnly'
 import { readOnlyText } from '@/shared/read-only'
 import { Button, Popover, Spinner, cx } from '../primitives'
 import { useInPeek } from '../peek'
@@ -30,7 +30,16 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
   const [styling, setStyling] = useState(false)
   const peek = useInPeek()
 
-  const isCanvas = contentModelOf(draft.draft.props ?? draft.data!.slots.props) === 'canvas'
+  const model = contentModelOf(draft.draft.props ?? draft.data!.slots.props), isCanvas = model === 'canvas'
+  // The same Markdown, read the other way: the body stays as it is.
+  const convertible = page.kind === 'page' && draft.data!.access >= level('edit') && (model === 'markdown' || model === 'slides')
+  const convert = () => {
+    setMenu(false)
+    if (refuseEdit()) return
+    const { [SYS.contentModel]: _, ...props } = draft.draft.props ?? draft.data!.slots.props ?? {}
+    draft.update('props', model === 'slides' ? props : { ...props, [SYS.contentModel]: 'slides' })
+    void draft.save()
+  }
   const exportCanvas = () => {
     setMenu(false)
     const url = URL.createObjectURL(new Blob([toCanvasFile(parseCanvas(room?.ready ? room.value : draft.data!.slots.main ?? ''))], { type: 'application/json' }))
@@ -69,6 +78,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
           <Button size="sm" onClick={() => setMenu(true)}><MoreHorizontal size={15} /></Button>
           <PageMenu page={{ ...page, title: (draft.draft.props?.[SYS.title] as string) ?? '' }} open={menu} onClose={() => setMenu(false)} align="right" onMoved={() => draft.reload()}>
             <MenuItem icon={<Paintbrush size={14} />} onClick={() => { setMenu(false); setStyling(true) }}>样式…</MenuItem>
+            {convertible && <MenuItem icon={model === 'slides' ? <FileText size={14} /> : <Presentation size={14} />} onClick={convert}>{model === 'slides' ? '转为普通页面' : '转为幻灯片'}</MenuItem>}
             {isCanvas && <MenuItem icon={<Download size={14} />} onClick={exportCanvas}>导出 .canvas 文件</MenuItem>}
           </PageMenu>
         </div>

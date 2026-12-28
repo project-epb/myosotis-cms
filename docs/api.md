@@ -111,6 +111,10 @@ For a canvas page `contentModel` is `canvas`, and `markdown` is a `json` code bl
 content of the instance as `page:<id>`, `view:<id>` or `upload:<id>` (with an extension or not, as in bodies): look the id up in `refs`, which says what the
 reader may see, for cards as for the pages mentioned inside notes. A note's `text` is markdown.
 
+For a slides page `contentModel` is `slides`, and `slides` lists what the show has: each slide's `layout`, its
+`settings` and its `html`. `html` holds the whole deck. `markdown` is the source without the speaker's notes, which
+never leave through this API; slides marked `hide` are still in it.
+
 The title you render should be the page's only `<h1>`. A body that uses `#`
 headings comes out one level down (`#` as `<h2>`, `##` as `<h3>`, `#####` and
 `######` both as `<h6>`); a body whose top heading is `##` or below comes out as
@@ -334,6 +338,6 @@ versions: what each one changed, or what has changed since. Times are given with
 time zone. Both only read; to bring text back, write it with `update_pages`.
 
 Each content model has a reference in [docs/syntax](syntax/): [markdown](syntax/markdown.md),
-[canvas](syntax/canvas.md), [css](syntax/css.md) and [tsx](syntax/tsx.md). Agents read one with
+[canvas](syntax/canvas.md), [slides](syntax/slides.md), [css](syntax/css.md) and [tsx](syntax/tsx.md). Agents read one with
 `read_syntax` (`topics`, markdown when left out), as the MCP resource `myo://docs/syntax` or
 `myo://docs/syntax/<topic>`, or at `/api/docs/syntax/<topic>`.

@@ -72,7 +72,7 @@ function readData(source: string): { data: Record<string, unknown>, problem?: st
     if (data === null) return { data: {} }
     return isRecord(data) ? { data } : { data: {}, problem: '每行要写成「名字: 值」' }
   } catch (e) {
-    return { data: {}, problem: (e as Error).message.split('\n')[0] }
+    return { data: {}, problem: (e as Error).message.split('\n')[0].replace(/:$/, '') }
   }
 }
 
@@ -141,12 +141,14 @@ function readRatio(v: unknown) {
   return n >= 0.2 && n <= 5 ? n : DEFAULT_RATIO
 }
 
-/** Only plain values: these go into a style attribute, where one must not end its declaration or load anything. */
+/** A value for a style attribute: it must not end its declaration or load anything. */
+export const isPlainCss = (v: string) => !!v.trim() && !/[;{}<>\\]|url\(|image-set\(|\/\*/i.test(v)
+
 function readVars(v: unknown): Record<string, string> {
   if (!isRecord(v)) return {}
   return Object.fromEntries(Object.entries(v).flatMap(([k, x]) => {
     const value = typeof x === 'number' ? String(x) : typeof x === 'string' ? x.trim() : ''
-    return /^[\w-]+$/.test(k) && value && !/[;{}<>\\]|url\(|\/\*/i.test(value) ? [[`--slide-${k}`, value]] : []
+    return /^[\w-]+$/.test(k) && isPlainCss(value) ? [[`--slide-${k}`, value]] : []
   }))
 }
 
@@ -161,11 +163,13 @@ export function parseDeck(source: string): Deck {
       theme: typeof head.theme === 'string' ? head.theme.trim() || null : null,
       ratio: readRatio(head.aspectRatio),
       width: width >= 200 && width <= 4000 ? width : DEFAULT_WIDTH,
-      scheme: head.colorSchema === 'light' || head.colorSchema === 'dark' ? head.colorSchema : 'auto',
+      scheme: schemeOf(head) ?? 'auto',
       vars: readVars(head.themeConfig),
     },
   }
 }
+
+export const schemeOf = (data: Record<string, unknown>) => data.colorSchema === 'light' || data.colorSchema === 'dark' ? data.colorSchema : null
 
 /** A slide the show leaves out. */
 export const isHidden = (s: Slide) => s.data.hide === true || s.data.disabled === true

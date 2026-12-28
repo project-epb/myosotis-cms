@@ -12,7 +12,9 @@ import { pageCards } from './page-text'
 import { extractRefs, mentionIconOf, renderHtml, type MentionIcon, type Node, type RenderResolver } from '@/shared/markdown'
 import { canvasLook, canvasRefs, parseCanvas, toCanvasFile, type Canvas, type CanvasLook } from '@/shared/canvas'
 import { canvasHtml, esc } from './canvas'
-import { composedNotes, composedTree } from './compose'
+import { composedNotes, composedSlides, composedTree } from './compose'
+import { deckHtml, slideHtml } from '@/shared/slide-render'
+import { isHidden, parseDeck, withoutNotes } from '@/shared/slides'
 import type { PageMeta } from '@/shared/page-meta'
 import { fileIdOf } from '@/shared/file-ref'
 import { compileCss, styleText } from '@/shared/css'
@@ -222,17 +224,21 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const model = contentModelOf(props)
   const styles = new Map<string, string>()
   // Known before the body is composed: a related page the reader may not see must not leave its id in the tree.
-  const related = (model === 'markdown' || model === 'canvas') && composes(body) ? (schema?.properties ?? []).filter(p => p.type === 'relation').flatMap(p => listOf(props[p.id])) : []
+  const related = (model === 'markdown' || model === 'canvas' || model === 'slides') && composes(body) ? (schema?.properties ?? []).filter(p => p.type === 'relation').flatMap(p => listOf(props[p.id])) : []
   const readable = related.length ? await permitted(db, r, related) : new Set<string>()
   const canvas = model === 'canvas' ? parseCanvas(body) : null
   const noted = canvas?.nodes.flatMap(n => n.type === 'text' ? [n] : []) ?? []
   const noteTrees = await composedNotes(db, r, id, noted.map(n => n.text), !!opts.drawCanvas, styles, { schema, props, readable })
   const doc = canvas && toCanvasFile(canvas)
+  const deck = model === 'slides' ? parseDeck(body) : null
+  // One left out of the show is left out here too.
+  const slides = deck && (await composedSlides(db, r, id, deck, styles, { schema, props, readable })).filter(s => !isHidden(s.slide))
   // A TSX page renders as its own component, a style page as its source, a canvas as its document: none of the bodies is Markdown.
   const tree = model === 'tsx'
     ? { type: 'root', children: [{ type: 'containerDirective', name: 'component', attributes: { id, props: '{}' }, children: [] }] }
     : model === 'css' ? { type: 'root', children: [{ type: 'code', lang: 'css', value: body }] }
     : doc ? { type: 'root', children: [{ type: 'code', lang: 'json', value: doc }] }
+    : slides ? { type: 'root', children: slides.map(s => s.tree) }
     : await composedTree(db, r, id, body, opts.expand !== false, opts.markers, styles, { schema, props, readable })
   const inBody = extractRefs(canvas ? { type: 'root', children: noteTrees } : tree), onCanvas = canvas ? canvasRefs(canvas) : { pages: [], views: [], files: [] }
   const both = (k: 'pages' | 'views' | 'files') => [...new Set([...onCanvas[k], ...inBody[k]])]
@@ -262,6 +268,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     viewRefs[viewId] = { collection: colId, name: v?.name, type: v?.type, cover: viewCover(v?.cover, colSchema), columns: v ? columnNames(v, colSchema) : [] }
   }
   const html = !opts.html ? undefined
+    : deck && slides ? deckHtml(deck, slides, styles.keys(), resolver)
     : canvas && opts.drawCanvas ? await drawCanvas(db, r, canvas, canvasLook(props[SYS.canvas]), new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin)
     : renderHtml(tree, resolver)
   // Markers: this body goes into a component, and only what it includes itself goes along.
@@ -282,7 +289,9 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     properties: resolveProps(props, schema, l, origin, files),
     contentModel: model,
     // A canvas reads as a code block wherever its body is taken for Markdown. No line of the document starts with a fence.
-    markdown: doc ? `\`\`\`json\n${doc}\n\`\`\`\n` : body,
+    // The speaker's notes are for the speaker.
+    markdown: doc ? `\`\`\`json\n${doc}\n\`\`\`\n` : deck ? withoutNotes(body) : body,
+    ...(slides ? { slides: slides.map(s => ({ layout: s.layout, settings: s.slide.data, html: slideHtml(s, resolver) })) } : {}),
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
     // Style pages in effect, later ones winning: as written, and confined to the elements naming them in `data-myo-css`.
     ...(sheets.length ? { styles: opts.scopedStyles ? sheets.map(s => ({ ...s, ...scoped(s, origin) })) : sheets } : {}),

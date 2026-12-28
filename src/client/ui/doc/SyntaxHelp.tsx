@@ -9,7 +9,7 @@ import { Button, Modal } from '../primitives'
 // `myo` fences there (any fence length) are live examples: shown as source and rendered side by side.
 const EXAMPLE = /(`{3,})myo\n([\s\S]*?)\n\1(?!`)/g
 
-export const HELP_TITLE: Record<ContentModel, string> = { markdown: '语法帮助', tsx: '组件帮助', css: '样式帮助', canvas: '白板帮助' }
+export const HELP_TITLE: Record<ContentModel, string> = { markdown: '语法帮助', tsx: '组件帮助', css: '样式帮助', canvas: '白板帮助', slides: '幻灯片帮助' }
 
 /** A button that opens the reference for pages of this content model. */
 export function HelpButton({ model }: { model: ContentModel }) {

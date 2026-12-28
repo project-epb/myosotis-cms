@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { composeSlides, slideHtml } from '../src/shared/slide-render'
 import { parseDeck, slideAt, slidesMarkdown, withoutNotes } from '../src/shared/slides'
 
 const body = (md: string) => parseDeck(md).slides.map(s => s.slots[0].md)
@@ -62,4 +63,37 @@ test('the cursor finds its slide', () => {
 test('themeConfig becomes variables, and cannot break out of its declaration', () => {
   const { settings } = parseDeck('---\nthemeConfig:\n  primary: "#5d8392"\n  size: 3\n  a: "red; position: fixed"\n  b: url(https://x)\n  "c}": red\n---\n\nA')
   expect(settings.vars).toEqual({ '--slide-primary': '#5d8392', '--slide-size': '3' })
+})
+
+const lay = (md: string, layouts: [string, string][] = [], model: 'markdown' | 'tsx' = 'markdown') => composeSlides(parseDeck(md), {
+  root: 'ROOT', load: async () => ({ error: 'none' }), styles: new Map(),
+  theme: { styles: new Map(), layouts: new Map(layouts.map(([name, body]) => [name, { id: `L-${name}`, model, body }])) },
+})
+const resolver = { page: () => null, file: (id: string) => `/files/${id}` }
+
+test("a theme's layout takes the slots and settings, and wins over the built-in one", async () => {
+  const [s] = await lay('---\nlayout: two-cols\nwho: "*Ann*"\n---\n\nL :include{#x}\n\n::right::\n\nR', [['two-cols', 'by :param[who]\n\n::slot{name="right"}\n\n::slot\n\n:::slot{name="foot"}\nnone\n:::']])
+  const html = slideHtml(s, resolver)
+  expect(html).toContain('by *Ann*')
+  expect(html.indexOf('<p>R</p>')).toBeLessThan(html.indexOf('<p>L '))
+  expect(html).toContain('<p>none</p>')
+})
+
+test('a layout that does not exist falls back, and no slot is lost', async () => {
+  const [, s] = await lay('A\n\n---\nlayout: nope\n---\n\nB\n\n::side::\n\nC')
+  expect([s.layout, s.missing]).toEqual(['default', 'nope'])
+  expect(slideHtml(s, resolver)).toContain('<p>C</p>')
+})
+
+test('what settings say cannot break out of the attributes', async () => {
+  const [s] = await lay('---\nclass: \'a" onload="x\'\nbackground: \'red;position:fixed\'\nimage: \'https://x/a")}b.png\'\n---\n\nA')
+  const tag = slideHtml(s, resolver).split('>')[0]
+  expect(tag).not.toContain('" onload="')
+  expect(tag).not.toContain('position')
+  expect(tag).toContain('url(&quot;https://x/a%22)}b.png&quot;)')
+})
+
+test(':::clicks steps through items, :::click is one step', async () => {
+  const [s] = await lay(':::clicks\n- a\n- b\n:::\n\n:::click\nc\n\nd\n:::')
+  expect(slideHtml(s, resolver).match(/class="click"/g)).toHaveLength(3)
 })
