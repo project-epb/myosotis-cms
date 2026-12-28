@@ -6,14 +6,15 @@ import type { DB } from '../src/server/db'
 import { personReader, type Reader } from '../src/server/core/access'
 import { createPage, deletePage, loadPage, movePage, savePage, type MoveTo } from '../src/server/core/pages'
 import { restorePage } from '../src/server/core/trash'
+import { findViewCollection, queryView, queryViews, type ViewRequest } from '../src/server/core/collections'
 import { treeEntries, treeList, type TreeListRequest } from '../src/server/core/tree'
 import { withLive } from '../src/server/live/notify'
 import type { LiveMessage } from '../src/client/live'
 import type { WorkspaceInfo } from '../src/client/store'
-import { SYS, type MemberRole, type Props } from '../src/shared/model'
+import { SYS, type CollectionSchema, type MemberRole, type Props, type ViewDef } from '../src/shared/model'
 
-// The sidebar's lists, kept up by messages alone, against what the server would list. The server code is the real one,
-// on an in-memory database; the messages it sends go straight to the client's store.
+// What a tab holds (the sidebar's lists, embedded views), kept up by messages alone, against what the server
+// would answer. The server code is the real one, on an in-memory database; its messages go straight to the client.
 
 // The store is made for a browser: what it pulls in listens on the window from the start.
 const kept = new Map<string, string>()
@@ -21,7 +22,9 @@ Object.assign(globalThis, {
   window: globalThis, addEventListener: () => {}, document: { addEventListener: () => {}, documentElement: { style: { setProperty: () => {}, removeProperty: () => {} } } },
   localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) },
 })
-const store = await import('../src/client/store')
+const store = await import('../src/client/store'), { hear, onLive } = await import('../src/client/live')
+onLive(store.applyLive)
+const views = await import('../src/client/viewCache'), { applyMe } = await import('../src/client/me')
 
 let sqlite: Database, db: DB, reader: Reader, day = Date.UTC(2030, 0)
 /** Messages sent and not delivered yet; what the client asked for since it was last cleared. */
@@ -29,7 +32,12 @@ let outbox: LiveMessage[] = [], asked: string[] = [], made = 0
 const ME = 'ME', OTHER = 'OTHER'
 
 const json = (x: unknown) => new Response(JSON.stringify(x))
-async function answer(path: string, body: { lists: TreeListRequest[], ids: string[] }) {
+async function answer(path: string, body: { lists: TreeListRequest[], ids: string[], views: ViewRequest[] }) {
+  if (path.endsWith('/views')) return { views: await queryViews(db, ME, body.views) }
+  if (path.includes('/views/')) {
+    const { pathname, searchParams: q } = new URL(path, 'http://x')
+    return queryView(db, reader, (await findViewCollection(db, 'plain'))!, { viewId: pathname.split('/').at(-1), offset: +q.get('offset')!, limit: +q.get('limit')!, known: { total: +q.get('total')!, all: +q.get('all')! } })
+  }
   if (path.endsWith('/tree')) return { lists: await Promise.all(body.lists.map(l => treeList(db, reader, l))) }
   if (path.endsWith('/pages')) return treeEntries(db, reader, body.ids)
   throw new Error(path)
@@ -46,13 +54,13 @@ beforeEach(() => {
   raw.batch = async (qs: PromiseLike<unknown>[]) => { const out = []; for (const q of qs) out.push(await q); return out }
   sqlite.exec(`insert into workspace (id, name, created_at) values ('W', 'w', 0), ('X', 'x', 0)`)
   outbox = []; asked = []; made = 0
-  Object.assign(globalThis, { fetch: async (path: string, init: { body: string }) => { asked.push(`${path.split('/').at(-1)} ${init.body}`); return json(await answer(path, JSON.parse(init.body))) } })
+  Object.assign(globalThis, { fetch: async (path: string, init: { body?: string }) => { asked.push(`${path.split('/').at(-1)} ${init.body}`); return json(await answer(path, JSON.parse(init.body ?? '{}'))) } })
 })
 afterEach(() => { jest.useRealTimers() })
 
 const hub = { idFromName: () => 'hub', get: () => ({ fetch: async (_: string, init: { body: string }) => { outbox.push(JSON.parse(init.body)); return new Response() } }) }
 const live = <T>(fn: () => Promise<T>) => withLive({ hub: hub as never, rooms: undefined as never, waitUntil: () => {} }, fn)
-const deliver = () => { for (const m of outbox.splice(0)) store.applyLive(m) }
+const deliver = () => { for (const m of outbox.splice(0)) hear(m) }
 
 const add = (parentId: string | null, title = '', o: { by?: string, props?: Props, kind?: 'collection' } = {}) => {
   // New pages sort by the time they were made.
@@ -88,6 +96,14 @@ let loaded: (string | null)[] = []
 /** Lets time pass, and what is asked for meanwhile arrive. */
 async function wait(ms: number) {
   for (let t = 0; t < ms; t += 1000) { jest.advanceTimersByTime(1000); for (let k = 0; k < 40; k++) await Promise.resolve() }
+}
+
+/** What is asked for in one moment goes out together, on a timer. */
+async function ticked<T>(p: Promise<T>) {
+  let done = false
+  p.finally(() => { done = true }).catch(() => {})
+  while (!done) await wait(1000)
+  return p
 }
 
 /** Every list held shows what a read of it would. */
@@ -218,7 +234,7 @@ test('messages of an older deployment, access changes and reconnects reread ever
   await save(b, { [SYS.access]: 'view' }); deliver(); await wait(1000); await expectAsRead()
   expect(asked.length).toBe(1)
   await wait(20_000); asked = []
-  for (let k = 0; k < 30; k++) { store.applyLive({ type: 'reconnect' }); await wait(1000) }
+  for (let k = 0; k < 30; k++) { hear({ type: 'reconnect' }); await wait(1000) }
   await wait(5000)
   expect(asked.length).toBe(2)
 })
@@ -248,6 +264,95 @@ test('a list asked for while its page is in the trash is not kept for when it is
   await restore(a); deliver(); await wait(20_000)
   expect(store.nodeOf(a)?.children).toBe(1)
   await expectAsRead()
+})
+
+describe('embedded views', () => {
+  const schema: CollectionSchema = { properties: [{ id: 'num', name: 'n', type: 'number' }] }
+  const def = (id: string, more: Partial<ViewDef>) => ({ id, name: id, type: 'table', columns: ['num'], filters: [], sorts: [], ...more }) as ViewDef
+  const DEFS = [def('plain', {}), def('sorted', { sorts: [{ property: 'num', direction: 'desc' }] }), def('some', { filters: [{ property: 'num', op: 'gt', value: 5 }] }), def('board', { type: 'board' })]
+  const VIEWS = DEFS.map(d => d.id)
+  let col = '', away: (() => void)[] = []
+  afterEach(() => { away.forEach(f => f()); away = [] })
+  /** A collection of `n`, its views read a while ago and on screen. */
+  async function open(role: MemberRole, n: number) {
+    col = `p${++made}`.padEnd(26, '_')
+    await createPage(db, { id: col, userId: OTHER, workspaceId: 'W', parentId: null, kind: 'collection', title: 'col', schema, props: { [SYS.access]: 'edit' } })
+    const p = await loadPage(db, col)
+    await savePage(db, col, { userId: OTHER, base: p.shas, slots: { views: DEFS } })
+    const members = []
+    for (let k = 0; k < n; k++) members.push(await add(col, `m${k}`, { by: OTHER, props: { num: k } }))
+    await start(role, [])
+    applyMe({ id: ME, name: '', email: '', instanceOwner: false })
+    await ticked(Promise.all(VIEWS.map(views.fetchView)))
+    away = VIEWS.map(id => views.watchView(id, again => { if (again) views.fetchView(id).catch(() => {}) }))
+    await wait(20_000)
+    asked = []
+    return members
+  }
+  async function expectViews() {
+    const limit = (id: string) => Math.max(50, views.cachedView(id)!.rows.length)
+    const read = await queryViews(db, ME, VIEWS.map(id => ({ id, limit: limit(id) })))
+    for (const { id, data } of read) {
+      const held = views.cachedView(id)!
+      expect({ id, rows: held.rows.map(r => [r.id, r.title, r.props]), total: held.total, all: held.all }).toEqual({ id, rows: data!.rows.slice(0, held.rows.length).map(r => [r.id, r.title, r.props]), total: data!.total, all: data!.all })
+    }
+  }
+  test('changes to the members show, those elsewhere do nothing, without a request', async () => {
+    const m = await open('member', 8), elsewhere = await add(null, 'x', { by: OTHER, props: { [SYS.access]: 'full' } })
+    const then = async () => { deliver(); await wait(1000); await expectViews(); expect(asked).toEqual([]) }
+    await add(col, 'new', { by: OTHER, props: { num: 7 } }); await then()
+    await remove(m[2]); await then()
+    await restore(m[2]); await then()
+    await move(m[7], { parentId: col, prevId: null, nextId: m[0] }); await then()
+    await move(m[6], { parentId: elsewhere }); await then()
+    await save(elsewhere, { [SYS.title]: 'y' }); await remove(await add(elsewhere)); await then()
+    // The last member to show with a filter: what cannot be seen is not put in.
+    await add(col, 'hidden', { by: OTHER, props: { num: 9, [SYS.access]: 'none' } }); await then()
+    await save(m[3], { [SYS.access]: 'none' }); deliver(); await wait(20_000); await expectViews()
+    // With a filter it is not known whether a member that is not shown was counted.
+    expect(asked).toEqual([`views ${JSON.stringify({ views: [{ id: 'some', limit: 50 }] })}`])
+  })
+  test('a row edited in place stays; what a message leaves open is read once', async () => {
+    const m = await open('owner', 60)
+    await save(m[59], { num: 0 }); deliver()
+    expect(views.cachedView('sorted')!.rows[0].id).toBe(m[59])
+    expect(asked).toEqual([])
+    for (const id of m.slice(0, 5)) { await save(id, { num: 100 }); deliver(); await wait(1000) }
+    await wait(20_000)
+    // Only the filtered view, where they may or may not have been before.
+    expect(asked).toEqual([`views ${JSON.stringify({ views: [{ id: 'some', limit: 50 }] })}`])
+  })
+  test('more rows are read from where they are now', async () => {
+    const m = await open('owner', 120)
+    await remove(m[3]); await add(col, 'late'); deliver()
+    await ticked(views.moreOfView('plain')); await wait(20_000); await expectViews()
+    expect(views.cachedView('plain')!.rows.length).toBe(99)
+    // Not heard of yet: the rows after the last one start earlier, and it is not among them.
+    await remove(views.cachedView('plain')!.rows.at(-1)!.id); await remove(m[4])
+    await ticked(views.moreOfView('plain')); deliver(); await wait(20_000); await expectViews()
+    expect(views.cachedView('plain')!.rows.length).toBe(99)
+  })
+  test('the collection itself, or something above it, changes', async () => {
+    const m = await open('member', 5), stale = async (what: () => Promise<unknown>) => {
+      asked = []
+      await what(); deliver(); await wait(20_000)
+      expect(asked.filter(a => a.startsWith('views'))).toHaveLength(1)
+    }
+    const above = await add(null, 'above', { by: OTHER, props: { [SYS.access]: 'full' } })
+    // Its own setting goes before what it would inherit there.
+    const inner = await add(null, 'inner', { by: OTHER })
+    await move(col, { parentId: inner }); deliver(); await wait(20_000); await expectViews()
+    expect(asked).toEqual([])
+    await stale(() => move(inner, { parentId: above }))
+    await stale(() => save(above, { [SYS.access]: 'view' }))
+    await stale(async () => { const p = await loadPage(db, col); await live(() => savePage(db, col, { userId: OTHER, base: p.shas, slots: { views: DEFS.map(d => ({ ...d, sorts: [{ property: 'num', direction: 'asc' }] })) } })) })
+    await expectViews()
+    await stale(async () => { hear({ type: 'reconnect' }) })
+    await save(m[0], { num: 3 }); deliver()
+    asked = []
+    await remove(above); deliver(); await wait(20_000)
+    expect(views.cachedView('plain')).toBeNull()
+  })
 })
 
 describe('any changes in any order', () => {

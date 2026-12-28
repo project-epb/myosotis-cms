@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { api, ApiError, type ViewData } from '../../api'
-import { cachedView, fetchView, rememberHeight, storeView, viewFresh, viewHeight, viewsFromCopy } from '../../viewCache'
+import { ApiError, type ViewData } from '../../api'
+import { cachedView, fetchView, moreOfView, rememberHeight, viewFresh, viewHeight, viewsFromCopy, watchView } from '../../viewCache'
 import { onFaceSet } from '../../imageSizes'
 import { useNear } from '../lazy'
 import { RowsSkeleton } from '../skeletons'
@@ -22,11 +22,14 @@ export function EmbeddedView({ viewId, onGone }: { viewId: string, /** It does n
   const [more, setMore] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const near = useNear(box)
+  const [reads, reread] = useReducer((n: number) => n + 1, 0)
   // Its rows say where their pictures are cropped.
-  const [faces, reread] = useReducer((n: number) => n + 1, 0)
   useEffect(() => onFaceSet(reread), [])
+  useEffect(() => near ? watchView(viewId, again => { if (again) reread(); else setData(cachedView(viewId)) }) : undefined, [near, viewId])
   useEffect(() => {
-    if (!near || viewFresh(viewId)) return
+    if (!near) return
+    // Changes may have been applied to it before it came near.
+    if (viewFresh(viewId)) { setData(cachedView(viewId)); return }
     let live = true
     setStale('checking')
     void viewsFromCopy([viewId]).then(() => { if (live) setData(d => d ?? cachedView(viewId)) })
@@ -38,7 +41,7 @@ export function EmbeddedView({ viewId, onGone }: { viewId: string, /** It does n
       if (live && (gone || !cachedView(viewId))) setError(gone ? '视图不存在或已删除' : '视图加载失败')
     })
     return () => { live = false }
-  }, [near, viewId, faces])
+  }, [near, viewId, reads])
   const loaded = !!data?.view && !error
   useEffect(() => {
     const el = box.current
@@ -48,14 +51,10 @@ export function EmbeddedView({ viewId, onGone }: { viewId: string, /** It does n
     return () => ro.disconnect()
   }, [loaded, viewId])
   const loadMore = async () => {
-    if (!data) return
     setMore(true)
     try {
-      const next = await api<ViewData>(`/api/views/${viewId}?offset=${data.rows.length}&total=${data.total}&all=${data.all}`)
-      const have = new Set(data.rows.map(r => r.id))
-      const all = { ...next, rows: [...data.rows, ...next.rows.filter(r => !have.has(r.id))], titles: { ...data.titles, ...next.titles } }
-      storeView(viewId, all)
-      setData(all)
+      await moreOfView(viewId)
+      setData(cachedView(viewId))
     } catch { setError('视图加载失败') } finally { setMore(false) }
   }
 

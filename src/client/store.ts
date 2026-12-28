@@ -2,8 +2,8 @@ import { readOnlyNow, refuseEdit } from './readOnly'
 import { useEffect, useSyncExternalStore } from 'react'
 import { ulid } from 'ulid'
 import { api, movePage, type MoveTarget, type TreeNode } from './api'
-import type { LiveMessage } from './live'
-import { levelIn, rereadLater } from './liveRows'
+import { heardSince, type LiveMessage } from './live'
+import { levelIn, rereadSoon } from './liveRows'
 import { CHILDREN_CAP, type BodyFont, type Props } from '@/shared/model'
 
 // Tiny global store for the current workspace and what this tab knows of its pages. Pages are read on demand
@@ -104,6 +104,8 @@ export function wsApi(path: string) {
 }
 export const currentWorkspace = () => current
 export const currentWorkspaceInfo = () => workspaces.find(w => w.id === current) ?? null
+
+export const roleIn = (workspaceId: string | null) => workspaces.find(w => w.id === workspaceId)?.role
 
 export async function switchWorkspace(id: string) {
   if (id === current) return
@@ -212,7 +214,7 @@ export async function refreshTree() {
   collections = null
   // It answers every doubt so far.
   doubts = noDoubts()
-  later.clear()
+  settling.clear()
   counted.clear()
   const listed = listedNow()
   const loose = [...nodes.keys()].filter(id => !listed.has(id))
@@ -263,6 +265,15 @@ export function requestNodes(ids: Iterable<string>) {
 /** A page's entry: undefined while unknown (it is being fetched), null when gone or not visible. */
 export function nodeOf(id: string): TreeNode | null | undefined {
   return nodes.get(id) ?? (missing.has(id) ? null : undefined)
+}
+/** Whether a page is `above` itself or under it, also when that is not known. */
+export function mayBeBelow(id: string, above: string): boolean {
+  let at: string | null | undefined = id
+  for (let guard = 0; at && guard < 100; guard++) {
+    if (at === above) return true
+    at = nodes.get(at)?.parentId
+  }
+  return at !== null
 }
 /** A page's title for chips and mentions: null when gone or not visible, undefined while loading. */
 export function titleOf(id: string): string | null | undefined {
@@ -421,39 +432,27 @@ const FRESH_MS = 10_000
 
 const noDoubts = () => ({ all: false, lists: new Set<string>(), pages: new Set<string>() })
 let doubts = noDoubts()
-/** The first doubt in a while is settled this soon; those that follow wait for the changes to pause. */
-const SOON_MS = 300, PAUSE_MS = 5_000
-let soon: ReturnType<typeof setTimeout> | null = null, settledAt = 0
-const later = rereadLater(() => void settle(), PAUSE_MS)
+const settling = rereadSoon(() => void settle())
 function doubt(what: { all?: true, list?: string, page?: string }) {
   if (what.all) doubts.all = true
   if (what.list !== undefined) doubts.lists.add(what.list)
   if (what.page) doubts.pages.add(what.page)
-  if (soon) return
-  if (later.waiting() || Date.now() - settledAt < PAUSE_MS) later.changed('rows')
-  else soon = setTimeout(() => { soon = null; void settle() }, SOON_MS)
+  settling.doubt()
 }
 async function settle() {
   const { all, lists: some, pages } = doubts
   doubts = noDoubts()
   const reqs = [...some].flatMap(key => { const l = lists.get(key); return l ? [again(key, l)] : [] })
   if (!all && !reqs.length && !pages.size) return
-  settledAt = Date.now()
   if (all) { await refreshTree().catch(() => {}); return }
   await Promise.all([reqs.length ? reread(reqs) : null, pages.size ? fetchNodes([...pages]) : null]).catch(() => {})
 }
 
-/** Messages of the last minute. An answer to a request sent before one of them may lack its change, so they are applied again on top. */
-let recent: { m: LiveMessage, at: number }[] = []
-const RECENT_MS = 60_000
-function replay(since: number) {
-  for (const { m, at } of recent) if (at >= since) take(m)
-}
+/** An answer to a request sent before a change may lack it: messages heard since are applied again on top. */
+const replay = (since: number) => heardSince(since).forEach(take)
 
 /** One message of the live hub. */
 export function applyLive(m: LiveMessage) {
-  const at = Date.now()
-  recent = [...recent.filter(r => at - r.at < RECENT_MS), { m, at }]
   // Before the start answers there is nothing to apply it to; it is replayed then.
   if (!current) return
   take(m)
@@ -610,7 +609,7 @@ export function setLocalPosition(id: string, parentId: string | null, sortKey: s
 }
 /** Moves a page and puts it where the server says, unless a message told already: someone else may have moved it since. */
 export async function moveHere(id: string, to: MoveTarget) {
-  const told = () => recent.findLast(r => r.m.type === 'tree' && r.m.pageId === id)
+  const told = () => heardSince(0).findLast(m => m.type === 'tree' && m.pageId === id)
   const before = told(), res = await movePage(id, to)
   if (told() === before && res.workspaceId === current) setLocalPosition(id, res.parentId, res.sortKey)
 }

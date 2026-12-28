@@ -1,31 +1,112 @@
 import { api, ApiError, type ViewData } from './api'
 import { onFaceSet } from './imageSizes'
-import { onLive } from './live'
+import { heardSince, onLive, type LiveMessage } from './live'
+import { applyChange, appendRows, memberChange, rereadLater, type Doubt } from './liveRows'
 import { dropCopy, readCopies, VIEW, writeCopy } from './localCopy'
+import { meNow } from './me'
+import { currentWorkspace, mayBeBelow, roleIn } from './store'
+import { BOARD_ROWS } from '@/shared/board'
 
 // First rows of embedded views (spec: 2026-12-24-page-load). Views asked for together share a request, and one
-// seen this session shows at once when it comes back, so returning to a page finds its height again.
+// seen this session shows at once when it comes back, so returning to a page finds its height again. Live messages are
+// applied to the rows held, as on a collection page (spec: 2026-12-03-lazy-tree-and-paging, 13).
 
 const FRESH_MS = 30_000
 const MAX_VIEWS = 100
 /** Rows a view starts with. */
 const FIRST = 50
 
-const views = new Map<string, { data: ViewData, at: number }>()
-/** Any change to any page may show in a view: everything read before it is stale. */
-let changedAt = 0
-onLive(() => { changedAt = Date.now() })
-onFaceSet(() => { changedAt = Date.now() })
+interface Held {
+  data: ViewData, workspace: string | null
+  /** When it was asked for; 0 for this browser's copy. */
+  at: number
+  /** Something changed that the messages do not settle. */
+  stale: boolean
+  /** See RowRules. */
+  loose: Set<string>, appended: Set<string>
+}
+const views = new Map<string, Held>()
+/** A change is in the database before its message arrives: counts read less than this ago may have it in them already. */
+const COUNTED_MS = 10_000
+
+/** Views on screen, and what to call when one's rows changed, or (`again`) when it has to be read again. */
+const watched = new Map<string, Set<(again: boolean) => void>>()
+export function watchView(id: string, fn: (again: boolean) => void) {
+  const fns = watched.get(id) ?? new Set()
+  watched.set(id, fns.add(fn))
+  return () => { fns.delete(fn); if (!fns.size) watched.delete(id) }
+}
+const tell = (id: string, again: boolean) => watched.get(id)?.forEach(fn => fn(again))
+const later = rereadLater(() => { for (const id of [...watched.keys()]) if (views.get(id)?.stale) tell(id, true) })
+
+const doubted = (id: string, doubt: Doubt) => { if (watched.has(id)) later.changed(doubt) }
+onLive(m => { for (const id of views.keys()) doubted(id, take(id, m)) })
+onFaceSet(() => { for (const v of views.values()) v.stale = true })
+
+/** Whether the members of `collection`, or who may see them, may have changed with something above it. */
+function changedAbove(m: LiveMessage, collection: string, workspace: string | null) {
+  if (!m.pageId) return true
+  const own = m.pageId === collection
+  if (m.type === 'page') return own || (!m.node && mayBeBelow(collection, m.pageId))
+  if (!m.move || (m.move.from === undefined && m.move.to === undefined) || (m.below === 0 && !own)) return false
+  const { from, to } = m.move
+  return (to === undefined || m.cascaded || (from !== to && m.node?.workspaceId !== workspace)) && mayBeBelow(collection, m.pageId)
+}
+/** Applies a message to a view held; what is left to doubt. */
+function take(id: string, m: LiveMessage): Doubt {
+  const v = views.get(id)
+  // This browser's copy: the read under way replaces it.
+  if (!v?.at || m.type === 'code') return null
+  const { data } = v, { view, schema, collection } = data
+  const change = m.type === 'reconnect' || changedAbove(m, collection.id, v.workspace) ? { kind: 'unknown' as const }
+    : memberChange(m, collection.id, { id: meNow()?.id, role: roleIn(v.workspace) })
+  if (!change) return null
+  const { list, doubt } = !view ? { list: data, doubt: 'rows' as const } : applyChange(data, change, {
+    filters: view.filters ?? [], sorts: view.sorts ?? [], schema, loose: v.loose, appended: v.appended,
+    max: view.type === 'board' ? BOARD_ROWS : undefined, fresh: Date.now() - v.at < COUNTED_MS,
+  })
+  if (doubt) v.stale = true
+  if (list !== data) { v.data = { ...data, ...list }; tell(id, false) }
+  return doubt
+}
 
 export const cachedView = (id: string) => views.get(id)?.data ?? null
-export function storeView(id: string, data: ViewData, at = Date.now()) {
+/** `at`: when it was asked for; 0 for this browser's copy. */
+export function storeView(id: string, data: ViewData, at: number) {
   views.delete(id)
-  views.set(id, { data, at })
+  views.set(id, { data, at, workspace: currentWorkspace(), stale: false, loose: new Set(), appended: new Set() })
   if (views.size > MAX_VIEWS) views.delete(views.keys().next().value!)
+  // The answer may lack what was heard since.
+  for (const m of heardSince(at)) doubted(id, take(id, m))
+  tell(id, false)
 }
 export function viewFresh(id: string) {
   const v = views.get(id)
-  return !!v && v.at > changedAt && Date.now() - v.at < FRESH_MS
+  return !!v?.at && !v.stale && Date.now() - v.at < FRESH_MS
+}
+
+/** The next rows of a view held. */
+export async function moreOfView(id: string) {
+  const v = views.get(id)
+  if (!v) return
+  const { rows, total, all } = v.data
+  // From the last row on, which has to come back: without it rows before it are gone and this page would skip some.
+  // Loose rows may sort after it by now, which moves it up by as many.
+  const anchor = rows.findLast(r => !v.loose.has(r.id))?.id, back = 1 + rows.filter(r => v.loose.has(r.id)).length
+  const at = Date.now()
+  const got = await api<ViewData>(`/api/views/${id}?offset=${Math.max(0, rows.length - back)}&limit=${FIRST + back}&total=${total}&all=${all}`)
+  // Read again meanwhile: those rows are newer.
+  if (views.get(id) !== v) return
+  const next = appendRows(v.data.rows, got.rows, anchor)
+  if (!next) { await fetchView(id); return }
+  for (const r of next.slice(v.data.rows.length)) v.appended.add(r.id)
+  v.data = { ...v.data, rows: next, total: Math.max(v.data.total, next.length), titles: { ...v.data.titles, ...got.titles } }
+  // They were counted when they arrived; some belong among the rows only now that these are longer.
+  for (const m of heardSince(at)) {
+    const { total, all } = v.data, doubt = take(id, m)
+    v.data = { ...v.data, total, all }
+    doubted(id, doubt)
+  }
 }
 
 const copyKey = (id: string) => VIEW + id

@@ -180,7 +180,7 @@ export function appendRows(rows: ViewRow[], page: ViewRow[], anchor: string | un
   return [...rows, ...page.slice(at + 1).filter(r => !have.has(r.id))]
 }
 
-const QUIET_MS = 5_000, LONGEST_MS = 60_000
+const QUIET_MS = 5_000, LONGEST_MS = 60_000, SOON_MS = 300
 /** Rereads once doubts pause: `quiet` after the last change, and `longest` after the first doubt about rows even if they do not. */
 export function rereadLater(reread: () => void, quiet = QUIET_MS, longest = LONGEST_MS) {
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -199,5 +199,20 @@ export function rereadLater(reread: () => void, quiet = QUIET_MS, longest = LONG
     /** Doubts so far are settled, or no longer matter. */
     clear,
     waiting: () => timer !== null,
+  }
+}
+
+/** Rereads for the first doubt in a while at once, or nearly; for those that follow once they pause. */
+export function rereadSoon(reread: () => void) {
+  let soon: ReturnType<typeof setTimeout> | null = null, last = 0
+  const run = () => { soon = null; last = Date.now(); reread() }
+  const later = rereadLater(run)
+  return {
+    doubt() {
+      if (soon) return
+      if (later.waiting() || Date.now() - last < QUIET_MS) later.changed('rows')
+      else soon = setTimeout(run, SOON_MS)
+    },
+    clear: later.clear,
   }
 }
