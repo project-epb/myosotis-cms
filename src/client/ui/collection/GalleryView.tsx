@@ -62,7 +62,7 @@ export function GalleryView({ rows, schema, view, onMove }: {
               over?.id === r.id && (over.side === 'before' ? 'shadow-[-3px_0_0_var(--myo-accent)]' : 'shadow-[3px_0_0_var(--myo-accent)]'))}>
             <div className="relative aspect-[4/5] [container-type:size] bg-sunken flex items-center justify-center overflow-hidden">
               {url
-                ? <img src={url} alt="" draggable={false} className="w-full h-full object-cover" style={{ objectPosition: position }} loading="lazy" />
+                ? <img key={url} src={url} alt="" draggable={false} className="w-full h-full object-cover" style={{ objectPosition: position }} loading="lazy" />
                 : <span className="font-serif text-3xl text-muted/40">{(r.title || '?').slice(0, 1)}</span>}
               {counted && r.images > 1 && (
                 <span title={`${r.images} 张图`} className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 h-5 px-1.5 rounded-full bg-black/55 text-white text-[11.5px] font-medium tabular-nums">
