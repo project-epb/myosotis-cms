@@ -44,6 +44,8 @@ the code is left out of every build. To see the login page again, turn it off.
   covers the logic with unit tests (`tests/`).
 - **Output of the APIs**: `/api/cms` publishes, `/api/v1` and MCP maintain ([API](api.md)). What readers must not see
   is left out in `core/cms.ts` and stays whole in `mcp.ts`. The search index is shared by both, so such text stays out of it.
+  Keep the styles apart: the CMS is resources read with `GET`, `/api/v1` is RPC. A new operation goes into `buildOps`, which
+  gives it to MCP and `/api/v1` at once; no `GET /api/v1/pages/:id`.
 - **Markdown syntax**: extensions are parsed in `src/shared/markdown.ts`.
   [`docs/syntax/`](syntax/) has one reference per content model, which the editors' help,
   `read_syntax` and `/api/docs/syntax` serve, so update it along with the code. Agents read a whole
