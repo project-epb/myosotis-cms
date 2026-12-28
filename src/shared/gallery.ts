@@ -4,8 +4,10 @@
 export const GALLERY_MODES = ['packed', 'waterfall', 'traditional', 'slideshow', 'strip'] as const
 export type GalleryMode = typeof GALLERY_MODES[number]
 export const GALLERY_HEIGHT = 220
+/** Seconds, for `autoplay` without a number. */
+export const AUTOPLAY = 4
 
-export interface GallerySettings { mode: GalleryMode, height: number, /** null: as many as fit. */ perrow: number | null, caption: string }
+export interface GallerySettings { mode: GalleryMode, height: number, /** null: as many as fit. */ perrow: number | null, /** `slideshow`: seconds a picture stays; null: it does not turn by itself. */ autoplay: number | null, caption: string }
 type Attrs = Record<string, string | null | undefined>
 
 const whole = (value: string | null | undefined, min: number, max: number) => {
@@ -19,6 +21,7 @@ export function gallerySettings(attrs: Attrs): GallerySettings {
     mode: mode === 'masonry' ? 'waterfall' : GALLERY_MODES.find(m => m === mode) ?? 'packed',
     height: whole(attrs.height ?? attrs.heights, 60, 800) ?? GALLERY_HEIGHT,
     perrow: whole(attrs.perrow, 1, 8),
+    autoplay: 'autoplay' in attrs && /^\s*(?:true)?\s*$/i.test(attrs.autoplay ?? '') ? AUTOPLAY : whole(attrs.autoplay, 1, 60),
     caption: attrs.caption?.trim() ?? '',
   }
 }
@@ -214,6 +217,6 @@ export function galleryPlaces(settings: GallerySettings, pictures: (Picture | nu
         : [BODY, 100],
     })),
     vars: mode === 'waterfall' ? { cols, ncols: narrow } : mode === 'traditional' ? { h: height, ...(perrow ? { cols: perrow } : {}), ncols: narrow }
-      : mode === 'slideshow' && ratios.length ? { least: round(Math.min(...ratios)) } : {},
+      : mode === 'slideshow' && ratios.length ? { least: round(Math.min(...ratios)), ...(settings.autoplay ? { auto: settings.autoplay } : {}) } : {},
   }
 }

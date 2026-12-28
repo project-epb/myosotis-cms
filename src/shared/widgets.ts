@@ -56,6 +56,15 @@ function listen() {
     e.preventDefault()
     pickTab(all.at(to % all.length)!)
   }, true)
+  // The current dot of a slideshow that plays fills up, and when full the next picture comes. The stylesheet stops it and
+  // begins it anew, for a pointer over it for one: there is no timer to keep in step.
+  document.addEventListener('animationend', e => {
+    const dot = e.target as HTMLElement
+    if (e.animationName !== 'gallery-auto' || !dot.matches('.gallery-dots > button')) return
+    turn(dot.closest('.gallery-stage')!.children[1])
+    // Something held the row, a finger for one: the same dot is still the current one, and full.
+    setTimeout(() => { if (dot.ariaCurrent) { dot.ariaCurrent = null; void dot.offsetWidth; dot.ariaCurrent = 'true' } }, 1500)
+  }, true)
   document.addEventListener('scroll', e => { if (isRow(e.target)) showPlace(e.target) }, { capture: true, passive: true })
   // Browsers leave a picture they focus half out of view. Not for a press of the mouse: the picture would move from under it.
   document.addEventListener('focusin', e => {
@@ -131,6 +140,8 @@ function connect(bar: Element, tabs: HTMLElement[]) {
 // ---- galleries ----
 
 const isRow = (el: unknown): el is HTMLElement => el instanceof HTMLElement && el.matches('.gallery-stage > .gallery-items')
+/** A slideshow that plays goes round. */
+const isRound = (stage: Element) => !!stage.parentElement!.style.getPropertyValue('--auto')
 const isStrip = (stage: Element) => stage.parentElement!.classList.contains('gallery-strip')
 
 function turn(button: Element) {
@@ -138,7 +149,12 @@ function turn(button: Element) {
   if (!items) return
   // A strip goes less than its width, so that a picture cut by the edge is seen whole next.
   const by = (button === stage.firstElementChild ? -1 : 1) * (isStrip(stage) ? 0.8 : 1) * items.clientWidth
-  items.scrollBy({ left: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  const to = items.scrollLeft + by, still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (isRound(stage) && (to < -2 || to > items.scrollWidth - items.clientWidth + 2)) {
+    // Not past all the others.
+    items.scrollTo({ left: by < 0 ? items.scrollWidth : 0, behavior: 'instant' })
+    if (!still) items.animate({ opacity: [0.2, 1] }, 350)
+  } else items.scrollBy({ left: by, behavior: still ? 'auto' : 'smooth' })
 }
 
 /** To the picture a dot stands for. */
@@ -163,8 +179,8 @@ function showPlace(items: HTMLElement) {
     // Only the row itself: scrollIntoView would move the page too.
     if (now) dots.scrollLeft = now.offsetLeft - (dots.clientWidth - now.offsetWidth) / 2
   }
-  back.disabled = items.scrollLeft < 2
-  next.disabled = items.scrollLeft > most - 2
+  back.disabled = items.scrollLeft < 2 && !isRound(stage)
+  next.disabled = items.scrollLeft > most - 2 && !isRound(stage)
   back.hidden = next.hidden = most < 2
 }
 
@@ -220,5 +236,7 @@ export function enhanceGalleries(root: Element) {
     }
     // Also when a closed tab or toggle it is in opens: it has no width until then.
     new ResizeObserver(() => showPlace(items)).observe(items)
+    // It does not play where nobody sees it.
+    if (isRound(items.parentElement!)) new IntersectionObserver(([e]) => items.parentElement!.classList.toggle('gallery-away', !e.isIntersecting), { threshold: 0.5 }).observe(items)
   }
 }

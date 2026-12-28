@@ -109,6 +109,10 @@ describe('gallery', () => {
     expect(out.match(/gallery-item gallery-loose/g)).toHaveLength(2)
     expect(items(':::gallery\n![](https://e.x/a.png)\n:::')[0].r).toBe(1)
   })
+  test('autoplay: seconds, 4 without a number, off for anything else', () => {
+    const auto = (a: string) => /--auto:(\d+)/.exec(html(gallery(['WIDE', 'TALL'], `{mode=slideshow ${a}}`)))?.[1] ?? null
+    expect(['autoplay', 'autoplay=true', 'autoplay=7', 'autoplay=900', '', 'autoplay=false', 'autoplay=0', 'autoplay=-3', 'autoplay=soon'].map(auto)).toEqual(['4', '4', '7', '60', null, null, null, null, null])
+  })
   test('wrong attributes fall back', () => {
     expect(html(gallery(['TALL'], '{mode=grid height=x perrow=-1}'))).toBe(html(gallery(['TALL'])))
     expect(html(gallery(['TALL'], '{heights=300}'))).toBe(html(gallery(['TALL'], '{height=300}')))

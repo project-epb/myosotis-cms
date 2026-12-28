@@ -69,13 +69,14 @@
 :::
 ```
 
-`:::gallery` 把两张以上的图片排成图集：每行一张普通图片，`[]` 中的文字是说明（文件名不显示）：`traditional` 和 `slideshow` 写在图下面，其余压在图片底部，最多两行。属性均可省略：
+`:::gallery` 把两张以上的图片排成图集：每行一张普通图片，`[]` 中的文字是说明（文件名不显示）：`traditional` 写在图下面，其余压在图片底部，最多两行（`slideshow` 三行）。属性均可省略：
 
 | 属性 | 说明 |
 | --- | --- |
 | `mode` | `packed`（默认）每行等高、拼满一行；`waterfall` 等宽的几列，保持原比例；`traditional` 等大的格子；`slideshow` 一次一张，左右翻，适合看大图；`strip` 一排等高的图，横着滑，适合一眼扫过一批、少占竖向空间 |
 | `perrow` | 每行几张；`waterfall` 是几列。`packed` 写了就每行正好这么多张并拼满，不再看 `height`。`slideshow` 和 `strip` 不用它 |
 | `height` | `packed` 的行高、`traditional` 和 `strip` 的图片高度，像素，默认 220。`packed` 的最后一行放大不到七成就能占满时会放大。`strip` 会上下调整一成左右，让右边缘露出半张图 |
+| `autoplay` | 只用于 `slideshow`：自动翻页并循环。`autoplay` 每张停 4 秒，`autoplay=6` 停 6 秒，1–60；鼠标悬停时暂停。不写就不自动翻 |
 | `caption` | 图集标题 |
 
 ```myo

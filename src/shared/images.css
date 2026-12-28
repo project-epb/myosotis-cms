@@ -93,6 +93,15 @@
 .gallery-dots button::before { content: ""; display: block; width: 0.75rem; height: 0.25rem; border-radius: 1rem; background: #fff; opacity: 0.45; transition: width 0.2s, opacity 0.2s; }
 .gallery-dots button:hover::before { opacity: 0.75; }
 .gallery-dots button[aria-current]::before { width: 2.25rem; opacity: 1; }
+/* `--auto`: seconds a picture stays. The dot fills in that time, and at the end of it the script turns; nobody at it, it
+   plays: stopped it is full, and it begins anew. */
+@keyframes gallery-auto { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
+@media (prefers-reduced-motion: no-preference) {
+  .gallery-slideshow[style*="--auto"] .gallery-stage:not(.gallery-away, :has(:focus-visible)) .gallery-dots button[aria-current]::before {
+    background: linear-gradient(#fff, #fff) 0 0 / 100% 100% no-repeat rgb(255 255 255 / 0.45); animation: gallery-auto calc(var(--auto) * 1s) linear both;
+  }
+}
+@media (hover: hover) { .gallery-slideshow .gallery-stage:hover .gallery-dots button[aria-current]::before { animation: none !important; } }
 .gallery-stage > button {
   position: absolute; z-index: 1; top: calc(50% - 1.125rem); left: 0.75rem; width: 2.25rem; height: 2.25rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 0.625rem;
   color: #fff; background: rgb(80 80 80 / 0.5); backdrop-filter: blur(8px); opacity: 0.8; cursor: pointer; transition: opacity 0.15s;
