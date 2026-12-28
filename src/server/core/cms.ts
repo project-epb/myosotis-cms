@@ -14,7 +14,7 @@ import { canvasLook, canvasRefs, parseCanvas, toCanvasFile, type Canvas, type Ca
 import { canvasHtml, esc } from './canvas'
 import { composedNotes, composedSlides, composedTree } from './compose'
 import { deckHtml, slideHtml } from '@/shared/slide-render'
-import { isHidden, parseDeck, withoutNotes } from '@/shared/slides'
+import { isHidden, parseDeck, readersSource } from '@/shared/slides'
 import type { PageMeta } from '@/shared/page-meta'
 import { fileIdOf } from '@/shared/file-ref'
 import { compileCss, styleText } from '@/shared/css'
@@ -289,8 +289,8 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     properties: resolveProps(props, schema, l, origin, files),
     contentModel: model,
     // A canvas reads as a code block wherever its body is taken for Markdown. No line of the document starts with a fence.
-    // The speaker's notes are for the speaker.
-    markdown: doc ? `\`\`\`json\n${doc}\n\`\`\`\n` : deck ? withoutNotes(body) : body,
+    // Neither notes nor slides left out: this is for readers. Editors get the whole source from /api/v1.
+    markdown: doc ? `\`\`\`json\n${doc}\n\`\`\`\n` : deck ? readersSource(body) : body,
     ...(slides ? { slides: slides.map(s => ({ layout: s.layout, settings: s.slide.data, html: slideHtml(s, resolver) })) } : {}),
     refs: { pages: pageRefs, files: Object.fromEntries([...files].filter(([fid]) => refs.files.includes(fid) || mediaIds.includes(fid)).map(([fid, f]) => [fid, fileOut(f, origin)])), views: viewRefs },
     // Style pages in effect, later ones winning: as written, and confined to the elements naming them in `data-myo-css`.

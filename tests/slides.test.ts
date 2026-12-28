@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
-import { composeSlides, slideHtml } from '../src/shared/slide-render'
-import { looksLikeSlides, parseDeck, slideAt, slidesMarkdown, withoutNotes } from '../src/shared/slides'
+import { composeSlides, slideHtml, slidesTree } from '../src/shared/slide-render'
+import { isHidden, looksLikeSlides, parseDeck, slideAt, slidesMarkdown, readersSource } from '../src/shared/slides'
 
 const body = (md: string) => parseDeck(md).slides.map(s => s.slots[0].md)
 
@@ -37,10 +37,10 @@ test('the comment that ends a slide is its note, others are not', () => {
 
 test('readers get the source without the notes', () => {
   const md = '---\nlayout: cover\n---\n\nA\n\n<!-- SECRET one -->\n\n---\n\nB\n\n<!--\nSECRET\ntwo\n-->\n\n---\n\nC'
-  const out = withoutNotes(md)
+  const out = readersSource(md)
   expect(out).not.toContain('SECRET')
   expect(parseDeck(out).slides.map(s => [s.data, s.slots])).toEqual(parseDeck(md).slides.map(s => [s.data, s.slots]))
-  expect(slidesMarkdown(parseDeck(md))).not.toContain('SECRET')
+  expect(slidesMarkdown(parseDeck(md).slides)).not.toContain('SECRET')
 })
 
 test('::name:: sends what follows to a slot, not inside code', () => {
@@ -103,4 +103,19 @@ test('tells slides from a post with front matter and rules', () => {
   expect(looksLikeSlides('# A\n\n---\nlayout: center\n---\n\nB')).toBe(true)
   expect(looksLikeSlides('---\nlayout: post\ntitle: Hi\n---\n\nText\n\n---\n\nMore\n\n---\n\nEnd')).toBe(false)
   expect(looksLikeSlides('Text\n\n```yaml\n---\nlayout: end\n---\n```\n\n---\n\nMore')).toBe(false)
+})
+
+test('readers get no slide left out of the show, and the rest keeps its places', () => {
+  const md = 'A\n\n---\nhide: true\n---\n\nGONE\n\n---\n\nB\n\n---\ndisabled: true\n---\nGONE\n\n---\nlayout: end\n---\n\nC\n\n---\nhide: true\n---\n\nGONE'
+  const out = readersSource(md)
+  expect(out).not.toContain('GONE')
+  expect(parseDeck(out).slides.map(s => [s.data, s.slots[0].md])).toEqual([[{}, 'A'], [{}, 'B'], [{ layout: 'end' }, 'C']])
+  expect(JSON.stringify(slidesTree(parseDeck(md)))).not.toContain('GONE')
+})
+
+test('a first slide left out keeps the settings of the deck', () => {
+  const out = readersSource('---\ntheme: x\nhide: true\n---\n\nGONE\n\n---\n\nB')
+  expect(out).not.toContain('GONE')
+  const deck = parseDeck(out)
+  expect([deck.settings.theme, deck.slides.map(isHidden)]).toEqual(['x', [true, false]])
 })

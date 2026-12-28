@@ -461,7 +461,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const deck = model === 'slides' ? parseDeck(body) : null
   const tree = model === 'markdown' ? parseMd(body) : deck && slidesTree(deck)
   const refs = canvas ? { pages: canvasRefs(canvas).pages, includes: [] } : model === 'tsx' ? { pages: tsxImports(body), includes: [] }
-    : tree ? extractRefs(tree) : { pages: [], includes: [] }
+    : deck ? extractRefs(slidesTree(deck, true)) : tree ? extractRefs(tree) : { pages: [], includes: [] }
   // A member's text properties are written like prose (「哥哥：:page{#…}」), so pages named there are links too.
   const inProps = (internal: boolean) => [...defs.values()].flatMap(d => d.type === 'text' && !!d.internal === internal && typeof props[d.id] === 'string' ? mentionedIds(props[d.id] as string) : [])
   const style = ownStyle(props)?.id, theme = deck && themeOf(deck)

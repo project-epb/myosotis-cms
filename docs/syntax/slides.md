@@ -48,7 +48,7 @@ layout: two-cols
 | `background` | 背景：颜色、渐变、图片网址或 `upload:<文件 ID>` |
 | `colorSchema` | 这一页固定为 `light` 或 `dark`，例如深色背景配 `dark`，文字就会变浅。写在第一页时对整份生效 |
 | `image` | `image`、`image-left`、`image-right` 布局的图片 |
-| `hide: true` | 放映和公开页面里跳过这一页；CMS API 返回的正文原文里仍然有它 |
+| `hide: true` | 放映时跳过这一页；公开页面、搜索和 CMS API 里都没有它，后台和 `/api/v1` 仍能看到 |
 
 其他设置会作为参数交给布局。
 

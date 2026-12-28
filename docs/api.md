@@ -112,8 +112,8 @@ content of the instance as `page:<id>`, `view:<id>` or `upload:<id>` (with an ex
 reader may see, for cards as for the pages mentioned inside notes. A note's `text` is markdown.
 
 For a slides page `contentModel` is `slides`, and `slides` lists what the show has: each slide's `layout`, its
-`settings` and its `html`. `html` holds the whole deck. `markdown` is the source without the speaker's notes, which
-never leave through this API; slides marked `hide` are still in it.
+`settings` and its `html`. `html` holds the whole deck. `markdown` is the source without the speaker's notes and
+the slides marked `hide`: this API is for readers. `read_page` over [HTTP or MCP](#http-operations-and-mcp) returns all of it.
 
 The title you render should be the page's only `<h1>`. A body that uses `#`
 headings comes out one level down (`#` as `<h2>`, `##` as `<h3>`, `#####` and

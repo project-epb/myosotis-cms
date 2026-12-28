@@ -15,7 +15,7 @@ export interface Slide {
   problem?: string
   /** The content by the layout's slot it goes to, `default` first. */
   slots: { name: string, md: string }[]
-  /** The speaker's note. Never leaves for readers: see withoutNotes. */
+  /** The speaker's note. Never leaves for readers: see readersSource. */
   note: string | null
 }
 
@@ -192,10 +192,16 @@ export function slideAt(slides: Pick<Slide, 'start'>[], line: number) {
   return at
 }
 
-/** The source as readers may have it: without the speaker's notes, every other line where it was. */
-export function withoutNotes(source: string): string {
+/**
+ * The source as readers may have it: without the speaker's notes and the slides left out of the show. A first slide
+ * left out keeps its settings, which are the whole deck's.
+ */
+export function readersSource(source: string): string {
   const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/)
-  return cut(source).reduceRight((out, s) => {
+  // `defaults` counts for `hide` too.
+  return parseDeck(source).slides.reduceRight((out, s, i) => {
+    if (isHidden(s) && i) return [...out.slice(0, s.contentStart > s.start ? s.start : s.start - 1), ...out.slice(s.end)]
+    if (isHidden(s)) return [...out.slice(0, s.contentStart), '', ...out.slice(s.end)]
     if (s.note === null) return out
     const body = out.slice(s.contentStart, s.end).join('\n')
     const at = NOTE.exec(body)!.index
@@ -204,4 +210,4 @@ export function withoutNotes(source: string): string {
 }
 
 /** What is written on the slides, as one Markdown source: for search, links and files. No settings, no notes. */
-export const slidesMarkdown = (deck: Deck) => deck.slides.flatMap(s => s.slots.map(x => x.md)).filter(Boolean).join('\n\n')
+export const slidesMarkdown = (slides: Slide[]) => slides.flatMap(s => s.slots.map(x => x.md)).filter(Boolean).join('\n\n')

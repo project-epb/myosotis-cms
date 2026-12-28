@@ -121,10 +121,14 @@ export function deckHtml(deck: Deck, slides: ComposedSlide[], styles: Iterable<s
 /** One sheet of paper per slide. Page sizes take no variables, so each deck needs its own rule. */
 export const printRule = (deck: Deck) => `@page{size:${deck.settings.width}px ${Math.ceil(deck.settings.width / deck.settings.ratio)}px;margin:0}`
 
-/** The slides' text as one tree, with the pictures their settings name: for links, search and the page's lead image. */
-export function slidesTree(deck: Deck): Node {
-  const images = deck.slides.flatMap(s => [s.data.image, s.data.background]).filter((v): v is string => typeof v === 'string' && fileIdOf(v.trim()) !== null)
-  return { type: 'root', children: [...images.map((v): Node => ({ type: 'paragraph', children: [{ type: 'image', url: v.trim(), alt: '' }] })), ...parseMd(slidesMarkdown(deck)).children ?? []] }
+/**
+ * The slides' text as one tree, with the pictures their settings name: for search and the page's lead image, and with
+ * `all` for links. Without it slides left out of the show are left out: visitors search the same index.
+ */
+export function slidesTree(deck: Deck, all = false): Node {
+  const slides = all ? deck.slides : deck.slides.filter(s => !isHidden(s))
+  const images = slides.flatMap(s => [s.data.image, s.data.background]).filter((v): v is string => typeof v === 'string' && fileIdOf(v.trim()) !== null)
+  return { type: 'root', children: [...images.map((v): Node => ({ type: 'paragraph', children: [{ type: 'image', url: v.trim(), alt: '' }] })), ...parseMd(slidesMarkdown(slides)).children ?? []] }
 }
 
 export const themeOf = (deck: Deck) => deck.settings.theme && isPageId(deck.settings.theme) ? deck.settings.theme : null
