@@ -1,17 +1,19 @@
 # API
 
-Three ways in, one permission model.
+Two interfaces, one permission model.
 
 | Interface | Role | Used by | Path |
 | --- | --- | --- | --- |
 | CMS (read only) | **Publishing**: content as readers may have it | Websites | `GET /api/cms/*` |
-| HTTP operations | **Maintenance**: content as it is stored, to read, change and write back | Scripts and other automation | `POST /api/v1/<operation>` |
-| MCP | The same operations as `/api/v1` | Claude Code and other agents | `/mcp` |
+| Operations | **Maintenance**: content as it is stored, to read, change and write back | Agents | MCP at `/mcp`, or plain HTTP at `POST /api/v1/<operation>` |
+
+MCP and `/api/v1` are the same operations over two protocols: use MCP where the agent speaks it, HTTP from
+scripts and `curl`.
 
 The two answer the same page differently on purpose. The CMS leaves out what is not meant for readers, whatever
 token asks: internal properties, the speaker's notes of slides and slides marked `hide`. `/api/v1` and MCP return
 the source whole, since a part left out would be lost when the page is written back. To show content, read the CMS;
-to change it, use `/api/v1`.
+to change it, use the operations.
 
 ## Workspaces, access and tokens
 
