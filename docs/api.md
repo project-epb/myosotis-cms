@@ -2,11 +2,16 @@
 
 Three ways in, one permission model.
 
-| Interface | For | Path |
-| --- | --- | --- |
-| CMS (read only) | Websites rendering your content | `GET /api/cms/*` |
-| HTTP operations | Scripts, `curl` | `POST /api/v1/<operation>` |
-| MCP | Claude Code and other agents | `/mcp` |
+| Interface | Role | Used by | Path |
+| --- | --- | --- | --- |
+| CMS (read only) | **Publishing**: content as readers may have it | Websites | `GET /api/cms/*` |
+| HTTP operations | **Maintenance**: content as it is stored, to read, change and write back | Scripts and other automation | `POST /api/v1/<operation>` |
+| MCP | The same operations as `/api/v1` | Claude Code and other agents | `/mcp` |
+
+The two answer the same page differently on purpose. The CMS leaves out what is not meant for readers, whatever
+token asks: internal properties, the speaker's notes of slides and slides marked `hide`. `/api/v1` and MCP return
+the source whole, since a part left out would be lost when the page is written back. To show content, read the CMS;
+to change it, use `/api/v1`.
 
 ## Workspaces, access and tokens
 
