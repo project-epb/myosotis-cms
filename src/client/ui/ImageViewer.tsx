@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
-import { ChevronLeft, ChevronRight, Copy, ExternalLink, Info, RefreshCw, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Info, RefreshCw, X } from 'lucide-react'
 import { api, type FileRow } from '../api'
 import { faceSet, imageMissing, imageSize } from '../imageSizes'
 import { useReadOnly } from '../readOnly'
@@ -105,11 +105,11 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
   const readOnly = !!useReadOnly()
   const failure = (e: unknown) => e instanceof Error ? e.message : '操作失败'
   /** How making the thumbnails again goes, by file: it may still run when the next picture is shown. */
-  const [redone, setRedone] = useState<Record<string, { note: string, busy?: boolean, failed?: boolean }>>({})
+  const [redone, setRedone] = useState<Record<string, { note?: string, busy?: boolean, done?: boolean, failed?: boolean }>>({})
   const redo = async (f: FileRow) => {
     const tell = (r: typeof redone[string]) => setRedone(all => ({ ...all, [f.id]: r }))
-    tell({ note: '正在重新生成…', busy: true })
-    try { tell({ note: await redoThumbs(wsApi(''), f) ? '已重新生成' : '这个浏览器处理不了这张图，已改由服务器重新生成' }) }
+    tell({ busy: true })
+    try { tell(await redoThumbs(wsApi(''), f) ? { done: true } : { note: '这个浏览器处理不了这张图，已改由服务器重新生成' }) }
     catch (e) { tell({ note: failure(e), failed: true }) }
   }
 
@@ -218,7 +218,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
       {framing && file && (
         <div className="relative z-10 h-13 shrink-0 flex items-center gap-2 px-4 max-sm:px-3">
           <p role={refused ? 'alert' : undefined} className={cx('flex-1 min-w-0 text-sm max-sm:text-xs line-clamp-2', refused ? 'text-[#ff9b8f]' : 'text-white/80')}>
-            {refused || (framing.length ? '拖动方框或四角来调整，框外重新拖动可重画' : '在脸上拖出一个方框')}
+            {refused || (framing.length ? '拖动方框或四角来调整，在框外拖动可以重画' : '在脸上拖出一个方框，卡片和横幅裁切时会对准它')}
           </p>
           <Button size="sm" disabled={saving} className="text-white/80! hover:bg-white/15! hover:text-white!" onClick={stopFraming}>取消</Button>
           <Button size="sm" variant="solid" disabled={saving || !framing.length} onClick={() => void saveFace(file, framing)}>{saving && <Spinner />} 保存</Button>
@@ -241,44 +241,50 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
 
       {open && !framing && (
         <div data-keep role="group" aria-label="图片信息"
-          className="absolute z-20 right-3 top-[calc(env(safe-area-inset-top)+3.25rem)] w-72 max-w-[calc(100%-1.5rem)] max-h-[70dvh] cursor-auto overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface text-ink text-[13px] p-4 space-y-3 shadow-xl shadow-black/40 motion-safe:animate-drop-in">
-          <dl className="space-y-2">
-            {alt && <Row label="说明">{alt}</Row>}
-            {host && <Row label="来源">{host}</Row>}
-            {mime && <Row label="类型">{typeName(mime)}</Row>}
-            {file && <Row label="上传时间">{formatTime(file.createdAt)}</Row>}
-            {noted && !vector && (
-              <Row label="人脸">
-                <div>{noted.face?.length ? (
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input type="checkbox" checked={marking} onChange={e => mark(e.target.checked)} className="accent-[var(--myo-accent)]" />在图上标出
-                  </label>
-                ) : noted.face ? '没有' : '还没有识别'}</div>
-                {asks && file && (
-                  <>
-                    <div className="flex gap-1.5 my-1.5">
-                      <Button size="sm" variant="outline" disabled={readOnly || saving} onClick={startFraming}>{noted.face?.length ? '修改' : '框选'}</Button>
-                      {noted.face?.length ? <Button size="sm" variant="outline" disabled={readOnly || saving} onClick={() => void saveFace(file, [])}>清除</Button> : null}
-                    </div>
-                    <p className="text-xs text-muted">{noted.face?.length ? '卡片和横幅裁切这张图时，会对准这个框。' : '框出脸以后，卡片和横幅裁切这张图时会对准它。'}</p>
-                    {refused && <p role="alert" className="mt-1 text-xs text-danger">{refused}</p>}
-                  </>
-                )}
-              </Row>
-            )}
-          </dl>
-          <Button size="sm" variant="outline" onClick={copy}><Copy size={13} /> {copied === image.full ? '已复制' : '复制插入代码'}</Button>
-          {asks && file && THUMB_WIDTHS.some(w => thumbShrinks(file, w)) && (
-            <div>
-              <Button size="sm" variant="outline" disabled={readOnly || redone[file.id]?.busy} onClick={() => void redo(file)}><RefreshCw size={13} className={cx(redone[file.id]?.busy && 'animate-spin')} /> 重新生成缩略图</Button>
-              <p role="status" className={cx('text-xs', redone[file.id] && 'mt-1', redone[file.id]?.failed ? 'text-danger' : 'text-muted')}>{redone[file.id]?.note}</p>
-            </div>
+          className="absolute z-20 right-3 top-[calc(env(safe-area-inset-top)+3.25rem)] w-72 max-w-[calc(100%-1.5rem)] max-h-[70dvh] cursor-auto overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface text-ink text-[13px] leading-5 divide-y divide-line shadow-xl shadow-black/40 motion-safe:animate-drop-in">
+          {(alt || host || mime || file || noted) && (
+            <dl className="px-4 py-3 space-y-2">
+              {alt && <Row label="说明">{alt}</Row>}
+              {host && <Row label="来源">{host}</Row>}
+              {mime && <Row label="类型">{typeName(mime)}</Row>}
+              {file && <Row label="上传时间">{formatTime(file.createdAt)}</Row>}
+              {noted && !vector && (
+                <Row label="人脸">
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1">{noted.face?.length ? (
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input type="checkbox" checked={marking} onChange={e => mark(e.target.checked)} className="accent-[var(--myo-accent)]" />标出
+                      </label>
+                    ) : noted.face ? '没有' : '还没有识别'}</div>
+                    {asks && file && (
+                      <>
+                        <button disabled={readOnly || saving} onClick={startFraming} className={word}>{noted.face?.length ? '修改' : '框选'}</button>
+                        {noted.face?.length ? <button disabled={readOnly || saving} onClick={() => void saveFace(file, [])} className={word}>清除</button> : null}
+                      </>
+                    )}
+                  </div>
+                  {refused && <p role="alert" className="mt-1 text-xs text-danger">{refused}</p>}
+                </Row>
+              )}
+            </dl>
           )}
-          {loading && <div><Spinner /></div>}
+          <div className="p-1.5">
+            <Action icon={copied === image.full ? <Check size={15} /> : <Copy size={15} />} onClick={copy}>{copied === image.full ? '已复制' : '复制插入代码'}</Action>
+            {asks && file && THUMB_WIDTHS.some(w => thumbShrinks(file, w)) && (
+              <>
+                <Action icon={redone[file.id]?.done ? <Check size={15} /> : <RefreshCw size={15} className={cx(redone[file.id]?.busy && 'animate-spin')} />}
+                  disabled={readOnly || redone[file.id]?.busy} onClick={() => void redo(file)}>
+                  <span aria-live="polite">{redone[file.id]?.busy ? '正在重新生成缩略图…' : redone[file.id]?.done ? '已重新生成缩略图' : '重新生成缩略图'}</span>
+                </Action>
+                {redone[file.id]?.note && <p role={redone[file.id].failed ? 'alert' : 'status'} className={cx('pl-[33px] pr-2.5 pb-1.5 text-xs', redone[file.id].failed ? 'text-danger' : 'text-muted')}>{redone[file.id].note}</p>}
+              </>
+            )}
+          </div>
+          {loading && <div className="px-4 py-3"><Spinner /></div>}
           {pages && (
-            <div>
-              <div className="text-xs text-muted mb-1">{pageId ? '用到这张图的其他页面' : '用到这张图的页面'}</div>
-              {!pages.length && <div>{pageId ? '没有其他页面用到这张图' : '没有页面用到这张图'}</div>}
+            <div className="px-4 py-3">
+              {pages.length ? <div className="text-xs text-muted mb-1.5">{pageId ? '用到这张图的其他页面' : '用到这张图的页面'}</div>
+                : <div className="text-muted">{pageId ? '没有其他页面用到这张图' : '没有页面用到这张图'}</div>}
               <ul className="space-y-1">
                 {pages.map(p => {
                   const link = pageLink(p.id)
@@ -306,6 +312,13 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
 
 function Row({ label, children }: { label: string, children: ReactNode }) {
   return <div className="flex gap-3"><dt className="w-14 shrink-0 text-muted">{label}</dt><dd className="flex-1 min-w-0 break-words">{children}</dd></div>
+}
+
+/** A command that reads as a word in a line of text. */
+const word = 'shrink-0 -mx-1.5 -my-2 px-1.5 py-2 text-accent hover:underline disabled:opacity-40 disabled:pointer-events-none'
+
+function Action({ icon, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: ReactNode }) {
+  return <button {...rest} className="w-full min-h-8 px-2.5 py-1.5 flex items-center gap-2 rounded-md text-left transition-colors hover:bg-sunken disabled:opacity-60 disabled:pointer-events-none"><span className="shrink-0 text-muted">{icon}</span>{children}</button>
 }
 
 /** aria-disabled, not disabled: a disabled button drops the focus it has when the last picture is reached. */
