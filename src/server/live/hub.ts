@@ -23,8 +23,9 @@ export interface ChangeMessage {
    * `page` messages: the page's sidebar tree entry after the save, so clients patch their tree instead of
    * refetching all of it (a full read of the page table). Absent when other entries changed too (an access
    * change reaches inheriting descendants); clients then refetch. It has no `access`: that depends on the viewer.
+   * `tree` messages: the entry of a page that came to another parent or back from the trash, with its `children`.
    */
-  node?: TreeNode
+  node?: TreeNode & { /** Live children, up to CHILDREN_CAP. */ children?: number }
   /** For a collection member that was saved, moved in or restored: its row as the collection's rows endpoint lists it. */
   row?: Row
   /** `page` messages: this is the page's first save, so no list read before it has the page. */
@@ -37,19 +38,25 @@ export interface ChangeMessage {
   move?: { from?: string | null, to?: string | null }
   /** `tree` messages of a move: the page's new place among its siblings. */
   sortKey?: string
-  /** With `row`, and when a page leaves its parent: who may see the page. */
+  /** `tree` messages of a page that left its parent or came to one: how many pages below went along. */
+  below?: number
+  /** `tree` messages of a move: what the pages below inherit changed too, so their entries are out of date. */
+  cascaded?: true
+  /** With `row`, for a page that is new, came or left, and when an access change came with `node`: who may see the page. */
   seen?: SeenBy
 }
 
 /**
  * Who may see a page, by the rules of core/access.ts. The hub sends every message to everybody, so a client that puts
- * a pushed member into its list has to leave out what a read would not have given its reader (client/liveRows.ts).
+ * a pushed page into a list has to leave out what a read would not have given its reader (client/liveRows.ts, client/store.ts).
  */
 export interface SeenBy {
   memberAccess: number
   isPublic: boolean
   /** People whose personal access includes it; absent when not looked up. */
   users?: string[]
+  /** The level of each of `users`, in the same order. */
+  levels?: number[]
 }
 
 /** One entry of the workspace tree, without the viewer's own level. */

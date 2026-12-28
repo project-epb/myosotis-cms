@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { FileText, RotateCcw, Table2, Trash2 } from 'lucide-react'
 import { api } from '../../api'
-import { refreshTree, wsApi } from '../../store'
+import { wsApi } from '../../store'
 import { RowsSkeleton, useLoading } from '../skeletons'
 import { Button, Modal, formatTime } from '../primitives'
 
@@ -21,7 +21,6 @@ export function Trash() {
   const restore = async (e: TrashEntry) => {
     try {
       await api(`/api/trash/${e.id}/restore`, { body: {} })
-      await refreshTree()
       navigate(`/p/${e.id}`)
     } catch (err) { setError(err instanceof Error ? err.message : '恢复失败') }
   }

@@ -5,9 +5,9 @@ import { createPortal } from 'react-dom'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { WorkspaceStyle } from './UserStyles'
 import { ArrowLeft, ChevronDown, ChevronRight, FileText, Paintbrush, Plus, Presentation, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, MoreHorizontal, Images, History, Table2, Workflow } from 'lucide-react'
-import { movePage, type TreeNode } from '../api'
+import type { TreeNode } from '../api'
 import { boot } from '../boot'
-import { CHILD_PAGE, MEMBER_PAGE, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, nodeOf, patchTreeNode, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
+import { CHILD_PAGE, MEMBER_PAGE, applyLive, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, moveHere, nodeOf, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
 import { setWorkspaceFont, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Popover, Spinner, cx, useMediaQuery, useOnce } from './primitives'
@@ -88,17 +88,10 @@ export function Layout() {
   useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])
   useEffect(() => { localStorage.setItem('sidebar-width', String(width)) }, [width])
   useEffect(() => { if (!folded || mobile) setPeek(false) }, [folded, mobile])
-  // Live updates (another tab, an agent, our own saves). A save carries its tree entry and is patched in place;
-  // anything else (create, move, delete, an access cascade, a reconnect) rereads the loaded lists, debounced.
-  // D1 bills by rows read, so saves must not trigger that.
+  // Live updates: another tab, an agent, our own changes.
   useEffect(() => {
     startLive()
-    let timer: ReturnType<typeof setTimeout> | null = null
-    return onLive(m => {
-      if (m.type === 'code' || (m.type === 'page' && m.node && patchTreeNode(m.node))) return
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => void refreshTree().catch(() => {}), 300)
-    })
+    return onLive(applyLive)
   }, [])
   useEffect(() => { localStorage.setItem('sidebar', collapsed ? 'closed' : 'open') }, [collapsed])
   useEffect(() => {
@@ -391,7 +384,7 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
     const to = zone === 'inside'
       ? { parentId: target.id }
       : { parentId: target.parentId, ...neighbours(siblingIds(target.parentId), dragged, target.id, zone) }
-    // Optimistic: place it now with the same key rule the server uses; its answer then corrects the key.
+    // Optimistic: place it now with the same key rule the server uses; its answer or its message then corrects the key.
     const sibs = siblingIds(to.parentId).filter(id => id !== dragged)
     const keyOf = (id: string | null | undefined) => (id ? nodeOf(id)?.sortKey : undefined) ?? null
     const prev = 'prevId' in to ? keyOf(to.prevId) : keyOf(sibs.at(-1))
@@ -399,11 +392,11 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
     try { setLocalPosition(dragged, to.parentId, keyBetween(prev, next, ulid())) } catch { /* keys out of order: wait for the server */ }
     if (zone === 'inside') toggle(target.id, true)
     try {
-      const res = await movePage(dragged, to)
-      setLocalPosition(dragged, res.parentId, res.sortKey)
+      await moveHere(dragged, to)
       setError('')
     } catch (e) {
       setError(e instanceof Error ? e.message : '移动失败')
+      // The neighbours were probably not where this tab has them.
       void refreshTree()
     }
   }

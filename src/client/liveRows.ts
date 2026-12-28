@@ -24,13 +24,25 @@ export type MemberChange =
   /** Something about the members changed that the message does not tell. */
   | { kind: 'unknown' }
 
-/** As levelOf in server/core/access.ts, for a person and `view`. */
-function sees(seen: LiveMessage['seen'], viewer: Viewer): boolean | null {
+const FULL = 3
+/** What a page's settings alone give the viewer. */
+const common = (seen: { memberAccess: number, isPublic: boolean }, viewer: Viewer) =>
+  Math.max(seen.isPublic ? 1 : 0, viewer.role === 'owner' || viewer.role === 'member' ? seen.memberAccess : 0)
+
+/** The viewer's level on a page, as levelOf in server/core/access.ts gives a person; null when the message does not settle it. */
+export function levelIn(seen: LiveMessage['seen'], viewer: Viewer): number | null {
   if (!seen) return null
-  if (seen.isPublic) return true
-  if ((viewer.role === 'owner' || viewer.role === 'member') && seen.memberAccess >= 1) return true
+  const level = common(seen, viewer)
+  if (level >= FULL) return level
   if (!seen.users || !viewer.id) return null
-  return !!viewer.role && seen.users.includes(viewer.id)
+  const at = viewer.role ? seen.users.indexOf(viewer.id) : -1
+  return at < 0 ? level : seen.levels ? Math.max(level, seen.levels[at]) : null
+}
+
+function sees(seen: LiveMessage['seen'], viewer: Viewer): boolean | null {
+  const level = levelIn(seen, viewer)
+  if (level !== null) return level > 0
+  return seen && (common(seen, viewer) > 0 || (!!viewer.id && !!seen.users?.includes(viewer.id))) ? true : null
 }
 
 /** Null when the message has nothing to do with the collection's members. Not for changes to the collection itself. */
@@ -183,5 +195,6 @@ export function rereadLater(reread: () => void, quiet = QUIET_MS, longest = LONG
     },
     /** Doubts so far are settled, or no longer matter. */
     clear,
+    waiting: () => timer !== null,
   }
 }

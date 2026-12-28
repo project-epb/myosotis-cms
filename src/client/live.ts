@@ -11,13 +11,13 @@ export interface LiveMessage {
   type: 'page' | 'tree' | 'code' | 'reconnect', pageId?: string, parentId?: string | null, revId?: string | null, shas?: Record<string, string>, source?: string
   /** Whose change it was, also when an agent made it with their token. */
   userId?: string
-  /** `page` only: the saved page's tree entry; absent when the whole tree must be refetched. */
-  node?: TreeNode
+  /** The tree entry of a page that was saved, moved to another parent or restored; absent when the whole tree must be refetched. */
+  node?: Omit<TreeNode, 'children'> & { children?: number }
   /** For a collection member that was saved, moved in or restored: its row as the collection's rows endpoint lists it. */
   row?: ViewRow
   /** What happened to the page's place, and who may see it (server/live/hub.ts). All absent from an older deployment's messages. */
-  created?: true, move?: { from?: string | null, to?: string | null }, sortKey?: string
-  seen?: { memberAccess: number, isPublic: boolean, users?: string[] }
+  created?: true, move?: { from?: string | null, to?: string | null }, sortKey?: string, below?: number, cascaded?: true
+  seen?: { memberAccess: number, isPublic: boolean, users?: string[], levels?: number[] }
 }
 
 const listeners = new Set<(m: LiveMessage) => void>()

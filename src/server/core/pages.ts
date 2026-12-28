@@ -18,7 +18,7 @@ import { blocksText, canvasBlocks, dropMarks, excerptOf, plainBlocks, propertyTe
 import { fileIdOf, fileIdsIn } from '@/shared/file-ref'
 import { mentionedIds } from '@/shared/refs'
 import {
-  COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
+  CHILDREN_CAP, COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
   type CollectionSchema, type Props, type SlotRole, type SlotsPayload, type ViewDef, type Face,
 } from '@/shared/model'
 import { VIEW, rebuildPersonalAccess } from './access'
@@ -230,11 +230,11 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   if (changed.includes('main') && contentModelOf(input.slots.props ?? current.slots.props) === 'tsx') {
     await noteCodeWrite(db, id, { userId: input.userId, source, before: current.shas.main, after: newShas.main! })
   }
-  const { node, cascaded, row } = await materialize(db, id)
+  const { node, accessChanged, cascaded, row } = await materialize(db, id)
   if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id, changedIds(current.slots.schema, input.slots.schema))
   if (input.seal) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, revId))
   notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source, userId: input.userId, ...(cascaded ? {} : { node }),
-    ...(row ? { row, seen: await seenBy(db, node, !current.revId), ...(current.revId ? {} : { created: true }) } : {}) })
+    ...(row ? { row } : {}), ...(row || accessChanged || !current.revId ? { seen: await seenBy(db, node, accessChanged || !current.revId) } : {}), ...(current.revId ? {} : { created: true }) })
   return { revId, shas, merged: !!canMerge }
 }
 
@@ -440,10 +440,10 @@ export async function pictureChanged(db: DB, fileId: string) {
 }
 
 /**
- * Rebuild everything derived from the page's latest slots. Returns its tree entry, and whether descendants'
- * entries changed too (effective access settings are inherited).
+ * Rebuild everything derived from the page's latest slots. Returns its tree entry, whether its effective access
+ * settings changed, and whether there are pages below that may inherit them (`cascaded`).
  */
-export async function materialize(db: DB, pageId: string): Promise<{ node: TreeNode, cascaded: boolean, row?: Row }> {
+export async function materialize(db: DB, pageId: string): Promise<{ node: TreeNode, accessChanged: boolean, cascaded: boolean, row?: Row }> {
   const { page, slots } = await loadPage(db, pageId)
   const props = slots.props ?? {}
   const col = await parentCollection(db, page)
@@ -538,8 +538,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     ...(curWords?.text !== words.text || curWords.excerpt !== words.excerpt ? [db.insert(t.pageText).values(words).onConflictDoUpdate({ target: t.pageText.pageId, set: { text: words.text, excerpt: words.excerpt } })] : []),
   ]
   if (writes.length) await db.batch(writes as [typeof writes[number], ...typeof writes])
-  const cascaded = accessChanged
-  if (cascaded) await propagateAccess(db, pageId, { memberAccess, isPublic })
+  const cascaded = accessChanged && await propagateAccess(db, pageId, { memberAccess, isPublic })
   await bumpEpoch(db)
   // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
   // By rowid only: `where page_id = ?` scans every row of the index (see page.ftsRowid). An FTS5 write
@@ -551,7 +550,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   }
   return {
     node: { id: pageId, parentId: page.parentId, workspaceId: page.workspaceId, kind: page.kind, title, sortKey: page.sortKey, memberAccess, isPublic, icon, bodyLen, contentModel, updatedAt: page.updatedAt },
-    cascaded,
+    accessChanged, cascaded,
     // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
     row: schema ? (await withPictures(db, [{
       id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, images, coverFile, sortKey: page.sortKey, ...pageImage(props, coverFile),
@@ -560,12 +559,13 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   }
 }
 
-/** Who may see a member, for a live message. `personal` costs a query: for members that come or go. */
+/** Who may see a page, for a live message. `personal` costs a query: for pages that come or go, or whose access changed. */
 export async function seenBy(db: DB, page: Pick<TreeNode, 'id' | 'memberAccess' | 'isPublic'>, personal: boolean): Promise<SeenBy> {
   const seen = { memberAccess: page.memberAccess, isPublic: page.isPublic }
   if (!personal) return seen
-  const rows = await db.select({ userId: t.pageAccess.userId }).from(t.pageAccess).where(and(eq(t.pageAccess.pageId, page.id), gte(t.pageAccess.level, VIEW)))
-  return { ...seen, users: rows.map(r => r.userId) }
+  const own = await db.select({ userId: t.pageAccess.userId, level: t.pageAccess.level }).from(t.pageAccess)
+    .where(and(eq(t.pageAccess.pageId, page.id), gte(t.pageAccess.level, VIEW))).orderBy(t.pageAccess.userId)
+  return { ...seen, users: own.map(a => a.userId), levels: own.map(a => a.level) }
 }
 
 /**
@@ -597,14 +597,16 @@ async function claimFtsRowid(db: DB, pageId: string): Promise<number> {
 
 type Inherited = { memberAccess: number, isPublic: boolean }
 
-/** Push effective access settings down to descendants that inherit them (those without their own setting). */
-async function propagateAccess(db: DB, pageId: string, value: Inherited) {
+/** Push effective access settings down to descendants that inherit them (those without their own setting). False when the page has none. */
+async function propagateAccess(db: DB, pageId: string, value: Inherited): Promise<boolean> {
+  let below = false
   let frontier: { id: string, value: Inherited }[] = [{ id: pageId, value }]
   while (frontier.length) {
     const next: typeof frontier = []
     for (const parent of frontier) {
       const kids = await db.select({ id: t.page.id, memberAccess: t.page.memberAccess, isPublic: t.page.isPublic }).from(t.page).where(and(eq(t.page.parentId, parent.id), isNull(t.page.deletedAt)))
       if (!kids.length) continue
+      below = true
       const own = new Map<string, Props>()
       for (const c of chunk(kids.map(k => k.id), 1)) {
         const rows = await db.select({ pageId: t.propValue.pageId, propertyId: t.propValue.propertyId, valueJson: t.propValue.valueJson }).from(t.propValue)
@@ -623,6 +625,7 @@ async function propagateAccess(db: DB, pageId: string, value: Inherited) {
     }
     frontier = next
   }
+  return below
 }
 
 /**
@@ -689,25 +692,25 @@ export async function rollback(db: DB, pageId: string, revId: string, userId: st
 
 // ---- tree & lifecycle ----
 
-/** Live ids of `id` and everything below it. */
-async function subtreeIds(db: DB, id: string, workspaceId: string) {
+/** Live ids of `id` and everything below it, and how many children it has, up to CHILDREN_CAP. */
+async function subtreeIds(db: DB, id: string, workspaceId: string): Promise<{ ids: string[], children: number }> {
   const all = await db.select({ id: t.page.id, parentId: t.page.parentId }).from(t.page).where(and(eq(t.page.workspaceId, workspaceId), isNull(t.page.deletedAt)))
-  const out = [id]
-  for (let i = 0; i < out.length; i++) for (const p of all) if (p.parentId === out[i]) out.push(p.id)
-  return out
+  const ids = [id]
+  for (let i = 0; i < ids.length; i++) for (const p of all) if (p.parentId === ids[i]) ids.push(p.id)
+  return { ids, children: Math.min(CHILDREN_CAP, all.filter(p => p.parentId === id).length) }
 }
 
 export async function deletePage(db: DB, id: string, by: By) {
   const [self] = await db.select({ id: t.page.id, parentId: t.page.parentId, workspaceId: t.page.workspaceId, title: t.page.title, memberAccess: t.page.memberAccess, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, id))
   if (!self) throw new HttpError(404, '页面不存在')
-  const doomed = await subtreeIds(db, id, self.workspaceId)
+  const { ids: doomed } = await subtreeIds(db, id, self.workspaceId)
   const at = Date.now()
   for (const c of chunk(doomed, 1)) await db.update(t.page).set({ deletedAt: at }).where(inArray(t.page.id, c))
   // Trashed pages give their addresses back; restoring re-claims whichever are still free.
   for (const c of chunk(doomed, 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
   await logAction(db, 'delete', self, by, { pages: doomed.length })
   await bumpEpoch(db)
-  notifyChange({ type: 'tree', pageId: id, move: { from: self.parentId }, seen: await seenBy(db, self, true) })
+  notifyChange({ type: 'tree', pageId: id, move: { from: self.parentId }, below: doomed.length - 1, seen: await seenBy(db, self, true) })
   return doomed
 }
 
@@ -756,7 +759,7 @@ export async function movePage(db: DB, id: string, to: MoveTo, by: By) {
   }
   const siblingsWhere = and(to.parentId ? eq(t.page.parentId, to.parentId) : and(isNull(t.page.parentId), eq(t.page.workspaceId, workspaceId)), isNull(t.page.deletedAt))
   const siblings = await db.select({ id: t.page.id, sortKey: t.page.sortKey }).from(t.page).where(siblingsWhere)
-  const subtree = await subtreeIds(db, id, self.workspaceId)
+  const { ids: subtree, children } = await subtreeIds(db, id, self.workspaceId)
   if (to.parentId && subtree.includes(to.parentId)) throw new HttpError(400, '不能把页面移动到它自己的子页面下')
   const neighbour = (nid: string | null | undefined) => {
     if (!nid) return null
@@ -788,11 +791,14 @@ export async function movePage(db: DB, id: string, to: MoveTo, by: By) {
     await logAction(db, 'move', self, by, { from: self.parentId, to: to.parentId })
   }
   if (self.parentId !== to.parentId || workspaceId !== self.workspaceId) {
+    const below = subtree.length - 1, before = below ? await seenBy(db, self, true) : null
     await rebuildPersonalAccess(db, id)
     // Inherited access and collection membership follow the new parent; descendants inherit via propagation.
-    const { node, row } = await materialize(db, id)
+    const { node, cascaded, row } = await materialize(db, id)
+    const seen = await seenBy(db, node, true)
+    const inherited = cascaded || (!!before && JSON.stringify([before.users, before.levels]) !== JSON.stringify([seen.users, seen.levels]))
     // Only now: its values, and who may see it, are those it has in the new place.
-    notifyChange({ type: 'tree', pageId: id, parentId: to.parentId, move, sortKey: set.sortKey, seen: await seenBy(db, node, true), ...(row ? { row } : {}) })
+    notifyChange({ type: 'tree', pageId: id, parentId: to.parentId, move, sortKey: set.sortKey, node: { ...node, children }, below, ...(inherited ? { cascaded: true } : {}), seen, ...(row ? { row } : {}) })
   }
   return { ...set, workspaceId }
 }

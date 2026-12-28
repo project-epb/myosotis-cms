@@ -1,0 +1,284 @@
+import { Database } from 'bun:sqlite'
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
+import { drizzle } from 'drizzle-orm/bun-sqlite'
+import type { DB } from '../src/server/db'
+import { personReader, type Reader } from '../src/server/core/access'
+import { createPage, deletePage, loadPage, movePage, savePage, type MoveTo } from '../src/server/core/pages'
+import { restorePage } from '../src/server/core/trash'
+import { treeEntries, treeList, type TreeListRequest } from '../src/server/core/tree'
+import { withLive } from '../src/server/live/notify'
+import type { LiveMessage } from '../src/client/live'
+import type { WorkspaceInfo } from '../src/client/store'
+import { SYS, type MemberRole, type Props } from '../src/shared/model'
+
+// The sidebar's lists, kept up by messages alone, against what the server would list. The server code is the real one,
+// on an in-memory database; the messages it sends go straight to the client's store.
+
+// The store is made for a browser: what it pulls in listens on the window from the start.
+const kept = new Map<string, string>()
+Object.assign(globalThis, {
+  window: globalThis, addEventListener: () => {}, document: { addEventListener: () => {}, documentElement: { style: { setProperty: () => {}, removeProperty: () => {} } } },
+  localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) },
+})
+const store = await import('../src/client/store')
+
+let sqlite: Database, db: DB, reader: Reader, day = Date.UTC(2030, 0)
+/** Messages sent and not delivered yet; what the client asked for since it was last cleared. */
+let outbox: LiveMessage[] = [], asked: string[] = [], made = 0
+const ME = 'ME', OTHER = 'OTHER'
+
+const json = (x: unknown) => new Response(JSON.stringify(x))
+async function answer(path: string, body: { lists: TreeListRequest[], ids: string[] }) {
+  if (path.endsWith('/tree')) return { lists: await Promise.all(body.lists.map(l => treeList(db, reader, l))) }
+  if (path.endsWith('/pages')) return treeEntries(db, reader, body.ids)
+  throw new Error(path)
+}
+
+beforeEach(() => {
+  jest.useFakeTimers()
+  // The store outlives a test: time must not go back.
+  jest.setSystemTime(day += 86_400_000)
+  sqlite = new Database(':memory:')
+  for (const f of readdirSync('migrations').filter(f => f.endsWith('.sql')).sort()) sqlite.exec(readFileSync(`migrations/${f}`, 'utf8'))
+  db = drizzle(sqlite) as unknown as DB
+  const raw = db as unknown as { batch: unknown }
+  raw.batch = async (qs: PromiseLike<unknown>[]) => { const out = []; for (const q of qs) out.push(await q); return out }
+  sqlite.exec(`insert into workspace (id, name, created_at) values ('W', 'w', 0), ('X', 'x', 0)`)
+  outbox = []; asked = []; made = 0
+  Object.assign(globalThis, { fetch: async (path: string, init: { body: string }) => { asked.push(`${path.split('/').at(-1)} ${init.body}`); return json(await answer(path, JSON.parse(init.body))) } })
+})
+afterEach(() => { jest.useRealTimers() })
+
+const hub = { idFromName: () => 'hub', get: () => ({ fetch: async (_: string, init: { body: string }) => { outbox.push(JSON.parse(init.body)); return new Response() } }) }
+const live = <T>(fn: () => Promise<T>) => withLive({ hub: hub as never, rooms: undefined as never, waitUntil: () => {} }, fn)
+const deliver = () => { for (const m of outbox.splice(0)) store.applyLive(m) }
+
+const add = (parentId: string | null, title = '', o: { by?: string, props?: Props, kind?: 'collection' } = {}) => {
+  // New pages sort by the time they were made.
+  jest.setSystemTime(Date.now() + 1)
+  return live(() => createPage(db, { id: `p${++made}`.padEnd(26, '_'), userId: o.by ?? ME, workspaceId: 'W', parentId, kind: o.kind ?? 'page', title, props: o.props }))
+}
+const move = (id: string, to: MoveTo) => live(() => movePage(db, id, to, { userId: ME }))
+const remove = (id: string) => live(() => deletePage(db, id, { userId: ME }))
+const restore = (id: string) => live(() => restorePage(db, id, { userId: ME }))
+async function save(id: string, props: Props) {
+  const p = await loadPage(db, id)
+  await live(() => savePage(db, id, { userId: ME, base: p.shas, slots: { props: { ...p.slots.props, ...props } } }))
+}
+
+/** Opens the admin as `role`, with the lists of `open` loaded a while ago. */
+async function start(role: MemberRole, open: string[]) {
+  outbox = []
+  reader = personReader('W', ME, role)
+  sqlite.query('delete from workspace_member').run()
+  sqlite.query(`insert into workspace_member (workspace_id, user_id, role, created_at) values ('W', ?, ?, 0), ('X', ?, ?, 0)`).run(ME, role, ME, role)
+  const workspaces = ['W', 'X'].map(id => ({ id, name: id, icon: null, alias: null, role, font: 'sans', mentionIcons: false, cssPageId: null })) as unknown as WorkspaceInfo[]
+  localStorage.setItem('workspace', 'W')
+  // Leaves what the test before had open.
+  store.applyBoot({ workspaces, current: 'W', me: { id: ME }, nodes: [], css: null, tree: { parent: null, nodes: [], next: null } }, false, Date.now())
+  await store.switchWorkspace('X')
+  await store.switchWorkspace('W')
+  await store.loadTree(open)
+  loaded = [null, ...open]
+  await wait(20_000)
+  asked = []
+}
+let loaded: (string | null)[] = []
+/** Lets time pass, and what is asked for meanwhile arrive. */
+async function wait(ms: number) {
+  for (let t = 0; t < ms; t += 1000) { jest.advanceTimersByTime(1000); for (let k = 0; k < 40; k++) await Promise.resolve() }
+}
+
+/** Every list held shows what a read of it would. */
+async function expectAsRead() {
+  for (const parent of loaded) {
+    // The row of a page that was gone is a new one, and loads its list again when it shows.
+    if (!store.childrenOf(parent) && parent && (await treeEntries(db, reader, [parent])).length) await store.loadTree([parent])
+    const held = store.childrenOf(parent)
+    if (!held) continue
+    const read = await treeList(db, reader, { parent, limit: Math.max(held.limit, held.ids.length) })
+    // The next page starts at the cursor: moves and new pages may leave it past the last row shown, never before it.
+    expect({ parent, nodes: held.nodes, more: !!held.next }).toEqual({ parent, nodes: read.nodes, more: !!read.next })
+    if (held.next) expect(held.next >= held.nodes.at(-1)!.sortKey).toBe(true)
+  }
+}
+
+test('what is new, renamed, moved, deleted and restored follows without a request', async () => {
+  const [a, b, c] = [await add(null, 'a'), await add(null, 'b'), await add(null, 'c')]
+  const [a1, a2] = [await add(a, 'a1'), await add(a, 'a2')], deep = await add(a1, 'deep')
+  await start('owner', [a, b, a1])
+  const then = async (what: string) => { deliver(); await expectAsRead(); expect({ what, asked }).toEqual({ what, asked: [] }) }
+  const n = await add(b, 'n'); await then('new, in a page without children')
+  await add(c, 'x'); await then('new, in a page that is not open')
+  await add(null, 'top'); await then('new, at the top')
+  await save(a2, { [SYS.title]: 'A2', [SYS.icon]: '🐱' }); await then('renamed')
+  await move(b, { parentId: null, prevId: null, nextId: a }); await then('reordered')
+  await move(a1, { parentId: b, prevId: n }); await then('moved with a page below')
+  await move(a2, { parentId: c }); await then('moved to a page that is not open')
+  await move(a2, { parentId: a }); await then('moved from there')
+  await remove(a1); await then('deleted with a page below')
+  expect([store.nodeOf(deep), store.childrenOf(a1)]).toEqual([null, null])
+  await remove(n); await then('deleted')
+  await restore(n); await then('restored')
+  await move(b, { parentId: null, workspaceId: 'X' }); await then('moved to another workspace')
+  await move(b, { parentId: null, workspaceId: 'W' }); deliver(); await expectAsRead()
+  asked = []
+  await restore(a1); deliver(); await wait(1000)
+  // Only what was gone and may be back.
+  expect(asked.map(x => x.split(' ')[0])).toEqual(['pages'])
+  await expectAsRead()
+  expect(store.nodeOf(a1)?.children).toBe(1)
+})
+
+test('a change heard of twice, or made here first, counts once', async () => {
+  const [a, b] = [await add(null, 'a'), await add(null, 'b')], [a1] = [await add(a, 'a1'), await add(a, 'a2')]
+  await start('owner', [a, b])
+  const twice = async () => { const again = [...outbox]; deliver(); outbox = again; deliver(); await expectAsRead(); expect(asked).toEqual([]) }
+  const n = await add(a, 'n'); await twice()
+  const { sortKey } = await move(a1, { parentId: b })
+  store.setLocalPosition(a1, b, sortKey)
+  await twice()
+  await remove(a1)
+  store.deletedHere(a1, b, 0)
+  await twice()
+  await remove(n); const removed = outbox.splice(0)
+  await restore(n); outbox.unshift(...removed); await twice()
+})
+
+test('a new page is not in the first page of a long list, a deleted one makes room', async () => {
+  const col = await add(null, 'col', { kind: 'collection' }), many = await add(null, 'many')
+  const members = [], pages = []
+  for (let k = 0; k < 52; k++) members.push(await add(col, `m${k}`))
+  for (let k = 0; k < 102; k++) pages.push(await add(many, `p${k}`))
+  await start('owner', [col, many])
+  await add(col, 'last'); await add(many, 'last'); deliver(); await expectAsRead()
+  await move(pages[50], { parentId: many, prevId: pages[100], nextId: pages[101] }); await move(pages[101], { parentId: many, prevId: null, nextId: pages[0] })
+  expect(asked).toEqual([])
+  // A reordered page that was not loaded: only it is read. The page that left the first hundred makes room.
+  deliver(); await wait(20_000); await expectAsRead()
+  asked = []
+  // The sidebar has no more of a collection than its first fifty.
+  await add(null, 'x'); const x = store.childrenOf(col)!.ids[0]
+  await move(members[51], { parentId: col, prevId: null, nextId: x }); deliver(); await wait(20_000)
+  expect(store.childrenOf(col)!.ids.length).toBe(50)
+  await expectAsRead()
+  asked = []
+  await remove(members[3]); deliver(); await wait(20_000); await expectAsRead()
+  expect(asked).toEqual([`tree ${JSON.stringify({ lists: [{ parent: col, after: null, limit: 50 }] })}`])
+})
+
+describe('who may see it', () => {
+  test('a page the reader may not see is counted, not listed', async () => {
+    const open = await add(null, 'open', { by: OTHER, props: { [SYS.access]: 'edit' } })
+    await add(open, 'one', { by: OTHER })
+    await start('member', [open])
+    const hidden = await add(open, 'hidden', { by: OTHER, props: { [SYS.access]: 'none' } }); await add(null, 'private', { by: OTHER }); await add(null, 'web', { by: OTHER, props: { [SYS.public]: true } })
+    deliver(); await expectAsRead()
+    expect(store.childrenOf(open)!.nodes.map(n => [n.title, n.access])).toEqual([['one', 2]])
+    expect(asked).toEqual([])
+    // Let in, and out again: it has no pages below, so nothing else changed.
+    await save(hidden, { [SYS.access]: 'view' }); deliver(); await wait(20_000); await expectAsRead()
+    expect(store.childrenOf(open)!.ids).toContain(hidden)
+    asked = []
+    await save(hidden, { [SYS.access]: 'none' }); deliver(); await expectAsRead()
+    expect(store.childrenOf(open)!.ids).not.toContain(hidden)
+    // Edits of a page that cannot be seen ask at most once.
+    for (const title of ['x', 'y', 'z']) { await save(hidden, { [SYS.title]: title }); deliver(); await wait(20_000) }
+    expect(asked).toEqual([])
+  })
+  test('a page moved to where the reader may not follow is gone from everything', async () => {
+    const open = await add(null, 'open', { by: OTHER, props: { [SYS.access]: 'edit' } }), hidden = await add(null, 'hidden', { by: OTHER })
+    const x = await add(open, 'x', { by: OTHER })
+    await start('member', [open])
+    await move(x, { parentId: hidden }); deliver(); await expectAsRead()
+    expect([store.nodeOf(x), store.childrenOf(open)!.ids, asked]).toEqual([null, [], []])
+  })
+  test('a message that does not say has only that page read', async () => {
+    const a = await add(null, 'a')
+    await start('owner', [a])
+    const id = await add(a, 'n')
+    for (const m of outbox) delete m.seen!.levels
+    deliver()
+    expect(store.childrenOf(a)!.ids).toEqual([])
+    await wait(1000); await expectAsRead()
+    expect(asked).toEqual([`pages ${JSON.stringify({ ids: [id] })}`])
+  })
+})
+
+test('messages of an older deployment, access changes and reconnects reread everything, once for many', async () => {
+  const [a, b] = [await add(null, 'a'), await add(null, 'b')], a1 = await add(a, 'a1')
+  await add(a1, 'deep')
+  await start('owner', [a, b, a1])
+  await move(a1, { parentId: b })
+  for (const m of outbox) { delete m.node; delete m.below; delete m.cascaded }
+  deliver(); await wait(1000); await expectAsRead()
+  expect(asked.length).toBe(1)
+  await wait(20_000); asked = []
+  await save(b, { [SYS.access]: 'view' }); deliver(); await wait(1000); await expectAsRead()
+  expect(asked.length).toBe(1)
+  await wait(20_000); asked = []
+  for (let k = 0; k < 30; k++) { store.applyLive({ type: 'reconnect' }); await wait(1000) }
+  await wait(5000)
+  expect(asked.length).toBe(2)
+})
+
+test('an answer from before a change does not undo it', async () => {
+  const [a, b] = [await add(null, 'a'), await add(null, 'b')], a1 = await add(a, 'a1')
+  await start('owner', [a, b])
+  const real = globalThis.fetch
+  let let_go = () => {}
+  const held = new Promise<void>(r => { let_go = r })
+  Object.assign(globalThis, { fetch: async (...args: Parameters<typeof fetch>) => { const res = await real(...args); await held; return res } })
+  const reread = store.refreshTree()
+  await wait(1000)
+  await move(a1, { parentId: b }); await add(a, 'n'); await save(b, { [SYS.title]: 'B' }); deliver()
+  let_go(); await reread
+  Object.assign(globalThis, { fetch: real })
+  await wait(20_000); await expectAsRead()
+})
+
+test('a list asked for while its page is in the trash is not kept for when it is back', async () => {
+  const a = await add(null, 'a'); await add(a, 'a1')
+  await start('owner', [])
+  loaded.push(a)
+  await remove(a); deliver(); await wait(1000)
+  // The sidebar remembers which pages were open.
+  await store.loadTree([a])
+  await restore(a); deliver(); await wait(20_000)
+  expect(store.nodeOf(a)?.children).toBe(1)
+  await expectAsRead()
+})
+
+describe('any changes in any order', () => {
+  // The same runs every time: a failure can be looked into.
+  let seed = 1
+  const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
+  const int = (n: number) => Math.floor(random() * n), pick = <T>(xs: T[]) => xs[int(xs.length)]
+  const ACCESS = [undefined, undefined, 'none', 'view', 'edit', 'full']
+  for (const role of ['owner', 'member', 'guest'] as const) for (const run of [0, 1, 2, 3, 116, 118, 141]) test(`${role} ${run}`, async () => {
+    seed = run * 7919 + role.length
+    const rows = (sql: string) => (sqlite.query(sql).all() as { id: string }[]).map(r => r.id)
+    const alive = () => rows(`select id from page where deleted_at is null and workspace_id = 'W' order by id`)
+    const one = () => add(random() < 0.25 ? null : pick([null, ...alive()]), `t${int(99)}`, { by: pick([ME, OTHER]), props: { [SYS.access]: pick(ACCESS), ...(random() < 0.2 ? { [SYS.public]: random() < 0.5 } : {}) } })
+    for (let k = 0; k < 25; k++) await one()
+    await start(role, alive().filter(() => random() < 0.6))
+    for (let k = 0; k < 40; k++) {
+      const roll = random(), id = pick(alive())
+      if (roll < 0.3 || !id) await one()
+      else if (roll < 0.4) await save(id, { [SYS.title]: `r${k}` })
+      else if (roll < 0.5) await save(id, { [SYS.access]: pick(ACCESS) })
+      else if (roll < 0.75) {
+        const parentId = pick([null, ...alive()]), siblings = rows(`select id from page where deleted_at is null and workspace_id = 'W' and parent_id is ${parentId ? `'${parentId}'` : 'null'} order by sort_key`).filter(x => x !== id), at = int(siblings.length + 1)
+        await move(id, { parentId, prevId: siblings[at - 1], nextId: siblings[at] }).catch(e => { expect(String(e)).toContain('子页面') })
+      } else if (roll < 0.9) await remove(id)
+      else {
+        const gone = rows(`select p.id from page p left join page q on q.id = p.parent_id where p.deleted_at is not null and (q.id is null or q.deleted_at is not p.deleted_at) order by p.id`)
+        if (gone.length) await restore(pick(gone))
+      }
+      if (random() < 0.7) deliver()
+      if (random() < 0.3) { deliver(); await wait(20_000); await expectAsRead() }
+    }
+    deliver(); await wait(20_000); await expectAsRead()
+  })
+})

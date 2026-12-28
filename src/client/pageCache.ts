@@ -59,7 +59,7 @@ function bring(id: string, data: PageData, extra: PageExtra, here: boolean, at: 
     applyImageSizes(Object.keys(extra.files), extra.files, true)
     for (const v of extra.views) if (v.data && (at || !cachedView(v.id))) storeView(v.id, v.data, at)
   }
-  rememberPage(id, data.ancestors, here ? extra : undefined, !at)
+  rememberPage(id, data.ancestors, here ? extra : undefined, at)
   if (here) applyCards(extra.cards, at)
 }
 
