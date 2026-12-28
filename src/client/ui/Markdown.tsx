@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
-import { mentionIconOf, parseMd, renderHtml, type Node } from '@/shared/markdown'
+import { mentionIconOf, parseMd, renderHtml, type Node, type RenderResolver } from '@/shared/markdown'
 import { composes, expandTree } from '@/shared/include'
 import { propertyPageIds, type PageProperties } from '@/shared/page-properties'
 import { adminIncludeLoader } from '../compose'
@@ -19,14 +19,43 @@ import { ImageViewer, bodyImages, viewerImage, type ImageView } from './ImageVie
 import { ChangeMarks, type LiveBody } from './ChangeMarks'
 import { IncludedStyles } from './UserStyles'
 
-function useImageSizes(md: string) {
+export function useImageSizes(ids: string[]) {
   const [version, setVersion] = useState(0)
   useEffect(() => {
     const off = onImageSizes(() => setVersion(v => v + 1))
-    requestImageSizes(imageIds(md))
+    requestImageSizes(ids)
     return off
-  }, [md])
+  }, [ids])
   return version
+}
+
+/** Names the pages and files a body refers to, from the page cache. */
+export const bodyResolver = (mentionIcons: boolean, track?: boolean): RenderResolver => ({
+  // Undefined while the title is on its way: a neutral link, not a broken one.
+  page: id => {
+    const n = nodeOf(id)
+    if (n === undefined) return { title: '…', href: `/p/${id}` }
+    return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, id => fileUrl(id, 320)) : undefined } : null
+  },
+  file: (id, w) => fileUrl(id, w),
+  image: id => imageSize(id),
+  track,
+})
+
+/** Follows a link clicked in a rendered body. */
+export function useLinkClick() {
+  const navigate = useNavigate()
+  const pageLink = usePageLink()
+  return (e: React.MouseEvent) => {
+    const a = (e.target as HTMLElement).closest('a')
+    if (!a) return
+    const href = a.getAttribute('href') ?? ''
+    const page = /^\/p\/([^/?#]+)$/.exec(href)
+    if (page) pageLink(page[1]).onClick(e)
+    else if (href.startsWith('/p/')) { e.preventDefault(); navigate(href) }
+    else if (href === '#') e.preventDefault()
+    else if (/^https?:/.test(href)) { e.preventDefault(); window.open(href, '_blank', 'noopener') }
+  }
 }
 
 const NO_STYLES = new Map<string, string>()
@@ -57,28 +86,17 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
   useNodes(mentioned)
   const pages = useTreeVersion()
   const { source, styles } = useExpanded(md, pageId, pages, properties)
-  const navigate = useNavigate()
-  const pageLink = usePageLink()
+  const followLink = useLinkClick()
   const ref = useRef<HTMLDivElement>(null)
   /** Components have been mounted in it. */
   const mounted = useRef(false)
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
   const [view, setView] = useState<ImageView | null>(null)
-  const sizesVersion = useImageSizes(md)
+  const sizesVersion = useImageSizes(useMemo(() => imageIds(md), [md]))
   const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true
 
   const html = useMemo(() => {
-    return renderHtml(source, {
-      // Undefined while the title is on its way: a neutral link, not a broken one.
-      page: id => {
-        const n = nodeOf(id)
-        if (n === undefined) return { title: '…', href: `/p/${id}` }
-        return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, id => fileUrl(id, 320)) : undefined } : null
-      },
-      file: (id, w) => fileUrl(id, w),
-      image: id => imageSize(id),
-      track: !!pageId,
-    })
+    return renderHtml(source, bodyResolver(mentionIcons, !!pageId))
   }, [source, pages, sizesVersion, mentionIcons, pageId])
 
   useEffect(() => {
@@ -122,15 +140,7 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
     if ((e.key === 'Enter' || e.key === ' ') && openImage(e.target)) e.preventDefault()
   }
   const onClick = (e: React.MouseEvent) => {
-    if (openImage(e.target)) return
-    const a = (e.target as HTMLElement).closest('a')
-    if (!a) return
-    const href = a.getAttribute('href') ?? ''
-    const page = /^\/p\/([^/?#]+)$/.exec(href)
-    if (page) pageLink(page[1]).onClick(e)
-    else if (href.startsWith('/p/')) { e.preventDefault(); navigate(href) }
-    else if (href === '#') e.preventDefault()
-    else if (/^https?:/.test(href)) { e.preventDefault(); window.open(href, '_blank', 'noopener') }
+    if (!openImage(e.target)) followLink(e)
   }
 
   return (

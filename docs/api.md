@@ -1,12 +1,23 @@
 # API
 
-Three ways in, one permission model.
+Two interfaces, one permission model.
 
-| Interface | For | Path |
-| --- | --- | --- |
-| CMS (read only) | Websites rendering your content | `GET /api/cms/*` |
-| HTTP operations | Scripts, `curl` | `POST /api/v1/<operation>` |
-| MCP | Claude Code and other agents | `/mcp` |
+| Interface | Role | Used by | Path |
+| --- | --- | --- | --- |
+| CMS (read only) | **Publishing**: content as readers may have it | Websites | `GET /api/cms/*` |
+| Operations | **Maintenance**: content as it is stored, to read, change and write back | Agents over MCP; scripts, and agents too, over HTTP | `/mcp`, `POST /api/v1/<operation>` |
+
+MCP and `/api/v1` are the same operations over two protocols. MCP is for agents only; `/api/v1` is plain HTTP with
+JSON, for anything that can send a request. It is RPC, not REST: every operation, reading ones too, is a `POST` to its
+own name with all parameters in the body.
+
+The two answer the same page differently on purpose. The CMS leaves out what is not meant for readers, whatever
+token asks: internal properties, the speaker's notes of slides and slides marked `hide`. `/api/v1` and MCP return
+the source whole, since a part left out would be lost when the page is written back. To show content, read the CMS;
+to change it, use the operations.
+
+Addresses under `/api` that this page does not name belong to the admin app. They change without notice: do not build
+on them.
 
 ## Workspaces, access and tokens
 
@@ -110,6 +121,10 @@ For a canvas page `contentModel` is `canvas`, and `markdown` is a `json` code bl
 `html` shows it as a code block too, and with `?ast=1` its text is `ast.children[0].value`. A `file` node names
 content of the instance as `page:<id>`, `view:<id>` or `upload:<id>` (with an extension or not, as in bodies): look the id up in `refs`, which says what the
 reader may see, for cards as for the pages mentioned inside notes. A note's `text` is markdown.
+
+For a slides page `contentModel` is `slides`, and `slides` lists what the show has: each slide's `layout`, its
+`settings` and its `html`. `html` holds the whole deck. `markdown` is the source without the speaker's notes and
+the slides marked `hide`: this API is for readers. `read_page` over [HTTP or MCP](#http-operations-and-mcp) returns all of it.
 
 The title you render should be the page's only `<h1>`. A body that uses `#`
 headings comes out one level down (`#` as `<h2>`, `##` as `<h3>`, `#####` and
@@ -334,6 +349,6 @@ versions: what each one changed, or what has changed since. Times are given with
 time zone. Both only read; to bring text back, write it with `update_pages`.
 
 Each content model has a reference in [docs/syntax](syntax/): [markdown](syntax/markdown.md),
-[canvas](syntax/canvas.md), [css](syntax/css.md) and [tsx](syntax/tsx.md). Agents read one with
+[canvas](syntax/canvas.md), [slides](syntax/slides.md), [css](syntax/css.md) and [tsx](syntax/tsx.md). Agents read one with
 `read_syntax` (`topics`, markdown when left out), as the MCP resource `myo://docs/syntax` or
 `myo://docs/syntax/<topic>`, or at `/api/docs/syntax/<topic>`.

@@ -1097,7 +1097,7 @@ function buildOps(ctx: Ctx): Op[] {
         icon: z.string().optional().describe('An emoji, an image URL, or upload:<id>'),
         cover: z.string().optional().describe('An image URL or upload:<id>'),
         description: z.string().optional().describe('One-line plain-text summary sites use as the meta description'),
-        content_model: z.enum(['markdown', 'tsx', 'css', 'canvas']).optional().describe('"tsx" makes a React component page, "css" a style page: markdown is then its source. "canvas" makes a whiteboard: markdown is then its items, one JSON object per line (or a whole .canvas document)'),
+        content_model: z.enum(['markdown', 'tsx', 'css', 'canvas', 'slides']).optional().describe('"slides" makes a slide deck written like Slidev (read_syntax topic "slides"). "tsx" makes a React component page, "css" a style page: markdown is then its source. "canvas" makes a whiteboard: markdown is then its items, one JSON object per line (or a whole .canvas document)'),
       })).min(1).max(CREATE_MAX),
       create_missing_options: z.boolean().optional().describe('Add select / multi-select options that do not exist yet instead of failing'),
       workspace: z.string().optional().describe('Workspace id or alias; for parent_id null; needed when your token reaches several (list_workspaces)'),
@@ -1606,7 +1606,7 @@ function buildServer(ctx: Ctx) {
   const server = new McpServer({ name: 'myo-cms', version: '1.0.0' }, { instructions: instructions(ctx.origin), jsonSchemaValidator: new CfWorkerJsonSchemaValidator() })
   server.registerResource('syntax', 'myo://docs/syntax', { title: '正文语法', description: 'Markdown and directive syntax for page bodies', mimeType: 'text/markdown' },
     async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: SYNTAX.markdown }] }))
-  for (const t of SYNTAX_TOPICS) if (t !== 'markdown') server.registerResource(`syntax-${t}`, `myo://docs/syntax/${t}`, { title: { tsx: 'React 组件', css: '样式页', canvas: '白板' }[t], description: `How to write pages with content_model "${t}"`, mimeType: 'text/markdown' },
+  for (const t of SYNTAX_TOPICS) if (t !== 'markdown') server.registerResource(`syntax-${t}`, `myo://docs/syntax/${t}`, { title: { tsx: 'React 组件', css: '样式页', canvas: '白板', slides: '幻灯片' }[t], description: `How to write pages with content_model "${t}"`, mimeType: 'text/markdown' },
     async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: SYNTAX[t] }] }))
   for (const o of buildOps(ctx)) if (!o.httpOnly) server.registerTool(o.name, o.config, o.cb)
   return server

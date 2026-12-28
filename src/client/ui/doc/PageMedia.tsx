@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { File, FileText, ImagePlus, Paintbrush, Puzzle, Smile, Table2, Trash2, Link2, Move, Workflow } from 'lucide-react'
+import { File, FileText, ImagePlus, Paintbrush, Puzzle, Smile, Table2, Trash2, Link2, Move, Presentation, Workflow } from 'lucide-react'
 import { SYS, coverProblem, cropPosition, iconProblem, isImageRef, ownCoverPosition, storedPosition, refUrl, fileUrl, type Props, modelSuffix } from '@/shared/model'
 import { fileIdOf, fileRef } from '@/shared/file-ref'
 import { uploadFile } from '../../api'
@@ -24,7 +24,7 @@ export function PageIcon({ icon, size = 16, className }: { icon: string | null |
  */
 export function NodeIcon({ node, size = 15, className }: { node: { icon: string | null, kind: string, contentModel?: string, bodyLen?: number }, size?: number, className?: string }) {
   if (node.icon) return <PageIcon icon={node.icon} size={size} className={className} />
-  const Glyph = node.kind === 'collection' ? Table2 : node.contentModel === 'tsx' ? Puzzle : node.contentModel === 'css' ? Paintbrush : node.contentModel === 'canvas' ? Workflow : node.bodyLen === 0 ? File : FileText
+  const Glyph = node.kind === 'collection' ? Table2 : node.contentModel === 'tsx' ? Puzzle : node.contentModel === 'css' ? Paintbrush : node.contentModel === 'canvas' ? Workflow : node.contentModel === 'slides' ? Presentation : node.bodyLen === 0 ? File : FileText
   return <Glyph size={size - 1} className={cx('shrink-0 text-muted', className)} />
 }
 

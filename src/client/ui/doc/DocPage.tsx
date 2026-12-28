@@ -1,11 +1,12 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { Code2, Paintbrush, Plus, Table2, Waypoints, Workflow } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Code2, Paintbrush, Plus, Presentation, Table2, Waypoints, Workflow } from 'lucide-react'
 import { api } from '../../api'
 import { refreshTree, useChildren, loadMore, createPageOptimistic } from '../../store'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
-import { PageBody, useDraftRoom } from './BodyEditor'
+import { PageBody, useDraftRoom, useOwnProperties } from './BodyEditor'
+import { SHOW_PARAM, SlideShow } from '../slides/SlideShow'
 import type { PageRoom } from '../../room'
 import { NodeIcon, PageCover, PageIconAndActions, ModelSuffix } from './PageMedia'
 import { useOnce } from '../primitives'
@@ -14,7 +15,7 @@ import { PageStyles } from '../UserStyles'
 import { PropertyPanel } from './PropertyPanel'
 import { ComponentWorkbench } from './ComponentPage'
 import { StyleWorkbench } from './StylePage'
-import { usePageLink } from '../peek'
+import { useInPeek, usePageLink } from '../peek'
 import { CSS_TEMPLATE } from '@/shared/css-template'
 import { useInstance } from '../../instance'
 import { contentModelOf, SYS } from '@/shared/model'
@@ -61,14 +62,24 @@ export function DocPage({ draft }: { draft: Draft }) {
       <TopBar draft={draft} room={room} />
       <ConflictBanner draft={draft} />
       <PageCover draft={draft} />
-      <article className={`${tsx ? 'max-w-6xl' : 'max-w-3xl'} mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32`}>
+      <article className={`${tsx || model === 'slides' ? 'max-w-6xl' : 'max-w-3xl'} mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32`}>
         {head}
-        {tsx ? <ComponentWorkbench draft={draft} room={room} /> : model === 'css' ? <StyleWorkbench draft={draft} room={room} /> : <PageBody draft={draft} room={room} />}
+        {tsx ? <ComponentWorkbench draft={draft} room={room} /> : model === 'css' ? <StyleWorkbench draft={draft} room={room} /> : <PageBody draft={draft} room={room} slides={model === 'slides'} />}
+        {model === 'slides' && <Showing draft={draft} body={room?.ready ? room.value : data.slots.main ?? ''} />}
         {model === 'markdown' && <StartAs draft={draft} room={room} body={room?.ready ? room.value : data.slots.main ?? ''} />}
         {foot}
       </article>
     </div>
   )
+}
+
+/** The show, while the address asks for it; in a peek the address is another page's. */
+function Showing({ draft, body }: { draft: Draft, body: string }) {
+  const properties = useOwnProperties(draft)
+  const [params] = useSearchParams()
+  const show = params.get(SHOW_PARAM)
+  const peek = useInPeek()
+  return show === null || peek ? null : <SlideShow md={body} pageId={draft.data!.page.id} properties={properties} presenter={show === 'presenter'} />
 }
 
 /**
@@ -87,11 +98,11 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   })
   // The model is saved before the template goes into the body: the owner's body write then counts as approved. A canvas starts empty.
-  const [become, busyModel] = useOnce(async (model: 'tsx' | 'css' | 'canvas') => {
+  const [become, busyModel] = useOnce(async (model: 'tsx' | 'css' | 'canvas' | 'slides') => {
     try {
       draft.update('props', { ...(draft.draft.props ?? data.slots.props ?? {}), [SYS.contentModel]: model })
       await draft.save()
-      if (model !== 'canvas' && room?.ready && room.canWrite && !room.value.trim()) room.text.insert(0, model === 'tsx' ? COMPONENT_TEMPLATE : CSS_TEMPLATE)
+      if (model !== 'canvas' && model !== 'slides' && room?.ready && room.canWrite && !room.value.trim()) room.text.insert(0, model === 'tsx' ? COMPONENT_TEMPLATE : CSS_TEMPLATE)
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   })
   const editable = data.access >= 2 && data.page.kind === 'page'
@@ -109,6 +120,12 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
         <button disabled={busyModel} onClick={() => void become('canvas')}
           className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
           <Workflow size={13} /> 创建白板
+        </button>
+      )}
+      {editable && (
+        <button disabled={busyModel} onClick={() => void become('slides')}
+          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
+          <Presentation size={13} /> 创建幻灯片
         </button>
       )}
       {editable && room?.ready && (

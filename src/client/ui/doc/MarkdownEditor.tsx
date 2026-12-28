@@ -1,4 +1,5 @@
 import { fileUrl, isImageRef, modelSuffix } from '@/shared/model'
+import { parseDeck } from '@/shared/slides'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type TransactionSpec } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
@@ -135,6 +136,7 @@ const svg = (paths: string[]) => `<svg xmlns="http://www.w3.org/2000/svg" width=
 const PUZZLE = svg(['M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z'])
 const PAINTBRUSH = svg(['m14.622 17.897-10.68-2.913', 'M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z', 'M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15'])
 const WORKFLOW = svg(['M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M7 11v4a2 2 0 0 0 2 2h4', 'M15 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z'])
+const PRESENTATION = svg(['M2 3h20', 'M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3', 'm7 21 5-5 5 5'])
 const FILE_TEXT = svg(['M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z', 'M14 2v5a1 1 0 0 0 1 1h5', 'M10 9H8', 'M16 13H8', 'M16 17H8'])
 
 /** An include head (`::include{#job lv="3"}`) as a chip: the page's icon and title, then the props written. */
@@ -159,7 +161,7 @@ class IncludeWidget extends WidgetType {
     const icon = document.createElement('span')
     icon.className = 'cm-include-icon'
     if (node?.icon && !isImageRef(node.icon)) icon.textContent = node.icon
-    else icon.innerHTML = node?.contentModel === 'tsx' ? PUZZLE : node?.contentModel === 'css' ? PAINTBRUSH : node?.contentModel === 'canvas' ? WORKFLOW : FILE_TEXT
+    else icon.innerHTML = node?.contentModel === 'tsx' ? PUZZLE : node?.contentModel === 'css' ? PAINTBRUSH : node?.contentModel === 'canvas' ? WORKFLOW : node?.contentModel === 'slides' ? PRESENTATION : FILE_TEXT
     el.appendChild(icon)
     el.appendChild(document.createTextNode(title === null ? `找不到「${ref}」` : title === undefined ? '…' : title || '未命名'))
     const suffix = node ? modelSuffix(node) : ''
@@ -529,6 +531,15 @@ export function relabelOwn(awareness: Awareness, userId: string): Awareness {
  * The page body editor, bound to the room's Y.Text: edits from every collaborator merge as they arrive, and
  * undo covers only this tab's own edits.
  */
+const settingLine = Decoration.line({ class: 'cm-slide-settings' })
+const settingLines = (state: EditorState) => Decoration.set(parseDeck(state.doc.toString()).slides.flatMap(s =>
+  Array.from({ length: s.contentStart - s.start }, (_, i) => settingLine.range(state.doc.line(s.start + i + 1).from))))
+/** Each slide's frontmatter, set apart from its text. */
+const slideSettings: Extension = [
+  StateField.define({ create: settingLines, update: (v, tr) => tr.docChanged ? settingLines(tr.state) : v, provide: f => EditorView.decorations.from(f) }),
+  EditorView.theme({ '.cm-slide-settings, .cm-slide-settings *': { fontFamily: 'var(--font-mono)', fontSize: '13px', fontWeight: '400', color: 'var(--myo-muted)' } }),
+]
+
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   text: Y.Text
   awareness: Awareness
@@ -550,12 +561,16 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   scaled?: boolean
   /** Takes the focus when it opens, with the caret at the end. */
   autoFocus?: boolean
-}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, source, scaled, autoFocus }, ref) {
+  /** The body is slides: `---` cuts, and never makes a heading of the line above it. Fixed when it opens. */
+  slides?: boolean
+  /** The line the cursor is on, from 0. */
+  onCursor?: (line: number) => void
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, source, scaled, autoFocus, onCursor, slides }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
-  const cb = useRef({ onFiles, onMention, onInclude, onGallery, onImage, slash })
-  cb.current = { onFiles, onMention, onInclude, onGallery, onImage, slash }
+  const cb = useRef({ onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor })
+  cb.current = { onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor }
   // The last clicked chip; its range is mapped through every change so a menu action edits the right text.
   const clicked = useRef<{ range: { from: number, to: number } } | null>(null)
   const pages = useTreeVersion()
@@ -601,7 +616,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       look.current.part.of(look.current.of(!!source)),
       keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
       EditorState.readOnly.of(!!readOnly),
-      markdown({ base: markdownLanguage }),
+      markdown({ base: markdownLanguage, extensions: slides ? { remove: ['SetextHeading'] } : [] }),
+      slides ? slideSettings : [],
       autocompletion({ override: [mentionCompletions, slashCompletions(() => cb.current.slash ?? [])], icons: false }),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
@@ -609,6 +625,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       scaled ? tooltips({ position: 'fixed', parent: document.body }) : [],
       theme,
       EditorView.updateListener.of(u => {
+        if (u.selectionSet || u.docChanged) cb.current.onCursor?.(u.state.doc.lineAt(u.state.selection.main.head).number - 1)
         const m = clicked.current
         if (!m || !u.docChanged) return
         m.range = { from: u.changes.mapPos(m.range.from, 1), to: u.changes.mapPos(m.range.to, -1) }

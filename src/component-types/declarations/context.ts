@@ -15,7 +15,7 @@ export interface Page {
   /** 摘要，未设置时为 `null` */
   description: string | null
   kind: 'page' | 'collection'
-  contentModel: 'markdown' | 'tsx' | 'css' | 'canvas'
+  contentModel: 'markdown' | 'tsx' | 'css' | 'canvas' | 'slides'
   /** 创建时间，毫秒级时间戳 */
   createdAt: number
   /** 最后修改时间，毫秒级时间戳 */

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
-import { CircleHelp, ImageDown, X } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router'
+import { CircleHelp, ImageDown, Presentation, X } from 'lucide-react'
 import { api, uploadFile, type FileRow } from '../../api'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
@@ -26,6 +26,9 @@ import { refuseEdit, useReadOnly } from '../../readOnly'
 import type { PageProperties } from '@/shared/page-properties'
 import { level } from '@/shared/model'
 import type { Draft } from '../PageRoute'
+import { toggleSlides } from '../slides/asSlides'
+import { AllSlides, CurrentSlide, ShowButtons, useStartShow } from '../slides/SlidesPreview'
+import { isHidden, looksLikeSlides, parseDeck, slideAt } from '@/shared/slides'
 
 export type BodyMode = 'write' | 'read' | 'split'
 
@@ -75,14 +78,18 @@ export function useDraftRoom(draft: Draft, enabled = true) {
   return usePageRoom(data.page.id, data.access >= level('edit'), me && { id: me.id, name: me.name }, enabled)
 }
 
+/** The page's own properties, for `:prop`. Rebuilt from their text, so typing elsewhere on the page does not expand the body again. */
+export function useOwnProperties(draft: Draft) {
+  const own = JSON.stringify({ schema: draft.data!.collection?.schema ?? null, props: draft.draft.props ?? draft.data!.slots.props ?? {} })
+  return useMemo(() => JSON.parse(own) as PageProperties, [own])
+}
+
 /** The page's body, live from its room; saving (⌘S) still flushes the page's other unsaved fields. */
-export function PageBody({ draft, room, emptyHint }: { draft: Draft, room: PageRoom | null, emptyHint?: string }) {
+export function PageBody({ draft, room, emptyHint, slides }: { draft: Draft, room: PageRoom | null, emptyHint?: string, slides?: boolean }) {
   const data = draft.data!
   const me = useMe()
-  // Rebuilt from its text, so typing elsewhere on the page does not expand the body again.
-  const own = JSON.stringify({ schema: data.collection?.schema ?? null, props: draft.draft.props ?? data.slots.props ?? {} })
-  const properties = useMemo(() => JSON.parse(own) as PageProperties, [own])
-  return <BodyEditor properties={properties} room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
+  const properties = useOwnProperties(draft)
+  return <BodyEditor slides={slides} onAsSlides={data.page.kind === 'page' && data.access >= level('edit') ? () => toggleSlides(draft) : undefined} properties={properties} room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
 }
 
 /** What takes clicks of its own in a body being read: two quick ones there are not a double click to edit. */
@@ -94,7 +101,7 @@ const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input,
  * inserts stored files, and clicking a mention chip opens its menu. Until the room is ready
  * the saved body (`saved`) is shown.
  */
-export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, properties }: { properties?: PageProperties, room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
+export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, properties, slides, onAsSlides }: { /** The body is slides (shared/slides.ts). */ slides?: boolean, /** Makes the page slides; offered when its body reads like them. */ onAsSlides?: () => void, properties?: PageProperties, room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
   const value = room?.ready ? room.value : saved
   // Pages with content open for reading, empty ones for writing.
   const [picked, pick] = useBodyMode(!value.trim())
@@ -122,6 +129,18 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   /** The file picker is filling the gallery just inserted. */
   const [filling, setFilling] = useState(false)
   const pageLink = usePageLink()
+  const navigate = useNavigate()
+  const [line, setLine] = useState(0)
+  const slidesLike = useMemo(() => !slides && !readOnly && looksLikeSlides(value), [slides, readOnly, value])
+  const startShow = useStartShow(pageId ?? '')
+  const show = (at: number) => navigate(startShow(at))
+  /** From the slide being written, or the first. */
+  const showHere = (presenter: boolean) => {
+    const all = parseDeck(value).slides, here = mode === 'read' ? 0 : slideAt(all, line)
+    const at = all.slice(0, here).filter(s => !isHidden(s)).length
+    if (presenter) startShow(at, true)
+    else show(at)
+  }
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
   const [creating, setCreating] = useState<null | ChildKind>(null)
@@ -186,6 +205,10 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const slash = useMemo<SlashCommand[]>(() => {
     const ed = () => editor.current
     return [
+      ...(slides ? [
+        { name: 'slide', label: '新的一页', keywords: 'page 分页 幻灯片', run: () => ed()?.insert('\n---\n\n') },
+        { name: 'clicks', label: '逐步出现', keywords: 'click step 动画', run: () => ed()?.insert('\n:::clicks\n- \n:::\n') },
+      ] : []),
       ...[1, 2, 3].map(n => ({ name: `h${n}`, label: `${n} 级标题`, keywords: 'heading 标题', run: () => ed()?.linePrefix('#'.repeat(n) + ' ') })),
       { name: 'list', label: '无序列表', keywords: 'bullet', run: () => ed()?.linePrefix('- ') },
       { name: 'ol', label: '有序列表', keywords: 'numbered', run: () => ed()?.linePrefix('1. ') },
@@ -201,10 +224,10 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       // A collection inside a collection has no meaning, same rule as the sidebar.
       ...(pageId && pageKind !== 'collection' ? [{ name: 'new-collection', label: '新建子集合', keywords: 'database 数据库', run: () => setCreating('collection' as const) }] : []),
     ]
-  }, [pageId, pageKind, openPicker, insertBlock])
+  }, [pageId, pageKind, openPicker, insertBlock, slides])
 
   const textarea = room?.ready
-    ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite} source={source}
+    ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite} source={source} slides={slides} onCursor={slides ? setLine : undefined}
         onFiles={files => void uploadAndInsert(files)} onMention={setMention} onInclude={setInclude} onGallery={setGallery} onImage={room.canWrite ? setImage : undefined} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
     : <div className="min-h-80 text-muted text-sm">正在连接…</div>
 
@@ -220,6 +243,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
             </button>
           ))}
         </div>
+        {slides && value.trim() && <ShowButtons onShow={showHere} />}
+        {slidesLike && onAsSlides && <span className="inline-flex items-center gap-1 text-xs">这看起来是幻灯片 <Button size="sm" onClick={onAsSlides} className="text-accent"><Presentation size={14} /> 作为幻灯片</Button></span>}
         {uploading > 0 && <span className="text-xs">上传中…</span>}
         {(external.length > 0 || importing) && (
           <Button size="sm" disabled={importing} onClick={() => void importExternal()} title="把外链图片和 data: 图片存进文件库，换成 upload: 引用">
@@ -243,16 +268,17 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         </div>
       )}
       </div>
-      <SyntaxHelp open={help} onClose={() => setHelp(false)} />
+      <SyntaxHelp model={slides ? 'slides' : 'markdown'} open={help} onClose={() => setHelp(false)} />
 
       {mode === 'read' && (value.trim()
-        ? <div onDoubleClick={e => { if (!(e.target as Element).closest(CLICKABLE)) setMode('write') }}><Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} /></div>
+        ? slides ? <AllSlides md={value} pageId={pageId!} properties={properties} onShow={show} />
+        : <div onDoubleClick={e => { if (!(e.target as Element).closest(CLICKABLE)) setMode('write') }}><Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} /></div>
         : <button onClick={() => setMode('write')} className="text-muted/70 font-body text-[1.0625rem]">空白页面，点击开始写作</button>)}
       {(mode === 'write' || (mode === 'split' && narrow)) && textarea}
       {mode === 'split' && !narrow && (
         <div className="grid grid-cols-2 gap-8">
           <div className="border-r border-line pr-8">{textarea}</div>
-          <div><Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} /></div>
+          <div>{slides ? <CurrentSlide md={value} pageId={pageId!} properties={properties} line={line} /> : <Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} />}</div>
         </div>
       )}
 

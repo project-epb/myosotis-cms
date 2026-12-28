@@ -378,7 +378,7 @@ export function setLocalPosition(id: string, parentId: string | null, sortKey: s
 const pending = new Map<string, Promise<unknown>>()
 export function pendingCreate(id: string) { return pending.get(id) }
 /** `model`: a React component or style page, starting from its template, or an empty canvas. `properties`: a member's first values, by property id. */
-export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = '', model?: 'tsx' | 'css' | 'canvas', properties?: Props): string {
+export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = '', model?: 'tsx' | 'css' | 'canvas' | 'slides', properties?: Props): string {
   // Nothing to open: the caller goes no further.
   if (refuseEdit()) throw new Error('read-only')
   const id = ulid()

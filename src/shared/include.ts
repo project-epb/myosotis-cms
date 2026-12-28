@@ -31,6 +31,8 @@ export interface ExpandOptions {
   props?: Record<string, string>
   /** Content passed to the root page's ::slot. */
   slot?: Node[]
+  /** Content for `::slot{name="…"}` of the root page, by name (slides: shared/slide-render.ts). */
+  slots?: Record<string, Node[]>
   /** Filled with the style pages included anywhere, by id: they leave nothing in the tree (spec: 2026-12-24-css-pages). */
   styles?: Map<string, string>
   /** Show missing props and slots of the root page as labelled placeholders (the admin, reading a template). */
@@ -114,6 +116,7 @@ export const fitsInline = (md: string) => isOneParagraph(parseMd(md).children ??
 interface Ctx {
   props: Record<string, string>
   slot: Node[] | undefined
+  slots?: Record<string, Node[]>
   path: string[]
   placeholders: boolean
   markers: boolean
@@ -162,8 +165,10 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       const fallback = slotChildren(node)
       if (ctx.markers) return [{ type: 'paragraph', children: await nodes(fallback, ctx), data: { hName: 'div', hProperties: { dataMyoSlot: '' } } }]
       // An include wrapped around nothing passes nothing. The default is expanded only when it is shown.
-      if (!ctx.slot?.length && fallback.length) return nodes(fallback, ctx)
-      if (ctx.slot) return fits(ctx.slot) ? structuredClone(ctx.slot) : [includeProblem('嵌入内容过多，后面的部分没有展开')]
+      const name = attrsOf(node).name
+      const given = name && name !== 'default' ? ctx.slots?.[name] : ctx.slot
+      if (!given?.length && fallback.length) return nodes(fallback, ctx)
+      if (given) return fits(given) ? structuredClone(given) : [includeProblem('嵌入内容过多，后面的部分没有展开')]
       return ctx.placeholders ? [placeholder('slot', true)] : []
     }
     if ((node.type === 'leafDirective' || node.type === 'containerDirective' || node.type === 'textDirective') && node.name === 'include') {
@@ -197,6 +202,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
       return [{ type: inline ? 'textDirective' : 'containerDirective', name: 'component', attributes: { id, props: JSON.stringify(props) }, children: slot, ...(opts.track ? { position: node.position } : {}) }]
     }
     if (target.model === 'canvas') return problem('白板不能嵌入其他页面')
+    if (target.model === 'slides') return problem('幻灯片不能嵌入其他页面')
     let body = parseMd(target.body).children ?? []
     if (inline) {
       // Inline, a page can only be a run of text: its single paragraph, unwrapped.
@@ -215,7 +221,7 @@ export async function expandTree(tree: Node, opts: ExpandOptions): Promise<Node>
 
   const root = structuredClone(tree)
   root.children = await nodes(root.children ?? [], {
-    props: opts.props ?? {}, slot: opts.slot, path: [opts.root], placeholders: !!opts.placeholders, markers: !!opts.markers,
+    props: opts.props ?? {}, slot: opts.slot, slots: opts.slots, path: [opts.root], placeholders: !!opts.placeholders, markers: !!opts.markers,
   })
   return root
 }

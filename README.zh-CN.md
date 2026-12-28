@@ -24,6 +24,7 @@
 - **页面与数据库**：页面可无限嵌套。数据库本身也是页面，可以添加单选、数字、日期、关联、文件等各类属性，以表格、画廊或看板呈现，支持筛选与排序；任意视图都能嵌入任意页面。
 - **用 Markdown 写作**：提示块、折叠块、分栏、选项卡、页面提及、代码高亮和流程图，全部采用纯文本语法，并配有工具栏与实时预览。粘贴或拖入文件即可上传。
 - **白板**：自由摆放便签、页面、数据库视图和图片，再用带文字的连线把它们串起来，适合梳理线索、人物关系和计划。白板公开后，访客也能在网站上浏览；支持导入、导出 `.canvas` 文件（[JSON Canvas](https://jsoncanvas.org/)）。
+- **幻灯片**：用 Markdown 写，写法与 [Slidev](https://cn.sli.dev) 相同；可以直接放映，带演讲者视图，分享出去也是幻灯片。主题就是普通页面：布局用 Markdown 或 React 写，外观用 CSS 写。
 - **React 组件**：页面也可以是一个 React 组件。直接在编辑器里编写 TSX，保存后即可嵌入任意页面，并能读取数据库中的内容；编辑时提供类型提示。
 - **完整版本历史**：每次保存都会生成一个版本，可随时对比、回滚。链接指向页面 id，改名也不会断链；每个页面都会列出所有反向链接，还能打开关系图，直观查看它与周边页面的联系。一个页面可以拥有多个 slug，旧地址会自动跳转。
 - **无头 CMS**：你的网站可以通过只读接口获取公开页面——既能拿到 Markdown 原文及其引用的全部内容，也能直接拿到渲染好的 HTML。页面权限与 Notion 类似（私人、成员可见、发布到网络），按页面设置并向下继承；不同用途的内容可分别放在各自的工作区中。响应支持 ETag 再验证。
@@ -67,7 +68,7 @@
 - [API、Token 与 MCP](docs/api.md)
 - [从 Notion 迁移](docs/notion-migration.md)
 - [从 WordPress 迁移](docs/wordpress-migration.md)
-- 语法说明：[正文](docs/syntax/markdown.md)、[白板](docs/syntax/canvas.md)、[样式页](docs/syntax/css.md)、[React 组件](docs/syntax/tsx.md)
+- 语法说明：[正文](docs/syntax/markdown.md)、[白板](docs/syntax/canvas.md)、[幻灯片](docs/syntax/slides.md)、[样式页](docs/syntax/css.md)、[React 组件](docs/syntax/tsx.md)
 - [Logo 与品牌素材](docs/brand/README.md)
 
 文档目前仅提供英文版；正文语法和界面为中文。

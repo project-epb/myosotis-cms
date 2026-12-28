@@ -312,6 +312,21 @@ function enclosing(el: Element): string[] {
 
 type View = (props: Record<string, unknown>) => ReactNode
 
+/** A slide's layout gets the slots by name as props (shared/slide-render.ts). An unnamed marker is a Markdown page's own `::slot`. */
+function namedSlots(html: string): { named: Record<string, ReactNode>, rest: string } {
+  const named: Record<string, ReactNode> = {}
+  if (!html.includes('data-myo-slot="')) return { named, rest: html }
+  const holder = document.createElement('template')
+  holder.innerHTML = html
+  for (const el of [...holder.content.children]) {
+    const name = (el as HTMLElement).dataset?.myoSlot
+    if (!name) continue
+    named[name] = <Slot html={el.innerHTML} inline={false} />
+    el.remove()
+  }
+  return { named, rest: holder.innerHTML }
+}
+
 function render(el: HTMLElement, View: View, props: Record<string, unknown>, children: string) {
   // Unmounted while loading: mount nothing.
   if (roots.get(el) !== null) return
@@ -321,8 +336,9 @@ function render(el: HTMLElement, View: View, props: Record<string, unknown>, chi
   const root = createRoot(el)
   roots.set(el, root)
   const inline = isInline(el)
+  const slots = namedSlots(children)
   root.render(<ViewingPage value={pages.get(el) ?? null}><Boundary inline={inline}><Suspense fallback={<Waiting inline={inline} />}>
-    <View {...props}>{children.trim() ? <Slot html={children} inline={inline} /> : undefined}</View>
+    <View {...props} {...slots.named}>{slots.rest.trim() ? <Slot html={slots.rest} inline={inline} /> : undefined}</View>
   </Suspense></Boundary></ViewingPage>)
 }
 

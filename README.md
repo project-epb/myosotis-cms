@@ -24,6 +24,7 @@ English · [简体中文](README.zh-CN.md)
 - **Pages and databases.** Nest pages as deep as you like. A database is a page too: give it properties (select, number, date, relation, files…) and show it as a table, a gallery or a board, with filters and sorts. Embed any view in any page.
 - **Markdown-first.** Callouts, toggles, columns, tabs, page mentions, code highlighting and diagrams, all in plain text with a toolbar and live preview. Paste or drop files to upload them.
 - **Canvases.** Arrange notes, pages, database views and images freely and connect them with labelled lines: story clues, family trees, plans. Public canvases show on your site. Imports and exports `.canvas` files ([JSON Canvas](https://jsoncanvas.org/)).
+- **Slides.** Write a deck in Markdown the way you would for [Slidev](https://sli.dev), present it with a speaker view, and share it as slides. Themes are ordinary pages: layouts in Markdown or React, styles in CSS.
 - **React components.** A page can be a React component: write TSX in the editor, save, and embed it in any page. It can read your databases, and the editor has type hints.
 - **Fully versioned.** Every save is a revision you can compare and roll back. Links point at page ids, so renaming never breaks them; every page lists what links to it, and a graph shows how a page and those around it are related. Give a page several slugs and the old ones redirect.
 - **A headless CMS.** Your website reads published pages through a read-only API: markdown plus everything it references, or rendered HTML. Notion-style page access (private, members, published to the web) is inherited down the tree, workspaces keep unrelated projects apart, and responses revalidate with ETags.
@@ -69,7 +70,7 @@ create my account right away.
 - [API, tokens and MCP](docs/api.md)
 - [Migrating from Notion](docs/notion-migration.md)
 - [Migrating from WordPress](docs/wordpress-migration.md)
-- Syntax of [markdown pages](docs/syntax/markdown.md), [canvases](docs/syntax/canvas.md), [style pages](docs/syntax/css.md) and [React components](docs/syntax/tsx.md) (Chinese for now, like the interface)
+- Syntax of [markdown pages](docs/syntax/markdown.md), [canvases](docs/syntax/canvas.md), [slides](docs/syntax/slides.md), [style pages](docs/syntax/css.md) and [React components](docs/syntax/tsx.md) (Chinese for now, like the interface)
 - [Logo and brand assets](docs/brand/README.md)
 
 ## Background
