@@ -9,14 +9,16 @@ import { VIEW, accessWhere, type Reader } from './access'
 // Reading page_text (spec: 2026-12-26-page-text). Stored text never leaves the server as it is: its marks hold page ids.
 
 /** Stored texts with their marks filled in for `r`: titles the reader may see, else 未知页面. One query for all of them. */
-export async function fillTitles(db: DB, r: Reader, texts: string[]): Promise<string[]> {
+export const fillTitles = async (db: DB, r: Reader, texts: string[]) => (await fillNames(db, r, texts)).map(t => t.text)
+/** The same, with the ids of the pages whose titles were filled in. */
+async function fillNames(db: DB, r: Reader, texts: string[]): Promise<{ text: string, names: string[] }[]> {
   const ids = [...new Set(texts.flatMap(markedIds))]
-  if (!ids.length) return texts
+  if (!ids.length) return texts.map(text => ({ text, names: [] }))
   const rows = await db.all<{ id: string, title: string }>(sql`
     select p.id as id, p.title as title from json_each(${JSON.stringify(ids)}) j cross join page p on p.id = j.value
     where p.deleted_at is null and ${accessWhere(r, VIEW, 'p', true)}`)
   const titles = new Map(rows.map(x => [x.id, x.title]))
-  return texts.map(t => fillMarks(t, titles))
+  return texts.map(t => ({ text: fillMarks(t, titles), names: [...new Set(markedIds(t))].filter(id => titles.has(id)) }))
 }
 
 export interface PageImage {
@@ -59,6 +61,8 @@ export interface PageCard extends PageImage {
   /** The face in the image, when it is a file known to have one. */
   face?: Face
   text: string
+  /** Pages whose titles are in the text: a change to one makes the card out of date (client/pageCards.ts). */
+  names?: string[]
 }
 
 /** Cards of those of `ids` the reader may see; the others are left out. */
@@ -73,6 +77,6 @@ export async function pageCards(db: DB, r: Reader, ids: string[]): Promise<Recor
       left join prop_value d on d.page_id = p.id and d.property_id = ${SYS.description}
     where p.deleted_at is null and ${accessWhere(r, VIEW, 'p', true)}`)
   const images = rows.map(x => pageImage({ [SYS.cover]: x.cover, [SYS.coverPosition]: x.position }, x.coverFile))
-  const [excerpts, { faces }] = await Promise.all([fillTitles(db, r, rows.map(x => x.description ? '' : x.excerpt ?? '')), picturesIn(db, images.map(i => fileOf(i.image)))])
-  return Object.fromEntries(rows.map((x, i) => [x.id, { ...images[i], face: faces[fileOf(images[i].image) ?? ''], text: x.description || excerpts[i] }]))
+  const [excerpts, { faces }] = await Promise.all([fillNames(db, r, rows.map(x => x.description ? '' : x.excerpt ?? '')), picturesIn(db, images.map(i => fileOf(i.image)))])
+  return Object.fromEntries(rows.map((x, i) => [x.id, { ...images[i], face: faces[fileOf(images[i].image) ?? ''], text: x.description || excerpts[i].text, ...(excerpts[i].names.length ? { names: excerpts[i].names } : {}) }]))
 }

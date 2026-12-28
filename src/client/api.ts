@@ -78,7 +78,7 @@ export interface PageExtra {
 }
 
 /** What a card or preview of a page shows besides its tree entry (server/core/page-text.ts). */
-export interface PageCard { image: string | null, imagePosition: number | null, face?: Face, text: string }
+export interface PageCard { image: string | null, imagePosition: number | null, face?: Face, text: string, names?: string[] }
 
 export interface TreeNode {
   id: string, parentId: string | null, workspaceId: string, kind: 'page' | 'collection', title: string, sortKey: string,

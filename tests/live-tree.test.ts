@@ -7,13 +7,14 @@ import { personReader, type Reader } from '../src/server/core/access'
 import { createPage, deletePage, loadPage, movePage, savePage, type MoveTo } from '../src/server/core/pages'
 import { restorePage } from '../src/server/core/trash'
 import { findViewCollection, queryView, queryViews, type ViewRequest } from '../src/server/core/collections'
+import { pageCards } from '../src/server/core/page-text'
 import { treeEntries, treeList, type TreeListRequest } from '../src/server/core/tree'
 import { withLive } from '../src/server/live/notify'
 import type { LiveMessage } from '../src/client/live'
 import type { WorkspaceInfo } from '../src/client/store'
 import { SYS, type CollectionSchema, type MemberRole, type Props, type ViewDef } from '../src/shared/model'
 
-// What a tab holds (the sidebar's lists, embedded views), kept up by messages alone, against what the server
+// What a tab holds (the sidebar's lists, embedded views, page cards), kept up by messages alone, against what the server
 // would answer. The server code is the real one, on an in-memory database; its messages go straight to the client.
 
 // The store is made for a browser: what it pulls in listens on the window from the start.
@@ -24,7 +25,7 @@ Object.assign(globalThis, {
 })
 const store = await import('../src/client/store'), { hear, onLive } = await import('../src/client/live')
 onLive(store.applyLive)
-const views = await import('../src/client/viewCache'), { applyMe } = await import('../src/client/me')
+const views = await import('../src/client/viewCache'), { readCard } = await import('../src/client/pageCards'), { applyMe } = await import('../src/client/me')
 
 let sqlite: Database, db: DB, reader: Reader, day = Date.UTC(2030, 0)
 /** Messages sent and not delivered yet; what the client asked for since it was last cleared. */
@@ -38,6 +39,7 @@ async function answer(path: string, body: { lists: TreeListRequest[], ids: strin
     const { pathname, searchParams: q } = new URL(path, 'http://x')
     return queryView(db, reader, (await findViewCollection(db, 'plain'))!, { viewId: pathname.split('/').at(-1), offset: +q.get('offset')!, limit: +q.get('limit')!, known: { total: +q.get('total')!, all: +q.get('all')! } })
   }
+  if (path.endsWith('/cards')) return pageCards(db, reader, body.ids)
   if (path.endsWith('/tree')) return { lists: await Promise.all(body.lists.map(l => treeList(db, reader, l))) }
   if (path.endsWith('/pages')) return treeEntries(db, reader, body.ids)
   throw new Error(path)
@@ -353,6 +355,34 @@ describe('embedded views', () => {
     await remove(above); deliver(); await wait(20_000)
     expect(views.cachedView('plain')).toBeNull()
   })
+})
+
+test('a page card is read again only when the page, or one its text names, changed', async () => {
+  const write = async (id: string, main: string) => { const p = await loadPage(db, id); await live(() => savePage(db, id, { userId: OTHER, base: p.shas, direct: true, slots: { main } })) }
+  const open = { by: OTHER, props: { [SYS.access]: 'full' } as Props }
+  const named = await add(null, 'named', open), hidden = await add(null, 'hidden', { by: OTHER }), other = await add(null, 'other', open)
+  const a = await add(null, 'a', open), b = await add(null, 'b', open)
+  await write(a, `See :page{#${named}}.`); await write(b, `See :page{#${hidden}}.`)
+  await start('member', [])
+  /** Which of the two are read when asked for after `what`, and what they say then. */
+  const after = async (what: () => Promise<unknown>) => {
+    await what(); deliver(); await wait(1000)
+    asked = []
+    const texts = (await ticked(Promise.all([readCard(a), readCard(b)]))).map(c => c?.text)
+    const read = [a, b].filter(id => asked.some(x => x.includes(id))).map(id => id === a ? 'a' : 'b').join('')
+    expect(texts).toEqual((await pageCards(db, reader, [a, b]).then(c => [c[a]?.text, c[b]?.text])))
+    return read
+  }
+  await after(async () => {})
+  expect(await after(async () => {})).toBe('')
+  expect(await after(() => save(other, { [SYS.title]: 'renamed' }))).toBe('')
+  expect(await after(() => move(other, { parentId: null, prevId: null, nextId: named }))).toBe('')
+  expect(await after(() => save(named, { [SYS.title]: 'renamed' }))).toBe('a')
+  expect(await after(() => write(b, `Now :page{#${hidden}}.`))).toBe('b')
+  expect(await after(() => save(hidden, { [SYS.access]: 'view' }))).toBe('b')
+  expect(await after(() => remove(named))).toBe('a')
+  expect(await after(() => restore(named))).toBe('a')
+  expect(await after(async () => { hear({ type: 'reconnect' }) })).toBe('ab')
 })
 
 describe('any changes in any order', () => {
