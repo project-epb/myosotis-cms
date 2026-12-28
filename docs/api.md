@@ -5,10 +5,10 @@ Two interfaces, one permission model.
 | Interface | Role | Used by | Path |
 | --- | --- | --- | --- |
 | CMS (read only) | **Publishing**: content as readers may have it | Websites | `GET /api/cms/*` |
-| Operations | **Maintenance**: content as it is stored, to read, change and write back | Agents | MCP at `/mcp`, or plain HTTP at `POST /api/v1/<operation>` |
+| Operations | **Maintenance**: content as it is stored, to read, change and write back | Agents over MCP; scripts, and agents too, over HTTP | `/mcp`, `POST /api/v1/<operation>` |
 
-MCP and `/api/v1` are the same operations over two protocols: use MCP where the agent speaks it, HTTP from
-scripts and `curl`.
+MCP and `/api/v1` are the same operations over two protocols. MCP is for agents only; `/api/v1` is plain HTTP with
+JSON, for anything that can send a request.
 
 The two answer the same page differently on purpose. The CMS leaves out what is not meant for readers, whatever
 token asks: internal properties, the speaker's notes of slides and slides marked `hide`. `/api/v1` and MCP return
