@@ -422,11 +422,11 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
     drop: (_dragged, target, zone) => { if (target === END_ZONE) { dropAtEnd(); return } const n = nodeOf(target); if (n) void drop(n, zone as Zone) },
   }))
 
-  if (!roots.length) return <div className="px-2 py-1 text-sm text-muted">还没有页面</div>
   // One menu for the whole tree, at the pointer or under the row's ⋯. The page stays set after it closes, for the menu's dialogs.
   const [menu, setMenu] = useState<{ node: TreeNode, x: number, y: number, open: boolean } | null>(null)
   const openMenu = (node: TreeNode, x: number, y: number) => setMenu({ node, x, y, open: true })
 
+  if (!roots.length) return <div className="px-2 py-1 text-sm text-muted">还没有页面</div>
   return (
     <TreeContext.Provider value={{ open, toggle, over, setOver, drop, zoneFor, openMenu, menuFor: menu?.open ? menu.node.id : null }}>
       {/* In the body: the folded sidebar slides in with a transform, which fixed places would be measured from. */}
