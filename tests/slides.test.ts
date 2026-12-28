@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { composeSlides, slideHtml } from '../src/shared/slide-render'
-import { parseDeck, slideAt, slidesMarkdown, withoutNotes } from '../src/shared/slides'
+import { looksLikeSlides, parseDeck, slideAt, slidesMarkdown, withoutNotes } from '../src/shared/slides'
 
 const body = (md: string) => parseDeck(md).slides.map(s => s.slots[0].md)
 
@@ -96,4 +96,11 @@ test('what settings say cannot break out of the attributes', async () => {
 test(':::clicks steps through items, :::click is one step', async () => {
   const [s] = await lay(':::clicks\n- a\n- b\n:::\n\n:::click\nc\n\nd\n:::')
   expect(slideHtml(s, resolver).match(/class="click"/g)).toHaveLength(3)
+})
+
+test('tells slides from a post with front matter and rules', () => {
+  expect(looksLikeSlides('---\ntheme: x\n---\n\n# A\n\n---\n\nB')).toBe(true)
+  expect(looksLikeSlides('# A\n\n---\nlayout: center\n---\n\nB')).toBe(true)
+  expect(looksLikeSlides('---\nlayout: post\ntitle: Hi\n---\n\nText\n\n---\n\nMore\n\n---\n\nEnd')).toBe(false)
+  expect(looksLikeSlides('Text\n\n```yaml\n---\nlayout: end\n---\n```\n\n---\n\nMore')).toBe(false)
 })

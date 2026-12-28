@@ -14,10 +14,11 @@ import type { Draft } from '../PageRoute'
 import type { PageRoom } from '../../room'
 import { useMe } from '../../me'
 import { dropLeftover, useLeftovers } from '../../leftover'
-import { refuseEdit, useReadOnly } from '../../readOnly'
+import { useReadOnly } from '../../readOnly'
 import { readOnlyText } from '@/shared/read-only'
 import { Button, Popover, Spinner, cx } from '../primitives'
 import { useInPeek } from '../peek'
+import { toggleSlides } from '../slides/asSlides'
 import { MenuItem, PageMenu } from './PageMenu'
 import { PEEK_MODE_LABEL, savePrefs, type Prefs } from '../../prefs'
 
@@ -31,15 +32,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
   const peek = useInPeek()
 
   const model = contentModelOf(draft.draft.props ?? draft.data!.slots.props), isCanvas = model === 'canvas'
-  // The same Markdown, read the other way: the body stays as it is.
   const convertible = page.kind === 'page' && draft.data!.access >= level('edit') && (model === 'markdown' || model === 'slides')
-  const convert = () => {
-    setMenu(false)
-    if (refuseEdit()) return
-    const { [SYS.contentModel]: _, ...props } = draft.draft.props ?? draft.data!.slots.props ?? {}
-    draft.update('props', model === 'slides' ? props : { ...props, [SYS.contentModel]: 'slides' })
-    void draft.save()
-  }
   const exportCanvas = () => {
     setMenu(false)
     const url = URL.createObjectURL(new Blob([toCanvasFile(parseCanvas(room?.ready ? room.value : draft.data!.slots.main ?? ''))], { type: 'application/json' }))
@@ -79,7 +72,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
           <PageMenu page={{ ...page, title: (draft.draft.props?.[SYS.title] as string) ?? '' }} open={menu} onClose={() => setMenu(false)} align="right" onMoved={() => draft.reload()}>
             <MenuItem icon={<Paintbrush size={14} />} onClick={() => { setMenu(false); setStyling(true) }}>样式…</MenuItem>
             {/* One look for both states, or it seems gone once used. */}
-            {convertible && <MenuItem icon={<Presentation size={14} />} onClick={convert}>作为幻灯片{model === 'slides' && <Check size={14} className="ml-auto text-accent" aria-label="已开启" />}</MenuItem>}
+            {convertible && <MenuItem icon={<Presentation size={14} />} onClick={() => { setMenu(false); toggleSlides(draft) }}>作为幻灯片{model === 'slides' && <Check size={14} className="ml-auto text-accent" aria-label="已开启" />}</MenuItem>}
             {isCanvas && <MenuItem icon={<Download size={14} />} onClick={exportCanvas}>导出 .canvas 文件</MenuItem>}
           </PageMenu>
         </div>

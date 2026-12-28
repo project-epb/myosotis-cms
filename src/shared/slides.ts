@@ -174,6 +174,17 @@ export const schemeOf = (data: Record<string, unknown>) => data.colorSchema === 
 /** A slide the show leaves out. */
 export const isHidden = (s: Slide) => s.data.hide === true || s.data.disabled === true
 
+const DECK_SETTINGS = ['theme', 'themeConfig', 'aspectRatio', 'canvasWidth', 'colorSchema']
+/**
+ * Whether Markdown reads like slides. `layout` alone on top is not enough: posts of static site generators have it
+ * too, with rules in their text.
+ */
+export function looksLikeSlides(source: string) {
+  if (!/^---/m.test(source)) return false
+  const [head, ...rest] = cut(source)
+  return rest.length > 0 && (DECK_SETTINGS.some(k => k in head.data) || rest.some(s => typeof s.data.layout === 'string'))
+}
+
 /** The slide the cursor is in, by line from 0; the one before when it is on the `---` between two. */
 export function slideAt(slides: Pick<Slide, 'start'>[], line: number) {
   let at = 0

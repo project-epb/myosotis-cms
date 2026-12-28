@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { CircleHelp, ImageDown, X } from 'lucide-react'
+import { CircleHelp, ImageDown, Presentation, X } from 'lucide-react'
 import { api, uploadFile, type FileRow } from '../../api'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
@@ -26,8 +26,9 @@ import { refuseEdit, useReadOnly } from '../../readOnly'
 import type { PageProperties } from '@/shared/page-properties'
 import { level } from '@/shared/model'
 import type { Draft } from '../PageRoute'
+import { toggleSlides } from '../slides/asSlides'
 import { AllSlides, CurrentSlide, ShowButtons, useStartShow } from '../slides/SlidesPreview'
-import { isHidden, parseDeck, slideAt } from '@/shared/slides'
+import { isHidden, looksLikeSlides, parseDeck, slideAt } from '@/shared/slides'
 
 export type BodyMode = 'write' | 'read' | 'split'
 
@@ -88,7 +89,7 @@ export function PageBody({ draft, room, emptyHint, slides }: { draft: Draft, roo
   const data = draft.data!
   const me = useMe()
   const properties = useOwnProperties(draft)
-  return <BodyEditor slides={slides} properties={properties} room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
+  return <BodyEditor slides={slides} onAsSlides={data.page.kind === 'page' && data.access >= level('edit') ? () => toggleSlides(draft) : undefined} properties={properties} room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
 }
 
 /** What takes clicks of its own in a body being read: two quick ones there are not a double click to edit. */
@@ -100,7 +101,7 @@ const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input,
  * inserts stored files, and clicking a mention chip opens its menu. Until the room is ready
  * the saved body (`saved`) is shown.
  */
-export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, properties, slides }: { /** The body is slides (shared/slides.ts). */ slides?: boolean, properties?: PageProperties, room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
+export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, properties, slides, onAsSlides }: { /** The body is slides (shared/slides.ts). */ slides?: boolean, /** Makes the page slides; offered when its body reads like them. */ onAsSlides?: () => void, properties?: PageProperties, room: PageRoom | null, saved: string, userId: string, onSave: () => void, emptyHint?: string, pageId?: string }) {
   const value = room?.ready ? room.value : saved
   // Pages with content open for reading, empty ones for writing.
   const [picked, pick] = useBodyMode(!value.trim())
@@ -130,6 +131,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const pageLink = usePageLink()
   const navigate = useNavigate()
   const [line, setLine] = useState(0)
+  const slidesLike = useMemo(() => !slides && !readOnly && looksLikeSlides(value), [slides, readOnly, value])
   const startShow = useStartShow(pageId ?? '')
   const show = (at: number) => navigate(startShow(at))
   /** From the slide being written, or the first. */
@@ -242,6 +244,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
           ))}
         </div>
         {slides && value.trim() && <ShowButtons onShow={showHere} />}
+        {slidesLike && onAsSlides && <span className="inline-flex items-center gap-1 text-xs">这看起来是幻灯片 <Button size="sm" onClick={onAsSlides} className="text-accent"><Presentation size={14} /> 作为幻灯片</Button></span>}
         {uploading > 0 && <span className="text-xs">上传中…</span>}
         {(external.length > 0 || importing) && (
           <Button size="sm" disabled={importing} onClick={() => void importExternal()} title="把外链图片和 data: 图片存进文件库，换成 upload: 引用">

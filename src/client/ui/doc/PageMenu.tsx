@@ -104,7 +104,8 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
         <MenuItem icon={copied ? <Check size={14} className="text-accent" /> : <Copy size={14} />} onClick={copyLink}>{copied ? '已复制' : '复制链接'}</MenuItem>
         {full && <MenuItem icon={<Link2 size={14} />} onClick={show('share')}>分享链接…</MenuItem>}
         <MenuItem icon={<Waypoints size={14} />} onClick={then(() => navigate(`/p/${page.id}/graph`))}>关系图</MenuItem>
-        {children}
+        {children && <><div className="my-1 border-t border-line" />{children}</>}
+        {(full || canImport) && <div className="my-1 border-t border-line" />}
         {full && <MenuItem icon={<FolderInput size={14} />} onClick={show('move')}>移动到…</MenuItem>}
         {canImport && <MenuItem icon={<Import size={14} />} onClick={then(() => navigate(`/settings/workspace/import?parent=${page.id}`))}>导入…</MenuItem>}
         {full && <MenuItem icon={<Trash2 size={14} />} danger onClick={then(() => void askRemove())}>删除</MenuItem>}
