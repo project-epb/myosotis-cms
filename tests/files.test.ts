@@ -4,6 +4,12 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import type { DB } from '../src/server/db'
 import { deleteFile, notePoster, serveFile, servePoster, unseenFiles, uploadFile } from '../src/server/core/files'
+import { createPage, loadPage } from '../src/server/core/pages'
+import { queryRows } from '../src/server/core/collections'
+import { withLive } from '../src/server/live/notify'
+import type { ChangeMessage } from '../src/server/live/hub'
+import { posterSize, type ViewDef } from '../src/shared/model'
+import { galleryCover } from '../src/shared/view'
 import { keepPreviews, previewKeys, thumbKey, type Previews } from '../src/server/core/previews'
 
 /** The part of R2 the file code uses. */
@@ -100,14 +106,14 @@ describe('the cover of a video that came without one', () => {
   }
   test('the first one stays, and goes with the file', async () => {
     const { db, bucket, objects, id, waiting, note } = await at()
-    const none = await servePoster(db, bucket, id)
-    expect([none.status, none.headers.get('cache-control')]).toEqual([404, 'no-store'])
+    const asked = () => Promise.all([servePoster(db, bucket, id), serveFile(db, bucket, undefined, false, id, 800)])
+    for (const none of await asked()) expect([none.status, none.headers.get('cache-control')]).toEqual([404, 'no-store'])
     expect(await waiting()).toEqual([id])
     expect(note({ width: 1920, height: 1080, data: jpeg(100, 100) })).rejects.toMatchObject({ status: 400 })
     expect(await note({ width: 1920, height: 1080, data: jpeg(853, 480, 1) })).toEqual({ noted: true })
     expect(await note({ width: 1920, height: 1080, data: jpeg(853, 480, 2) })).toEqual({ noted: false })
     expect(await note(null)).toEqual({ noted: false })
-    expect(new Uint8Array(await (await servePoster(db, bucket, id)).arrayBuffer())).toEqual(jpeg(853, 480, 1))
+    for (const kept of await asked()) expect(new Uint8Array(await kept.arrayBuffer())).toEqual(jpeg(853, 480, 1))
     expect(await waiting()).toEqual([])
     await deleteFile(db, bucket, 'W', id, false)
     expect(previewKeys(id).filter(k => objects.has(k))).toEqual([])
@@ -117,5 +123,49 @@ describe('the cover of a video that came without one', () => {
     expect(await note(null)).toEqual({ noted: true })
     expect(await waiting()).toEqual([])
     expect(await note({ width: 1920, height: 1080, data: jpeg(853, 480) })).toEqual({ noted: false })
+  })
+})
+
+describe('the cover of a video stands for its page', () => {
+  const at = async () => {
+    const s = setup()
+    const add = async (name: string, mime: string, data: Uint8Array) => (await uploadFile(s.db, s.bucket, 'W', data.slice().buffer as ArrayBuffer, name, mime)).id
+    const video = (n: number) => add(`${n}.mp4`, 'video/mp4', new TextEncoder().encode(`video ${n}`))
+    const note = (id: string, width: number, height: number) => notePoster(s.db, s.bucket, 'W', id, { width, height, data: jpeg(...Object.values(posterSize(width, height)) as [number, number]) })
+    const lead = (id: string) => s.sqlite.query('select cover_file as file, image_count as images from page where id = ?').get(id)
+    return { ...s, add, video, note, lead }
+  }
+  const body = (videos: string[], pictures: string[]) => [...videos.map(id => `::video{src="upload:${id}.mp4"}`), ...pictures.map(id => `![](upload:${id}.png)`)].join('\n\n')
+
+  test('only where no picture can: the first one that has a cover of a fitting shape', async () => {
+    const { db, add, video, note, lead } = await at()
+    const [bare, strip, first, second] = [await video(1), await video(2), await video(3), await video(4)]
+    await note(strip, 1920, 400)
+    await note(first, 1920, 1080)
+    await note(second, 1080, 1920)
+    const icon = await add('icon.png', 'image/png', png(64, 64)), picture = await add('p.png', 'image/png', png(800, 600))
+    const page = async (videos: string[], pictures: string[]) => lead(await createPage(db, { userId: 'U', workspaceId: 'W', parentId: null, kind: 'page', title: 'p', main: body(videos, pictures) }))
+    expect(await page([bare, strip, first, second], [icon])).toEqual({ file: first, images: 1 })
+    expect(await page([first], [icon, picture])).toEqual({ file: picture, images: 2 })
+    expect(await page([bare, strip], [])).toEqual({ file: null, images: 0 })
+  })
+
+  test('a cover that comes later reaches the pages it is on, and those who have them open', async () => {
+    const { db, video, note, lead } = await at()
+    const id = await video(1), schema = { properties: [{ id: 'p_files', name: 'Files', type: 'files' as const }] }
+    const col = await createPage(db, { userId: 'U', workspaceId: 'W', parentId: null, kind: 'collection', title: 'c', schema })
+    const add = (o: { main?: string, props?: Record<string, string[]> }) => createPage(db, { userId: 'U', parentId: col, kind: 'page', title: 'p', ...o })
+    const inBody = await add({ main: body([id], []) }), inProps = await add({ props: { p_files: [id] } })
+    const cards = async () => (await queryRows(db, col, schema, { pictures: true })).rows.map(r => ({ body: r.coverFile, property: galleryCover({ cover: 'p_files' } as ViewDef, r).url }))
+    expect(await cards()).toEqual([{ body: null, property: null }, { body: null, property: null }])
+
+    const told: ChangeMessage[] = []
+    const hub = { idFromName: () => 'hub', get: () => ({ fetch: async (_: string, r: { body: string }) => { told.push(JSON.parse(r.body)); return new Response() } }) } as unknown as DurableObjectNamespace
+    await withLive({ hub, rooms: hub, waitUntil: () => {} }, () => note(id, 1920, 1080))
+    expect(lead(inBody)).toEqual({ file: id, images: 0 })
+    expect(await cards()).toEqual([{ body: id, property: null }, { body: null, property: `/files/${id}?w=800` }])
+    expect(told.map(m => m.row?.id).sort()).toEqual([inBody, inProps].sort())
+    // What tells an open editor that this is no edit.
+    for (const m of told) expect(m.shas).toEqual((await loadPage(db, m.pageId!)).shas as Record<string, string>)
   })
 })

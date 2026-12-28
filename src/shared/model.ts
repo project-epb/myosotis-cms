@@ -61,7 +61,7 @@ export interface ViewDef {
   sorts: ViewSort[]
   /** Visible property and SYSTEM_FIELDS ids in order; sys.title is always shown first. */
   columns: string[]
-  /** gallery: a files property id, or COVER_FROM_BODY for the first image in the body */
+  /** gallery: a files property id, or COVER_FROM_BODY for the first image in the body, else a video's cover */
   cover?: string
   /** board: the select property whose options are the columns. Absent, or no longer a select: the view asks for one. */
   group?: string
@@ -139,7 +139,7 @@ export function tsxImports(source: string): string[] {
   return [...new Set([...source.matchAll(/['"]myo:page\/([0-9A-HJKMNP-TV-Z]{26})['"]/g)].map(m => m[1]))]
 }
 
-/** Gallery cover taken from the page's own cover (sys.cover), else the first image in its body. */
+/** Gallery cover taken from the page's own cover (sys.cover), else as COVER_FROM_BODY. */
 export const COVER_FROM_PAGE = 'sys.cover'
 
 

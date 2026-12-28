@@ -325,7 +325,7 @@ export async function cmsSlug(db: DB, r: Reader, raw: string) {
 /** What a view shows, by name. */
 const columnNames = (v: ViewDef, schema: CollectionSchema) => columnsOf(v, schema).filter(p => !p.internal).map(p => p.term ?? p.name)
 
-/** Gallery cover source as the CMS names it: the page cover (else the body's first image), that image, or a files property. */
+/** Gallery cover source as the CMS names it: the page cover (else `bodyImage`), `bodyImage`, or a files property. */
 function viewCover(cover: string | undefined, schema: CollectionSchema) {
   if (!cover) return null
   if (cover === COVER_FROM_PAGE) return { from: 'page' as const }
@@ -386,7 +386,7 @@ export async function cmsCollection(db: DB, r: Reader, id: string, origin: strin
     reader: r, filters: [...view?.filters ?? [], ...more.filters], sorts: more.sorts.length ? more.sorts : view?.sorts, ...paging,
   })
   const l = await lookup(db, r, rows.flatMap(x => [...relationIds(x.props, schema), ...mentionIds(x.props, schema)]))
-  const files = await fileRows(db, rows.flatMap(x => fileIds(x.props, schema)))
+  const files = await fileRows(db, rows.flatMap(x => [...fileIds(x.props, schema), ...(x.coverFile ? [x.coverFile] : [])]))
   return {
     id, title: loaded.page.title, slug: loaded.page.slug, ...media(loaded.slots.props ?? {}, origin),
     properties: schema.properties.filter(p => !p.internal).map(p => ({ name: p.name, type: p.type, ...(p.options ? { options: p.options.map(o => ({ name: o.name, color: o.color })) } : {}) })),
@@ -395,7 +395,7 @@ export async function cmsCollection(db: DB, r: Reader, id: string, origin: strin
     total,
     pages: rows.map(x => ({
       id: x.id, title: x.title, slug: x.slug, createdAt: x.createdAt, updatedAt: x.updatedAt, images: x.images, ...media(x.props, origin),
-      bodyImage: x.coverFile ? fileUrl(x.coverFile, undefined, origin) : null,
+      bodyImage: !x.coverFile ? null : files.get(x.coverFile)?.poster ? posterUrl(x.coverFile, origin) : fileUrl(x.coverFile, undefined, origin),
       properties: resolveProps(x.props, schema, l, origin, files),
     })),
     refs: { pages: pageRefsOut(rows.flatMap(x => mentionIds(x.props, schema)), l, origin) },

@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError, reconsiderLead } from './pages'
+import { HttpError, coverArrived, reconsiderLead } from './pages'
 import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
 import { stripExif } from '@/shared/strip-exif'
@@ -105,9 +105,12 @@ function servePreview(o: R2ObjectBody, name: string) {
 
 /** The cover of a video. One without may get it any time, so that answer is not to be kept. */
 export async function servePoster(db: DB, bucket: R2Bucket, id: string): Promise<Response> {
-  const [row] = await db.select({ name: t.file.name, poster: t.file.poster }).from(t.file).where(eq(t.file.id, id))
-  const stored = row?.poster ? await bucket.get(posterKey(id)) : null
-  return stored ? servePreview(stored, row.name) : new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } })
+  const [row] = await db.select({ id: t.file.id, name: t.file.name, poster: t.file.poster }).from(t.file).where(eq(t.file.id, id))
+  return coverOf(bucket, row)
+}
+async function coverOf(bucket: R2Bucket, row: { id: string, name: string, poster: boolean | null } | undefined): Promise<Response> {
+  const stored = row?.poster ? await bucket.get(posterKey(row.id)) : null
+  return stored ? servePreview(stored, row!.name) : new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } })
 }
 
 /**
@@ -115,12 +118,14 @@ export async function servePoster(db: DB, bucket: R2Bucket, id: string): Promise
  * Images binding and kept in R2, so each costs one transformation ever. Anything that cannot or need not be thumbnailed,
  * and any transform failure (including the free plan's monthly limit), falls back to the original;
  * so does one not made yet while read-only, for a thumbnail that cannot be kept would be made on every view.
+ * A video has its cover for every width, since pages show whatever file stands for them this way.
  * `range` is the request's Range header, without which videos cannot be seeked and Safari on iPhone plays none. Thumbnails
  * are always sent whole.
  */
 export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding | undefined, readOnly: boolean, id: string, w?: number, range?: string): Promise<Response> {
   const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
   if (!row) return new Response('Not found', { status: 404 })
+  if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && row.mime.startsWith('video/')) return coverOf(bucket, row)
   let forNow = false
   if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && thumbShrinks(row, w)) {
     const stored = await bucket.get(thumbKey(id, w))
@@ -304,7 +309,10 @@ export async function notePoster(db: DB, bucket: R2Bucket, workspaceId: string, 
   }
   const noted = await db.update(t.file).set({ poster: !!poster, ...(poster ? { width: poster.width, height: poster.height } : {}) })
     .where(and(eq(t.file.id, id), isNull(t.file.poster))).returning({ id: t.file.id })
-  if (noted.length && poster) await bumpEpoch(db)
+  if (noted.length && poster) {
+    await coverArrived(db, id)
+    await bumpEpoch(db)
+  }
   return { noted: noted.length > 0 }
 }
 

@@ -11,7 +11,7 @@ import type { BodyEdit } from './body'
 import type { Row } from '@/shared/view'
 import type { TreeNode } from '../live/hub'
 import * as t from '../db/schema'
-import { canLead, extractRefs, imageCount, imageFiles, parseMd } from '@/shared/markdown'
+import { canLead, extractRefs, imageCount, imageFiles, parseMd, videoFiles, type Node } from '@/shared/markdown'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
 import { blocksText, canvasBlocks, dropMarks, excerptOf, plainBlocks, propertyText, textBlocks } from '@/shared/page-text'
 import { fileIdOf, fileIdsIn } from '@/shared/file-ref'
@@ -23,7 +23,7 @@ import {
 import { rebuildPersonalAccess } from './access'
 import { noteCodeWrite } from './code'
 import { logAction, logRevision, type By } from './log'
-import { pageImage, withFaces } from './page-text'
+import { pageImage, withPictures } from './page-text'
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly body?: unknown) { super(message) }
@@ -411,24 +411,38 @@ function sortText(value: PropValue, def: { type: string, options?: { id: string,
   return { text: null, num: null }
 }
 
-/** Pictures looked at from the top of a body before the page goes without one. */
+/** Pictures, and then videos, looked at from the top of a body before the page goes without one. */
 const LEAD_CANDIDATES = 50
-/** The first of a body's pictures that can stand for the page. */
-async function leadImage(db: DB, ids: string[]): Promise<string | null> {
-  const first = ids.slice(0, LEAD_CANDIDATES)
-  if (!first.length) return null
-  const sizes = new Map((await db.select({ id: t.file.id, width: t.file.width, height: t.file.height, face: t.file.face }).from(t.file).where(inArray(t.file.id, first))).map(f => [f.id, f]))
-  return first.find(id => { const f = sizes.get(id); return canLead(f?.width, f?.height, f?.face) }) ?? null
+/** What of a body can stand for the page: its first picture that can, else its first video whose cover can. By file id. */
+async function leadImage(db: DB, tree: Node): Promise<string | null> {
+  const pictures = imageFiles(tree).slice(0, LEAD_CANDIDATES), videos = videoFiles(tree).slice(0, LEAD_CANDIDATES)
+  const read = async (ids: string[]) => new Map(!ids.length ? [] :
+    (await db.select({ id: t.file.id, width: t.file.width, height: t.file.height, face: t.file.face, poster: t.file.poster }).from(t.file).where(inArray(t.file.id, ids))).map(f => [f.id, f]))
+  const seen = await read(pictures), picture = pictures.find(id => { const f = seen.get(id); return canLead(f?.width, f?.height, f?.face) })
+  if (picture) return picture
+  const covers = await read(videos)
+  return videos.find(id => { const f = covers.get(id); return !!f?.poster && canLead(f.width, f.height) }) ?? null
 }
+
+/** Pages whose current revision uses a file in one of these slots. */
+const pagesUsing = (db: DB, fileId: string, roles: SlotRole[]) => db.selectDistinct({ id: t.page.id }).from(t.fileRef)
+  .innerJoin(t.slot, and(eq(t.slot.contentSha1, t.fileRef.contentSha1), inArray(t.slot.role, roles)))
+  .innerJoin(t.page, and(eq(t.page.latestRevId, t.slot.revId), isNull(t.page.deletedAt)))
+  .where(eq(t.fileRef.fileId, fileId))
 
 /** Once a face is noted in a picture that could not stand for a page without one, look again at the pages it is on. */
 export async function reconsiderLead(db: DB, file: { id: string, width: number | null, height: number | null, face: Face | null }) {
   if (canLead(file.width, file.height) || !canLead(file.width, file.height, file.face)) return
-  const pages = await db.selectDistinct({ id: t.page.id }).from(t.fileRef)
-    .innerJoin(t.slot, and(eq(t.slot.contentSha1, t.fileRef.contentSha1), eq(t.slot.role, 'main')))
-    .innerJoin(t.page, and(eq(t.page.latestRevId, t.slot.revId), isNull(t.page.deletedAt)))
-    .where(eq(t.fileRef.fileId, file.id))
-  for (const { id } of pages) await materialize(db, id)
+  for (const { id } of await pagesUsing(db, file.id, ['main'])) await materialize(db, id)
+}
+
+/** Once a video has its cover, look again at the pages it is on, and have those on screen show it. */
+export async function coverArrived(db: DB, fileId: string) {
+  for (const { id } of await pagesUsing(db, fileId, ['main', 'props'])) {
+    const { page, revId, shas } = await loadPage(db, id), { node, row } = await materialize(db, id)
+    // With the hashes it already had: an open editor then knows that nothing it holds changed.
+    notifyChange({ type: 'page', pageId: id, parentId: page.parentId, revId, shas: shas as Record<string, string>, node, ...(row ? { row } : {}) })
+  }
 }
 
 /**
@@ -483,7 +497,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   const icon = typeof props[SYS.icon] === 'string' && props[SYS.icon] ? props[SYS.icon] as string : null
   const bodyLen = new TextEncoder().encode((slots.main ?? '').trim()).length
   const contentModel = model
-  const coverFile = tree && await leadImage(db, imageFiles(tree))
+  const coverFile = tree && await leadImage(db, tree)
   const images = tree ? imageCount(tree) : 0
   const slugRows = slugs.map((s, i) => ({ workspaceId: page.workspaceId, slug: s, pageId, position: i }))
   const viewRows = page.kind === 'collection' ? (slots.views ?? []).map(v => ({ viewId: v.id, collectionId: pageId })) : []
@@ -545,7 +559,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     node: { id: pageId, parentId: page.parentId, workspaceId: page.workspaceId, kind: page.kind, title, sortKey: page.sortKey, memberAccess, isPublic, icon, bodyLen, contentModel, updatedAt: page.updatedAt },
     cascaded,
     // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
-    row: schema ? (await withFaces(db, [{
+    row: schema ? (await withPictures(db, [{
       id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, images, coverFile, ...pageImage(props, coverFile),
       props: Object.fromEntries(values.map(v => [v.propertyId, JSON.parse(v.valueJson)])),
     }], schema))[0] : undefined,

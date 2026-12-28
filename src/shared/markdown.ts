@@ -101,6 +101,17 @@ export function imageFiles(tree: Node): string[] {
   return [...found]
 }
 
+/** The uploaded videos of a body, in order, each once. */
+export function videoFiles(tree: Node): string[] {
+  const found = new Set<string>()
+  walk(tree, node => {
+    const src = node.type === 'leafDirective' && node.name === 'video' ? ((node.attributes ?? {}) as Record<string, string>).src : null
+    const id = typeof src === 'string' ? fileIdOf(src) : null
+    if (id !== null) found.add(id)
+  })
+  return [...found]
+}
+
 /** How many different pictures a body has: uploaded files, however each is written, and addresses. */
 export function imageCount(tree: Node): number {
   const found = new Set<unknown>()

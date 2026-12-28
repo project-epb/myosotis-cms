@@ -387,7 +387,7 @@ export const page = sqliteTable('page', {
   isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(false),
   sortKey: text('sort_key').notNull(),
   latestRevId: text('latest_rev_id'),
-  /** First uploaded image in the body: stands for the page where it has no cover (core/page-text.ts). */
+  /** The body's first picture that can stand for the page, else its first video whose cover can (core/page-text.ts). */
   coverFile: text('cover_file'),
   /** Mirror of sys.icon so the tree needs no join. */
   icon: text(),

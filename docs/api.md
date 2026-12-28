@@ -87,7 +87,7 @@ workspace come back as missing.
 | `spaces/:workspace/search?q=&limit=&offset=` | Search inside one workspace; `total` counts every match the reader may see (`limit` 1–50, default 20). `snippet` is plain text: mentioned pages by title (`未知页面` when the reader may not see them), images as `[图片：alt]` |
 | `spaces/:workspace/pages?limit=&offset=` | The readable pages of a workspace (or the token's connected page's subtree), oldest first, with `total`; `parentId` rebuilds the tree |
 | `/files/:id?w=320\|800\|1600` | A file; with `w`, a thumbnail that wide, webp or JPEG (the original when it is narrower, or cannot be resized). An extension after the id (`/files/<id>.png`) is ignored. Without `w`, one `Range` is answered with 206. Any origin may read it |
-| `/files/:id?poster=1` | The cover of a video, webp or JPEG, 480 pixels on the shorter side at most; 404 while it has none |
+| `/files/:id?poster=1` | The cover of a video, webp or JPEG, 480 pixels on the shorter side at most; 404 while it has none. `?w=` with one of the three widths gives a video's cover too |
 
 The body comes as markdown. `refs` describes everything it points at: mentioned
 pages (with title, slug and icon, or flagged hidden when the reader may not see
@@ -157,7 +157,9 @@ is none. Use it to keep the face in view where you crop a picture; a cover whose
 `coverPosition` is not 0.5 was placed by hand, which should win.
 
 A gallery view's `cover` says where its cards take their picture from. `{ "from": "page" }` means a row's `cover`, or its
-`bodyImage` (the first uploaded image in the body) when it has none; `{ "from": "body" }` always means `bodyImage`.
+`bodyImage` when it has none; `{ "from": "body" }` always means `bodyImage`.
+`bodyImage` is the first uploaded picture in the body that is neither tiny nor a long strip, or without one the cover of the
+first video that has a cover. It is always the address of an image.
 
 Lists come a slice at a time: `limit` (1–500, default 100) and `offset` page
 `collections`, `pages` and `children`, and each answer carries `total`. Page through
