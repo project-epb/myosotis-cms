@@ -1,7 +1,7 @@
 // Galleries and images as written, for the editor: finds them in a body, and rewrites one without touching what the
 // writer put there besides. Structure comes from the renderer's parser, as for includes (shared/include-form.ts).
 import { UPLOAD, fileIdOf } from './file-ref'
-import { formatImageSettings, gallerySettings, imageAttrsAt, imageSettings, GALLERY_HEIGHT, type GalleryMode, type GallerySettings, type ImageSettings } from './gallery'
+import { formatImageSettings, gallerySettings, imageAttrsAt, imageSettings, AUTOPLAY, GALLERY_HEIGHT, type GalleryMode, type GallerySettings, type ImageSettings } from './gallery'
 import { quote } from './include'
 import { editorContainers, rewriteInclude, widenAround, type Container, type Range, type Rewrite } from './include-form'
 import { parseMd, type Node } from './markdown'
@@ -23,7 +23,7 @@ export const galleries = (doc: string) => editorContainers(doc).flatMap(c => asG
 
 const TOKEN_RE = /[^\s"'=]+(?:=(?:"[^"]*"|'[^']*'|[^\s"']*))?/g
 /** The attributes that say a setting, its own name first. */
-const NAMES = { mode: ['mode'], height: ['height', 'heights'], perrow: ['perrow'], caption: ['caption'] }
+const NAMES = { mode: ['mode'], height: ['height', 'heights'], perrow: ['perrow'], autoplay: ['autoplay'], caption: ['caption'] }
 
 /** The opening line with these settings; defaults are left out, everything else the writer put there stays as it is. */
 export function rewriteGalleryHead(head: string, next: GallerySettings): string {
@@ -37,6 +37,7 @@ export function rewriteGalleryHead(head: string, next: GallerySettings): string 
     mode: next.mode === 'packed' ? '' : `mode=${next.mode}`,
     height: next.height === GALLERY_HEIGHT ? '' : `height=${next.height}`,
     perrow: next.perrow ? `perrow=${next.perrow}` : '',
+    autoplay: next.autoplay === AUTOPLAY ? 'autoplay' : next.autoplay ? `autoplay=${next.autoplay}` : '',
     caption: next.caption ? `caption=${quote(next.caption)}` : '',
   }
   const out = [...tokens]
@@ -147,4 +148,4 @@ export function rewriteImage(source: string, cur: WrittenImage, next: ImageSetti
   return image + (next.width === cur.width && next.align === cur.align ? own : formatImageSettings(next))
 }
 
-export const MODE_NAMES: Record<GalleryMode, string> = { packed: '拼满每行', waterfall: '瀑布流', traditional: '等大格子', slideshow: '左右翻', strip: '横着滑' }
+export const MODE_NAMES: Record<GalleryMode, string> = { packed: '平铺', waterfall: '瀑布流', traditional: '网格', slideshow: '幻灯片', strip: '横向滚动' }

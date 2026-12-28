@@ -41,9 +41,10 @@ function listen() {
   listening = true
   // Capturing: a component may stop events on their way up.
   document.addEventListener('click', e => {
-    const button = (e.target as Element).closest?.<HTMLButtonElement>('.tabs-live > .tab-bar > button, .gallery-stage > button')
+    const button = (e.target as Element).closest?.<HTMLButtonElement>('.tabs-live > .tab-bar > button, .gallery-stage > button, .gallery-dots > button')
     if (!button) return
     if (button.parentElement!.classList.contains('tab-bar')) pickTab(button)
+    else if (button.parentElement!.classList.contains('gallery-dots')) jump(button)
     else turn(button)
   }, true)
   document.addEventListener('keydown', e => {
@@ -54,6 +55,15 @@ function listen() {
     if (to === undefined) return
     e.preventDefault()
     pickTab(all.at(to % all.length)!)
+  }, true)
+  // The current dot of a slideshow that plays fills up, and when full the next picture comes. The stylesheet stops it and
+  // begins it anew, for a pointer over it for one: there is no timer to keep in step.
+  document.addEventListener('animationend', e => {
+    const dot = e.target as HTMLElement
+    if (e.animationName !== 'gallery-auto' || !dot.matches('.gallery-dots > button')) return
+    turn(dot.closest('.gallery-stage')!.children[1])
+    // Something held the row, a finger for one: the same dot is still the current one, and full.
+    setTimeout(() => { if (dot.ariaCurrent) { dot.ariaCurrent = null; void dot.offsetWidth; dot.ariaCurrent = 'true' } }, 1500)
   }, true)
   document.addEventListener('scroll', e => { if (isRow(e.target)) showPlace(e.target) }, { capture: true, passive: true })
   // Browsers leave a picture they focus half out of view. Not for a press of the mouse: the picture would move from under it.
@@ -130,6 +140,8 @@ function connect(bar: Element, tabs: HTMLElement[]) {
 // ---- galleries ----
 
 const isRow = (el: unknown): el is HTMLElement => el instanceof HTMLElement && el.matches('.gallery-stage > .gallery-items')
+/** A slideshow that plays goes round. */
+const isRound = (stage: Element) => !!stage.parentElement!.style.getPropertyValue('--auto')
 const isStrip = (stage: Element) => stage.parentElement!.classList.contains('gallery-strip')
 
 function turn(button: Element) {
@@ -137,21 +149,54 @@ function turn(button: Element) {
   if (!items) return
   // A strip goes less than its width, so that a picture cut by the edge is seen whole next.
   const by = (button === stage.firstElementChild ? -1 : 1) * (isStrip(stage) ? 0.8 : 1) * items.clientWidth
-  items.scrollBy({ left: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  const to = items.scrollLeft + by, still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (isRound(stage) && (to < -2 || to > items.scrollWidth - items.clientWidth + 2)) {
+    // Not past all the others.
+    items.scrollTo({ left: by < 0 ? items.scrollWidth : 0, behavior: 'instant' })
+    if (!still) items.animate({ opacity: [0.2, 1] }, 350)
+  } else items.scrollBy({ left: by, behavior: still ? 'auto' : 'smooth' })
+}
+
+/** To the picture a dot stands for. */
+function jump(dot: Element) {
+  const dots = dot.parentElement!, items = dots.parentElement!.querySelector<HTMLElement>(':scope > .gallery-items')
+  if (!items) return
+  const to = [...dots.children].indexOf(dot), near = Math.abs(to - Math.round(items.scrollLeft / (items.clientWidth || 1))) < 2
+  // Further away, all the pictures between would fly past.
+  items.scrollTo({ left: to * items.clientWidth, behavior: near && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' })
 }
 
 /** Which buttons lead anywhere, and which picture it is. */
 function showPlace(items: HTMLElement) {
-  const stage = items.parentElement!, count = stage.nextElementSibling
+  const stage = items.parentElement!, count = stage.querySelector(':scope > .gallery-count'), dots = stage.querySelector(':scope > .gallery-dots')
   const [back, next] = stage.querySelectorAll<HTMLButtonElement>(':scope > button')
   const most = items.scrollWidth - items.clientWidth
-  if (count?.classList.contains('gallery-count')) count.textContent = `${Math.round(items.scrollLeft / (items.clientWidth || 1)) + 1} / ${items.children.length}`
-  back.disabled = items.scrollLeft < 2
-  next.disabled = items.scrollLeft > most - 2
+  const at = Math.round(items.scrollLeft / (items.clientWidth || 1))
+  if (count) count.textContent = `${at + 1} / ${items.children.length}`
+  if (dots && dots.children[at]?.ariaCurrent !== 'true') {
+    for (const [i, t] of [...dots.children].entries()) t.ariaCurrent = i === at ? 'true' : null
+    const now = dots.children[at] as HTMLElement | undefined
+    // Only the row itself: scrollIntoView would move the page too.
+    if (now) dots.scrollLeft = now.offsetLeft - (dots.clientWidth - now.offsetWidth) / 2
+  }
+  back.disabled = items.scrollLeft < 2 && !isRound(stage)
+  next.disabled = items.scrollLeft > most - 2 && !isRound(stage)
   back.hidden = next.hidden = most < 2
 }
 
-/** Buttons for the galleries that scroll sideways, and which picture it is for `slideshow`. Without them they only scroll. */
+/** So many dots are seen at once (`.gallery-dots` in images.css). */
+const MANY = 10
+
+/** The smallest copy of an item's picture, as CSS. */
+function smallest(item: Element) {
+  const img = item.querySelector('img'), src = img?.getAttribute('srcset')?.trim().split(/\s/)[0] || img?.getAttribute('src')
+  return src ? `url(${JSON.stringify(new URL(src, document.baseURI).href)})` : ''
+}
+
+/**
+ * Buttons for the galleries that scroll sideways; for `slideshow` also a dot for each picture, and each
+ * picture blurred behind itself. Without them they only scroll.
+ */
 export function enhanceGalleries(root: Element) {
   listen()
   for (const items of findIn(root, ':is(.gallery-slideshow, .gallery-strip) .gallery-items')) {
@@ -161,11 +206,6 @@ export function enhanceGalleries(root: Element) {
       const stage = document.createElement('div')
       stage.className = 'gallery-stage'
       items.insertAdjacentElement('afterend', stage)
-      if (!isStrip(stage)) {
-        const count = document.createElement('div')
-        count.className = 'gallery-count'
-        stage.insertAdjacentElement('afterend', count)
-      }
       for (const label of isStrip(stage) ? ['往左滑', '往右滑'] : ['上一张', '下一张']) {
         const b = document.createElement('button')
         b.type = 'button'
@@ -173,8 +213,30 @@ export function enhanceGalleries(root: Element) {
         stage.appendChild(b)
       }
       stage.appendChild(items)
+      if (!isStrip(stage)) {
+        const dots = document.createElement('div')
+        dots.className = 'gallery-dots'
+        for (const [i, item] of [...items.children].entries()) {
+          const dot = document.createElement('button')
+          dot.type = 'button'
+          dot.ariaLabel = `第 ${i + 1} 张`
+          // The two buttons do for the keyboard; dozens of stops would be in the way.
+          dot.tabIndex = -1
+          dots.appendChild(dot)
+          ;(item as HTMLElement).style.setProperty('--pic', smallest(item))
+        }
+        // More than fit: the dots say about where, not which.
+        if (items.children.length > MANY) {
+          const count = document.createElement('div')
+          count.className = 'gallery-count'
+          stage.appendChild(count)
+        }
+        stage.appendChild(dots)
+      }
     }
     // Also when a closed tab or toggle it is in opens: it has no width until then.
     new ResizeObserver(() => showPlace(items)).observe(items)
+    // It does not play where nobody sees it.
+    if (isRound(items.parentElement!)) new IntersectionObserver(([e]) => items.parentElement!.classList.toggle('gallery-away', !e.isIntersecting), { threshold: 0.5 }).observe(items)
   }
 }

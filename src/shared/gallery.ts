@@ -4,8 +4,10 @@
 export const GALLERY_MODES = ['packed', 'waterfall', 'traditional', 'slideshow', 'strip'] as const
 export type GalleryMode = typeof GALLERY_MODES[number]
 export const GALLERY_HEIGHT = 220
+/** Seconds, for `autoplay` without a number. */
+export const AUTOPLAY = 4
 
-export interface GallerySettings { mode: GalleryMode, height: number, /** null: as many as fit. */ perrow: number | null, caption: string }
+export interface GallerySettings { mode: GalleryMode, height: number, /** null: as many as fit. */ perrow: number | null, /** `slideshow`: seconds a picture stays; null: it does not turn by itself. */ autoplay: number | null, caption: string }
 type Attrs = Record<string, string | null | undefined>
 
 const whole = (value: string | null | undefined, min: number, max: number) => {
@@ -19,6 +21,7 @@ export function gallerySettings(attrs: Attrs): GallerySettings {
     mode: mode === 'masonry' ? 'waterfall' : GALLERY_MODES.find(m => m === mode) ?? 'packed',
     height: whole(attrs.height ?? attrs.heights, 60, 800) ?? GALLERY_HEIGHT,
     perrow: whole(attrs.perrow, 1, 8),
+    autoplay: 'autoplay' in attrs && /^\s*(?:true)?\s*$/i.test(attrs.autoplay ?? '') ? AUTOPLAY : whole(attrs.autoplay, 1, 60),
     caption: attrs.caption?.trim() ?? '',
   }
 }
@@ -64,8 +67,13 @@ export function imageAttrsAt(source: string, at: number): { raw: string, attribu
 /** The width a row height in pixels is meant for; the column of a body is about this wide. */
 const BODY = 720
 const GAP = 8
-/** A last row this close to full is filled. */
+/** A last row this close to full counts as any other when the rows are chosen. */
 const NEARLY = 1.2
+/**
+ * A last row is filled when that makes it no more than this much higher: three upright pictures or two squares are, two
+ * upright ones would be 500 px high. Not for choosing the rows: that would put six upright pictures in one row of small ones.
+ */
+const FILLED = 1.7
 /** Limits on the shape a picture takes room for: a strip would be a hair high, or blow up its row. */
 const PACKED = [0.4, 3], TALL = [0.2, 5]
 
@@ -125,7 +133,7 @@ function packed(ratios: number[], height: number, perrow: number | null) {
   let i = 0
   for (const take of perrow ? [] : rowsOf(ratios, height)) {
     const row = ratios.slice(i, i + take), total = sum(row)
-    const full = (BODY - (take - 1) * GAP) / total / height <= NEARLY
+    const full = (BODY - (take - 1) * GAP) / total / height <= FILLED
     // `w` is the share of the row left after `g` gaps.
     for (const r of row) out.push(full ? { w: round(r / total * 100), g: take - 1 } : { w: round(r * height / BODY * 100), g: 0 })
     i += take
@@ -209,6 +217,6 @@ export function galleryPlaces(settings: GallerySettings, pictures: (Picture | nu
         : [BODY, 100],
     })),
     vars: mode === 'waterfall' ? { cols, ncols: narrow } : mode === 'traditional' ? { h: height, ...(perrow ? { cols: perrow } : {}), ncols: narrow }
-      : mode === 'slideshow' && ratios.length ? { least: round(Math.min(...ratios)) } : {},
+      : mode === 'slideshow' && ratios.length ? { least: round(Math.min(...ratios)), ...(settings.autoplay ? { auto: settings.autoplay } : {}) } : {},
   }
 }

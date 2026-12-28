@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Images, Trash2, Ungroup } from 'lucide-react'
-import { GALLERY_HEIGHT, GALLERY_MODES, imageWidth, type GallerySettings, type ImageSettings } from '@/shared/gallery'
+import { AUTOPLAY, GALLERY_HEIGHT, GALLERY_MODES, imageWidth, type GallerySettings, type ImageSettings } from '@/shared/gallery'
 import { MODE_NAMES } from '@/shared/gallery-edit'
 import { fileUrl } from '@/shared/model'
 import { Button, cx } from '../primitives'
@@ -32,9 +32,11 @@ export function GalleryPanel({ gallery, canWrite, onClose, onSave, onDelete, onU
   const [mode, setMode] = useState(was.mode)
   const [height, setHeight] = useState(was.height === GALLERY_HEIGHT ? '' : String(was.height))
   const [perrow, setPerrow] = useState(was.perrow ? String(was.perrow) : '')
+  const [autoplay, setAutoplay] = useState(was.autoplay !== null)
+  const [seconds, setSeconds] = useState(was.autoplay && was.autoplay !== AUTOPLAY ? String(was.autoplay) : '')
   const [caption, setCaption] = useState(was.caption)
   const number = (text: string, min: number, max: number) => /^\d+$/.test(text.trim()) && Number(text) > 0 ? Math.min(max, Math.max(min, Number(text))) : null
-  const next: GallerySettings = { mode, height: number(height, 60, 800) ?? GALLERY_HEIGHT, perrow: number(perrow, 1, 8), caption: caption.trim() }
+  const next: GallerySettings = { mode, height: number(height, 60, 800) ?? GALLERY_HEIGHT, perrow: number(perrow, 1, 8), autoplay: autoplay ? number(seconds, 1, 60) ?? AUTOPLAY : null, caption: caption.trim() }
   const changed = canWrite && JSON.stringify(next) !== JSON.stringify(was)
   const leave = () => changed ? onSave(next) : onClose()
   return (
@@ -52,6 +54,12 @@ export function GalleryPanel({ gallery, canWrite, onClose, onSave, onDelete, onU
               ? <input disabled placeholder="由每行几张决定" className={cx(field, 'opacity-60')} />
               : <input type="number" min={60} max={800} inputMode="numeric" disabled={!canWrite} value={height} placeholder={String(GALLERY_HEIGHT)} onChange={e => setHeight(e.target.value)} className={field} />}
           </Row>
+        )}
+        {mode === 'slideshow' && (
+          <div className="flex items-center gap-2 h-8 text-xs text-muted">
+            <label className="flex items-center gap-1.5"><input type="checkbox" disabled={!canWrite} checked={autoplay} onChange={e => setAutoplay(e.target.checked)} /> 自动播放</label>
+            {autoplay && <label className="flex items-center gap-1.5 ml-auto">每张停留 <input type="number" min={1} max={60} inputMode="numeric" disabled={!canWrite} value={seconds} placeholder={String(AUTOPLAY)} onChange={e => setSeconds(e.target.value)} className={cx(field, 'w-16!')} /> 秒</label>}
+          </div>
         )}
         <Row name="标题"><input disabled={!canWrite} value={caption} placeholder="选填" onChange={e => setCaption(e.target.value)} className={field} /></Row>
         {canWrite && (

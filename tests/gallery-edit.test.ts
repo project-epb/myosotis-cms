@@ -56,6 +56,9 @@ test('an opening line gives up only what changes', () => {
   expect(to(':::gallery{#x .wide data-a="1 2" heights=300 mode=masonry}', { height: 260 })).toBe(':::gallery{#x .wide data-a="1 2" height=260 mode=masonry}')
   expect(to(':::gallery{mode=nonsense foo}', { caption: '设 "定" }图' })).toBe(`:::gallery{mode=nonsense foo caption='设 "定" &#125;图'}`)
   expect(galleries(`:::gallery{caption='设 "定" &#125;图'}\n${A}\n:::`)[0].settings.caption).toBe('设 "定" }图')
+  expect(to(':::gallery{mode=slideshow}', { autoplay: 4 })).toBe(':::gallery{mode=slideshow autoplay}')
+  expect(to(':::gallery{autoplay=true mode=slideshow}', {})).toBe(':::gallery{autoplay=true mode=slideshow}')
+  expect(to(':::gallery{autoplay mode=slideshow}', { autoplay: null })).toBe(':::gallery{mode=slideshow}')
   expect(to(':::gallery{caption="a" mode=slideshow}', {})).toBe(':::gallery{caption="a" mode=slideshow}')
 })
 test('only a whole gallery is one: half-written ones and code stay text', () => {
@@ -87,5 +90,5 @@ test('a description reads back as it was typed', () => {
   }
 })
 test('settings read as the renderer reads them', () => {
-  expect(gallerySettings({ mode: 'Masonry', heights: '9999px', perrow: '0' })).toEqual({ mode: 'waterfall', height: 800, perrow: null, caption: '' })
+  expect(gallerySettings({ mode: 'Masonry', heights: '9999px', perrow: '0' })).toEqual({ mode: 'waterfall', height: 800, perrow: null, autoplay: null, caption: '' })
 })
