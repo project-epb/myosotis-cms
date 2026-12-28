@@ -4,11 +4,16 @@
 /** From 0: the slide, among those shown, and how many of its steps are out. */
 export interface At { slide: number, click: number }
 
+/** A place on a slide, as shares of its width and height. */
+export interface Spot { x: number, y: number }
+
 export interface Show {
   at(): At
   go(at: At): void
   next(): void
   prev(): void
+  /** The laser pointer of another window; null when it has left. */
+  laser(spot: Spot | null): void
   stop(): void
 }
 
@@ -29,6 +34,22 @@ const IDLE_MS = 2500
 
 export const stepsOf = (slide: Element | undefined) => slide ? [...slide.querySelectorAll('.click')] : []
 export const slidesIn = (stage: Element) => [...stage.querySelectorAll<HTMLElement>(':scope > .deck > .slide')]
+
+/** Where on `slide` the pointer is; null when it is not on it. */
+export function spotOn(slide: Element | null | undefined, e: { clientX: number, clientY: number }): Spot | null {
+  if (!slide) return null
+  const r = slide.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null
+}
+
+/** Puts the laser's dot on `slide`. */
+export function pointLaser(dot: HTMLElement, slide: Element | null | undefined, spot: Spot | null) {
+  dot.hidden = !slide || !spot
+  if (!slide || !spot) return
+  const r = slide.getBoundingClientRect()
+  dot.style.left = `${r.left + spot.x * r.width}px`
+  dot.style.top = `${r.top + spot.y * r.height}px`
+}
 
 /** Shows the slide and steps of `at` in `stage`. */
 export function showAt(stage: Element, at: At) {
@@ -56,13 +77,29 @@ export function startShow(stage: HTMLElement, opts: ShowOptions = {}): Show {
     b.onclick = () => { run(); b.blur() }
     return b
   }
+  const dot = document.createElement('div')
+  dot.className = 'show-laser'
+  dot.hidden = true
+  const onScreen = () => slidesIn(stage)[at.slide]
+  const tools = { select: button('选择文字（S）', 'T', () => use('select')), laser: button('激光笔（L）', '●', () => use('laser')) }
+  /** Takes up a tool, or puts it down when it is already in hand. */
+  const use = (tool: keyof typeof tools | null) => {
+    const now = stage.dataset.tool === tool ? null : tool
+    if (now) stage.dataset.tool = now
+    else delete stage.dataset.tool
+    for (const [name, b] of Object.entries(tools)) b.ariaPressed = String(name === now)
+    dot.hidden = true
+    if (now !== 'select') getSelection()?.removeAllRanges()
+  }
   const bar = document.createElement('div')
   bar.className = 'show-bar'
   // One by one: the Workers types declare an append() of their own.
-  for (const el of [button('上一页', '‹', () => prev()), count, button('下一页', '›', () => next()), button('总览（O）', '▦', () => overview()),
+  for (const el of [button('上一页', '‹', () => prev()), count, button('下一页', '›', () => next()), button('总览（O）', '▦', () => overview()), tools.select, tools.laser,
     ...(document.fullscreenEnabled ? [button('全屏（F）', '⛶', () => fullscreen())] : []), ...opts.extra ?? [], ...(opts.onExit ? [button('退出（Esc）', '✕', opts.onExit)] : [])]) bar.appendChild(el)
   stage.classList.add('show')
   stage.appendChild(bar)
+  stage.appendChild(dot)
+  use(null)
 
   const clamp = (to: At): At => {
     const slides = slidesIn(stage), slide = Math.max(0, Math.min(to.slide, slides.length - 1))
@@ -114,8 +151,8 @@ export function startShow(stage: HTMLElement, opts: ShowOptions = {}): Show {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest?.(INTERACTIVE)) return
     const run = {
       ArrowRight: next, ArrowDown: next, PageDown: next, ' ': e.shiftKey ? prev : next, Enter: next, ArrowLeft: prev, ArrowUp: prev, PageUp: prev,
-      Home: () => move({ slide: 0, click: 0 }), End: () => move({ slide: slidesIn(stage).length - 1, click: 0 }), f: fullscreen, o: () => overview(),
-      Escape: () => stage.classList.contains('overview') ? overview(false) : opts.onExit?.(),
+      Home: () => move({ slide: 0, click: 0 }), End: () => move({ slide: slidesIn(stage).length - 1, click: 0 }), f: fullscreen, o: () => overview(), s: () => use('select'), l: () => use('laser'),
+      Escape: () => stage.classList.contains('overview') ? overview(false) : stage.dataset.tool ? use(null) : opts.onExit?.(),
     }[e.key.length === 1 ? e.key.toLowerCase() : e.key]
     if (!run) return
     e.preventDefault()
@@ -133,15 +170,14 @@ export function startShow(stage: HTMLElement, opts: ShowOptions = {}): Show {
     overview(false)
   }, { signal, capture: true })
   stage.addEventListener('click', e => {
-    // Words just selected with the mouse end in a click too.
-    if (e.defaultPrevented || (e.target as Element).closest(INTERACTIVE) || getSelection()?.toString()) return
+    if (e.defaultPrevented || stage.dataset.tool === 'select' || (e.target as Element).closest(INTERACTIVE)) return
     next()
   }, { signal })
   let touch: Touch | null = null
   stage.addEventListener('touchstart', e => { touch = e.touches.length === 1 ? e.touches[0] : null }, { signal, passive: true })
   stage.addEventListener('touchend', e => {
     const end = e.changedTouches[0]
-    if (!touch || !end || stage.classList.contains('overview')) return
+    if (!touch || !end || stage.dataset.tool || stage.classList.contains('overview')) return
     const dx = end.clientX - touch.clientX, dy = end.clientY - touch.clientY
     if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) (dx < 0 ? next : prev)()
     touch = null
@@ -155,6 +191,8 @@ export function startShow(stage: HTMLElement, opts: ShowOptions = {}): Show {
     if (document.fullscreenElement === stage) idle = setTimeout(() => stage.classList.add('idle'), IDLE_MS) as unknown as number
   }
   stage.addEventListener('pointermove', wake, { signal })
+  stage.addEventListener('pointermove', e => { if (stage.dataset.tool === 'laser') pointLaser(dot, onScreen(), spotOn(onScreen(), e)) }, { signal })
+  stage.addEventListener('pointerleave', () => { dot.hidden = true }, { signal })
   document.addEventListener('fullscreenchange', wake, { signal })
 
   // childList only: what fit() and apply() set are attributes.
@@ -168,12 +206,15 @@ export function startShow(stage: HTMLElement, opts: ShowOptions = {}): Show {
 
   return {
     at: () => at, go, next, prev,
+    laser: spot => pointLaser(dot, onScreen(), spot),
     stop() {
       off.abort()
       changes.disconnect()
       size.disconnect()
       clearTimeout(idle)
       bar.remove()
+      dot.remove()
+      delete stage.dataset.tool
       stage.classList.remove('show', 'overview', 'idle', 'stepping')
     },
   }
