@@ -147,4 +147,4 @@ export function rewriteImage(source: string, cur: WrittenImage, next: ImageSetti
   return image + (next.width === cur.width && next.align === cur.align ? own : formatImageSettings(next))
 }
 
-export const MODE_NAMES: Record<GalleryMode, string> = { packed: '拼满每行', waterfall: '瀑布流', traditional: '等大格子', slideshow: '左右翻', strip: '横着滑' }
+export const MODE_NAMES: Record<GalleryMode, string> = { packed: '平铺', waterfall: '瀑布流', traditional: '网格', slideshow: '轮播', strip: '横向滚动' }
