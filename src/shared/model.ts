@@ -283,6 +283,8 @@ export const THUMB_WIDTHS = [320, 800, 1600] as const
 export type ThumbWidth = typeof THUMB_WIDTHS[number]
 // SVG cannot be resized and GIF may lose frames; both are always served as they are.
 const THUMBABLE = /^image\/(jpeg|png|webp|heic|tiff)$/
+/** In bytes: Cloudflare Images takes no original over 20 MB, so only a browser can make the thumbnails of these. */
+export const LARGE_PICTURE = 20_000_000
 /** Whether a thumbnail at width `w` is smaller than the file itself. When it is not, use the original's URL. */
 export const thumbShrinks = (f: { mime: string, width?: number | null }, w: number) => THUMBABLE.test(f.mime) && (!f.width || f.width > w)
 /**
@@ -317,7 +319,8 @@ export const storedPosition = (position: number) => {
 }
 
 /**
- * The largest face in a picture as [x, y, w, h], shares of the picture's width and height; [] when there is none. Where one
+ * The face in a picture, the largest one or that set by hand, as [x, y, w, h], shares of the width and height it is shown with
+ * (turned by its EXIF orientation, unlike the size on record); [] when there is none. Where one
  * may be missing, null or undefined means nobody has looked yet.
  * The box is square in pixels, always: w / h is therefore the picture's height / width, and cropPosition reads its shape there.
  */

@@ -2,12 +2,12 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzl
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { CURRENT_USE, HttpError, coverArrived, reconsiderLead } from './pages'
+import { CURRENT_USE, HttpError, pictureChanged, reconsiderLead } from './pages'
 import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
 import { stripExif } from '@/shared/strip-exif'
-import { THUMB_WIDTHS, isFace, thumbShrinks } from '@/shared/model'
-import { keepPreviews, posterKey, posterType, previewKeys, thumbKey, type Poster, type Previews } from './previews'
+import { LARGE_PICTURE, THUMB_WIDTHS, isFace, thumbShrinks } from '@/shared/model'
+import { keepPreviews, posterKey, posterType, previewKeys, replaceThumbs, thumbKey, type Poster, type Previews } from './previews'
 
 export const MAX_SIZE = 50 * 1024 * 1024
 
@@ -75,9 +75,15 @@ export async function reuseFile(db: DB, bucket: R2Bucket, workspaceId: string, s
 // Types a browser may show in place; everything else downloads.
 const INLINE_MIME = /^(image|video|audio)\//
 
-const fileHeaders = (mime: string, name: string) => ({
+const FOREVER = 'public, max-age=31536000, immutable'
+/** A thumbnail may be made again at the same address: other browsers show the old one for a day, then once more while they ask. */
+const A_DAY = 'public, max-age=86400, stale-while-revalidate=2592000'
+/** The original in place of a thumbnail there may be any time. */
+const FOR_NOW = 'public, max-age=300'
+
+const fileHeaders = (mime: string, name: string, cache = FOREVER) => ({
   'content-type': mime,
-  'cache-control': 'public, max-age=31536000, immutable',
+  'cache-control': cache,
   'content-disposition': `${INLINE_MIME.test(mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
   // Files are served from the admin origin. An uploaded SVG or HTML opened directly would otherwise
   // run script with the admin session; sandbox gives the document an opaque origin, no scripts.
@@ -97,11 +103,20 @@ export function readRange(header: string | undefined, size: number): { start: nu
   return start > end ? 'none' : { start, end }
 }
 
+const previewName = (name: string, mime: string) => name.replace(/\.[^.]*$/, '') + (mime === 'image/jpeg' ? '.jpg' : '.webp')
 /** A stored thumbnail or cover of the file called `name`. */
-function servePreview(o: R2ObjectBody, name: string) {
+function servePreview(o: R2ObjectBody, name: string, cache?: string) {
   const mime = o.httpMetadata?.contentType ?? 'image/webp'
-  return new Response(o.body, { headers: fileHeaders(mime, name.replace(/\.[^.]*$/, '') + (mime === 'image/jpeg' ? '.jpg' : '.webp')) })
+  return new Response(o.body, { headers: { ...fileHeaders(mime, previewName(name, mime), cache), etag: o.httpEtag } })
 }
+
+/** For bucket.get: leave out the body when the browser says it has it, which `had` then answers. */
+const unlessHad = (ifNoneMatch: string | undefined): R2GetOptions => {
+  const etag = /"([^"]+)"/.exec(ifNoneMatch ?? '')?.[1]
+  return etag ? { onlyIf: { etagDoesNotMatch: etag } } : {}
+}
+const hasBody = (o: R2Object | R2ObjectBody): o is R2ObjectBody => 'body' in o
+const had = (o: R2Object, cache: string) => new Response(null, { status: 304, headers: { etag: o.httpEtag, 'cache-control': cache } })
 
 /** The cover of a video. One without may get it any time, so that answer is not to be kept. */
 export async function servePoster(db: DB, bucket: R2Bucket, id: string): Promise<Response> {
@@ -116,21 +131,21 @@ async function coverOf(bucket: R2Bucket, row: { id: string, name: string, poster
 /**
  * A file, or with `w` one of THUMB_WIDTHS, its thumbnail. Those a browser did not make at the upload are made once by the
  * Images binding and kept in R2, so each costs one transformation ever. Anything that cannot or need not be thumbnailed,
- * and any transform failure (including the free plan's monthly limit), falls back to the original;
+ * and any transform failure (the free plan's monthly limit, an original over LARGE_PICTURE), falls back to the original;
  * so does one not made yet while read-only, for a thumbnail that cannot be kept would be made on every view.
  * A video has its cover for every width, since pages show whatever file stands for them this way.
  * `range` is the request's Range header, without which videos cannot be seeked and Safari on iPhone plays none. Thumbnails
- * are always sent whole.
+ * are always sent whole. `ifNoneMatch` is that header, for the addresses whose answer may change.
  */
-export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding | undefined, readOnly: boolean, id: string, w?: number, range?: string): Promise<Response> {
+export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding | undefined, readOnly: boolean, id: string, w?: number, range?: string, ifNoneMatch?: string): Promise<Response> {
   const [row] = await db.select().from(t.file).where(eq(t.file.id, id))
   if (!row) return new Response('Not found', { status: 404 })
   if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && row.mime.startsWith('video/')) return coverOf(bucket, row)
-  let forNow = false
+  let cache = FOREVER
   if (w && (THUMB_WIDTHS as readonly number[]).includes(w) && thumbShrinks(row, w)) {
-    const stored = await bucket.get(thumbKey(id, w))
-    if (stored) return servePreview(stored, row.name)
-    forNow = readOnly && !!images
+    const stored = await bucket.get(thumbKey(id, w), unlessHad(ifNoneMatch))
+    if (stored) return hasBody(stored) ? servePreview(stored, row.name, A_DAY) : had(stored, A_DAY)
+    cache = FOR_NOW
     if (images && !readOnly) try {
       const src = await bucket.get(row.r2Key)
       if (!src) return new Response('Not found', { status: 404 })
@@ -138,20 +153,21 @@ export async function serveFile(db: DB, bucket: R2Bucket, images: ImagesBinding 
       const out = await images.input(src.body).transform({ width: w }).output({ format: 'image/webp', quality: 85 })
       // The service copies the original's location into the thumbnail.
       const bytes = stripExif(new Uint8Array(await new Response(out.image()).arrayBuffer())) as Uint8Array<ArrayBuffer>
-      await bucket.put(thumbKey(id, w), bytes, { httpMetadata: { contentType: 'image/webp' } })
-      return new Response(bytes, { headers: fileHeaders('image/webp', row.name.replace(/\.[^.]*$/, '') + '.webp') })
+      const kept = await bucket.put(thumbKey(id, w), bytes, { httpMetadata: { contentType: 'image/webp' } })
+      return new Response(bytes, { headers: { ...fileHeaders('image/webp', previewName(row.name, 'image/webp'), A_DAY), etag: kept.httpEtag } })
     } catch (e) {
       console.warn('thumbnail failed', id, w, e)
     }
   }
   const part = readRange(range, row.size)
   if (part === 'none') return new Response(null, { status: 416, headers: { 'content-range': `bytes */${row.size}` } })
-  const obj = await bucket.get(row.r2Key, part ? { range: { offset: part.start, length: part.end - part.start + 1 } } : undefined)
+  // The original may be tens of megabytes: not to be sent again each time FOR_NOW is over.
+  const obj = await bucket.get(row.r2Key, part ? { range: { offset: part.start, length: part.end - part.start + 1 } } : cache === FOR_NOW ? unlessHad(ifNoneMatch) : {})
   if (!obj) return new Response('Not found', { status: 404 })
+  if (!hasBody(obj)) return had(obj, cache)
   return new Response(obj.body, { status: part ? 206 : 200, headers: {
-    ...fileHeaders(row.mime, row.name), 'accept-ranges': 'bytes',
+    ...fileHeaders(row.mime, row.name, cache), etag: obj.httpEtag, 'accept-ranges': 'bytes',
     ...(part ? { 'content-range': `bytes ${part.start}-${part.end}/${row.size}` } : {}),
-    ...(forNow ? { 'cache-control': 'public, max-age=300' } : {}),
   } })
 }
 
@@ -253,6 +269,20 @@ export async function workspaceFile(db: DB, workspaceId: string, id: string) {
   return row
 }
 
+/**
+ * The same for a change to how a picture looks wherever it is shown. Workspaces share a file, and one must not change what
+ * another sees: the person has to be an owner or member of every one that has it.
+ */
+async function fileToRestyle(db: DB, workspaceId: string, id: string, userId: string) {
+  const row = await workspaceFile(db, workspaceId, id)
+  const [elsewhere] = await db.all(sql`
+    select 1 from file_workspace w
+      left join workspace_member m on m.workspace_id = w.workspace_id and m.user_id = ${userId} and m.role in ('owner', 'member')
+    where w.file_id = ${id} and m.user_id is null limit 1`)
+  if (elsewhere) throw new HttpError(403, '这个文件也在别的工作区里，而你不是那里的所有者或成员。改动会影响那里看到的样子，所以不能修改。')
+  return row
+}
+
 /** Pixel size, type, face and whether there is a cover, of a workspace's files, by id; unknown ids are left out. */
 export async function filesInfo(db: DB, workspaceId: string, ids: string[]) {
   const rows = (await Promise.all(chunk([...new Set(ids)], 1).map(c =>
@@ -276,12 +306,43 @@ export async function unseenFiles(db: DB, userId: string, kind: 'image' | 'video
     group by f.id order by f.id desc limit ${UNSEEN_PAGE}`)
 }
 
+const LARGE_PAGE = 50
+/**
+ * Pictures too large for the server to make thumbnails of that have none, in workspaces `userId` may edit, for a browser to
+ * make them. `upTo` is how far this looked: the next call starts `after` it, and so reads only newer files.
+ */
+export async function largeFiles(db: DB, bucket: R2Bucket, userId: string, after: string) {
+  const [{ newest }] = await db.select({ newest: sql<string>`coalesce(max(${t.file.id}), ${after})` }).from(t.file)
+  // From the ids on (cross join): no index has the size, and going by the workspace's files would read them all.
+  const rows = await db.all<{ id: string, workspaceId: string }>(sql`
+    select f.id as id, min(w.workspace_id) as workspaceId
+    from file f cross join file_workspace w on w.file_id = f.id
+      join workspace_member m on m.workspace_id = w.workspace_id and m.user_id = ${userId} and m.role in ('owner', 'member')
+    where f.id > ${after} and f.id <= ${newest} and f.size > ${LARGE_PICTURE} and f.width > ${THUMB_WIDTHS[0]}
+      and f.mime in ('image/jpeg', 'image/png', 'image/webp')
+    group by f.id order by f.id limit ${LARGE_PAGE}`)
+  const made = await Promise.all(rows.map(f => bucket.head(thumbKey(f.id, THUMB_WIDTHS[0]))))
+  return { files: rows.filter((_, i) => !made[i]), upTo: rows.length === LARGE_PAGE ? rows.at(-1)!.id : newest }
+}
+
+/**
+ * Keep the thumbnails a browser made of a stored picture; answers with the widths kept. Asked for by a person, they replace
+ * those there are, and one that did not come or does not fit is deleted, to be made by the server when it is next shown.
+ * With `fill` they only go where there is none.
+ */
+export async function redoThumbs(db: DB, bucket: R2Bucket, workspaceId: string, id: string, userId: string, thumbs: Previews['thumbs'], fill: boolean) {
+  const row = await (fill ? workspaceFile(db, workspaceId, id) : fileToRestyle(db, workspaceId, id, userId))
+  if (!THUMB_WIDTHS.some(w => thumbShrinks(row, w))) throw new HttpError(400, '这个文件没有缩略图')
+  return { made: await replaceThumbs(bucket, row, thumbs, fill) }
+}
+
+const NOT_A_FACE = 'face 须是 [] 或 [x, y, w, h]，各数在 0–1 之间'
 /**
  * Note the face a browser found in a picture. Only the first answer counts: workspaces share a file, and one must not change
- * what another sees.
+ * what another sees. One set by hand therefore stays.
  */
 export async function noteFace(db: DB, workspaceId: string, id: string, face: unknown) {
-  if (!isFace(face)) throw new HttpError(400, 'face 须是 [] 或 [x, y, w, h]，各数在 0–1 之间')
+  if (!isFace(face)) throw new HttpError(400, NOT_A_FACE)
   await workspaceFile(db, workspaceId, id)
   const noted = await db.update(t.file).set({ face }).where(and(eq(t.file.id, id), isNull(t.file.face))).returning()
   // Without a face everything looks as it did.
@@ -290,6 +351,17 @@ export async function noteFace(db: DB, workspaceId: string, id: string, face: un
     await bumpEpoch(db)
   }
   return { noted: noted.length > 0 }
+}
+
+/** Set the face in a picture by hand, or with [] that there is none, whatever was noted before. */
+export async function setFace(db: DB, workspaceId: string, id: string, userId: string, face: unknown) {
+  if (!isFace(face)) throw new HttpError(400, NOT_A_FACE)
+  const row = await fileToRestyle(db, workspaceId, id, userId)
+  if (!row.mime.startsWith('image/')) throw new HttpError(400, '只有图片可以框选人脸')
+  await db.update(t.file).set({ face }).where(eq(t.file.id, id))
+  await pictureChanged(db, id)
+  await bumpEpoch(db)
+  return { noted: true }
 }
 
 /** Note the cover a browser made of a video, or with null that it cannot read it. Only the first answer counts, as for faces. */
@@ -306,7 +378,7 @@ export async function notePoster(db: DB, bucket: R2Bucket, workspaceId: string, 
   const noted = await db.update(t.file).set({ poster: !!poster, ...(poster ? { width: poster.width, height: poster.height } : {}) })
     .where(and(eq(t.file.id, id), isNull(t.file.poster))).returning({ id: t.file.id })
   if (noted.length && poster) {
-    await coverArrived(db, id)
+    await pictureChanged(db, id)
     await bumpEpoch(db)
   }
   return { noted: noted.length > 0 }

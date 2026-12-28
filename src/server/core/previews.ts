@@ -49,6 +49,18 @@ function thumbType(file: { mime: string } & Partial<Size>, w: number, data: Uint
   return near(p.height, w * height / width) || near(p.height, w * width / height) ? p.mime : null
 }
 
+/** Store the thumbnails that fit `file`; answers with their widths. What `fill` means, see redoThumbs in files.ts. */
+export async function replaceThumbs(bucket: R2Bucket, file: { id: string, mime: string, width: number | null, height: number | null }, thumbs: Previews['thumbs'], fill: boolean): Promise<number[]> {
+  const size = { mime: file.mime, width: file.width ?? undefined, height: file.height ?? undefined }
+  const made = await Promise.all(THUMB_WIDTHS.filter(w => thumbShrinks(size, w)).map(async w => {
+    const data = thumbs.find(x => x.w === w)?.data, contentType = data && thumbType(size, w, data)
+    if (contentType) await bucket.put(thumbKey(file.id, w), data, { httpMetadata: { contentType }, ...(fill ? { onlyIf: { etagDoesNotMatch: '*' } } : {}) })
+    else if (!fill) await bucket.delete(thumbKey(file.id, w))
+    return contentType ? [w] : []
+  }))
+  return made.flat()
+}
+
 /** The type of a cover if it is one of a video that size. */
 export function posterType({ data, width, height }: Poster): string | null {
   const p = look(data)
