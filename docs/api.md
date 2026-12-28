@@ -16,6 +16,9 @@ token asks: internal properties, the speaker's notes of slides and slides marked
 the source whole, since a part left out would be lost when the page is written back. To show content, read the CMS;
 to change it, use the operations.
 
+Addresses under `/api` that this page does not name belong to the admin app. They change without notice: do not build
+on them.
+
 ## Workspaces, access and tokens
 
 A workspace holds a set of top-level pages with everything under them, its own
