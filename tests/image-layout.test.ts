@@ -34,7 +34,7 @@ describe('size and position after an image', () => {
 })
 
 describe('gallery', () => {
-  test('rows fill the width and keep one height; the last one is not blown up', () => {
+  test('rows fill the width and keep one height', () => {
     const all = items(gallery(['TALL', 'WIDE', 'TALL', 'TALL', 'WIDE', 'SQUARE', 'TALL', 'WIDE', 'WIDE', 'TALL', 'SQUARE', 'TALL']))
     expect(all).toHaveLength(12)
     const rows: typeof all[] = []
@@ -46,6 +46,13 @@ describe('gallery', () => {
       expect(height(row[0])).toBeLessThan(320)
     }
     for (const row of rows.slice(0, -1)) expect(row.reduce((n, x) => n + x.w, 0)).toBeCloseTo(100, 1)
+  })
+  test('a last row a little short of full grows to fill it; one far from full keeps its height', () => {
+    const three = items(gallery(['TALL', 'TALL', 'TALL']))
+    for (const it of three) expect(it).toMatchObject({ w: 33.3333, g: 2 })
+    // In a last row below others too, which keep as many as they had.
+    expect(items(gallery(Array(7).fill('TALL'))).map(it => it.g)).toEqual([3, 3, 3, 3, 2, 2, 2])
+    for (const it of items(gallery(['TALL', 'TALL']))) expect(it.w / 100 * 720 / 0.75).toBeCloseTo(220, 0)
   })
   test('one picture keeps its row height, and never grows past its own', () => {
     expect(items(gallery(['TALL']))[0].w / 100 * 720 / 0.75).toBeCloseTo(220, 0)

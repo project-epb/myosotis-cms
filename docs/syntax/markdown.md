@@ -75,7 +75,7 @@
 | --- | --- |
 | `mode` | `packed`（默认）每行等高、拼满一行；`waterfall` 等宽的几列，保持原比例；`traditional` 等大的格子；`slideshow` 一次一张，左右翻，适合看大图；`strip` 一排等高的图，横着滑，适合一眼扫过一批、少占竖向空间 |
 | `perrow` | 每行几张；`waterfall` 是几列。`packed` 写了就每行正好这么多张并拼满，不再看 `height`。`slideshow` 和 `strip` 不用它 |
-| `height` | `packed` 的行高、`traditional` 和 `strip` 的图片高度，像素，默认 220。`strip` 会上下调整一成左右，让右边缘露出半张图 |
+| `height` | `packed` 的行高、`traditional` 和 `strip` 的图片高度，像素，默认 220。`packed` 的最后一行放大不到七成就能占满时会放大。`strip` 会上下调整一成左右，让右边缘露出半张图 |
 | `caption` | 图集标题 |
 
 ```myo

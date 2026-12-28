@@ -64,8 +64,13 @@ export function imageAttrsAt(source: string, at: number): { raw: string, attribu
 /** The width a row height in pixels is meant for; the column of a body is about this wide. */
 const BODY = 720
 const GAP = 8
-/** A last row this close to full is filled. */
+/** A last row this close to full counts as any other when the rows are chosen. */
 const NEARLY = 1.2
+/**
+ * A last row is filled when that makes it no more than this much higher: three upright pictures or two squares are, two
+ * upright ones would be 500 px high. Not for choosing the rows: that would put six upright pictures in one row of small ones.
+ */
+const FILLED = 1.7
 /** Limits on the shape a picture takes room for: a strip would be a hair high, or blow up its row. */
 const PACKED = [0.4, 3], TALL = [0.2, 5]
 
@@ -125,7 +130,7 @@ function packed(ratios: number[], height: number, perrow: number | null) {
   let i = 0
   for (const take of perrow ? [] : rowsOf(ratios, height)) {
     const row = ratios.slice(i, i + take), total = sum(row)
-    const full = (BODY - (take - 1) * GAP) / total / height <= NEARLY
+    const full = (BODY - (take - 1) * GAP) / total / height <= FILLED
     // `w` is the share of the row left after `g` gaps.
     for (const r of row) out.push(full ? { w: round(r / total * 100), g: take - 1 } : { w: round(r * height / BODY * 100), g: 0 })
     i += take
