@@ -1,8 +1,8 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
 import { ulid } from 'ulid'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError, pictureChanged, reconsiderLead } from './pages'
+import { CURRENT_USE, HttpError, pictureChanged, reconsiderLead } from './pages'
 import { imageSize } from './imagesize'
 import { bumpEpoch } from '../cache'
 import { stripExif } from '@/shared/strip-exif'
@@ -235,20 +235,13 @@ export async function deleteOrphans(db: DB, bucket: R2Bucket, workspaceId: strin
 
 // ---- file manager ----
 
-/**
- * Live pages of the workspace whose current revision references the file (body or properties). Written as raw
- * SQL with qualified names: drizzle leaves columns unqualified inside sql``, and content_sha1 exists in two tables.
- */
-const currentUse = (workspaceId: string) => sql`(select count(distinct p.id) from file_ref r
-  join slot s on s.content_sha1 = r.content_sha1
-  join page p on p.latest_rev_id = s.rev_id and p.deleted_at is null and p.workspace_id = ${workspaceId}
-  where r.file_id = "file"."id")`
+/** Live pages of the workspace whose current revision references the file (body or properties). `file` is its id, in SQL. */
+const currentUse = (workspaceId: string, file: SQL) => sql`(select count(distinct p.id) from ${CURRENT_USE} where r.file_id = ${file} and p.workspace_id = ${workspaceId})`
 
 export interface FileQuery { q?: string, kind?: 'image' | 'other' | 'orphan' | 'unused', sort?: 'new' | 'old' | 'big' | 'name', offset?: number, limit?: number }
 
 /** Files of one workspace. */
 export async function listFiles(db: DB, workspaceId: string, query: FileQuery) {
-  const use = currentUse(workspaceId)
   const where = and(
     ownedBy(workspaceId),
     query.q ? sql`${t.file.name} like ${'%' + query.q.replace(/[\\%_]/g, m => '\\' + m) + '%'} escape '\\'` : undefined,
@@ -256,14 +249,17 @@ export async function listFiles(db: DB, workspaceId: string, query: FileQuery) {
     query.kind === 'other' ? sql`${t.file.mime} not like 'image/%'` : undefined,
     query.kind === 'orphan' ? isNotNull(t.file.orphanSince) : undefined,
     // Not used by any current page, though history may still point at it.
-    query.kind === 'unused' ? sql`${use} = 0` : undefined,
+    query.kind === 'unused' ? sql`${currentUse(workspaceId, sql`"file"."id"`)} = 0` : undefined,
   )
   const order = { new: desc(t.file.createdAt), old: t.file.createdAt, big: desc(t.file.size), name: t.file.name }[query.sort ?? 'new']
-  const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, width: t.file.width, height: t.file.height, poster: t.file.poster, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince, pages: use.mapWith(Number) })
+  const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, width: t.file.width, height: t.file.height, poster: t.file.poster, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince })
     .from(t.file).where(where).orderBy(order).limit(query.limit ?? 60).offset(query.offset ?? 0)
+  // Apart from the query above, which would count for every file of the workspace before it sorts and cuts.
+  const used = await db.all<{ id: string, n: number }>(sql`select j.value as id, ${currentUse(workspaceId, sql`j.value`)} as n from json_each(${JSON.stringify(rows.map(r => r.id))}) j`)
+  const pages = new Map(used.map(u => [u.id, u.n]))
   const [total] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(where)
   const [all] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(ownedBy(workspaceId))
-  return { files: rows, matched: total.n, total: all }
+  return { files: rows.map(r => ({ ...r, pages: pages.get(r.id) ?? 0 })), matched: total.n, total: all }
 }
 
 /** A file the workspace has, or 404. */
@@ -391,10 +387,7 @@ export async function notePoster(db: DB, bucket: R2Bucket, workspaceId: string, 
 /** Where a file is used in a workspace: pages whose current revision has it, and whether older revisions also do. */
 export async function fileUsage(db: DB, workspaceId: string, id: string) {
   const row = await workspaceFile(db, workspaceId, id)
-  const current = await db.selectDistinct({ id: t.page.id, title: t.page.title }).from(t.fileRef)
-    .innerJoin(t.slot, eq(t.slot.contentSha1, t.fileRef.contentSha1))
-    .innerJoin(t.page, and(eq(t.page.latestRevId, t.slot.revId), isNull(t.page.deletedAt), eq(t.page.workspaceId, workspaceId)))
-    .where(eq(t.fileRef.fileId, id))
+  const current = await db.all<{ id: string, title: string }>(sql`select distinct p.id as id, p.title as title from ${CURRENT_USE} where r.file_id = ${id} and p.workspace_id = ${workspaceId}`)
   const [hist] = await db.select({ n: sql<number>`count(*)` }).from(t.fileRef).where(eq(t.fileRef.fileId, id))
   return { file: row, pages: current, inHistory: hist.n > 0 }
 }

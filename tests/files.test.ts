@@ -1,10 +1,11 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
+import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import type { DB } from '../src/server/db'
-import { deleteFile, largeFiles, noteFace, notePoster, redoThumbs, serveFile, servePoster, setFace, unseenFiles, uploadFile } from '../src/server/core/files'
-import { createPage, loadPage } from '../src/server/core/pages'
+import { deleteFile, fileUsage, largeFiles, listFiles, noteFace, notePoster, redoThumbs, serveFile, servePoster, setFace, unseenFiles, uploadFile } from '../src/server/core/files'
+import { CURRENT_USE, createPage, deletePage, loadPage, savePage } from '../src/server/core/pages'
 import { queryRows } from '../src/server/core/collections'
 import { withLive } from '../src/server/live/notify'
 import type { ChangeMessage } from '../src/server/live/hub'
@@ -274,5 +275,31 @@ describe('the cover of a video stands for its page', () => {
     expect(told.map(m => m.row?.id).sort()).toEqual([inBody, inProps].sort())
     // What tells an open editor that this is no edit.
     for (const m of told) expect(m.shas).toEqual((await loadPage(db, m.pageId!)).shas as Record<string, string>)
+  })
+})
+
+describe('where files are used', () => {
+  test('counts live pages of the workspace whose current revision has the file', async () => {
+    const { db, bucket } = setup()
+    const add = async (name: string) => (await uploadFile(db, bucket, 'W', new TextEncoder().encode(name).buffer as ArrayBuffer, name, 'text/plain')).id
+    const twice = await add('twice.txt'), once = await add('once.txt'), never = await add('never.txt')
+    const page = (workspaceId: string, title: string, ...ids: string[]) => createPage(db, { userId: 'U', workspaceId, parentId: null, kind: 'page', title, main: ids.map(id => `[f](upload:${id})`).join('\n\n') })
+    const a = await page('W', 'a', twice, once), b = await page('W', 'b', twice), trashed = await page('W', 'c', once, never), was = await page('W', 'd', never)
+    await page('V', 'elsewhere', never)
+    await deletePage(db, trashed, { userId: 'U', source: 'web' })
+    await savePage(db, was, { userId: 'U', direct: true, forceNew: true, base: { main: (await loadPage(db, was)).shas.main }, slots: { main: 'gone' } })
+
+    const list = async (q = {}) => Object.fromEntries((await listFiles(db, 'W', q)).files.map(f => [f.name, f.pages]))
+    expect(await list()).toEqual({ 'twice.txt': 2, 'once.txt': 1, 'never.txt': 0 })
+    expect(await list({ kind: 'unused' })).toEqual({ 'never.txt': 0 })
+    expect((await fileUsage(db, 'W', twice)).pages.map(p => p.id).sort()).toEqual([a, b].sort())
+    expect(await fileUsage(db, 'W', never)).toMatchObject({ pages: [], inHistory: true })
+  })
+  // Reading every page of the workspace for every file took the database past its limits, and other requests down with it.
+  test('starts at the file and gets to the page by its id', () => {
+    const { db } = setup()
+    const plan = (db as unknown as { all(q: unknown): { detail: string }[] }).all(sql`explain query plan select p.id from ${CURRENT_USE} where r.file_id = 'F' and p.workspace_id = 'W'`).map(x => x.detail)
+    expect(plan.map(d => /^SEARCH (\w)/.exec(d)?.[1]).join('')).toBe('rsvp')
+    expect(plan.at(-1)).toMatch(/[( ]id=\?/)
   })
 })

@@ -424,11 +424,19 @@ async function leadImage(db: DB, tree: Node): Promise<string | null> {
   return videos.find(id => { const f = covers.get(id); return !!f?.poster && canLead(f.width, f.height) }) ?? null
 }
 
+/**
+ * What to select from for the live pages (`p`) whose current revision references a file (`r.file_id`), and in which slot
+ * (`s`). `cross join` keeps SQLite to this order, and `revision` leads to the page by its id: no index has `latest_rev_id`,
+ * and joined by that alone SQLite reads every page of the workspace for every file.
+ */
+export const CURRENT_USE = sql`file_ref r
+  cross join slot s on s.content_sha1 = r.content_sha1
+  cross join revision v on v.id = s.rev_id
+  cross join page p on p.id = v.page_id and p.latest_rev_id = s.rev_id and p.deleted_at is null`
+
 /** Pages whose current revision uses a file in one of these slots. */
-const pagesUsing = (db: DB, fileId: string, roles: SlotRole[]) => db.selectDistinct({ id: t.page.id }).from(t.fileRef)
-  .innerJoin(t.slot, and(eq(t.slot.contentSha1, t.fileRef.contentSha1), inArray(t.slot.role, roles)))
-  .innerJoin(t.page, and(eq(t.page.latestRevId, t.slot.revId), isNull(t.page.deletedAt)))
-  .where(eq(t.fileRef.fileId, fileId))
+const pagesUsing = (db: DB, fileId: string, roles: SlotRole[]) =>
+  db.all<{ id: string }>(sql`select distinct p.id as id from ${CURRENT_USE} where r.file_id = ${fileId} and s.role in ${roles}`)
 
 /** Once a face is noted in a picture that could not stand for a page without one, look again at the pages it is on. */
 export async function reconsiderLead(db: DB, file: { id: string, width: number | null, height: number | null, face: Face | null }) {
