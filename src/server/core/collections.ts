@@ -19,6 +19,8 @@ export interface RowQuery {
   /** Omitted: every matching row. */
   limit?: number
   offset?: number
+  /** How many match, when the caller knows it from an earlier page: given back unless this page ends the list. */
+  known?: number
   /** Also give each row's props sha (`bases`), what a save of its properties is checked against. */
   withBases?: boolean
   /** Also give what galleries need to know of each row's pictures (see withPictures). */
@@ -65,21 +67,25 @@ export async function queryRows(db: DB, collectionId: string, schema: Collection
   })
   const where = sql.join([sql`"page"."parent_id" = ${collectionId}`, sql`"page"."deleted_at" is null`, ...readable(q.reader, collectionId), ...conds], sql` and `)
   const slice = q.limit === undefined ? sql`` : sql` limit ${q.limit} offset ${q.offset ?? 0}`
-  const members = await db.all<{ id: string, title: string, slug: string | null, isPublic: number, createdAt: number, updatedAt: number, images: number, coverFile: string | null }>(sql`
+  // The rest is counted apart. A window function reads every matching row about twice more, which costs less than a
+  // second pass only when that pass would join values too and sorting reads all of them anyway (measured by rows_read,
+  // spec: 2026-12-03-lazy-tree-and-paging, 11).
+  const together = q.limit !== undefined && q.known === undefined && !!filterJoins.length && !!order.length
+  const members = await db.all<{ matching?: number, sortKey: string, id: string, title: string, slug: string | null, isPublic: number, createdAt: number, updatedAt: number, images: number, coverFile: string | null }>(sql`
     select "page"."id" as id, "page"."title" as title, "page"."slug" as slug, "page"."is_public" as isPublic,
-      "page"."created_at" as createdAt, "page"."updated_at" as updatedAt, "page"."image_count" as images, "page"."cover_file" as coverFile
+      "page"."created_at" as createdAt, "page"."updated_at" as updatedAt, "page"."image_count" as images, "page"."cover_file" as coverFile, "page"."sort_key" as sortKey${together ? sql`, count(*) over () as matching` : sql``}
     from page${sql.join(joins, sql``)} where ${where}
     order by ${sql.join([...order, sql`"page"."sort_key"`], sql`, `)}${slice}`)
   // A short page ends the list, unless it is empty past the end; only then is the count unknown.
   const offset = q.offset ?? 0
   const total = q.limit === undefined || (members.length < q.limit && (offset === 0 || members.length > 0))
     ? offset + members.length
-    : (await db.all<{ n: number }>(sql`select count(*) as n from page${sql.join(filterJoins, sql``)} where ${where}`))[0].n
+    : q.known ?? members[0]?.matching ?? (await db.all<{ n: number }>(sql`select count(*) as n from page${sql.join(filterJoins, sql``)} where ${where}`))[0].n
   // Before the values: an edit in between then makes a later save conflict instead of overwriting it unseen.
   const bases = q.withBases ? await propsShas(db, members.map(m => m.id)) : undefined
   const byPage = await valuesOf(db, collectionId, members.map(m => m.id), q.limit === undefined)
   const rows: Row[] = members.map(m => ({
-    id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, images: m.images, coverFile: m.coverFile,
+    id: m.id, title: m.title, slug: m.slug, isPublic: !!m.isPublic, createdAt: m.createdAt, updatedAt: m.updatedAt, images: m.images, coverFile: m.coverFile, sortKey: m.sortKey,
     ...pageImage(byPage.get(m.id), m.coverFile),
     props: byPage.get(m.id) ?? {},
   }))
@@ -107,7 +113,7 @@ async function valuesOf(db: DB, collectionId: string, ids: string[], all: boolea
   return out
 }
 
-/** One view filter as a condition on the member row ("page") and its value row for the property. */
+/** One view filter as a condition on the member row ("page") and its value row for the property. shared/row-filter.ts judges pushed rows the same way: change both together. */
 function filterSql(f: ViewFilter, def: PropertyDef | undefined, col: (prop: string) => SQL): SQL {
   if (Array.isArray(f.value) && f.op !== 'empty' && f.op !== 'not_empty') {
     if (!ANY_OF_OPS.has(f.op)) throw new HttpError(400, `筛选运算符「${f.op}」只能填一个值`)
@@ -182,7 +188,7 @@ export async function countMembers(db: DB, collectionId: string, reader?: Reader
   return n
 }
 
-export interface ViewQuery { viewId?: string, filters?: ViewFilter[], sorts?: ViewSort[], offset?: number, limit: number }
+export interface ViewQuery { viewId?: string, filters?: ViewFilter[], sorts?: ViewSort[], offset?: number, limit: number, /** Counts from an earlier page, given back instead of counting again. */ known?: { total: number, all: number } }
 
 /**
  * One page of a collection as a view shows it, limited to what the reader may see: the named view's filters and
@@ -199,8 +205,8 @@ export async function queryView(db: DB, reader: Reader, collectionId: string, q:
   const filters = q.filters ?? view?.filters ?? [], sorts = q.sorts ?? view?.sorts ?? []
   const limit = q.viewId && view?.type === 'board' ? BOARD_ROWS : q.limit
   const [{ rows, total }, members] = await Promise.all([
-    queryRows(db, collectionId, schema, { reader, filters, sorts, limit, offset: q.offset, pictures: true }),
-    filters.length ? countMembers(db, collectionId, reader) : null,
+    queryRows(db, collectionId, schema, { reader, filters, sorts, limit, offset: q.offset, known: q.known?.total, pictures: true }),
+    !filters.length ? null : q.known ? q.known.all : countMembers(db, collectionId, reader),
   ])
   const all = members ?? total
   const relIds = schema.properties.filter(p => p.type === 'relation').flatMap(p => rows.flatMap(r => (r.props[p.id] as string[] | undefined) ?? []))

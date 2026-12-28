@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { Plus, Settings2 } from 'lucide-react'
 import { api, movePage, newId, patchProps, type ViewData, type ViewRow } from '../../api'
 import { neighbours, reorder } from '../dnd'
-import { refreshTree, createPageOptimistic } from '../../store'
+import { createPageOptimistic, useWorkspaces } from '../../store'
 import { BOARD_ROWS, boardGroup } from '@/shared/board'
 import { COVER_FROM_BODY, VIEW_NAME, type Props, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
@@ -22,13 +22,19 @@ import { ViewToolbar, type ToolbarPanel } from './ViewToolbar'
 import type { CollectionHost } from '../props/PropertyMenu'
 import { SchemaEditor } from './SchemaEditor'
 import { onLive } from '../../live'
+import { appendRows, applyChange, memberChange, rereadLater, type Doubt, type MemberChange, type RowList, type RowRules } from '../../liveRows'
+import { meNow } from '../../me'
 import { keepRows, rowsFromCopy } from '../../viewCache'
 import type { Staleness } from './StaleNote'
 
 /** Rows per request; the end of the list coming into view loads the next page. */
 const PAGE = 100
-/** A reread (a change a pushed row cannot carry) refetches what is shown, up to this many rows. */
+/** A reread (after changes the live messages do not settle) refetches what is shown, up to this many rows. */
 const MAX_REREAD = 500
+/** A page is in the database before its message arrives: counts read less than this ago may have it in them already. */
+const FRESH_MS = 10_000
+
+const NOTHING = { total: 0, all: 0 }
 
 export function CollectionPage({ draft }: { draft: Draft }) {
   const colId = draft.data!.page.id
@@ -36,13 +42,21 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const views = draft.draft.views ?? []
   const [viewId, setViewId] = useState<string | null>(() => localStorage.getItem(`view:${colId}`))
   const view = views.find(v => v.id === viewId) ?? views[0]
-  const [rows, setRows] = useState<ViewRow[] | null>(null)
+  // The rows and counts are changed by reads, drags and live messages, several between two renders: `list` is what they
+  // work on, the state only shows it.
+  const list = useRef<RowList | null>(null)
+  const [shownList, showList] = useState<RowList | null>(null)
+  const setList = useCallback((next: RowList | null) => { list.current = next; showList(next) }, [])
+  const setRows = useCallback((next: ViewRow[] | ((rows: ViewRow[]) => ViewRow[])) => {
+    const l = list.current
+    if (l) setList({ ...l, rows: typeof next === 'function' ? next(l.rows) : next })
+  }, [setList])
+  const rows = shownList?.rows ?? null, counts = shownList ?? NOTHING
   // Rows from this browser's copy, or not reread since: shown, but not a base for edits.
   const [stale, setStale] = useState<Staleness>(null)
   const locked = stale !== null
   const board = view?.type === 'board'
   const canEdit = (draft.data!.access ?? 0) >= 2
-  const [counts, setCounts] = useState({ total: 0, all: 0 })
   const [loadingMore, setLoadingMore] = useState(false)
   const [schemaOpen, setSchemaOpen] = useState(false)
   const [panel, setPanel] = useState<ToolbarPanel>(null)
@@ -53,8 +67,6 @@ export function CollectionPage({ draft }: { draft: Draft }) {
 
   // The server filters, sorts and pages; the view's filters and sorts go along, unsaved edits included.
   const query = useMemo(() => JSON.stringify({ filters: view?.filters ?? [], sorts: view?.sorts ?? [] }), [view?.filters, view?.sorts])
-  const loaded = useRef(0)
-  loaded.current = rows?.length ?? 0
   // A ref: views with the same filters and sorts share their rows, so switching between them reads nothing.
   const shownView = useRef(view?.id)
   shownView.current = view?.id
@@ -65,29 +77,66 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   const generation = useRef(0)
   /** A read of the first rows is on its way; the query the rows shown answer. */
   const reading = useRef(false), answered = useRef('')
+  /** When the counts were read, and the most rows that read could bring (0: none, or rows from this browser's copy). */
+  const countedAt = useRef(0), readTo = useRef(0)
+  /** See RowRules. */
+  const loose = useRef(new Set<string>()), appended = useRef(new Set<string>())
+  /** Changes that arrive while a read is on its way, one list per read: its answer may be from before them. */
+  const flights = useRef(new Set<MemberChange[]>())
   /**
    * Card moves, written one after another: each names neighbours the one before may have placed. Reads wait for them
    * (`owed`), or an answer from before a write would put its card back for a moment. `moving` has the values the cards
    * were last dropped on, for as long as they are being written.
    */
   const writes = useRef({ queue: Promise.resolve(), pending: 0, owed: false, moving: new Map<string, { left: number, props: Props }>() })
-  const fetchRows = useCallback((offset: number, limit: number) =>
-    api<ViewData>(`/api/collections/${colId}/query`, { body: { ...JSON.parse(query), offset, limit } }), [colId, query])
-  /** The first rows again, as many as are shown now (at least a page), e.g. after a change a row cannot carry. */
-  const loadRows = useCallback(async (limit = Math.min(MAX_REREAD, Math.max(first.current, loaded.current))) => {
+  /**
+   * Rows being put elsewhere in the manual order, until the server says where: how many moves are unanswered, the keys
+   * they were given, and the last one a message told.
+   */
+  const placing = useRef(new Map<string, { left: number, keys: string[], told?: string }>())
+  const fetchRows = useCallback((offset: number, limit: number, known?: { total: number, all: number }) =>
+    api<ViewData>(`/api/collections/${colId}/query`, { body: { ...JSON.parse(query), offset, limit, known } }), [colId, query])
+  const schemaNow = useRef(schema)
+  schemaNow.current = schema
+  /** Takes a change into the list; what is left to doubt. */
+  const take = useCallback((change: MemberChange): Doubt => {
+    // Rows from this browser's copy, or of a query no longer shown: the read under way, or about to start, replaces them.
+    if (!list.current || !readTo.current || answered.current !== query) return 'rows'
+    const { filters, sorts } = JSON.parse(query) as Pick<RowRules, 'filters' | 'sorts'>
+    const { list: next, doubt } = applyChange(list.current, change, {
+      filters, sorts, schema: schemaNow.current, loose: loose.current, appended: appended.current,
+      max: first.current === BOARD_ROWS ? BOARD_ROWS : undefined, fresh: Date.now() - countedAt.current < FRESH_MS,
+    })
+    if (next !== list.current) setList(next)
+    return doubt
+  }, [query, setList])
+  const reload = useRef<() => Promise<void>>(async () => {})
+  const later = useMemo(() => rereadLater(() => void reload.current().catch(() => {})), [])
+  useEffect(() => later.clear, [later])
+  /** The first rows again, as many as are shown now (at least a page), e.g. after changes the messages did not settle. */
+  const loadRows = useCallback(async (limit = Math.min(MAX_REREAD, Math.max(first.current, list.current?.rows.length ?? 0))) => {
     if (writes.current.pending) { writes.current.owed = true; return }
     const gen = ++generation.current
     reading.current = true
+    // It answers every doubt so far.
+    later.clear()
+    const missed: MemberChange[] = []
+    flights.current.add(missed)
     const data = await fetchRows(0, limit)
-      .catch(e => { if (gen === generation.current) setStale(s => s && 'failed'); throw e })
-      .finally(() => { if (gen === generation.current) reading.current = false })
+      .catch(e => { if (gen === generation.current) { setStale(s => s && 'failed'); if (missed.length) later.changed('rows') } throw e })
+      .finally(() => { flights.current.delete(missed); if (gen === generation.current) reading.current = false })
     if (gen !== generation.current) return
     answered.current = query
-    setRows(data.rows)
-    setCounts({ total: data.total, all: data.all })
+    readTo.current = limit
+    countedAt.current = Date.now()
+    loose.current = new Set(placing.current.keys())
+    appended.current.clear()
+    setList({ rows: data.rows, total: data.total, all: data.all })
+    for (const change of missed) later.changed(take(change))
     setStale(null)
     if (shownView.current) keepRows(colId, shownView.current, { query, rows: data.rows.slice(0, first.current), total: data.total, all: data.all })
-  }, [fetchRows, colId, query])
+  }, [fetchRows, colId, query, later, take, setList])
+  reload.current = loadRows
   const firstQuery = useRef(true)
   useEffect(() => {
     // A changed filter or sort refetches after a pause, so typing a filter value does not query per keystroke.
@@ -96,10 +145,10 @@ export function CollectionPage({ draft }: { draft: Draft }) {
       let done = false, failed = false
       loadRows(first.current).then(() => { done = true }, () => { failed = true })
       if (view) void rowsFromCopy(colId, view.id, query).then(copy => {
-        if (!copy || done || loaded.current) return
+        if (!copy || done || list.current?.rows.length) return
         answered.current = query
-        setRows(copy.rows)
-        setCounts({ total: copy.total, all: copy.all })
+        readTo.current = 0
+        setList({ rows: copy.rows, total: copy.total, all: copy.all })
         setStale(failed ? 'failed' : 'checking')
       })
       return
@@ -108,19 +157,44 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     return () => clearTimeout(timer)
   }, [loadRows])
   // Coming from a table with the same filters and sorts, a board finds only the rows that table had read.
-  const partial = board && !!rows && rows.length < Math.min(counts.total, BOARD_ROWS)
+  // Not one whose cards were moved away or deleted since it was read: it keeps what is left until the reread.
+  const partial = board && !!rows && rows.length < Math.min(counts.total, BOARD_ROWS) && readTo.current < BOARD_ROWS
   useEffect(() => { if (partial && !reading.current && answered.current === query) void loadRows(BOARD_ROWS) }, [partial, rows, loadRows])
   const loadMore = useCallback(async () => {
     if (board || loadingMore || locked || !rows || rows.length >= counts.total) return
     setLoadingMore(true)
     const gen = generation.current
+    const missed: MemberChange[] = []
+    flights.current.add(missed)
     try {
-      const data = await fetchRows(rows.length, PAGE)
-      if (gen !== generation.current) return
-      setRows(rs => { const have = new Set(rs?.map(r => r.id)); return [...(rs ?? []), ...data.rows.filter(r => !have.has(r.id))] })
-      setCounts({ total: data.total, all: data.all })
-    } finally { setLoadingMore(false) }
-  }, [board, loadingMore, locked, rows, counts.total, fetchRows])
+      // From the last row on, which has to come back: without it rows before it are gone and this page would skip some.
+      // Loose rows may sort after it by now, which moves it up by as many.
+      const anchor = rows.findLast(r => !loose.current.has(r.id))?.id
+      const back = 1 + rows.filter(r => loose.current.has(r.id)).length
+      const offset = Math.max(0, rows.length - back), limit = Math.min(MAX_REREAD, PAGE + back)
+      const data = await fetchRows(offset, limit, { total: counts.total, all: counts.all })
+      const now = list.current
+      if (gen !== generation.current || !now) return
+      const next = appendRows(now.rows, data.rows, anchor)
+      if (!next) { await loadRows(); return }
+      for (const r of next.slice(now.rows.length)) appended.current.add(r.id)
+      if (data.rows.length < limit) {
+        // The end: now it is known how many there are, but for what changed meanwhile.
+        const all = now.all - now.total + next.length
+        setList({ rows: next, total: next.length, all: JSON.parse(query).filters.length ? now.all : all })
+        appended.current.clear()
+        for (const change of missed) later.changed(take(change))
+      } else {
+        setList({ ...now, rows: next, total: Math.max(now.total, next.length) })
+        // Counted already when they arrived; some belong among the rows only now that these are longer.
+        for (const change of missed) {
+          const { total, all } = list.current!, doubt = take(change)
+          setList({ ...list.current!, total, all })
+          later.changed(doubt === 'rows' ? doubt : null)
+        }
+      }
+    } finally { flights.current.delete(missed); setLoadingMore(false) }
+  }, [board, loadingMore, locked, rows, counts, query, fetchRows, loadRows, later, take, setList])
   // The end of the list coming into view loads the next page.
   const sentinel = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -130,38 +204,62 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     io.observe(el)
     return () => io.disconnect()
   }, [loadMore])
-  // Rows change when a member is edited, added, moved or removed anywhere (this tab, other tabs, agents). A saved
-  // member arrives as its row and is patched in place; D1 bills the full reread by rows read, so only what a row
-  // cannot carry (create, move, trash, a schema change, a reconnect) rereads the table.
+  // Rows change when a member is edited, added, moved or removed anywhere (this tab, other tabs, agents). The messages
+  // say what became of it, and the list follows without a read: D1 bills by rows read, and a reread reads the whole
+  // collection. Only what they do not settle rereads, once the changes pause (liveRows.ts).
   const schemaSha = useRef(draft.data!.shas.schema)
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const reread = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => void loadRows(), 300) }
-    const off = onLive(m => {
-      if (m.type === 'page' && m.parentId === colId && m.row) {
-        const w = writes.current, dropped = w.moving.get(m.row.id)?.props ?? {}
-        // Moved again before this answer to an earlier move: the card stays where it is, and a reread tells what came last.
-        const row = { ...m.row, props: { ...m.row.props, ...dropped } }
-        if (Object.entries(dropped).some(([k, v]) => (m.row!.props[k] ?? null) !== v)) w.owed = true
-        setRows(rs => {
-          if (rs && rs.some(r => r.id === row.id)) return rs.map(r => r.id === row.id ? row : r)
-          reread()
-          return rs
-        })
-        return
-      }
-      if (m.type === 'page' && m.pageId === colId) {
-        // The collection itself: only its schema changes what members' rows hold.
-        if (m.shas?.schema === schemaSha.current) return
-        schemaSha.current = m.shas?.schema
-      } else if (m.type === 'tree' && m.pageId === colId) {
-        // Moved or deleted itself: its rows are the same, or there is nothing left to ask for.
-        return
-      } else if (m.type !== 'reconnect' && m.type !== 'tree' && m.parentId !== colId) return
-      reread()
-    })
-    return () => { off(); if (timer) clearTimeout(timer) }
-  }, [colId, loadRows])
+  const workspaceId = draft.data!.page.workspaceId
+  const role = useWorkspaces().find(w => w.id === workspaceId)?.role
+  useEffect(() => onLive(m => {
+    if (m.type === 'reconnect') { void loadRows().catch(() => {}); return }
+    if (m.type === 'page' && m.pageId === colId) {
+      // The collection itself: only its schema changes what members' rows hold, and how they sort.
+      if (m.shas?.schema === schemaSha.current) return
+      schemaSha.current = m.shas?.schema
+      later.changed('rows')
+      return
+    }
+    let change = memberChange(m, colId, { id: meNow()?.id, role })
+    if (!change) return
+    const w = writes.current
+    if (change.kind === 'saved') {
+      const row = change.row, dropped = w.moving.get(row.id)?.props ?? {}
+      // Moved again before this answer to an earlier move: the card stays where it is, and a reread tells what came last.
+      if (Object.entries(dropped).some(([k, v]) => (row.props[k] ?? null) !== v)) w.owed = true
+      change = { ...change, row: { ...row, props: { ...row.props, ...dropped } } }
+    } else if (change.kind === 'placed') {
+      // Our own move, most likely: its answer says where the row goes, and an earlier one must not take it back.
+      const p = placing.current.get(change.id)
+      if (p) { p.told = change.sortKey; return }
+    }
+    for (const missed of flights.current) missed.push(change)
+    const doubt = take(change)
+    // A read of the first rows is on its way: its answer is judged with this change in mind.
+    later.changed(reading.current ? null : doubt)
+  }), [colId, role, loadRows, later, take])
+  /** A row was dropped somewhere: it stays there until each of its moves is answered (`release`). */
+  const hold = (id: string) => {
+    const p = placing.current.get(id) ?? { left: 0, keys: [] }
+    p.left++
+    placing.current.set(id, p)
+    loose.current.add(id)
+  }
+  /** One move is through, to `sortKey`, or failed. After the last, the row goes where the server has it. */
+  const release = (id: string, sortKey?: string) => {
+    const p = placing.current.get(id)!
+    if (sortKey !== undefined) p.keys.push(sortKey)
+    if (--p.left) return
+    placing.current.delete(id)
+    const last = p.keys.at(-1)
+    if (last === undefined) return
+    // Out of place no longer because of the drag; nor is it taken for a row edited in place.
+    loose.current.delete(id)
+    const change: MemberChange = { kind: 'placed', id, sortKey: last }
+    for (const missed of flights.current) missed.push(change)
+    later.changed(take(change))
+    // Someone else moved it meanwhile: before our move or after it.
+    if (p.told !== undefined && !p.keys.includes(p.told)) later.changed('rows')
+  }
   useEffect(() => { if (view) localStorage.setItem(`view:${colId}`, view.id) }, [colId, view])
 
   const shown = partial ? null : rows
@@ -207,7 +305,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     if (!rows) return
     const to = { parentId: colId, ...neighbours(rows.map(r => r.id), id, target, side) }
     setRows(reorder(rows, id, target, side))
-    try { await movePage(id, to) } catch { void loadRows() }
+    hold(id)
+    try { release(id, (await movePage(id, to)).sortKey) } catch { release(id); void loadRows() }
   }
   const group = view && board ? boardGroup(view, schema) : undefined
   const moveCard = (id: string, { value, place }: CardMove) => {
@@ -220,10 +319,14 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     setRows(place ? reorder(show(rows), id, place.target, place.side) : show(rows))
     const w = writes.current
     w.pending++
+    // With sorts it stays where it was dropped, whatever it now sorts by.
+    if (value !== undefined && view?.sorts.length) loose.current.add(id)
     const mine = w.moving.get(id) ?? { left: 0, props: {} }
     w.moving.set(id, { left: mine.left + 1, props: { ...mine.props, ...(value === undefined ? {} : { [group.id]: value }) } })
     if (reading.current) { generation.current++; reading.current = false; w.owed = true }
+    if (place) hold(id)
     w.queue = w.queue.then(async () => {
+      let key: string | undefined
       try {
         if (value !== undefined) {
           const seen = row.props[group.id] ?? null
@@ -232,22 +335,21 @@ export function CollectionPage({ draft }: { draft: Draft }) {
         }
         // The rows end here but the collection goes on: without the next one the card would go after all of them.
         if (to && !to.nextId && counts.total > rows.length) to.nextId = (await fetchRows(rows.length, 1)).rows[0]?.id ?? null
-        if (to) await movePage(id, to)
+        if (to) key = (await movePage(id, to)).sortKey
       } catch {
         setRows(rs => {
-          if (!rs || !place) return rs && show(rs)
+          if (!place) return show(rs)
           const back = show(rs), item = back.find(r => r.id === id)
           return !item ? back : wasBefore ? reorder(back, id, wasBefore, 'before') : [...back.filter(r => r !== item), item]
         })
         w.owed = true
       }
+      if (place) release(id, key)
       const now = w.moving.get(id)!
       if (!--now.left) w.moving.delete(id)
       if (!--w.pending && w.owed) { w.owed = false; void reload.current().catch(() => {}) }
     })
   }
-  const reload = useRef(loadRows)
-  reload.current = loadRows
   /** `value`: the option of the board column it was added in. */
   const [addRow, adding] = useOnce(async (value: string | null = null) => {
     navigate(`/p/${createPageOptimistic(colId, 'page', '', undefined, group && value ? { [group.id]: value } : undefined)}`)

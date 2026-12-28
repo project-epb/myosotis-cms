@@ -13,8 +13,11 @@ export interface LiveMessage {
   userId?: string
   /** `page` only: the saved page's tree entry; absent when the whole tree must be refetched. */
   node?: TreeNode
-  /** `page` only, for a collection member: its row as the collection's rows endpoint lists it. */
+  /** For a collection member that was saved, moved in or restored: its row as the collection's rows endpoint lists it. */
   row?: ViewRow
+  /** What happened to the page's place, and who may see it (server/live/hub.ts). All absent from an older deployment's messages. */
+  created?: true, move?: { from?: string | null, to?: string | null }, sortKey?: string
+  seen?: { memberAccess: number, isPublic: boolean, users?: string[] }
 }
 
 const listeners = new Set<(m: LiveMessage) => void>()

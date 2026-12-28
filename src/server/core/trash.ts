@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { HttpError, materialize, reconcileSlugs } from './pages'
+import { HttpError, materialize, reconcileSlugs, seenBy } from './pages'
 import { rebuildPersonalAccess } from './access'
 import { isBlank } from './blank'
 import { logAction, type By } from './log'
@@ -67,9 +67,9 @@ export async function restorePage(db: DB, id: string, by: By) {
   await reconcileSlugs(db, ids, by.userId, '从回收站恢复')
   // The restored page may sit under a new parent (or at the top), which changes what it inherits.
   await rebuildPersonalAccess(db, id)
-  await materialize(db, id)
+  const { node, row } = await materialize(db, id)
   await logAction(db, 'restore', root, by, { pages: ids.length })
-  notifyChange({ type: 'tree', pageId: id })
+  notifyChange({ type: 'tree', pageId: id, move: { to: parentId }, seen: await seenBy(db, node, true), ...(row ? { row } : {}) })
   return { restored: ids, parentId }
 }
 
@@ -104,7 +104,8 @@ export async function purgePage(db: DB, id: string, by: By) {
   await purgeRows(db, ids)
   await logAction(db, 'purge', root, by, { pages: ids.length })
   await bumpEpoch(db)
-  notifyChange({ type: 'tree', pageId: id })
+  // It left its parent's children when it was deleted.
+  notifyChange({ type: 'tree', pageId: id, move: {} })
   return { purged: ids }
 }
 
@@ -114,14 +115,16 @@ export async function purgePage(db: DB, id: string, by: By) {
  */
 export async function discardIfBlank(db: DB, id: string): Promise<boolean> {
   const blank = and(eq(t.page.id, id), isBlank)
-  const [page] = await db.select({ workspaceId: t.page.workspaceId, createdAt: t.page.createdAt }).from(t.page).where(blank)
+  const [page] = await db.select({ id: t.page.id, parentId: t.page.parentId, workspaceId: t.page.workspaceId, createdAt: t.page.createdAt, memberAccess: t.page.memberAccess, isPublic: t.page.isPublic }).from(t.page).where(blank)
   if (!page || !await bodyUntouched(id)) return false
+  // Purging takes the page's access along.
+  const seen = await seenBy(db, page, true)
   // Judged again in the statement that closes the page to further saves: one may have landed since.
   const [closed] = await db.update(t.page).set({ deletedAt: Date.now() }).where(blank).returning({ id: t.page.id })
   if (!closed) return false
   await purgeRows(db, [id])
   await db.delete(t.log).where(and(eq(t.log.workspaceId, page.workspaceId), gte(t.log.at, page.createdAt), eq(t.log.pageId, id)))
   await bumpEpoch(db)
-  notifyChange({ type: 'tree', pageId: id })
+  notifyChange({ type: 'tree', pageId: id, move: { from: page.parentId }, seen })
   return true
 }
