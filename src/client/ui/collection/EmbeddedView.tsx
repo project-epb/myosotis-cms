@@ -51,7 +51,7 @@ export function EmbeddedView({ viewId, onGone }: { viewId: string, /** It does n
     if (!data) return
     setMore(true)
     try {
-      const next = await api<ViewData>(`/api/views/${viewId}?offset=${data.rows.length}`)
+      const next = await api<ViewData>(`/api/views/${viewId}?offset=${data.rows.length}&total=${data.total}&all=${data.all}`)
       const have = new Set(data.rows.map(r => r.id))
       const all = { ...next, rows: [...data.rows, ...next.rows.filter(r => !have.has(r.id))], titles: { ...data.titles, ...next.titles } }
       storeView(viewId, all)

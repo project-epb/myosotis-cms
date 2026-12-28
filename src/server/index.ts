@@ -809,12 +809,17 @@ api.post('/pages/:id/rollback', async c => {
 /** Rows one request returns at most. */
 const MAX_ROWS = 500
 const rowLimit = (n: unknown, fallback: number) => Math.min(MAX_ROWS, Math.max(1, Math.floor(Number(n)) || fallback))
+/** Counts a client got with the first page and sends along for the next ones. */
+const knownCounts = (total: unknown, all: unknown) => {
+  const [t, a] = [Number(total ?? NaN), Number(all ?? NaN)]
+  return Number.isSafeInteger(t) && Number.isSafeInteger(a) && t >= 0 && a >= 0 ? { total: t, all: a } : undefined
+}
 
 // One page of a collection as a view shows it; filters and sorts, when given, are those of a view being edited.
 api.post('/collections/:id/query', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), VIEW)
-  const q = await c.req.json<{ view?: string, filters?: ViewFilter[], sorts?: ViewSort[], offset?: number, limit?: number }>()
-  return c.json(await queryView(c.var.db, reader, c.req.param('id'), { viewId: q.view, filters: q.filters, sorts: q.sorts, offset: Math.max(0, Math.floor(Number(q.offset)) || 0), limit: rowLimit(q.limit, 100) }))
+  const q = await c.req.json<{ view?: string, filters?: ViewFilter[], sorts?: ViewSort[], offset?: number, limit?: number, known?: { total: number, all: number } }>()
+  return c.json(await queryView(c.var.db, reader, c.req.param('id'), { viewId: q.view, filters: q.filters, sorts: q.sorts, known: q.known && knownCounts(q.known.total, q.known.all), offset: Math.max(0, Math.floor(Number(q.offset)) || 0), limit: rowLimit(q.limit, 100) }))
 })
 // Changing a property's type converts members' values: preview, then the definition, then the values in batches.
 api.post('/collections/:id/properties/:prop/convert', async c => {
@@ -837,7 +842,7 @@ api.get('/views/:id', async c => {
   const colId = await findViewCollection(c.var.db, c.req.param('id'))
   if (!colId) throw new HttpError(404, 'view 不存在')
   const { reader } = await requirePage(c, colId, VIEW)
-  return c.json(await queryView(c.var.db, reader, colId, { viewId: c.req.param('id'), offset: Math.max(0, Math.floor(Number(c.req.query('offset'))) || 0), limit: rowLimit(c.req.query('limit'), 50) }))
+  return c.json(await queryView(c.var.db, reader, colId, { viewId: c.req.param('id'), offset: Math.max(0, Math.floor(Number(c.req.query('offset'))) || 0), limit: rowLimit(c.req.query('limit'), 50), known: knownCounts(c.req.query('total'), c.req.query('all')) }))
 })
 
 // ---- files: each workspace sees its own ----

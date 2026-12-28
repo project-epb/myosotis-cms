@@ -13,6 +13,8 @@ export interface Row {
   /** Different pictures in the body. */
   images: number
   props: Props
+  /** Its place in the manual order. */
+  sortKey?: string
   /** The body's first picture that can stand for the page, else its first video whose cover can, by file id. */
   coverFile?: string | null
   /** The image that stands for the page: its cover, else that one. A `upload:<id>` or an address. */

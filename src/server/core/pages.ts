@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { slidesTree, themeOf } from '@/shared/slide-render'
 import { parseDeck } from '@/shared/slides'
 import { ulid } from 'ulid'
@@ -9,7 +9,8 @@ import { notifyChange } from '../live/notify'
 import { writeBody } from '../live/rooms'
 import type { BodyEdit } from './body'
 import type { Row } from '@/shared/view'
-import type { TreeNode } from '../live/hub'
+import type { SeenBy, TreeNode } from '../live/hub'
+import { sortText } from '@/shared/row-order'
 import * as t from '../db/schema'
 import { canLead, extractRefs, imageCount, imageFiles, parseMd, videoFiles, type Node } from '@/shared/markdown'
 import { canvasRefs, parseCanvas } from '@/shared/canvas'
@@ -18,9 +19,9 @@ import { fileIdOf, fileIdsIn } from '@/shared/file-ref'
 import { mentionedIds } from '@/shared/refs'
 import {
   COALESCE_MS, SYS, contentModelOf, tsxImports, coverProblem, level, ownAccess, ownPublic, ownStyle, decodeSlot, encodeSlot, iconProblem, slugProblem, slugsOf,
-  type CollectionSchema, type Props, type PropValue, type SlotRole, type SlotsPayload, type ViewDef, type Face,
+  type CollectionSchema, type Props, type SlotRole, type SlotsPayload, type ViewDef, type Face,
 } from '@/shared/model'
-import { rebuildPersonalAccess } from './access'
+import { VIEW, rebuildPersonalAccess } from './access'
 import { noteCodeWrite } from './code'
 import { logAction, logRevision, type By } from './log'
 import { pageImage, withPictures } from './page-text'
@@ -232,7 +233,8 @@ export async function savePage(db: DB, id: string, input: SaveInput): Promise<Sa
   const { node, cascaded, row } = await materialize(db, id)
   if (current.page.kind === 'collection' && changed.includes('schema')) await rematerializeMembers(db, id, changedIds(current.slots.schema, input.slots.schema))
   if (input.seal) await db.update(t.revision).set({ sealed: true }).where(eq(t.revision.id, revId))
-  notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source, userId: input.userId, ...(cascaded ? {} : { node }), ...(row ? { row } : {}) })
+  notifyChange({ type: 'page', pageId: id, parentId: current.page.parentId, revId, shas: shas as Record<string, string>, source, userId: input.userId, ...(cascaded ? {} : { node }),
+    ...(row ? { row, seen: await seenBy(db, node, !current.revId), ...(current.revId ? {} : { created: true }) } : {}) })
   return { revId, shas, merged: !!canMerge }
 }
 
@@ -395,22 +397,6 @@ export async function convertToCollection(db: DB, id: string, userId: string) {
 
 // ---- derived tables ----
 
-function sortText(value: PropValue, def: { type: string, options?: { id: string, name: string }[] } | undefined): { text: string | null, num: number | null } {
-  if (value === null || value === undefined) return { text: null, num: null }
-  if (typeof value === 'number') return { text: null, num: value }
-  if (typeof value === 'boolean') return { text: null, num: value ? 1 : 0 }
-  if (typeof value === 'string') {
-    if (def?.type === 'select') return { text: def.options?.find(o => o.id === value)?.name ?? null, num: null }
-    return { text: value, num: null }
-  }
-  if (Array.isArray(value)) {
-    if (def?.type === 'multi_select') return { text: value.map(v => def.options?.find(o => o.id === v)?.name ?? '').join(','), num: null }
-    return { text: null, num: value.length }
-  }
-  if (typeof value === 'object' && 'start' in value) return { text: value.start, num: null }
-  return { text: null, num: null }
-}
-
 /** Pictures, and then videos, looked at from the top of a body before the page goes without one. */
 const LEAD_CANDIDATES = 50
 /** What of a body can stand for the page: its first picture that can, else its first video whose cover can. By file id. */
@@ -449,7 +435,7 @@ export async function pictureChanged(db: DB, fileId: string) {
   for (const { id } of await pagesUsing(db, fileId, ['main', 'props'])) {
     const { page, revId, shas } = await loadPage(db, id), { node, row } = await materialize(db, id)
     // With the hashes it already had: an open editor then knows that nothing it holds changed.
-    notifyChange({ type: 'page', pageId: id, parentId: page.parentId, revId, shas: shas as Record<string, string>, node, ...(row ? { row } : {}) })
+    notifyChange({ type: 'page', pageId: id, parentId: page.parentId, revId, shas: shas as Record<string, string>, node, ...(row ? { row, seen: await seenBy(db, node, false) } : {}) })
   }
 }
 
@@ -568,10 +554,18 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
     cascaded,
     // A collection member as queryRows lists it, so viewers patch the row instead of rereading the table.
     row: schema ? (await withPictures(db, [{
-      id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, images, coverFile, ...pageImage(props, coverFile),
+      id: pageId, title, slug, isPublic, createdAt: page.createdAt, updatedAt: page.updatedAt, images, coverFile, sortKey: page.sortKey, ...pageImage(props, coverFile),
       props: Object.fromEntries(values.map(v => [v.propertyId, JSON.parse(v.valueJson)])),
     }], schema))[0] : undefined,
   }
+}
+
+/** Who may see a member, for a live message. `personal` costs a query: for members that come or go. */
+export async function seenBy(db: DB, page: Pick<TreeNode, 'id' | 'memberAccess' | 'isPublic'>, personal: boolean): Promise<SeenBy> {
+  const seen = { memberAccess: page.memberAccess, isPublic: page.isPublic }
+  if (!personal) return seen
+  const rows = await db.select({ userId: t.pageAccess.userId }).from(t.pageAccess).where(and(eq(t.pageAccess.pageId, page.id), gte(t.pageAccess.level, VIEW)))
+  return { ...seen, users: rows.map(r => r.userId) }
 }
 
 /**
@@ -704,7 +698,7 @@ async function subtreeIds(db: DB, id: string, workspaceId: string) {
 }
 
 export async function deletePage(db: DB, id: string, by: By) {
-  const [self] = await db.select({ id: t.page.id, workspaceId: t.page.workspaceId, title: t.page.title }).from(t.page).where(eq(t.page.id, id))
+  const [self] = await db.select({ id: t.page.id, parentId: t.page.parentId, workspaceId: t.page.workspaceId, title: t.page.title, memberAccess: t.page.memberAccess, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, id))
   if (!self) throw new HttpError(404, '页面不存在')
   const doomed = await subtreeIds(db, id, self.workspaceId)
   const at = Date.now()
@@ -713,7 +707,7 @@ export async function deletePage(db: DB, id: string, by: By) {
   for (const c of chunk(doomed, 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
   await logAction(db, 'delete', self, by, { pages: doomed.length })
   await bumpEpoch(db)
-  notifyChange({ type: 'tree', pageId: id })
+  notifyChange({ type: 'tree', pageId: id, move: { from: self.parentId }, seen: await seenBy(db, self, true) })
   return doomed
 }
 
@@ -780,7 +774,8 @@ export async function movePage(db: DB, id: string, to: MoveTo, by: By) {
   // Sibling order shows on the public site, so even a pure reorder is a content change. After the write: an answer
   // built in between would be kept, old order and all, under the new epoch.
   await bumpEpoch(db)
-  notifyChange({ type: 'tree', pageId: id, parentId: to.parentId })
+  const move = { from: self.parentId, to: to.parentId }
+  if (self.parentId === to.parentId && workspaceId === self.workspaceId) notifyChange({ type: 'tree', pageId: id, parentId: to.parentId, move, sortKey: set.sortKey })
   if (workspaceId !== self.workspaceId) {
     // New workspace: the subtree moves along, re-claims its slugs there (losing any that are taken) and
     // brings its files.
@@ -795,7 +790,9 @@ export async function movePage(db: DB, id: string, to: MoveTo, by: By) {
   if (self.parentId !== to.parentId || workspaceId !== self.workspaceId) {
     await rebuildPersonalAccess(db, id)
     // Inherited access and collection membership follow the new parent; descendants inherit via propagation.
-    await materialize(db, id)
+    const { node, row } = await materialize(db, id)
+    // Only now: its values, and who may see it, are those it has in the new place.
+    notifyChange({ type: 'tree', pageId: id, parentId: to.parentId, move, sortKey: set.sortKey, seen: await seenBy(db, node, true), ...(row ? { row } : {}) })
   }
   return { ...set, workspaceId }
 }

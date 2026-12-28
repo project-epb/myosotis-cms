@@ -257,8 +257,9 @@ export async function listFiles(db: DB, workspaceId: string, query: FileQuery) {
   // Apart from the query above, which would count for every file of the workspace before it sorts and cuts.
   const used = await db.all<{ id: string, n: number }>(sql`select j.value as id, ${currentUse(workspaceId, sql`j.value`)} as n from json_each(${JSON.stringify(rows.map(r => r.id))}) j`)
   const pages = new Map(used.map(u => [u.id, u.n]))
-  const [total] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(where)
-  const [all] = await db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(ownedBy(workspaceId))
+  const count = (which: SQL | undefined) => db.select({ n: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${t.file.size}), 0)` }).from(t.file).where(which)
+  const [all] = await count(ownedBy(workspaceId))
+  const [total] = query.q || query.kind ? await count(where) : [all]
   return { files: rows.map(r => ({ ...r, pages: pages.get(r.id) ?? 0 })), matched: total.n, total: all }
 }
 

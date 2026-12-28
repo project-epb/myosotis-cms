@@ -25,8 +25,31 @@ export interface ChangeMessage {
    * change reaches inheriting descendants); clients then refetch. It has no `access`: that depends on the viewer.
    */
   node?: TreeNode
-  /** `page` messages for a collection member: its row as the collection's rows endpoint lists it. */
+  /** For a collection member that was saved, moved in or restored: its row as the collection's rows endpoint lists it. */
   row?: Row
+  /** `page` messages: this is the page's first save, so no list read before it has the page. */
+  created?: true
+  /**
+   * `tree` messages: the parents whose live children changed, null being the top level. `from` is absent for a page
+   * that comes back from the trash, `to` for one that goes there, both when only trashed pages were removed. The same
+   * parent twice: only the order changed. A message without `move` comes from an older deployment and may mean anything.
+   */
+  move?: { from?: string | null, to?: string | null }
+  /** `tree` messages of a move: the page's new place among its siblings. */
+  sortKey?: string
+  /** With `row`, and when a page leaves its parent: who may see the page. */
+  seen?: SeenBy
+}
+
+/**
+ * Who may see a page, by the rules of core/access.ts. The hub sends every message to everybody, so a client that puts
+ * a pushed member into its list has to leave out what a read would not have given its reader (client/liveRows.ts).
+ */
+export interface SeenBy {
+  memberAccess: number
+  isPublic: boolean
+  /** People whose personal access includes it; absent when not looked up. */
+  users?: string[]
 }
 
 /** One entry of the workspace tree, without the viewer's own level. */
