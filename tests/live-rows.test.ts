@@ -119,6 +119,15 @@ describe('a pushed row passes the filters when SQL lets it through', () => {
     }
     expect(passed).toBeGreaterThan(0)
   })
+  test('a member without a number is not equal to any', async () => {
+    const [none, two] = [add({}), add({ number: 2 })], { rows } = await read([])
+    for (const value of ['2', ['2', '3']]) {
+      const filters: ViewFilter[] = [{ property: 'number', op: 'is_not', value }]
+      expect(ids((await read([], undefined, 0, filters)).rows)).toEqual([none])
+      expect(ids(rows.filter(r => matchesFilters(r, filters, schema)))).toEqual([none])
+    }
+    expect(ids((await read([], undefined, 0, [{ property: 'number', op: 'is', value: '2' }])).rows)).toEqual([two])
+  })
   test('several filters all have to hold', async () => {
     for (let k = 0; k < 60; k++) add()
     const { rows } = await read([])
