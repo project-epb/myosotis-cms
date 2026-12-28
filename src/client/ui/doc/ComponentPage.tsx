@@ -32,6 +32,8 @@ export interface CodeStatus {
   approvedSource: string | null
   latestSha: string | null
   canApprove: boolean
+  /** Came from another workspace or a zip, and nobody has let it run yet. */
+  foreign?: boolean
 }
 
 // Mid-tone colours that read on both the light and the dark theme.
@@ -209,7 +211,7 @@ function lineDiff(a: string, b: string) {
 function Review({ draft, status, current }: { draft: Draft, status: CodeStatus, current: string }) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
-  const approved = status.approvedSha !== null && status.approvedSha === status.latestSha
+  const approved = !status.foreign && status.approvedSha !== null && status.approvedSha === status.latestSha
   const diff = useMemo(() => open ? lineDiff(status.approvedSource ?? '', current) : [], [open, status.approvedSource, current])
   const approve = async () => {
     setError('')
@@ -220,8 +222,8 @@ function Review({ draft, status, current }: { draft: Draft, status: CodeStatus, 
   return (
     <div className="rounded-lg border border-[#d9b37a] bg-[#fbf3e6] dark:bg-[#3a2f1f] px-3 py-2 text-[13px] flex flex-wrap items-center gap-2">
       <ShieldAlert size={15} className="text-[#b07a2a]" />
-      <span>{status.approvedSha ? '最新修改还没有通过审核，读者看到的仍是上次过审的版本。' : '这个组件从未通过审核，读者那里不会运行。'}</span>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>查看改动</Button>
+      <span>{status.foreign ? '这个组件来自别处，通过审核之前不会运行。它会以读者的身份运行，先看过代码再通过。' : status.approvedSha ? '最新修改还没有通过审核，读者看到的仍是上次过审的版本。' : '这个组件从未通过审核，读者那里不会运行。'}</span>
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{status.foreign ? '查看代码' : '查看改动'}</Button>
       {error && <span className="text-danger">{error}</span>}
       <Modal open={open} onClose={() => setOpen(false)} title="审核组件代码" wide>
         <div className="px-5 pb-4 space-y-3">
@@ -250,11 +252,12 @@ export function ComponentWorkbench({ draft, room }: { draft: Draft, room: PageRo
   const status = (data as unknown as { code?: CodeStatus }).code
   const source = room?.ready ? room.value : data.slots.main ?? ''
   const blocked = policy.safe ? '实例处于安全模式，不运行组件' : policy.mode === 'off' ? '此实例未启用 TSX（TSX_MODE=off），组件不会运行' : ''
-  const [running, setRunning] = useState(policy.mode === 'dangerously-full-access')
+  const auto = policy.mode === 'dangerously-full-access' && !status?.foreign
+  const [running, setRunning] = useState(auto)
   const [picking, setPicking] = useState(false)
   const [copied, setCopied] = useState(false)
   const [viewing, setViewing] = useState<string | null>(null)
-  useEffect(() => { setRunning(policy.mode === 'dangerously-full-access') }, [policy.mode])
+  useEffect(() => { setRunning(auto) }, [auto])
 
   const insertImport = (id: string) => {
     if (!room?.ready) return
@@ -280,14 +283,14 @@ export function ComponentWorkbench({ draft, room }: { draft: Draft, room: PageRo
         <span className="text-muted">TSX_MODE：{policy.mode}</span>
         <HelpButton model="tsx" />
       </div>
-      {policy.mode === 'review' && status && <Review draft={draft} status={status} current={source} />}
+      {(policy.mode === 'review' || (status?.foreign && !blocked)) && status && <Review draft={draft} status={status} current={source} />}
       <div className="grid gap-4 lg:grid-cols-2 items-start">
         {room?.ready ? <Source room={room} pageId={data.page.id} /> : <pre className="min-h-[24rem] bg-sunken rounded-lg p-3 text-[13px] font-mono whitespace-pre-wrap">{source}</pre>}
         <div className="rounded-lg border border-line p-4 min-h-[8rem]">
           {blocked ? <p className="text-[13px] text-muted">{blocked}</p>
             : running ? <><ViewingPageBar pageId={data.page.id} viewing={viewing} onChange={setViewing} /><Preview source={source} pageId={data.page.id} viewing={viewing ?? data.page.id} /></>
-              : <p className="text-[13px] text-muted">{policy.mode === 'review'
-                ? '审核模式下预览不会自动运行。预览以你的身份运行这段代码，它能做你能做的任何事，包括让自己通过审核：运行前先看过代码。'
+              : <p className="text-[13px] text-muted">{!auto
+                ? '没有通过审核的代码，预览不会自动运行。预览以你的身份运行这段代码，它能做你能做的任何事，包括让自己通过审核：运行前先看过代码。'
                 : '点「运行预览」查看效果。'}</p>}
         </div>
       </div>

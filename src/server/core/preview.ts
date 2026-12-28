@@ -6,7 +6,7 @@ import { compileCss } from '@/shared/css'
 import { includedIds } from '@/shared/include'
 import { extractRefs } from '@/shared/markdown'
 import { canvasRefs, canvasTarget, parseCanvas, type Canvas } from '@/shared/canvas'
-import { MAX_PAGES, contentModelOf, tsxImports, type ContentModel } from '@/shared/model'
+import { MAX_PAGES, SYS, contentModelOf, tsxImports, type ContentModel } from '@/shared/model'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { permitted, readerFor, workspaceOf, type Actor, type Reader } from './access'
@@ -41,7 +41,7 @@ export async function openPreview(db: DB, secret: string, ticket: string): Promi
   return { pageId: p.page, reader }
 }
 
-interface Part { id: string, title: string, model: ContentModel, isPublic: boolean, body: string, /** For a component: whether this source is approved, `old` when only an earlier one is. */ approved?: 'yes' | 'old' | 'no' }
+interface Part { id: string, title: string, model: ContentModel, isPublic: boolean, body: string, /** For a component: whether this source is approved, `old` when only an earlier one is. */ approved?: 'yes' | 'old' | 'no', /** For a component: brought from elsewhere and not let run yet. */ foreign?: boolean }
 /** Room for a page that includes as many as it may, and for what their components import. */
 const MAX_PARTS = 2 * MAX_PAGES
 
@@ -58,7 +58,7 @@ async function partsOf(db: DB, reader: Reader, rootId: string): Promise<Part[]> 
       if (page.deletedAt || page.workspaceId !== reader.workspaceId) continue
       const model = contentModelOf(slots.props), body = slots.main ?? ''
       const approved = model === 'tsx' ? await approvalOf(db, id) : null
-      parts.push({ id, title: page.title || '未命名', model, isPublic: page.isPublic, body, ...(model === 'tsx' ? { approved: approved?.contentSha1 === shas.main ? 'yes' : approved ? 'old' : 'no' } : {}) })
+      parts.push({ id, title: page.title || '未命名', model, isPublic: page.isPublic, body, ...(model === 'tsx' ? { approved: approved?.contentSha1 === shas.main ? 'yes' : approved ? 'old' : 'no', foreign: slots.props?.[SYS.foreign] === true } : {}) })
       if (model === 'tsx') found.push(...tsxImports(body))
       // A canvas embedded in another page shows a warning only, so nothing it includes counts there.
       else if (model === 'slides' && id === rootId) {
@@ -120,7 +120,7 @@ export async function previewProblems(db: DB, env: CodeEnv, reader: Reader, root
     if (p.id !== rootId && !p.isPublic) out.push(`${name(p)} is part of this page but not public: visitors get a warning or nothing in its place. Make it public too.`)
     if (p.model !== 'tsx') continue
     if (policy.safe || policy.mode === 'off') out.push(`Component ${name(p)} does not run: this instance has components switched off.`)
-    else if (policy.mode === 'review' && p.approved !== 'yes') out.push(`Component ${name(p)}: this preview runs its current source, but everyone else ${p.approved === 'old' ? 'still gets the last approved one' : 'gets an error'} until the instance owner approves it in the admin.`)
+    else if (p.foreign || (policy.mode === 'review' && p.approved !== 'yes')) out.push(`Component ${name(p)}: this preview runs its current source, but everyone else ${p.approved === 'old' ? 'still gets the last approved one' : 'gets an error'} until ${p.foreign ? 'someone who may let it run' : 'the instance owner'} approves it in the admin.`)
   }
 
   for (const p of parts) if (p.model === 'canvas' && p.id !== rootId) out.push(`${name(p)} is a canvas, which cannot be embedded: a warning is shown in its place.`)

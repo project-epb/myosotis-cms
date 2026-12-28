@@ -224,6 +224,10 @@ export function PublishRow({ draft }: { draft: Draft }) {
   const ownA = ownAccess(props), ownP = ownPublic(props)
   const members: Access = ownA ?? inheritedAccess
   const pub = ownP ?? inheritedPublic
+  const copyableAbove = draft.data!.copyableAbove ?? false
+  const copyable = SYS.copyable in props ? props[SYS.copyable] === true : copyableAbove
+  // Kept only where it differs from what the page would inherit.
+  const setCopyable = (on: boolean) => { const { [SYS.copyable]: _, ...rest } = props; draft.update('props', on === copyableAbove ? rest : { ...rest, [SYS.copyable]: on }) }
   // Only full access may change who sees the page; others see where it stands.
   const canChange = draft.data!.access >= level('full')
   const [accessOpen, setAccessOpen] = useState(false)
@@ -266,6 +270,12 @@ export function PublishRow({ draft }: { draft: Draft }) {
           {row(ownP === undefined, () => change({ public: null }), '继承上级', `当前：${inheritedPublic ? '公开' : '不公开'}`)}
           {row(ownP === true, () => change({ public: true }), '公开', '任何人可读：网站（CMS）与公开站点')}
           {row(ownP === false, () => change({ public: false }), '不公开')}
+          {pub && (
+            <label className="flex items-start gap-2 px-2.5 py-1.5 rounded text-sm hover:bg-sunken cursor-pointer">
+              <input type="checkbox" checked={copyable} onChange={e => setCopyable(e.target.checked)} className="mt-1 accent-[var(--myo-accent)]" />
+              <span>允许复制<span className="block text-[11px] text-muted">其他人可以把它和公开的子页面复制到自己的工作区</span></span>
+            </label>
+          )}
           <div className="px-2.5 pt-1.5 pb-1 text-[11px] text-muted border-t border-line mt-1">子页面默认继承这里的设置。</div>
         </Popover>
       </div>

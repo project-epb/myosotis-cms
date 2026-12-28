@@ -731,6 +731,7 @@ function versionOut(v: Version, currentId: string | null) {
 const SETTING_NAMES: Record<string, string> = {
   [SYS.title]: 'title', [SYS.slugs]: 'slugs', [SYS.access]: 'access', [SYS.public]: 'public', [SYS.icon]: 'icon', [SYS.cover]: 'cover',
   [SYS.description]: 'description', [SYS.contentModel]: 'content_model', [SYS.style]: 'style', [SYS.styleScope]: 'style_scope', [SYS.canvas]: 'canvas_look',
+  [SYS.copyable]: 'copyable', [SYS.copiedFrom]: 'copied_from', [SYS.foreign]: 'awaits_review',
 }
 
 /** Like `readable`, for a value written under an older definition: an option deleted since still shows as something. */

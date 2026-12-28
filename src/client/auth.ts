@@ -14,3 +14,6 @@ export const devSignIn = async () => import.meta.env.DEV && (await fetch('/api/a
 
 /** This page was reached from /oauth2/authorize: signing in continues the authorization instead of opening the app. */
 export const inOAuthFlow = () => new URLSearchParams(location.search).has('sig')
+
+/** Where to go after signing in: the page to copy that sent the visitor here (`?to=`), else the app. Nothing else is followed. */
+export const backTo = () => /^\/copy\/[0-9A-Z]{26}$/.exec(new URLSearchParams(location.search).get('to') ?? '')?.[0] ?? '/'

@@ -4,7 +4,7 @@ import * as t from '../db/schema'
 import { HttpError, createPage, getCollectionSchema, loadPage, materialize, savePage } from './pages'
 import { EDIT, FULL, memberRole, pageLevel, type Reader } from './access'
 import { UPLOAD } from '@/shared/file-ref'
-import { SYS, type CollectionSchema, type Props, type ViewDef } from '@/shared/model'
+import { SYS, contentModelOf, type CollectionSchema, type Props, type ViewDef } from '@/shared/model'
 
 // Bulk imports. Bundles come from scripts/notion/convert.ts (crawler) or src/shared/notion/html.ts (HTML export):
 // ids are pre-assigned so relations and mentions can point forward (Notion-derived, or fresh from
@@ -44,9 +44,10 @@ export async function rematerializeAll(db: DB, offset: number, limit: number) {
 export const IMPORT_BATCH = 50
 const PAGE_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/
 /** System props an import may set; access, publishing and slugs stay with the people who manage the page. */
-const IMPORT_SYS = new Set<string>([SYS.icon, SYS.cover, SYS.coverPosition, SYS.description])
+const IMPORT_SYS = new Set<string>([SYS.icon, SYS.cover, SYS.coverPosition, SYS.description, SYS.contentModel, SYS.style, SYS.styleScope, SYS.canvas, SYS.copiedFrom])
 function importProps(props: Props = {}): Props {
-  return Object.fromEntries(Object.entries(props).filter(([k]) => !k.startsWith('sys.') || IMPORT_SYS.has(k)))
+  const kept = Object.fromEntries(Object.entries(props).filter(([k]) => !k.startsWith('sys.') || IMPORT_SYS.has(k)))
+  return contentModelOf(kept) === 'tsx' ? { ...kept, [SYS.foreign]: true } : kept
 }
 
 /**

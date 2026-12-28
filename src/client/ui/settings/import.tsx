@@ -4,7 +4,7 @@ import { FileArchive, FileCode, FolderOpen, Search } from 'lucide-react'
 import { api, ApiError } from '../../api'
 import { refreshTree, useNode, wsApi } from '../../store'
 import type { BundleFile, BundlePage } from '@/shared/notion/html'
-import type { CollectionSchema } from '@/shared/model'
+import { contentModelOf, type CollectionSchema } from '@/shared/model'
 import { Button, Spinner, cx } from '../primitives'
 import { PagePicker } from '../PagePicker'
 
@@ -12,6 +12,7 @@ const BATCH = 25
 
 /** Where imports can come from. A new source is one more entry here and its own reading step in `read`. */
 const SOURCES = [
+  { id: 'myosotis', label: 'Myosotis', hint: '页面菜单里「导出…」得到的 zip' },
   { id: 'notion', label: 'Notion', hint: 'HTML 导出的 zip' },
   { id: 'wordpress', label: 'WordPress', hint: 'WXR 导出文件' },
 ] as const
@@ -26,6 +27,8 @@ interface Prepared {
   blob: (path: string) => Blob
   summary: string
   notes: string[]
+  /** The pages under new ids, given what the uploaded files are called now; without it they get them here. */
+  asNew?: (fileIds: Record<string, string>) => BundlePage[]
 }
 
 interface Check { existing: string[], collections: Record<string, CollectionSchema> }
@@ -59,6 +62,20 @@ async function readNotion(file: File): Promise<Prepared> {
       report.externalLinks ? `${report.externalLinks} 处链接指向导出以外的 Notion 页面，保留为 notion.so 链接` : '',
       report.csvOnlyRows ? `${report.csvOnlyRows} 行只出现在 CSV 里（没有页面 id），未导入` : '',
     ].filter(Boolean),
+  }
+}
+
+async function readMyosotis(file: File): Promise<Prepared> {
+  const [{ readExportZip }, { asNew, readGroup }, { ulid }] = await Promise.all([import('@/shared/notion/zip'), import('@/shared/group-files'), import('ulid')])
+  const zip = readExportZip(new Uint8Array(await file.arrayBuffer()))
+  const { pages, files } = readGroup(zip)
+  const components = pages.filter(p => contentModelOf(p.props) === 'tsx').length, collections = pages.filter(p => p.kind === 'collection').length
+  return {
+    name: file.name, pages, files: files.map(f => ({ key: f.id, path: f.path, name: f.name, mime: f.mime })),
+    blob: path => new Blob([zip.get(path)! as BlobPart]),
+    asNew: ids => asNew(pages, new Map(Object.entries(ids)), ulid),
+    summary: `${pages.length} 个页面${collections ? `（其中 ${collections} 个集合）` : ''}，${files.length} 个文件`,
+    notes: components ? [`其中 ${components} 个 React 组件要先通过审核才会运行`] : [],
   }
 }
 
@@ -102,15 +119,17 @@ function uploadsIndex(list: FileList): Map<string, File> {
 export function ImportTab() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const [source, setSource] = useState<SourceId>('notion')
+  const [source, setSource] = useState<SourceId>('myosotis')
   const [uploads, setUploads] = useState<Map<string, File> | null>(null)
   const [parentId, setParentId] = useState<string | null>(() => params.get('parent'))
   const [picking, setPicking] = useState(false)
-  const [keepIds, setKeepIds] = useState(false)
+  const [keep, setKeepIds] = useState(false)
   const [stage, setStage] = useState<Stage>({ kind: 'pick' })
   const [check, setCheck] = useState<Check | null>(null)
   const [checkError, setCheckError] = useState('')
   const parent = useNode(parentId)
+  // An export of Myosotis always makes new pages: the ids in it may belong to pages of another workspace here.
+  const keepIds = keep && source !== 'myosotis'
   const sourceLabel = SOURCES.find(s => s.id === source)!.label
   // A preselected page of another workspace (or one since deleted) is not a target here.
   useEffect(() => { if (parentId && parent === null) setParentId(null) }, [parentId, parent])
@@ -132,17 +151,13 @@ export function ImportTab() {
   const read = async (file: File) => {
     setStage({ kind: 'reading' })
     try {
-      setStage({ kind: 'ready', prepared: source === 'notion' ? await readNotion(file) : await readWordpress(file, uploads) })
+      setStage({ kind: 'ready', prepared: source === 'myosotis' ? await readMyosotis(file) : source === 'notion' ? await readNotion(file) : await readWordpress(file, uploads) })
     } catch (e) { fail(e) }
   }
 
   const run = async (prepared: Prepared) => {
     const step = (s: string) => setStage({ kind: 'running', step: s })
     try {
-      const pages = keepIds
-        ? (await import('@/shared/notion/align')).alignBundle(prepared.pages, check!.collections)
-        : (await import('@/shared/notion/fresh')).freshIds(prepared.pages)
-      const ids = pages.map(p => p.id)
       const fileIds: Record<string, string> = {}
       let next = 0, doneFiles = 0
       const uploader = async () => {
@@ -155,6 +170,10 @@ export function ImportTab() {
         }
       }
       await Promise.all([uploader(), uploader(), uploader(), uploader()])
+      const pages = keepIds
+        ? (await import('@/shared/notion/align')).alignBundle(prepared.pages, check!.collections)
+        : prepared.asNew ? prepared.asNew(fileIds) : (await import('@/shared/notion/fresh')).freshIds(prepared.pages)
+      const ids = pages.map(p => p.id)
       const counts = { created: 0, updated: 0, unchanged: 0 }
       for (let i = 0; i < pages.length; i += BATCH) {
         step(`写入页面 ${Math.min(i + BATCH, pages.length)}/${pages.length}`)
@@ -183,7 +202,9 @@ export function ImportTab() {
             </button>
           ))}
         </div>
-        {source === 'notion'
+        {source === 'myosotis'
+          ? <p className="text-xs text-muted leading-5">在原来的 Myosotis 里打开页面，从右上角「⋯」菜单选「导出…」，把得到的 zip 选在下面。子页面、集合、图片和附件会一起导入。</p>
+          : source === 'notion'
           ? <p className="text-xs text-muted leading-5">在 Notion 页面菜单里选「导出」，格式选 <b>HTML</b>，勾选包含子页面，把下载的 zip 选在下面。</p>
           : <p className="text-xs text-muted leading-5">在 WordPress 后台「工具 → 导出」选择「所有内容」，把下载的 xml 选在下面。图片和附件不在导出里：先选择站点的 <code>wp-content/uploads</code> 文件夹（可选），没有它时正文保留原图片地址。导入期间请保持页面打开。</p>}
       </div>
@@ -198,7 +219,7 @@ export function ImportTab() {
           <PagePicker open={picking} onClose={() => setPicking(false)} title="导入到哪个页面下" placeholder="搜索这个工作区的页面…"
             onPick={id => { setPicking(false); setParentId(id) }} />
         </div>
-        <label className="flex items-start gap-1.5">
+        {source !== 'myosotis' && <label className="flex items-start gap-1.5">
           <input type="checkbox" disabled={busy} checked={keepIds} onChange={e => setKeepIds(e.target.checked)} className="accent-[var(--myo-accent)] mt-1" />
           <span>
             沿用 {sourceLabel} 的 id，更新之前导入过的页面
@@ -208,10 +229,10 @@ export function ImportTab() {
                 : '不勾选时，每次导入都新建一整套页面，不会改动已有页面。'}
             </span>
           </span>
-        </label>
+        </label>}
       </div>
 
-      {stage.kind === 'pick' && source === 'notion' && (
+      {stage.kind === 'pick' && source !== 'wordpress' && (
         <label className="flex items-center justify-center gap-2 h-20 rounded-lg border border-dashed border-line-strong hover:bg-sunken cursor-pointer text-ink">
           <FileArchive size={16} /> 选择 zip 文件
           <input type="file" accept=".zip,application/zip" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void read(f) }} />

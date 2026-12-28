@@ -17,6 +17,7 @@ import { startFromCopy } from './pageCache'
 import { TRASH_PATH } from './ui/settings/nav'
 import { UpdateModal } from './ui/UpdateModal'
 import { ConsentPage } from './ui/ConsentPage'
+import { CopyPage } from './ui/CopyPage'
 import { ReauthModal } from './ui/Reauth'
 import { RefusedNote } from './ui/ReadOnlyNotice'
 import { applySafeModeParam } from '@/shared/safe-mode'
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
       { path: 'p/:id', element: <PageRoute /> },
       { path: 'p/:id/history', element: <HistoryPage /> },
       { path: 'p/:id/graph', element: <GraphPage /> },
+      { path: 'copy/:id', element: <CopyPage /> },
       { path: 'settings/*', element: <SettingsPage /> },
       // Old address; the trash is a settings tab now.
       { path: 'trash', element: <Navigate to={TRASH_PATH} replace /> },

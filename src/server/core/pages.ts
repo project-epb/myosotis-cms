@@ -286,9 +286,10 @@ export async function reconcileSlugs(db: DB, ids: string[], userId: string, reas
 }
 
 function assertAccessProps(props: Props) {
-  const a = props[SYS.access], p = props[SYS.public]
+  const a = props[SYS.access], p = props[SYS.public], c = props[SYS.copyable]
   if (a !== undefined && ownAccess({ [SYS.access]: a }) === undefined) throw new HttpError(400, '成员权限无效')
   if (p !== undefined && typeof p !== 'boolean') throw new HttpError(400, '公开设置无效')
+  if (c !== undefined && typeof c !== 'boolean') throw new HttpError(400, '「允许复制」的设置无效')
 }
 
 export function assertMedia(props: Props) {
@@ -331,6 +332,7 @@ export interface CreateInput {
   /** Position among siblings; defaults to the end. */
   sortKey?: string
   source?: string
+  comment?: string
 }
 
 export async function createPage(db: DB, input: CreateInput): Promise<string> {
@@ -353,7 +355,7 @@ export async function createPage(db: DB, input: CreateInput): Promise<string> {
     slots.schema = input.schema ?? { properties: [] }
     slots.views = input.views ?? defaultViews(slots.schema)
   }
-  await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: '创建页面', source: input.source, direct: true })
+  await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: input.comment ?? '创建页面', source: input.source, direct: true })
   return id
 }
 
@@ -693,8 +695,8 @@ export async function deletePage(db: DB, id: string, by: By) {
   return doomed
 }
 
-/** Let `workspaceId` use every file the current revisions of `ids` reference (after a move between workspaces). */
-async function shareFiles(db: DB, ids: string[], workspaceId: string) {
+/** Files the current revisions of `ids` reference. */
+export async function filesOf(db: DB, ids: string[]): Promise<string[]> {
   const files = new Set<string>()
   for (const c of chunk(ids, 1)) {
     const rows = await db.selectDistinct({ fileId: t.fileRef.fileId }).from(t.fileRef)
@@ -703,7 +705,12 @@ async function shareFiles(db: DB, ids: string[], workspaceId: string) {
       .where(inArray(t.page.id, c))
     for (const r of rows) files.add(r.fileId)
   }
-  for (const c of chunk([...files].map(fileId => ({ fileId, workspaceId })), 2)) await db.insert(t.fileWorkspace).values(c).onConflictDoNothing()
+  return [...files]
+}
+
+/** Let `workspaceId` use those files (after a move or copy between workspaces). */
+export async function shareFiles(db: DB, ids: string[], workspaceId: string) {
+  for (const c of chunk((await filesOf(db, ids)).map(fileId => ({ fileId, workspaceId })), 2)) await db.insert(t.fileWorkspace).values(c).onConflictDoNothing()
 }
 
 export interface MoveTo {

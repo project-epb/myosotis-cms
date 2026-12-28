@@ -23,7 +23,8 @@ export async function api<T = any>(path: string, init: { method?: string, body?:
   noticeResponse(res)
   const data: any = await res.json().catch(() => null)
   if (res.status === 401 && !path.startsWith('/api/auth')) {
-    if (location.pathname !== '/login') location.href = '/login'
+    // A visitor of a public page who wants to copy it comes back to that after signing in.
+    if (location.pathname !== '/login') location.href = location.pathname.startsWith('/copy/') ? `/login?to=${encodeURIComponent(location.pathname)}` : '/login'
   }
   if (isReadOnly(res.status, data)) noteRefused()
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `HTTP ${res.status}`, data)
@@ -60,6 +61,8 @@ export interface PageData {
   collection: { id: string, title: string, schema: CollectionSchema | null } | null
   /** An untouched page (never a body, no children) the reader may turn into a collection. */
   convertible?: boolean
+  /** On a public page the reader has full access to: whether the pages above let others copy it. */
+  copyableAbove?: boolean
   /** Style pages set on this page (`from` is its id) and on its ancestors, farthest first. */
   styles: { id: string, from: string, updatedAt: number, css: string }[]
 }

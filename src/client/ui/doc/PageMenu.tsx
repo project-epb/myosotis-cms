@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { AppWindow, Check, Copy, ExternalLink, FolderInput, Import, Link2, PanelRight, Trash2, Waypoints } from 'lucide-react'
+import { AppWindow, Check, Copy, CopyPlus, Download, ExternalLink, FolderInput, Import, Link2, PanelRight, Trash2, Waypoints } from 'lucide-react'
 import { api, movePage } from '../../api'
 import { staleAll } from '../../pageCache'
 import { hasUnsavedFields } from '../../draft'
@@ -8,6 +8,7 @@ import { meNow } from '../../me'
 import { usePrefs } from '../../prefs'
 import { bodyTypedHere } from '../../room'
 import { nodeOf, pendingCreate, refreshTree, useNode, useWorkspaces } from '../../store'
+import { CopyPanel, ExportPanel } from '../CopyPage'
 import { PagePicker } from '../PagePicker'
 import { PEEK_PARAM, PEEK_QUERY, usePageLink } from '../peek'
 import { Button, Modal, Popover, Spinner, cx, useMediaQuery, useOnce } from '../primitives'
@@ -31,7 +32,8 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
   /** Items only the open page can have. */
   children?: ReactNode
 }) {
-  const [dialog, setDialog] = useState<'share' | 'move' | 'delete' | null>(null)
+  const [dialog, setDialog] = useState<'share' | 'move' | 'copy' | 'export' | 'delete' | null>(null)
+  const [working, setWorking] = useState(false)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
   const navigate = useNavigate()
@@ -105,13 +107,21 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
         {full && <MenuItem icon={<Link2 size={14} />} onClick={show('share')}>分享链接…</MenuItem>}
         <MenuItem icon={<Waypoints size={14} />} onClick={then(() => navigate(`/p/${page.id}/graph`))}>关系图</MenuItem>
         {children && <><div className="my-1 border-t border-line" />{children}</>}
-        {(full || canImport) && <div className="my-1 border-t border-line" />}
+        <div className="my-1 border-t border-line" />
         {full && <MenuItem icon={<FolderInput size={14} />} onClick={show('move')}>移动到…</MenuItem>}
+        <MenuItem icon={<CopyPlus size={14} />} onClick={show('copy')}>复制到…</MenuItem>
+        <MenuItem icon={<Download size={14} />} onClick={show('export')}>导出…</MenuItem>
         {canImport && <MenuItem icon={<Import size={14} />} onClick={then(() => navigate(`/settings/workspace/import?parent=${page.id}`))}>导入…</MenuItem>}
         {full && <MenuItem icon={<Trash2 size={14} />} danger onClick={then(() => void askRemove())}>删除</MenuItem>}
       </Popover>
       <ShareDialog open={dialog === 'share'} pageId={page.id} onClose={() => setDialog(null)} />
       <PagePicker open={dialog === 'move'} onClose={() => setDialog(null)} onPick={id => void move(id)} title={`移动「${page.title || '未命名'}」到…`} placeholder="搜索目标页面…" filter={n => n.id !== page.id} />
+      <Modal open={dialog === 'copy'} onClose={() => { if (!working) setDialog(null) }} title={`复制「${page.title || '未命名'}」`}>
+        <div className="px-5 pb-4"><CopyPanel id={page.id} onBusy={setWorking} onDone={() => setDialog(null)} /></div>
+      </Modal>
+      <Modal open={dialog === 'export'} onClose={() => { if (!working) setDialog(null) }} title={`导出「${page.title || '未命名'}」`}>
+        <div className="px-5 pb-4"><ExportPanel id={page.id} onBusy={setWorking} onDone={() => setDialog(null)} /></div>
+      </Modal>
       <Modal open={dialog === 'delete'} onClose={() => setDialog(null)} title={`删除「${page.title || '未命名'}」？`}>
         <div className="px-5 pb-4 text-sm text-ink-soft">子页面会一起删除。引用它的地方会显示为红链。</div>
         {error && <div role="alert" className="px-5 pb-4 text-sm text-danger">{error}</div>}

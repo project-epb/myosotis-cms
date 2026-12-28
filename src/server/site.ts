@@ -17,6 +17,7 @@ import { parseDeck } from '@/shared/slides'
 import siteScript from 'virtual:myo-site-script'
 import { findViewCollection, queryRows } from './core/collections'
 import { stylesOn, type CodeEnv } from './core/code'
+import { isCopyable } from './core/copy'
 import { openPreview, previewProblems } from './core/preview'
 import type { BodyFont } from '@/shared/model'
 import { compileCss, styleText } from '@/shared/css'
@@ -226,7 +227,7 @@ const ENHANCE = `<script type="module">${siteScript}</script>`
 const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-ink);margin:0}
 .lightbox{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;animation:lightbox-in .15s ease-out}.lightbox img{max-width:96vw;max-height:96vh;object-fit:contain}@keyframes lightbox-in{from{opacity:0}}@media (prefers-reduced-motion:reduce){.lightbox{animation:none}}
 .site{max-width:46rem;margin:0 auto;padding:1.5rem 1.25rem 5rem}
-.site-crumbs{font:13px var(--font-sans);color:var(--myo-muted);margin-bottom:2rem}.site-crumbs a{color:inherit;text-decoration:none}.site-crumbs a:hover{color:var(--myo-ink)}
+.site-crumbs{font:13px var(--font-sans);color:var(--myo-muted);margin-bottom:2rem}.site-crumbs a{color:inherit;text-decoration:none}.site-crumbs a:hover{color:var(--myo-ink)}.site-crumbs .site-copy{float:right;margin-left:1rem;color:var(--myo-accent)}
 .site-cover{height:14rem;overflow:hidden;container-type:size;background:var(--myo-sunken)}.site-cover img{width:100%;height:100%;object-fit:cover}
 .site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon img{width:3.5rem;height:3.5rem;object-fit:contain}
 .site h1.site-title{font-family:var(--font-body);font-size:2.1rem;margin:0 0 1rem;font-weight:600}
@@ -269,7 +270,7 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
     // Links reach public pages of this workspace only.
     hrefsOf: ids => publicHrefs(db, space, ids),
     siteTitle: space.title, favicon: space.favicon, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
-    index: !!space.settings.index,
+    index: !!space.settings.index, copy: await isCopyable(db, pageId) ? `/copy/${pageId}` : undefined,
     canonical: space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null,
   })
 }
@@ -320,6 +321,8 @@ function componentScripts(host: ComponentHost, page: PageMeta) {
 }
 
 interface RenderMode {
+  /** Where to copy the page from, when anyone may. */
+  copy?: string
   /** Present when components may mount. */
   components: ComponentHost
   hrefsOf: HrefsOf, siteTitle: string, favicon: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
@@ -346,7 +349,7 @@ function banner(cover: string, own: number | null, files: Record<string, { face?
 }
 
 // Keeping this line on public and share pages is a licence term (ATTRIBUTION.md); removing or hiding it requires a commercial licence.
-const siteFoot = (site = '') => `<footer class="site-foot">${esc(site)}<span class="site-powered">${site && ' · '}<a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener" title="© dragon-fish 及 Myosotis 贡献者，AGPL-3.0">Powered by ${LOGO}</a></span></footer>`
+const siteFoot = (site = '', before = '') => `<footer class="site-foot">${before}${esc(site)}<span class="site-powered">${site && ' · '}<a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener" title="© dragon-fish 及 Myosotis 贡献者，AGPL-3.0">Powered by ${LOGO}</a></span></footer>`
 
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind, coverPosition: t.propValue.valueNum }).from(t.page)
@@ -387,6 +390,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   const deck = page.contentModel === 'slides' ? parseDeck(page.markdown) : null
   const words = deck ? slidesTree(deck) : page.contentModel === 'markdown' ? parseMd(page.markdown) : null
   const description = page.description || !words ? page.description ?? '' : (await fillTitles(db, reader, [excerptOf(textBlocks(words))]))[0]
+  const copy = mode.copy ? `<a class="site-copy" href="${esc(mode.copy)}">复制到我的工作区</a>` : ''
   const included = (page.styles ?? []).filter(s => s.via === 'include')
   const css = await stylesheetHref(assets, url.origin)
   // The workspace's body font; a reader's custom font lives in their browser and never applies here.
@@ -399,9 +403,9 @@ ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 <meta property="og:title" content="${esc(page.title)}">${page.cover ? `<meta property="og:image" content="${esc(page.cover)}">` : ''}
 <link rel="stylesheet" href="${esc(css)}"><style>${SITE_CSS}${page.contentModel === 'canvas' ? canvasLook + CANVAS_CSS : ''}${deck ? slidesLook + printRule(deck) : ''}</style>${userStyles(mode.css, pageId, page.styles ?? [])}
 ${body.includes('data-myo-component') ? componentScripts(mode.components, pageMeta(page)) : ''}</head><body>
-${deck ? `<main class="site-deck">${body}${siteFoot()}</main>` : `${page.cover ? banner(page.cover, ownCoverPosition({ [SYS.coverPosition]: meta.coverPosition }), page.refs.files) : ''}
+${deck ? `<main class="site-deck">${body}${siteFoot('', copy && `${copy} · `)}</main>` : `${page.cover ? banner(page.cover, ownCoverPosition({ [SYS.coverPosition]: meta.coverPosition }), page.refs.files) : ''}
 <main class="site">
-<nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}</nav>
+<nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}${copy}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>
 ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${cell(v, relLinks, propMentions)}</dd>`).join('')}</dl>` : ''}
 <article class="prose prose-myo max-w-none"${included.length ? ` data-myo-css="${included.map(s => esc(s.id)).join(' ')}"` : ''}>${body}</article>
