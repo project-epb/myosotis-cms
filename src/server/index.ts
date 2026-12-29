@@ -42,7 +42,7 @@ import { importCheck, importFinish, importPages, rematerializeAll, type ImportPa
 import { SYNTAX, SYNTAX_TOPICS } from '@/shared/syntax'
 import { openPreview, previewCovers } from './core/preview'
 import { publicPath, renderNotFound, renderPreview, renderSharedPage, renderSitePage, renderSitemap } from './site'
-import { bumpEpoch, cached, setDeployment } from './cache'
+import { bumpEpoch, bumpSharedEpoch, cached, setDeployment, type Scope } from './cache'
 import { notifyChange, withLive } from './live/notify'
 import { bodyUntouched, roomStub } from './live/rooms'
 import { copyBatch, exportPages, isCopyable, planCopy, startCopy, undoCopy, type CopyTo } from './core/copy'
@@ -191,16 +191,16 @@ const sessionOf = async (c: C) => c.req.header('cookie') ? authFor(c).api.getSes
 /**
  * Answers a component's request. A plain visitor's answer is the same for every visitor, so it is cached until the
  * content epoch moves. Signed-in readers, share links and previews each see their own: never stored anywhere.
- * `key` is what the answer depends on, already normalized: the address as sent would let a stray parameter miss.
+ * `id` is the page asked about; `key` is what else the answer depends on, already normalized: the address as sent would let a stray parameter miss.
  */
-async function forComponent(c: C, key: string[], build: (session: Session) => Promise<unknown>): Promise<Response> {
+async function forComponent(c: C, id: string, key: string[], build: (session: Session) => Promise<unknown>): Promise<Response> {
   const session = await sessionOf(c)
   if (!session) {
     const { success } = await c.env.ANON_COMPONENT_LIMIT.limit({ key: c.req.header('cf-connecting-ip') ?? 'local' })
     if (!success) return c.json({ error: '请求太频繁，请稍后再试' }, 429, { 'retry-after': '60' })
   }
   if (session || c.req.query('share') || c.req.query('preview')) return c.json(await build(session), 200, { 'cache-control': 'no-store' })
-  return cached(c.var.db, new URL(c.req.url).origin, ['component', ...key], async () => c.json(await build(null), 200, { 'cache-control': 'no-cache' }), c.req.header('if-none-match'))
+  return cached(c.var.db, new URL(c.req.url).origin, { page: id }, ['component', id, ...key], async () => c.json(await build(null), 200, { 'cache-control': 'no-cache' }), c.req.header('if-none-match'))
 }
 // Components also run on other sites and in sandboxed previews. `*` without allow-credentials: a browser never hands
 // another origin an answer made with a cookie, so those read as a visitor, or by their preview ticket.
@@ -210,7 +210,7 @@ app.use('/api/query/*', anyOrigin)
 app.use('/api/meta/*', anyOrigin)
 app.get('/api/code/:id', c => {
   const id = c.req.param('id')
-  return forComponent(c, ['code', id], async session => {
+  return forComponent(c, id, ['code'], async session => {
     const { reader, preview } = await runtimeReader(c, id, 'code', session)
     const token = c.req.query('share')
     const share = token ? (await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)))[0] : undefined
@@ -221,7 +221,7 @@ app.get('/api/code/:id', c => {
 // learns which private pages there are.
 app.get('/api/meta/:id', c => {
   const id = c.req.param('id')
-  return forComponent(c, ['meta', id], async session => {
+  return forComponent(c, id, ['meta'], async session => {
     try {
       const { reader } = await runtimeReader(c, id, 'code', session)
       const token = c.req.query('share')
@@ -244,7 +244,7 @@ app.get('/api/query/:id', async c => {
   if (!Array.isArray(q.where ?? []) || !Array.isArray(q.sort ?? [])) throw new HttpError(400, '查询格式不对')
   const view = q.view || undefined, extra = { where: q.where ?? [], sort: q.sort ?? [] }
   // Hashed: the conditions may be long, and a cache key is an address.
-  return forComponent(c, ['query', id, await sha1(JSON.stringify([view, extra.where, extra.sort, paging.limit, paging.offset]))], async session => {
+  return forComponent(c, id, ['query', await sha1(JSON.stringify([view, extra.where, extra.sort, paging.limit, paging.offset]))], async session => {
     const { reader } = await runtimeReader(c, id, 'query', session)
     const data = await cmsCollection(c.var.db, reader, id, new URL(c.req.url).origin, view, paging, extra)
     return { total: data.total, rows: data.pages }
@@ -309,11 +309,11 @@ async function spaceReaderOf(c: CmsC, seg: string) {
   if (!ws) throw new HttpError(404, 'Not found')
   return readerFor(c.var.db, c.var.actor, ws.id)
 }
-const cmsCached = (c: { var: { db: DB, readerKey: string }, req: { url: string, header(n: string): string | undefined } }, build: () => Promise<Response>) => {
+const cmsCached = (c: { var: { db: DB, readerKey: string }, req: { url: string, header(n: string): string | undefined } }, scope: Scope, build: () => Promise<Response>) => {
   const url = new URL(c.req.url)
-  return cached(c.var.db, url.origin, ['cms', c.var.readerKey, url.pathname + url.search], build, c.req.header('if-none-match'))
+  return cached(c.var.db, url.origin, scope, ['cms', c.var.readerKey, url.pathname + url.search], build, c.req.header('if-none-match'))
 }
-cms.get('/pages/:id', c => cmsCached(c, async () => {
+cms.get('/pages/:id', c => cmsCached(c, { page: c.req.param('id') }, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
   return c.json(await cmsPage(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, { html: c.req.query('html') === '1', ast: c.req.query('ast') === '1', expand: c.req.query('expand') !== '0', noStyles: !stylesOn(c.env), scopedStyles: true }))
 }))
@@ -322,20 +322,20 @@ const pagingOf = (c: { req: { query(n: string): string | undefined } }) => ({
   limit: Math.min(Math.max(Math.floor(Number(c.req.query('limit')) || CMS_PAGE), 1), CMS_MAX),
   offset: Math.max(Math.floor(Number(c.req.query('offset')) || 0), 0),
 })
-cms.get('/pages/:id/children', c => cmsCached(c, async () => {
+cms.get('/pages/:id/children', c => cmsCached(c, { page: c.req.param('id') }, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
   if (!(await permitted(c.var.db, r, [c.req.param('id')])).has(c.req.param('id'))) throw new HttpError(404, 'Not found')
   return c.json(await cmsChildren(c.var.db, r, c.req.param('id'), pagingOf(c)))
 }))
-cms.get('/collections/:id', c => cmsCached(c, async () => {
+cms.get('/collections/:id', c => cmsCached(c, { page: c.req.param('id') }, async () => {
   const r = await pageReaderOf(c, c.req.param('id'))
   return c.json(await cmsCollection(c.var.db, r, c.req.param('id'), new URL(c.req.url).origin, c.req.query('view') || undefined, pagingOf(c)))
 }))
-cms.get('/spaces/:ws/slugs/:slug', c => cmsCached(c, async () => {
+cms.get('/spaces/:ws/slugs/:slug', c => cmsCached(c, { space: c.req.param('ws') }, async () => {
   const r = await spaceReaderOf(c, c.req.param('ws'))
   return c.json(await cmsSlug(c.var.db, r, decodeURIComponent(c.req.param('slug'))))
 }))
-cms.get('/spaces/:ws/search', c => cmsCached(c, async () => {
+cms.get('/spaces/:ws/search', c => cmsCached(c, { space: c.req.param('ws') }, async () => {
   const r = await spaceReaderOf(c, c.req.param('ws'))
   const q = (c.req.query('q') ?? '').trim()
   if (!q) throw new HttpError(400, 'Missing q')
@@ -343,7 +343,7 @@ cms.get('/spaces/:ws/search', c => cmsCached(c, async () => {
   const offset = Math.max(Number(c.req.query('offset')) || 0, 0)
   return c.json(await cmsSearch(c.var.db, r, q, limit, offset))
 }))
-cms.get('/spaces/:ws/pages', c => cmsCached(c, async () => {
+cms.get('/spaces/:ws/pages', c => cmsCached(c, { space: c.req.param('ws') }, async () => {
   const r = await spaceReaderOf(c, c.req.param('ws'))
   return c.json(await cmsPages(c.var.db, r, pagingOf(c)))
 }))
@@ -380,11 +380,11 @@ const siteNotFound = (c: C, space?: string) => renderNotFound(c.var.db, c.env.AS
 const orNotFound = (c: C, space: string | undefined, build: () => Promise<Response>) =>
   build().catch(e => { if (e instanceof HttpError && e.status === 404) return siteNotFound(c, space); throw e })
 // Revoking a share link bumps the epoch, so a cached share page dies with it.
-app.get('/share/:token', c => orNotFound(c, undefined, () => cached(c.var.db, new URL(c.req.url).origin, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true', stylesOn(c.env)))))
+app.get('/share/:token', c => orNotFound(c, undefined, () => cached(c.var.db, new URL(c.req.url).origin, { share: c.req.param('token') }, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true', stylesOn(c.env)), c.req.header('if-none-match'))))
 app.get('/preview/:ticket', c => renderPreview(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('ticket'), c.env))
-app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space'))))
+app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, { space: c.req.param('space') }, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space')), c.req.header('if-none-match')))
 // ?page=N turns the pages of a collection's rows or of a page's children; any other query string is ignored and shares the cache entry.
-app.get('/s/:space/:page?', c => orNotFound(c, c.req.param('space'), () => cached(c.var.db, new URL(c.req.url).origin, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('space'), c.req.param('page'), c.env.SAFE_MODE === 'true', stylesOn(c.env)))))
+app.get('/s/:space/:page?', c => orNotFound(c, c.req.param('space'), () => cached(c.var.db, new URL(c.req.url).origin, { space: c.req.param('space') }, ['site', new URL(c.req.url).pathname, new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSitePage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('space'), c.req.param('page'), c.env.SAFE_MODE === 'true', stylesOn(c.env)), c.req.header('if-none-match'))))
 // A slug holds no slash, so one at the end says nothing: the address goes on without it, whether or not there is a page.
 app.get('/s/:space/*', async c => {
   const url = new URL(c.req.url), path = url.pathname.replace(/\/+$/, '')
@@ -671,7 +671,7 @@ async function approver(c: C, props: Props | undefined, level: number) {
 // Let a TSX body run under TSX_MODE=review. Only the current body, so an approval never lands on a version the
 // owner did not see.
 api.post('/pages/:id/approve', async c => {
-  const { level } = await requirePage(c, c.req.param('id'), VIEW)
+  const { reader, level } = await requirePage(c, c.req.param('id'), VIEW)
   const { sha } = await c.req.json<{ sha: string }>()
   const { shas, slots } = await loadPage(c.var.db, c.req.param('id'))
   const { owner, can } = await approver(c, slots.props, level)
@@ -684,7 +684,7 @@ api.post('/pages/:id/approve', async c => {
     await savePage(c.var.db, c.req.param('id'), { userId: c.var.userId, base: shas, slots: { props } })
   }
   // Visitors get component code from the cache, and approving changes what they get without changing the page.
-  await bumpEpoch(c.var.db)
+  await bumpEpoch(c.var.db, reader.workspaceId)
   notifyChange({ type: 'code', pageId: c.req.param('id'), userId: c.var.userId })
   return c.json(await codeStatus(c.var.db, c.env, c.req.param('id'), shas.main ?? null))
 })
@@ -742,22 +742,22 @@ api.get('/pages/:id/shares', async c => {
   return c.json({ site, links })
 })
 api.post('/pages/:id/shares', async c => {
-  await requirePage(c, c.req.param('id'), FULL)
+  const { reader } = await requirePage(c, c.req.param('id'), FULL)
   const raw = new Uint8Array(18)
   crypto.getRandomValues(raw)
   const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_')
   await c.var.db.insert(t.shareLink).values({ token, pageId: c.req.param('id'), createdAt: Date.now() })
   await logShare(c, c.req.param('id'), 'create')
-  await bumpEpoch(c.var.db)
+  await bumpEpoch(c.var.db, reader.workspaceId)
   return c.json({ token })
 })
 api.delete('/shares/:token', async c => {
   const [share] = await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, c.req.param('token')))
   if (!share) throw new HttpError(404, 'Not found')
-  await requirePage(c, share.pageId, FULL)
+  const { reader } = await requirePage(c, share.pageId, FULL)
   await c.var.db.delete(t.shareLink).where(eq(t.shareLink.token, share.token))
   await logShare(c, share.pageId, 'revoke')
-  await bumpEpoch(c.var.db)
+  await bumpEpoch(c.var.db, reader.workspaceId)
   return c.json({ ok: true })
 })
 
@@ -982,7 +982,7 @@ api.patch('/me/tokens/:id', async c => {
   const set = await tokenFields(c.var.db, c.var.userId, await c.req.json<TokenBody>())
   if (Object.keys(set).length) await c.var.db.update(t.apiToken).set(set).where(eq(t.apiToken.id, id))
   // CMS responses are cached per token; a narrowed level or scope must not keep serving what it could read before.
-  await bumpEpoch(c.var.db)
+  await bumpSharedEpoch(c.var.db)
   return c.json({ ok: true })
 })
 // Rotation replaces the secret in place: the old one stops working on the next request (lookups are not cached).

@@ -82,7 +82,7 @@ export async function updateWorkspace(db: DB, id: string, patch: { name?: string
     set.cssPageId = patch.cssPageId || null
   }
   if (Object.keys(set).length) await db.update(t.workspace).set(set).where(eq(t.workspace.id, id))
-  await bumpEpoch(db)
+  await bumpEpoch(db, id)
   return getWorkspace(db, id)
 }
 
@@ -107,7 +107,7 @@ export async function updateSite(db: DB, id: string, site: SiteSettings) {
     clean.canonical = site.canonical.trim()
   }
   await db.update(t.workspace).set({ site: JSON.stringify(clean) }).where(eq(t.workspace.id, id))
-  await bumpEpoch(db)
+  await bumpEpoch(db, id)
   return clean
 }
 
@@ -125,13 +125,13 @@ export async function assertAliasFree(db: DB, id: string, raw: string) {
 export async function setAlias(db: DB, id: string, raw: string) {
   const alias = await assertAliasFree(db, id, raw)
   await db.update(t.workspace).set({ alias }).where(eq(t.workspace.id, id))
-  await bumpEpoch(db)
+  await bumpEpoch(db, id)
   return { alias }
 }
 
 export async function releaseAlias(db: DB, id: string) {
   await db.update(t.workspace).set({ alias: null }).where(eq(t.workspace.id, id))
-  await bumpEpoch(db)
+  await bumpEpoch(db, id)
   return { alias: null }
 }
 
