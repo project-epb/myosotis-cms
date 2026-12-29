@@ -257,5 +257,5 @@ export async function exportPages(db: DB, userId: string, rootId: string, ids: s
   if (!own) throw new HttpError(403, '只有工作区里的人可以导出')
   const pages = (await readGroup(db, { own, reader, root: rootId }, ids, false)).map(r => r.page)
   const files = await fileRows(db, await filesOf(db, ids))
-  return { pages, files: [...files.values()].map(f => ({ id: f.id, name: f.name, mime: f.mime })) }
+  return { pages, files: [...files.values()].map(f => ({ id: f.id, name: f.name, mime: f.mime, size: f.size })) }
 }
