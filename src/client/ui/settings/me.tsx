@@ -36,7 +36,7 @@ export function Preferences() {
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={prefs.treeFollow} onChange={e => save({ treeFollow: e.target.checked })} className="accent-[var(--myo-accent)]" />
-            侧栏自动展开到当前页面
+            侧栏自动展开到当前页面（不展开集合）
           </label>
         </div>
         {error && <div className="text-xs text-danger mt-2">{error}</div>}

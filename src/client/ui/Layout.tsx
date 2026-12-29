@@ -306,6 +306,8 @@ interface TreeCtx {
   openMenu: (node: TreeNode, x: number, y: number) => void
   /** The row whose menu is open. */
   menuFor: string | null
+  /** The open page's ancestors, root first, then itself. */
+  path: string[]
 }
 const TreeContext = createContext<TreeCtx>(null!)
 const DRAG_KIND = 'tree'
@@ -318,6 +320,14 @@ const savedOpen = (): string[] => { try { return JSON.parse(localStorage.getItem
  * saves nothing. Module state: the tree unmounts in the settings and must not settle again on its way back.
  */
 let openSettled = false
+/**
+ * The rows following a page expands, of its ancestors: down to the first collection, whose members would bury the
+ * rest of the tree. A collection the reader expanded is followed into.
+ */
+const followed = (chain: string[], open?: Set<string>) => {
+  const end = chain.findIndex(id => nodeOf(id)?.kind === 'collection' && !open?.has(id))
+  return end < 0 ? chain : chain.slice(0, end)
+}
 /** The server places a page between others it has. */
 const siblingIds = (parentId: string | null) => (childrenOf(parentId)?.ids ?? []).filter(id => !isUnsent(newPage(id)))
 
@@ -332,9 +342,9 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
   const { id: activeId } = useParams()
   const { treeFollow } = usePrefs()
   const nav = useRef<HTMLUListElement>(null)
-  // Follow the open page: expand its ancestors (from its payload), load their lists in one request, then bring
-  // the deepest listed row into view. A member past its collection's first page has no row; its collection is
-  // that row then. Runs on navigation only and only ever expands: collapsing while the reader browses would
+  // Follow the open page: expand its ancestors (from its payload; see followed), load their lists in one request,
+  // then bring the deepest listed row into view. A member of a collapsed collection, or past the first page of an
+  // expanded one, has no row; its collection is that row then. Runs on navigation only and only ever expands: collapsing while the reader browses would
   // take away the row they are looking for.
   // A page load starts over instead, else the saved set only grows: just the open page's ancestors (and a
   // top-level page itself, to show what is under it), nothing on a route without a page. The ancestors arrive
@@ -356,15 +366,16 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
       if (activeId && !chain) return
       openSettled = true
       if (!activeId || !chain) { setOpen(new Set()); return }
-      const start = chain.length ? chain : [activeId]
+      const start = followed(chain.length ? chain : [activeId])
       setOpen(new Set(start))
       void loadChain(start).catch(() => {})
       pendingScroll.current = activeId
       return
     }
     if (!treeFollow || !activeId || !chain) return
-    setOpen(prev => chain.every(id => prev.has(id)) ? prev : new Set([...prev, ...chain]))
-    void loadChain(chain).catch(() => {})
+    const rows = followed(chain, open)
+    setOpen(prev => rows.every(id => prev.has(id)) ? prev : new Set([...prev, ...rows]))
+    void loadChain(rows).catch(() => {})
     pendingScroll.current = activeId
   }, [activeId, chainKey, treeFollow, prefsReady])
   useEffect(() => {
@@ -374,7 +385,7 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
       const row = (x: string) => nav.current?.querySelector(`[data-drop-id="${x}"]`)
       const own = row(id)
       if (own) { own.scrollIntoView({ block: 'nearest' }); pendingScroll.current = null; return }
-      if (!chain.every(a => childrenOf(a))) return
+      if (!followed(chain, open).every(a => childrenOf(a))) return
       for (const a of [...chain].reverse()) { const r = row(a); if (r) { r.scrollIntoView({ block: 'nearest' }); break } }
       pendingScroll.current = null
     })
@@ -444,7 +455,7 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
 
   if (!roots.length) return <div className="px-2 py-1 text-sm text-muted">还没有页面</div>
   return (
-    <TreeContext.Provider value={{ open, toggle, over, setOver, drop, zoneFor, openMenu, menuFor: menu?.open ? menu.node.id : null }}>
+    <TreeContext.Provider value={{ open, toggle, over, setOver, drop, zoneFor, openMenu, menuFor: menu?.open ? menu.node.id : null, path: activeId ? [...chain ?? [], activeId] : [] }}>
       {/* In the body: the folded sidebar slides in with a transform, which fixed places would be measured from. */}
       {menu && createPortal(<div className="fixed size-0" style={{ left: menu.x, top: menu.y }}><PageMenu key={menu.node.id} ways page={menu.node} open={menu.open} onClose={() => setMenu({ ...menu, open: false })} /></div>, document.body)}
       {error && <div className="mx-1 mb-1 rounded bg-danger/10 px-2 py-1 text-xs text-danger">{error}</div>}
@@ -470,7 +481,7 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
 const ROW_ACTION = 'shrink-0 h-5! w-0! overflow-hidden opacity-0 group-hover:w-5! group-hover:opacity-100 group-has-focus-visible:w-5! group-has-focus-visible:opacity-100 group-focus-visible:w-5! group-focus-visible:opacity-100 pointer-coarse:w-5! pointer-coarse:opacity-100'
 
 function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
-  const { open: openSet, toggle, over, setOver, drop, zoneFor, openMenu, menuFor } = useContext(TreeContext)
+  const { open: openSet, toggle, over, setOver, drop, zoneFor, openMenu, menuFor, path } = useContext(TreeContext)
   const { id: activeId } = useParams()
   const open = openSet.has(node.id)
   // Children load when the row is expanded; a collection lists its first members and links to the rest.
@@ -481,6 +492,9 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
   // HTML5 drag needs a mouse; on touch a long press would start a drag instead of scrolling.
   const coarse = useMediaQuery('(pointer: coarse)')
   const active = activeId === node.id
+  // The open page is somewhere below and its branch is not shown: this row stands for it.
+  const below = path[path.indexOf(node.id) + 1]
+  const holdsActive = !active && path.includes(node.id) && (!open || (!!list && !kids.some(k => k.id === below)))
   // New children come from the sidebar for pages only; a collection's members are added in its views.
   const showKids = node.kind !== 'collection'
   const hasKids = node.children > 0 || kids.length > 0
@@ -520,7 +534,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
         onDragOver={onDragOver}
         onDrop={e => { e.preventDefault(); if (zone) void drop(node, zone) }}
         className={cx('group relative flex items-center h-7 pointer-coarse:h-9 pointer-coarse:select-none rounded-md pr-1 cursor-pointer text-[13.5px]',
-          active ? 'z-[2] bg-accent-soft text-ink' : menuFor === node.id ? 'bg-sunken text-ink-soft' : 'text-ink-soft hover:bg-sunken',
+          active ? 'z-[2] bg-accent-soft text-ink' : holdsActive ? 'z-[2] bg-accent-soft/50 text-ink hover:bg-accent-soft/80' : menuFor === node.id ? 'bg-sunken text-ink-soft' : 'text-ink-soft hover:bg-sunken',
           zone === 'inside' && 'ring-1 ring-accent bg-accent-soft/60')}
         style={{ paddingLeft: 4 + depth * 14, ...touch?.style }}
       >
