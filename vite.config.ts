@@ -1,5 +1,5 @@
 import { build, type Plugin as EsbuildPlugin } from 'esbuild'
-import { readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
@@ -8,6 +8,8 @@ import tailwindcss from '@tailwindcss/vite'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { fileURLToPath } from 'node:url'
 import { execSync } from 'node:child_process'
+import { emojiData, emojiMessages, iconOf } from './src/client/ui/icons/build.ts'
+import { ICON_GROUPS } from './src/client/ui/icons/list.ts'
 
 /**
  * One id for the page and the Worker built together (see src/shared/build.ts). Workers Builds names the
@@ -131,12 +133,38 @@ function siteScript(): Plugin {
   }
 }
 
+/**
+ * What the icon picker chooses from: the icons of src/client/ui/icons/list.ts with their drawings, as a module, and the
+ * emoji, as the files frimousse fetches, in public/myo-emoji/.
+ */
+function iconPicker(): Plugin {
+  const NAME = 'virtual:myo-icons'
+  return {
+    name: 'myo-icon-picker',
+    async configResolved() {
+      const read = async (file: string) => JSON.parse(await readFile(`node_modules/emojibase-data/${file}.json`, 'utf8'))
+      await mkdir('public/myo-emoji/zh', { recursive: true })
+      await writeFile('public/myo-emoji/zh/data.json', JSON.stringify(emojiData(await read('zh/data'), await read('en/compact'))))
+      await writeFile('public/myo-emoji/zh/messages.json', JSON.stringify(emojiMessages(await read('zh/messages'))))
+    },
+    resolveId: id => id === NAME ? '\0' + NAME : undefined,
+    async load(id) {
+      if (id !== '\0' + NAME) return
+      const groups = await Promise.all(ICON_GROUPS.map(async ([label, icons]) => ({
+        label,
+        icons: await Promise.all(Object.entries(icons).map(async ([name, words]) => iconOf(name, words, (await import(`lucide-react/icons/${name}`)).__iconData.node))),
+      })))
+      return `export default ${JSON.stringify(groups)}`
+    },
+  }
+}
+
 export default defineConfig(({ command }) => ({
   define: {
     'import.meta.env.BUILD_VERSION': JSON.stringify(buildVersion(command)),
     'import.meta.env.BUILD_TIME': JSON.stringify(command === 'serve' ? 0 : Date.now()),
   },
-  plugins: [componentRuntime(), typeChecker(), siteScript(), react(), tailwindcss(), cloudflare(AGENT_TYPE_CHECK ? { config: { worker_loaders: [{ binding: 'LOADER' }] } } : {})],
+  plugins: [componentRuntime(), typeChecker(), siteScript(), iconPicker(), react(), tailwindcss(), cloudflare(AGENT_TYPE_CHECK ? { config: { worker_loaders: [{ binding: 'LOADER' }] } } : {})],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The first versions with light-dark(). For older ones the build rewrites it into variables settled at :root, and a
   // canvas with a fixed theme would keep the reader's colours.

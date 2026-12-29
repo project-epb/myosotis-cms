@@ -57,6 +57,8 @@ the code is left out of every build. To see the login page again, turn it off.
   Restart the dev server after editing any of these. Page composition (`::include`,
   `:param`, `:prop`, `::slot`) lives in `src/shared/include.ts`; which TSX may run, in
   `src/server/core/code.ts`.
+- **Icon picker**: what it offers is made when Vite starts. The icons are listed in `src/client/ui/icons/list.ts`
+  under lucide's names; the emoji go from `emojibase-data` into `public/myo-emoji/` (ignored).
 - **What components can import**: what the source editor says of `myo:context` and `myo:query` is written by hand in
   `src/component-types/declarations/`; `bun run typecheck` fails when it no longer matches the runtime. The checking runs in
   the browser on TypeScript 6 (`typescript-6`), since 7 is a native program; the repository itself is checked with 7.

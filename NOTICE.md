@@ -29,6 +29,16 @@ in the browser on demand; they are dependencies like any other.
   applies the cascade the way OpenCV (Apache License 2.0) does; none of its code
   is included.
 
+## Data built from packages
+
+- **Lucide** (`lucide-react`): the drawings of the icons offered for pages and
+  workspaces, chosen in `src/client/ui/icons/list.ts`. An icon somebody picks is
+  stored as an SVG file with that drawing in it. Copyright (c) Lucide Icons and
+  Contributors, ISC License; some drawings derive from Feather, MIT License.
+- **Emojibase** (`emojibase-data`): the names, keywords and groups of emoji, in
+  `myo-emoji/` of a build. Copyright (c) 2017-2019 Miles Johnson, MIT License.
+  The emoji themselves are drawn by the reader's own system.
+
 ## Services and names
 
 - **Cloudflare.** Myosotis runs on Cloudflare Workers, D1, R2 and Durable
