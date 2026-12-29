@@ -466,6 +466,9 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
   )
 }
 
+/** Not `hidden`, which would keep the keyboard from reaching it. */
+const ROW_ACTION = 'shrink-0 h-5! w-0! overflow-hidden opacity-0 group-hover:w-5! group-hover:opacity-100 group-has-focus-visible:w-5! group-has-focus-visible:opacity-100 group-focus-visible:w-5! group-focus-visible:opacity-100 pointer-coarse:w-5! pointer-coarse:opacity-100'
+
 function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
   const { open: openSet, toggle, over, setOver, drop, zoneFor, openMenu, menuFor } = useContext(TreeContext)
   const { id: activeId } = useParams()
@@ -536,11 +539,11 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
           // A leaf marks the chevron's column too, so its level lines up with its siblings' chevrons.
           : <span className="size-5 inline-flex items-center justify-center shrink-0"><span className="size-1 rounded-full bg-line-strong" /></span>}
         <NodeIcon node={node} className="mr-1.5" />
-        <span className="flex-1 min-w-0 flex"><span className={cx('truncate', !node.title && 'text-muted')}>{node.title || '未命名'}</span><ModelSuffix node={node} /></span>
-        <PageMark id={node.id} className="mr-1" />
-        {node.kind === 'collection' && node.children > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{childrenLabel(node.children)}</span>}
-        <IconButton className={cx('group-hover:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 size-5', menuFor === node.id ? 'opacity-100' : 'opacity-0')} title="更多操作" aria-label="更多操作" onClick={e => { e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openMenu(node, r.left, r.bottom) }}><MoreHorizontal size={13} /></IconButton>
-        {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
+        <span className="flex-1 min-w-0 flex items-center"><span className={cx('truncate', !node.title && 'text-muted')}>{node.title || '未命名'}</span><ModelSuffix node={node} /><PageMark id={node.id} className="ml-1.5" /></span>
+        {node.kind === 'collection' && node.children > 0 && <span className={cx('text-[11px] text-muted mx-1 group-hover:hidden group-has-focus-visible:hidden group-focus-visible:hidden pointer-coarse:hidden', menuFor === node.id && 'hidden')}>{childrenLabel(node.children)}</span>}
+        {/* The ⋯ every row has comes last, so that it lines up; the + only some have is before it. They take no room from the title until they show. */}
+        {showKids && <IconButton className={ROW_ACTION} title="新建子页面" aria-label="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
+        <IconButton className={cx(ROW_ACTION, menuFor === node.id && 'w-5! opacity-100!')} title="更多操作" aria-label="更多操作" onClick={e => { e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openMenu(node, r.left, r.bottom) }}><MoreHorizontal size={13} /></IconButton>
       </Link>
       {hasKids && open && list && (
         // Indent guide: a line down from this row's chevron through its last child, so a leaf's level reads at a
