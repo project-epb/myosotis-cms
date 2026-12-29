@@ -58,9 +58,7 @@ export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetai
             ))}
           </div>
           <p className="text-[13px] text-muted">
-            页面和工作区图标里的 emoji 用这种风格显示，正文里的不变。选「系统自带」时，每位访客看到的是自己系统的样子；某种风格里没有的 emoji 也这样显示。
-            图形来自 <a href="https://github.com/microsoft/fluentui-emoji" target="_blank" rel="noopener" className="text-accent hover:underline">Fluent Emoji</a>（Microsoft，MIT 许可）
-            和 <a href="https://github.com/jdecked/twemoji" target="_blank" rel="noopener" className="text-accent hover:underline">Twemoji</a>（Twitter 及其他贡献者，<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" className="text-accent hover:underline">CC BY 4.0</a> 许可）。
+            页面和工作区图标里的 emoji 用这种风格显示，正文里的不变。选「系统自带」时，每位访客看到的是自己系统的样子；某种风格里没有的 emoji 也这样显示。图形来自 <a href="https://github.com/microsoft/fluentui-emoji" target="_blank" rel="noopener" className="text-accent hover:underline">Fluent Emoji</a>（Microsoft，MIT 许可）和 <a href="https://github.com/jdecked/twemoji" target="_blank" rel="noopener" className="text-accent hover:underline">Twemoji</a>（Twitter 及其他贡献者，<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" className="text-accent hover:underline">CC BY 4.0</a> 许可）。
           </p>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" disabled={!editable} checked={ws.mentionIcons} onChange={e => void save({ mentionIcons: e.target.checked })} className="accent-[var(--myo-accent)]" />
