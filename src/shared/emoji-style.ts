@@ -8,7 +8,8 @@ export const EMOJI_STYLE_LABEL: Record<EmojiStyle, string> = { system: '系统�
 /** Its code points, as in the name of its file. FE0F is left out: whether it is there depends on where the emoji was typed. */
 export const emojiCode = (emoji: string) => [...emoji].map(c => c.codePointAt(0)!.toString(16)).filter(c => c !== 'fe0f').join('-')
 
-const TONE = /[\u{1F3FB}-\u{1F3FF}]/gu
+/** One tone. A second in a row makes an emoji nobody draws, so it stays and is found in no style. */
+const TONE = /(?<![\u{1F3FB}-\u{1F3FF}])[\u{1F3FB}-\u{1F3FF}]/gu
 /** An emoji without FE0F and skin tones, and whether it had a tone. */
 export function toneless(emoji: string) {
   const bare = emoji.replaceAll('\uFE0F', ''), plain = bare.replace(TONE, '')
