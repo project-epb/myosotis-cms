@@ -46,8 +46,10 @@ export function startLive() {
   let delay = 1000
   let ping: ReturnType<typeof setInterval> | null = null
   let first = true
+  let waiting: ReturnType<typeof setTimeout> | undefined
   onThaw(() => hear({ type: 'reconnect' }))
   const connect = () => {
+    waiting = undefined
     socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`)
     socket.onopen = () => {
       delay = 1000
@@ -71,9 +73,11 @@ export function startLive() {
     }
     socket.onclose = () => {
       if (ping) clearInterval(ping)
-      setTimeout(connect, delay)
+      waiting = setTimeout(connect, delay)
       delay = Math.min(delay * 2, 30_000)
     }
   }
   connect()
+  // Pages written offline are sent at once: without messages their old titles, read in between, would stay for the rest of the wait.
+  window.addEventListener('online', () => { if (waiting) { clearTimeout(waiting); connect() } })
 }

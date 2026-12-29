@@ -7,8 +7,11 @@ import { hasUnsavedFields } from '../../draft'
 import { meNow } from '../../me'
 import { usePrefs } from '../../prefs'
 import { bodyTypedHere } from '../../room'
-import { deletedHere, moveHere, nodeOf, pendingCreate, useNode, useWorkspaces } from '../../store'
+import { deletedHere, moveHere, nodeOf, useNode, useWorkspaces } from '../../store'
+import { newPage, useUnsent } from '../../newPages'
+import { isUnsent } from '../../newPageRules'
 import { CopyPanel, ExportPanel } from '../CopyPage'
+import { askDiscard, askExport, pickPlace } from '../NewPages'
 import { PagePicker } from '../PagePicker'
 import { PEEK_PARAM, PEEK_QUERY, usePageLink } from '../peek'
 import { Button, Modal, Popover, Spinner, cx, useMediaQuery, useOnce } from '../primitives'
@@ -32,6 +35,7 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
   /** Items only the open page can have. */
   children?: ReactNode
 }) {
+  const unsent = !!useUnsent(page.id)
   const [dialog, setDialog] = useState<'share' | 'move' | 'copy' | 'export' | 'delete' | null>(null)
   const [working, setWorking] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -76,7 +80,6 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
     const node = nodeOf(page.id), me = meNow()
     if (me && !page.title && !node?.title && !node?.icon && !node?.bodyLen && !node?.children) {
       try {
-        await pendingCreate(page.id)
         // What was typed here a moment ago may not have reached the server, which would find the page empty.
         if (!await hasUnsavedFields(page.id) && !await bodyTypedHere(me.id, page.id) && await deletePage(true)) return
       } catch { /* ask, and let the delete itself say what is wrong */ }
@@ -102,6 +105,14 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
             <div className="my-1 border-t border-line" />
           </>
         )}
+        {unsent ? (
+          // The rest needs the server to have it.
+          <>
+            <MenuItem icon={<FolderInput size={14} />} onClick={then(() => pickPlace(page.id))}>移动到…</MenuItem>
+            <MenuItem icon={<Download size={14} />} onClick={then(() => askExport(page.id))}>导出…</MenuItem>
+            <MenuItem icon={<Trash2 size={14} />} danger onClick={then(() => askDiscard(page.id))}>删除</MenuItem>
+          </>
+        ) : <>
         <MenuItem icon={copied ? <Check size={14} className="text-accent" /> : <Copy size={14} />} onClick={copyLink}>{copied ? '已复制' : '复制链接'}</MenuItem>
         {full && <MenuItem icon={<Link2 size={14} />} onClick={show('share')}>分享链接…</MenuItem>}
         <MenuItem icon={<Waypoints size={14} />} onClick={then(() => navigate(`/p/${page.id}/graph`))}>关系图</MenuItem>
@@ -112,9 +123,10 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
         <MenuItem icon={<Download size={14} />} onClick={show('export')}>导出…</MenuItem>
         {canImport && <MenuItem icon={<Import size={14} />} onClick={then(() => navigate(`/settings/workspace/import?parent=${page.id}`))}>导入…</MenuItem>}
         {full && <MenuItem icon={<Trash2 size={14} />} danger onClick={then(() => void askRemove())}>删除</MenuItem>}
+        </>}
       </Popover>
       <ShareDialog open={dialog === 'share'} pageId={page.id} onClose={() => setDialog(null)} />
-      <PagePicker open={dialog === 'move'} onClose={() => setDialog(null)} onPick={id => void move(id)} title={`移动「${page.title || '未命名'}」到…`} placeholder="搜索目标页面…" filter={n => n.id !== page.id} />
+      <PagePicker open={dialog === 'move'} onClose={() => setDialog(null)} onPick={id => void move(id)} title={`移动「${page.title || '未命名'}」到…`} placeholder="搜索目标页面…" filter={n => n.id !== page.id && !isUnsent(newPage(n.id))} />
       <Modal open={dialog === 'copy'} onClose={() => { if (!working) setDialog(null) }} title={`复制「${page.title || '未命名'}」`}>
         <div className="px-5 pb-4"><CopyPanel id={page.id} onBusy={setWorking} onDone={() => setDialog(null)} /></div>
       </Modal>

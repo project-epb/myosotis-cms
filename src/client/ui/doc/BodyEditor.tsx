@@ -16,7 +16,8 @@ import { adminIncludeLoader } from '../../compose'
 import { MentionMenu } from './MentionMenu'
 import { GalleryPanel, ImagePanel } from './PicturePanels'
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
-import { createPageOptimistic, useNode, wsApi } from '../../store'
+import { createPageOptimistic, useUnsent } from '../../newPages'
+import { useNode, wsApi } from '../../store'
 import { SyntaxHelp } from './SyntaxHelp'
 import { useInPeek, usePageLink } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
@@ -75,7 +76,7 @@ function withMode(prev: URLSearchParams, m: BodyMode) {
 export function useDraftRoom(draft: Draft, enabled = true) {
   const data = draft.data!
   const me = useMe()
-  return usePageRoom(data.page.id, data.access >= level('edit'), me && { id: me.id, name: me.name }, enabled)
+  return usePageRoom(data.page.id, data.access >= level('edit'), me && { id: me.id, name: me.name }, enabled, !!useUnsent(data.page.id))
 }
 
 /** The page's own properties, for `:prop`. Rebuilt from their text, so typing elsewhere on the page does not expand the body again. */

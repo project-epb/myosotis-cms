@@ -2,7 +2,8 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Code2, Paintbrush, Plus, Presentation, Table2, Waypoints, Workflow } from 'lucide-react'
 import { api } from '../../api'
-import { useChildren, loadMore, createPageOptimistic } from '../../store'
+import { useChildren, loadMore } from '../../store'
+import { createPageOptimistic, useUnsent } from '../../newPages'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from './PageChrome'
 import { PageBody, useDraftRoom, useOwnProperties } from './BodyEditor'
@@ -29,6 +30,7 @@ export function DocPage({ draft }: { draft: Draft }) {
   const room = useDraftRoom(draft)
   const model = contentModelOf(draft.draft.props ?? data.slots.props)
   const tsx = model === 'tsx'
+  const unsent = !!useUnsent(data.page.id)
   const head = (
     <>
       <PageIconAndActions draft={draft} />
@@ -40,7 +42,7 @@ export function DocPage({ draft }: { draft: Draft }) {
   const foot = (
     <>
       <ChildPages key={data.page.id} pageId={data.page.id} />
-      <Backlinks pageId={data.page.id} />
+      {!unsent && <Backlinks pageId={data.page.id} />}
     </>
   )
   if (model === 'canvas') return (
@@ -105,13 +107,15 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
       if (model !== 'canvas' && model !== 'slides' && room?.ready && room.canWrite && !room.value.trim()) room.text.insert(0, model === 'tsx' ? COMPONENT_TEMPLATE : CSS_TEMPLATE)
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   })
+  // The server converts pages, and puts the template of a component or style page in.
+  const unsent = !!useUnsent(data.page.id), later = unsent ? '提交到服务器之后才能使用' : undefined
   const editable = data.access >= 2 && data.page.kind === 'page'
   if ((!data.convertible && !editable) || body.trim() || hasKids) return null
   return (
     <div className="mt-6 flex flex-wrap items-center gap-2 text-[13px] text-muted">
       <span>开始使用</span>
       {data.convertible && (
-        <button disabled={busy} onClick={() => void convert()}
+        <button disabled={busy || unsent} title={later} onClick={() => void convert()}
           className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
           <Table2 size={13} /> 转换为集合
         </button>
@@ -129,13 +133,13 @@ function StartAs({ draft, room, body }: { draft: Draft, room: PageRoom | null, b
         </button>
       )}
       {editable && room?.ready && (
-        <button disabled={busyModel} onClick={() => void become('tsx')}
+        <button disabled={busyModel || unsent} title={later} onClick={() => void become('tsx')}
           className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
           <Code2 size={13} /> 创建 React 组件
         </button>
       )}
       {editable && room?.ready && css && (
-        <button disabled={busyModel} onClick={() => void become('css')}
+        <button disabled={busyModel || unsent} title={later} onClick={() => void become('css')}
           className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-line text-ink-soft hover:bg-sunken hover:text-ink disabled:opacity-50">
           <Paintbrush size={13} /> 创建样式页
         </button>

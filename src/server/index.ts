@@ -11,14 +11,14 @@ import { canRegister, instanceInfo, updateInstance } from './core/instance'
 import { approve, codePolicy, codeStatus, instanceOwnerId, runnable, setTsxMode, stylesOn } from './core/code'
 import { readPrefs, updatePrefs, type Prefs } from './core/prefs'
 import {
-  HttpError, backlinks, blockedFromCollection, convertToCollection, createPage, deletePage, getCollectionSchema, listRevisions, loadPage,
-  loadRevision, movePage, rollback, savePage, sealLatest, sha1,
+  HttpError, backlinks, blockedFromCollection, convertToCollection, deletePage, getCollectionSchema, listRevisions, loadPage,
+  loadRevision, madeBefore, makePage, movePage, rollback, savePage, sealLatest, sha1,
 } from './core/pages'
 import { NO_PAGE } from '@/shared/page-meta'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 import { CSS_TEMPLATE } from '@/shared/css-template'
 import { dropExt, fileRef } from '@/shared/file-ref'
-import { SYS, TOKEN_CAPS, contentModelOf, fileUrl, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewFilter, type ViewSort } from '@/shared/model'
+import { SYS, TOKEN_CAPS, contentModelOf, fileUrl, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, pageReader, permitted, personReader, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -562,22 +562,24 @@ api.get('/workspaces/:ws/search', async c => {
 // ---- pages ----
 
 api.post('/pages', async c => {
-  const body = await c.req.json<{ id?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, model?: 'tsx' | 'css' | 'canvas' | 'slides', properties?: Props }>()
-  // Clients may pick the id (ULID) so a new page can open before the server answers.
-  if (body.id !== undefined) {
-    if (!isPageId(body.id)) throw new HttpError(400, '页面 id 格式不对')
-    const [dup] = await c.var.db.select({ id: t.page.id }).from(t.page).where(eq(t.page.id, body.id))
-    if (dup) throw new HttpError(409, '页面 id 已存在')
-  }
-  if (body.parentId) await requirePage(c, body.parentId, EDIT)
-  else await assertRole(c.var.db, body.workspaceId ?? '', c.var.userId, ['owner', 'member'])
-  if (body.properties) await assertMemberProps(c.var.db, body.parentId, body.properties)
+  const body = await c.req.json<{ id?: string, as?: string, parentId: string | null, workspaceId?: string, kind: 'page' | 'collection', title?: string, model?: 'tsx' | 'css' | 'canvas' | 'slides', properties?: Props, views?: ViewDef[] }>()
+  // Sent again by itself, maybe after someone else signed in on that browser.
+  if (body.as !== undefined && body.as !== c.var.userId) throw new HttpError(401, '登录的账号变了')
   // A canvas starts empty; component and style pages start from a template (a component's is written with its model, so the owner's own new page is approved).
   const model = body.kind === 'page' ? contentModelOf({ [SYS.contentModel]: body.model ?? null }) : 'markdown'
   const main = model === 'tsx' ? COMPONENT_TEMPLATE : model === 'css' ? CSS_TEMPLATE : undefined
   const props = model === 'markdown' ? body.properties : { ...body.properties, [SYS.contentModel]: model }
-  const id = await createPage(c.var.db, { id: body.id, userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', main, props })
-  return c.json({ id })
+  const input = { userId: c.var.userId, parentId: body.parentId, workspaceId: body.workspaceId, kind: body.kind, title: body.title ?? '', main, props, views: body.views }
+  // Clients may pick the id (ULID): a new page opens before the server has it, and is sent until an answer arrives.
+  if (body.id !== undefined) {
+    if (!isPageId(body.id)) throw new HttpError(400, '页面 id 格式不对')
+    const made = await madeBefore(c.var.db, { ...input, id: body.id })
+    if (made) return c.json(made)
+  }
+  if (body.parentId) await requirePage(c, body.parentId, EDIT)
+  else await assertRole(c.var.db, body.workspaceId ?? '', c.var.userId, ['owner', 'member'])
+  if (body.properties) await assertMemberProps(c.var.db, body.parentId, body.properties)
+  return c.json(await makePage(c.var.db, { ...input, id: body.id }))
 })
 
 /** Values a new page starts with may only be for properties its collection defines; page settings (sys.*) never are. */

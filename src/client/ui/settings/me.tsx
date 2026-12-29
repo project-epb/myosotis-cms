@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { LogOut } from 'lucide-react'
 import { api, ApiError } from '../../api'
-import { Button, cx } from '../primitives'
+import { Button, Modal, Spinner, cx } from '../primitives'
+import { clearNewPages, unsentPages } from '../../newPages'
+import { nodeOf } from '../../store'
 import { PEEK_MODE_LABEL, WHEEL_MODE_LABEL, savePrefs, setCustomFont, setWheelMode, useCustomFont, usePrefs, useWheelMode, type Prefs, type WheelMode } from '../../prefs'
 import { reloadMe, type Me } from '../../me'
 import { clearBodyCopies } from '../../room'
@@ -73,9 +75,46 @@ export function Account({ me }: { me: Me }) {
         <Connections />
       </div>
       <div>
-        <Button variant="outline" onClick={async () => { await api('/api/auth/sign-out', { body: {} }); await Promise.all([clearBodyCopies(), clearCopies()]); clearLeftovers(); location.href = '/login' }}><LogOut size={14} /> 退出登录</Button>
+        <SignOut />
       </div>
     </section>
+  )
+}
+
+/** Pages the server does not have go with this browser's copies, so they are named first. */
+function SignOut() {
+  const [lost, setLost] = useState<string[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const signOut = async () => {
+    setBusy(true); setError('')
+    // Nothing is cleared unless the session is over: offline it is not.
+    try { await api('/api/auth/sign-out', { body: {} }) } catch { setError('没能退出登录，请检查网络后再试。'); setBusy(false); return }
+    await clearNewPages()
+    await Promise.all([clearBodyCopies(), clearCopies()])
+    clearLeftovers()
+    location.href = '/login'
+  }
+  const ask = () => {
+    const titles = unsentPages().map(r => nodeOf(r.id)?.title || r.title || '未命名')
+    if (titles.length) { setError(''); setLost(titles) } else void signOut()
+  }
+  return (
+    <>
+      <Button variant="outline" disabled={busy} onClick={ask}><LogOut size={14} /> 退出登录</Button>
+      {error && !lost && <div role="alert" className="text-xs text-danger mt-2">{error}</div>}
+      <Modal open={!!lost} onClose={() => { if (!busy) setLost(null) }} title={`有 ${lost?.length ?? 0} 个页面还没有提交到服务器`}>
+        <div className="px-5 pb-4 text-sm text-ink-soft">
+          <p>它们只存在这个浏览器里，退出登录后会丢失，不能恢复。</p>
+          <ul className="mt-2 max-h-52 overflow-y-auto scroll-thin list-disc pl-5 text-ink">{lost?.map((t, i) => <li key={i} className="wrap-anywhere">{t}</li>)}</ul>
+        </div>
+        {error && <div role="alert" className="px-5 pb-4 text-sm text-danger">{error}</div>}
+        <div className="px-5 pb-4 flex justify-end gap-2">
+          <Button variant="outline" disabled={busy} onClick={() => setLost(null)}>先不退出</Button>
+          <Button variant="solid" className="bg-danger" disabled={busy} onClick={() => void signOut()}>{busy && <Spinner />} 退出并丢弃</Button>
+        </div>
+      </Modal>
+    </>
   )
 }
 

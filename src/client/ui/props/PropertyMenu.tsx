@@ -5,6 +5,8 @@ import {
   TextAlignStart, Trash2, Type, type LucideIcon,
 } from 'lucide-react'
 import { api, newId } from '../../api'
+import { isUnsent } from '../../newPageRules'
+import { newPage } from '../../newPages'
 import { useCollections } from '../../store'
 import { OPTION_COLORS, PROP_TYPE_LABEL, SYS, SYSTEM_FIELDS, SYS_IMAGES, type CollectionSchema, type PropertyDef, type PropType, type SelectOption, type ViewDef } from '@/shared/model'
 import { draggedId, endDrag, reorder, startDrag } from '../dnd'
@@ -104,6 +106,7 @@ export function PropertyMenu({ open, onClose, host, propId, view, onOpenProperty
   const chooseType = async (to: PropType) => {
     if (!def || to === def.type) { setPane('main'); return }
     setError('')
+    if (isUnsent(newPage(host.id))) { setError('这个集合提交到服务器之后才能换类型。现在可以新建一个属性。'); return }
     try {
       await host.flush()
       const p = await api<{ changed: number, cleared: number }>(`/api/collections/${host.id}/properties/${def.id}/convert`, { body: { type: to, preview: true } })

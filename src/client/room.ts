@@ -86,6 +86,49 @@ export async function bodyTypedHere(userId: string, pageId: string) {
   return typed
 }
 
+/** An unsent page's body as it was typed here (newPages.ts). */
+export async function readBody(userId: string, pageId: string) {
+  const doc = new Y.Doc(), local = new IndexeddbPersistence(bodyCopyName(userId, pageId), doc)
+  await local.whenSynced
+  const text = doc.getText('main').toString()
+  await local.destroy()
+  doc.destroy()
+  return text
+}
+export async function dropBody(userId: string, pageId: string) {
+  localStorage.removeItem(unsavedKey(userId, pageId))
+  await clearDocument(bodyCopyName(userId, pageId)).catch(() => {})
+}
+
+/** Each part of sending a body nobody has open waits this long. The room saves two seconds after the last change. */
+const SEND_BODY_MS = 20_000
+/** Brings what was typed into a new page's body to its room, while no editor does. False: try again later. */
+export async function sendBody(userId: string, pageId: string): Promise<boolean> {
+  const doc = new Y.Doc(), text = doc.getText('main'), local = new IndexeddbPersistence(bodyCopyName(userId, pageId), doc)
+  let provider: YProvider | undefined
+  try {
+    await local.whenSynced
+    const unsaved = unsavedKey(userId, pageId)
+    if (text._start === null || (genOf(doc) && localStorage.getItem(unsaved) === null)) return true
+    const p = provider = new YProvider(location.host, pageId, doc, { prefix: `/api/pages/${pageId}/room`, params: () => ({ gen: genOf(doc) ?? '' }), connect: false, disableBc: true })
+    return await new Promise<boolean>(resolve => {
+      setTimeout(() => resolve(false), SEND_BODY_MS)
+      // The room says it once on connecting, maybe before this document has what others wrote.
+      let saved = ''
+      const check = () => void sha1(text.toString()).then(sha => { if (sha === saved) { localStorage.removeItem(unsaved); resolve(true) } })
+      p.on('custom-message', (m: string) => { if (m.startsWith(SAVED)) { saved = m.slice(SAVED.length); check() } })
+      p.on('sync', check)
+      // Another incarnation of the body: what was typed is kept for the person by the next visit (usePageRoom).
+      p.on('connection-close', (e: CloseEvent | null) => resolve(e?.code === STALE_COPY))
+      void p.connect()
+    })
+  } finally {
+    provider?.destroy()
+    await local.destroy()
+    doc.destroy()
+  }
+}
+
 const PALETTE = ['#e06c75', '#d19a66', '#c49a2c', '#56a05b', '#3d9db3', '#4f7fd9', '#a066d3', '#cc5f9a']
 export function userColor(id: string) {
   let h = 0
@@ -93,8 +136,11 @@ export function userColor(id: string) {
   return PALETTE[Math.abs(h) % PALETTE.length]
 }
 
-/** `enabled: false` opens nothing (a collection whose description is hidden). */
-export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | null, enabled = true): PageRoom | null {
+/**
+ * `enabled: false` opens nothing (a collection whose description is hidden). `unsent`: the server does not have the page
+ * yet, so nothing connects; it does, with the same document and editor, once that is over.
+ */
+export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | null, enabled = true, unsent = false): PageRoom | null {
   const [room, setRoom] = useState<PageRoom | null>(null)
   // A stale local copy is dropped and the room opened again from scratch.
   const [attempt, setAttempt] = useState(0)
@@ -104,9 +150,15 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
   const connection = useRef<YProvider | null>(null)
   useEffect(() => { if (readOnly) connection.current?.disconnect() }, [readOnly])
 
+  const unsentNow = useRef(unsent), start = useRef<() => void>(() => {})
+  unsentNow.current = unsent
+  useEffect(() => { if (!unsent) start.current() }, [unsent])
+
   const userId = user?.id
   useEffect(() => {
-    if (!enabled || !userId || readOnlyNow()) return
+    // Of an unsent page there is no saved body to show instead, and nothing to connect to.
+    const frozen = () => !!readOnlyNow() && !unsentNow.current
+    if (!enabled || !userId || frozen()) return
     let disposed = false
     const doc = new Y.Doc()
     const text = doc.getText('main')
@@ -115,13 +167,15 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
     let marked = false
     let provider: YProvider | null = null
     let synced = false
+    /** Typed before there was a room: safe to go on with, as the room had nothing when the page was created. */
+    let own = false
     // Offline until the first connection fails is too gloomy: a page opens as connecting.
     let status: PageRoom['status'] = 'connecting'
 
     const publish = () => {
       if (disposed || !provider) return
       const hasLocal = doc.getMap('meta').has('gen')
-      setRoom({ text, awareness: provider.awareness, ready: synced || hasLocal, status: status === 'online' && !synced ? 'connecting' : status, value: text.toString(), canWrite })
+      setRoom({ text, awareness: provider.awareness, ready: synced || hasLocal || own, status: status === 'online' && !synced ? 'connecting' : status, value: text.toString(), canWrite })
     }
     const changed = (_e: unknown, tr: Y.Transaction) => {
       if (tr.local && !marked) {
@@ -139,7 +193,8 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
     }
 
     void local.whenSynced.then(() => {
-      if (disposed || readOnlyNow()) return
+      if (disposed || frozen()) return
+      own = unsentNow.current || (text._start !== null && !genOf(doc))
       // The incarnation is asked for on every connection: a tab that opened without a copy learns it only from the room.
       const p = provider = connection.current = new YProvider(location.host, pageId, doc, { prefix: `/api/pages/${pageId}/room`, params: () => ({ gen: genOf(doc) ?? '' }), connect: false, disableBc: true })
       // Tabs of different incarnations must not hear each other: they would merge two documents into a doubled body.
@@ -151,7 +206,24 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
         if (synced) p.connectBc()
       }
       joinTabs()
-      void p.connect()
+      // Tabs with the same unsent page hear each other apart from those that have the room's document.
+      const channel = p.bcChannel
+      if (unsentNow.current) {
+        p.bcChannel = `${channel}#unsent`
+        p.disableBc = false
+        p.connectBc()
+      }
+      let started = false
+      start.current = () => {
+        if (started || disposed || readOnlyNow()) return
+        started = true
+        if (p.bcChannel === `${channel}#unsent`) {
+          p.disconnectBc()
+          p.disableBc = true
+          p.bcChannel = channel
+        }
+        void p.connect()
+      }
       provider.on('sync', (s: boolean) => { synced = s; if (s) joinTabs(); publish() })
       provider.on('custom-message', (m: string) => { if (m.startsWith(SAVED)) void saved(m.slice(SAVED.length)) })
       provider.on('status', ({ status: s }: { status: 'connected' | 'connecting' | 'disconnected' }) => {
@@ -181,6 +253,7 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
         })().finally(() => setAttempt(a => a + 1))
       })
       publish()
+      if (!unsentNow.current) start.current()
     })
 
     // y-partyserver's provider stops the awareness timer that renews this tab's presence and drops others' that
@@ -215,6 +288,7 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
 
     return () => {
       disposed = true
+      start.current = () => {}
       text.unobserve(changed)
       window.removeEventListener('pagehide', leave)
       clearInterval(presence)

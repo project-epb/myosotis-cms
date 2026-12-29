@@ -18,6 +18,8 @@ import { useReadOnly } from '../../readOnly'
 import { readOnlyText } from '@/shared/read-only'
 import { Button, Popover, Spinner, cx } from '../primitives'
 import { useInPeek } from '../peek'
+import { sendNewPages, useMark, useUnsent } from '../../newPages'
+import { LocalBanner, MARK_TEXT, markIcon } from '../NewPages'
 import { toggleSlides } from '../slides/asSlides'
 import { MenuItem, PageMenu } from './PageMenu'
 import { PEEK_MODE_LABEL, savePrefs, type Prefs } from '../../prefs'
@@ -30,6 +32,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
   const [menu, setMenu] = useState(false)
   const [styling, setStyling] = useState(false)
   const peek = useInPeek()
+  const unsent = !!useUnsent(page.id), mark = useMark(page.id)
 
   const model = contentModelOf(draft.draft.props ?? draft.data!.slots.props), isCanvas = model === 'canvas'
   const convertible = page.kind === 'page' && draft.data!.access >= level('edit') && (model === 'markdown' || model === 'slides')
@@ -64,9 +67,12 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
       </div>
       <div className="ml-auto flex items-center gap-1">
         <StatusDot draft={draft} room={room} rows={rows} />
-        <Button size="sm" variant="ghost" onClick={() => void draft.save()} disabled={draft.status === 'saving'} title="立即保存 (⌘S)" className="max-sm:hidden">保存</Button>
+        {unsent && mark === 'sign-in' && <Link to="/login" className="inline-flex items-center h-7 px-2 rounded-md text-[13px] text-accent hover:bg-sunken shrink-0">重新登录</Link>}
+        <Button size="sm" variant="ghost" onClick={() => { if (unsent) sendNewPages(); else void draft.save() }} disabled={draft.status === 'saving' || mark === 'local'} title="立即保存 (⌘S)" className="max-sm:hidden">保存</Button>
+        {!unsent && <>
         <Link to={`/p/${page.id}/history`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[13px] text-ink-soft hover:bg-sunken" title="历史"><History size={14} /><span className="hidden sm:inline">历史</span></Link>
         <Link to={`/p/${page.id}/graph`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[13px] text-ink-soft hover:bg-sunken" title="关系图"><Waypoints size={14} /><span className="hidden sm:inline">关系图</span></Link>
+        </>}
         <div className="relative">
           <Button size="sm" onClick={() => setMenu(true)}><MoreHorizontal size={15} /></Button>
           <PageMenu page={{ ...page, title: (draft.draft.props?.[SYS.title] as string) ?? '' }} open={menu} onClose={() => setMenu(false)} align="right" onMoved={() => draft.reload()}>
@@ -94,8 +100,11 @@ function StatusDot({ draft, room, rows }: { draft: Draft, room: PageRoom | null,
   const peers = usePeers(room)
   const s = draft.status
   const readOnly = useReadOnly()
+  const id = draft.data!.page.id, unsent = !!useUnsent(id), mark = useMark(id)
   const [icon, label] =
-    s === 'conflict' ? [<AlertTriangle size={14} className="text-danger" />, '内容已在别处更新：直接保存会覆盖对方的改动，需要您选择保留哪一份']
+    unsent && mark ? [markIcon(mark, 14), MARK_TEXT[mark]]
+    : unsent ? [<Spinner />, '正在保存']
+    : s === 'conflict' ? [<AlertTriangle size={14} className="text-danger" />, '内容已在别处更新：直接保存会覆盖对方的改动，需要您选择保留哪一份']
     : s === 'error' ? [<AlertTriangle size={14} className="text-danger" />, draft.error || '保存失败：您的改动尚未同步']
     : s === 'loading' ? [<Spinner />, '正在获取最新内容……期间的改动会在完成后保存']
     : readOnly ? [<Lock size={14} className="text-muted" />, readOnlyText(readOnly)]
@@ -134,7 +143,7 @@ function usePeers(room: PageRoom | null): { title: string, names: string } | nul
 
 /** What stands between the person and the page as it is now: text left over from a body replaced meanwhile, edits by others. */
 export function ConflictBanner({ draft }: { draft: Draft }) {
-  return <><LeftoverBanner pageId={draft.data!.page.id} /><FieldConflict draft={draft} /></>
+  return <><LocalBanner id={draft.data!.page.id} /><LeftoverBanner pageId={draft.data!.page.id} /><FieldConflict draft={draft} /></>
 }
 
 function LeftoverBanner({ pageId }: { pageId: string }) {
@@ -229,7 +238,7 @@ export function PublishRow({ draft }: { draft: Draft }) {
   // Kept only where it differs from what the page would inherit.
   const setCopyable = (on: boolean) => { const { [SYS.copyable]: _, ...rest } = props; draft.update('props', on === copyableAbove ? rest : { ...rest, [SYS.copyable]: on }) }
   // Only full access may change who sees the page; others see where it stands.
-  const canChange = draft.data!.access >= level('full')
+  const unsent = !!useUnsent(draft.data!.page.id), canChange = draft.data!.access >= level('full') && !unsent
   const [accessOpen, setAccessOpen] = useState(false)
   // Descendants' inherited access reaches the page cache when the save lands: its live message asks for a reread.
   const change = (patch: { access?: Access | null, public?: boolean | null }) => draft.update('props', setOwnAccess(props, patch))
@@ -255,7 +264,7 @@ export function PublishRow({ draft }: { draft: Draft }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted">
       <div className="relative">
-        <button onClick={() => canChange && setAccessOpen(o => !o)} title={canChange ? '权限：谁能看到、修改这个页面' : '你没有修改权限设置的权限'}
+        <button onClick={() => canChange && setAccessOpen(o => !o)} title={canChange ? '权限：谁能看到、修改这个页面' : unsent ? '提交到服务器之后才能设置权限' : '你没有修改权限设置的权限'}
           className={cx('inline-flex items-center gap-1 h-6 px-2 rounded-full border', pub ? 'border-accent/40 text-accent bg-accent-soft' : 'border-line', canChange ? 'hover:bg-sunken' : 'cursor-default')}>
           {pub ? <Globe size={12} /> : members === 'none' ? <Lock size={12} /> : <Users size={12} />}
           {pub ? '公开' : members === 'none' ? '私人' : `成员${ACCESS_LABEL[members]}`}

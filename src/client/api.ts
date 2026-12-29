@@ -3,6 +3,9 @@ import { wsApi, type ListAnswer } from './store'
 import { noticeResponse } from './build'
 import { noteRefused } from './readOnly'
 import { noteUpload } from './faces'
+import { editUnsent } from './draft'
+import { newPage } from './newPages'
+import { isUnsent } from './newPageRules'
 import { addPoster, posterOfFile, thumbsOf } from './previews'
 import type { IncludeTarget } from '@/shared/include'
 
@@ -14,20 +17,22 @@ const isReadOnly = (status: number, body: any) => status === 503 && body?.code =
 /** Refused because the site is read-only for now; api() has already said so to the person. */
 export const refusedReadOnly = (e: unknown) => e instanceof ApiError && isReadOnly(e.status, e.body)
 
-export async function api<T = any>(path: string, init: { method?: string, body?: unknown, form?: FormData } = {}): Promise<T> {
+/** `quiet`: asked by itself, not by the person, so a refusal neither sends them to sign in nor says an edit was lost. `timeout`: ms. */
+export async function api<T = any>(path: string, init: { method?: string, body?: unknown, form?: FormData, quiet?: boolean, timeout?: number } = {}): Promise<T> {
   const res = await fetch(path, {
     method: init.method ?? (init.body !== undefined || init.form ? 'POST' : 'GET'),
     headers: init.form ? undefined : { 'content-type': 'application/json' },
     body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
     credentials: 'same-origin',
+    signal: init.timeout ? AbortSignal.timeout(init.timeout) : undefined,
   })
   noticeResponse(res)
   const data: any = await res.json().catch(() => null)
-  if (res.status === 401 && !path.startsWith('/api/auth')) {
+  if (res.status === 401 && !init.quiet && !path.startsWith('/api/auth')) {
     // A visitor of a public page who wants to copy it comes back to that after signing in.
     if (location.pathname !== '/login') location.href = location.pathname.startsWith('/copy/') ? `/login?to=${encodeURIComponent(location.pathname)}` : '/login'
   }
-  if (isReadOnly(res.status, data)) noteRefused()
+  if (isReadOnly(res.status, data) && !init.quiet) noteRefused()
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `HTTP ${res.status}`, data)
   return data as T
 }
@@ -135,13 +140,15 @@ export function samePropValue(a: unknown, b: unknown) {
  * (`before`), nothing is written and the page's current props come back instead.
  */
 export async function patchProps(pageId: string, patch: Props, before: Props): Promise<Props | null> {
+  if (isUnsent(newPage(pageId))) { await editUnsent(pageId, slots => ({ props: { ...slots.props, ...patch } })); return null }
   const p = await api<PageData>(`/api/pages/${pageId}`), now = p.slots.props ?? {}
   if (Object.keys(before).some(k => !samePropValue(now[k], before[k]))) return now
   await api<SaveResult>(`/api/pages/${pageId}`, { method: 'PUT', body: { base: { props: p.shas.props }, slots: { props: { ...now, ...patch } } } })
   return null
 }
 
-export async function patchCollection(colId: string, fn: (slots: { schema: CollectionSchema, views: ViewDef[] }) => { schema?: CollectionSchema, views?: ViewDef[] }): Promise<SaveResult> {
+export async function patchCollection(colId: string, fn: (slots: { schema: CollectionSchema, views: ViewDef[] }) => { schema?: CollectionSchema, views?: ViewDef[] }): Promise<unknown> {
+  if (isUnsent(newPage(colId))) return editUnsent(colId, slots => fn({ schema: slots.schema ?? { properties: [] }, views: slots.views ?? [] }))
   const p = await api<PageData>(`/api/pages/${colId}`)
   const next = fn({ schema: p.slots.schema ?? { properties: [] }, views: p.slots.views ?? [] })
   const slots: SlotsPayload = {}
@@ -158,6 +165,6 @@ export function newId(prefix: string) {
 }
 
 export interface MoveTarget { parentId: string | null, workspaceId?: string, prevId?: string | null, nextId?: string | null }
-export function movePage(id: string, to: MoveTarget) {
-  return api<{ parentId: string | null, sortKey: string, workspaceId: string }>(`/api/pages/${id}/move`, { body: to })
+export function movePage(id: string, to: MoveTarget, quiet = false) {
+  return api<{ parentId: string | null, sortKey: string, workspaceId: string }>(`/api/pages/${id}/move`, { body: to, quiet, timeout: quiet ? 20_000 : undefined })
 }

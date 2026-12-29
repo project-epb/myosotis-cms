@@ -1,10 +1,9 @@
-import { readOnlyNow, refuseEdit } from './readOnly'
+import { readOnlyNow } from './readOnly'
 import { useEffect, useSyncExternalStore } from 'react'
-import { ulid } from 'ulid'
 import { api, movePage, type MoveTarget, type TreeNode } from './api'
 import { heardSince, type LiveMessage } from './live'
 import { levelIn, rereadSoon } from './liveRows'
-import { CHILDREN_CAP, type BodyFont, type Props } from '@/shared/model'
+import { CHILDREN_CAP, type BodyFont } from '@/shared/model'
 
 // Tiny global store for the current workspace and what this tab knows of its pages. Pages are read on demand
 // (D1 bills rows read): the sidebar loads one parent's children at a time, and titles for mentions, relations
@@ -47,6 +46,9 @@ let collections: string[] | null = null
 const loading = new Set<string>()
 /** Lists and entries that came from this browser's copy (localCopy.ts) and the server has not confirmed yet. */
 let staleLists = new Set<string>(), staleNodes = new Set<string>()
+/** Pages only this browser has (newPages.ts), in no list or count of the server's. `aside`: not shown where they belong. */
+const unsent = new Map<string, UnsentNode>()
+interface UnsentNode extends TreeNode { aside: boolean }
 let version = 0
 const listeners = new Set<() => void>()
 const emit = () => { version++; listeners.forEach(l => l()) }
@@ -177,7 +179,7 @@ export async function loadTree(open: Iterable<string>) {
 }
 /** Lists not loaded yet for these expanded pages. */
 function openLists(open: Iterable<string>) {
-  return [...open].filter(id => !lists.has(id)).slice(0, MAX_LISTS - 1).map(id => ({ parent: id, limit: pageSize(id) }))
+  return [...open].filter(id => !lists.has(id) && askable(id)).slice(0, MAX_LISTS - 1).map(id => ({ parent: id, limit: pageSize(id) }))
 }
 /** Load the lists down to a page being opened (its ancestors, expanded by the sidebar following it) in one request. */
 export async function loadChain(ids: string[]) {
@@ -253,7 +255,7 @@ async function fetchNodes(ids: string[]) {
 }
 /** Ask for entries of `ids` not known yet; requests made in the same tick go out together. */
 export function requestNodes(ids: Iterable<string>) {
-  for (const id of ids) if (id && !nodes.has(id) && !missing.has(id) && !loading.has(id)) { queued.add(id); loading.add(id) }
+  for (const id of ids) if (id && !nodes.has(id) && !unsent.has(id) && !missing.has(id) && !loading.has(id)) { queued.add(id); loading.add(id) }
   if (!queued.size || flushTimer) return
   flushTimer = setTimeout(() => {
     const batch = [...queued]
@@ -264,14 +266,14 @@ export function requestNodes(ids: Iterable<string>) {
 
 /** A page's entry: undefined while unknown (it is being fetched), null when gone or not visible. */
 export function nodeOf(id: string): TreeNode | null | undefined {
-  return nodes.get(id) ?? (missing.has(id) ? null : undefined)
+  return unsent.get(id) ?? nodes.get(id) ?? (missing.has(id) ? null : undefined)
 }
 /** Whether a page is `above` itself or under it, also when that is not known. */
 export function mayBeBelow(id: string, above: string): boolean {
   let at: string | null | undefined = id
   for (let guard = 0; at && guard < 100; guard++) {
     if (at === above) return true
-    at = nodes.get(at)?.parentId
+    at = nodeOf(at)?.parentId
   }
   return at !== null
 }
@@ -298,7 +300,11 @@ export function rememberPage(id: string, ancestors: TreeNode[], extra?: { nodes:
   emit()
 }
 /** Ancestor ids of a page opened in this tab, root first; undefined until its payload has loaded. */
-export function chainOf(id: string) { return chains.get(id) }
+export function chainOf(id: string): string[] | undefined {
+  const own = unsent.get(id)
+  if (!own) return chains.get(id)
+  return own.aside || !own.parentId ? [] : [...chainOf(own.parentId) ?? [], own.parentId]
+}
 
 function subscribe(fn: () => void) {
   listeners.add(fn)
@@ -325,17 +331,23 @@ export const listRead = (parentId: string | null) => lists.has(keyOf(parentId)) 
 
 /** A parent's children loaded so far; `limit` sets the page size the first time the list loads. */
 export function childrenOf(parentId: string | null): (ChildList & { nodes: TreeNode[] }) | null {
-  const l = lists.get(keyOf(parentId))
-  return l ? { ...l, nodes: l.ids.map(id => nodes.get(id)).filter((n): n is TreeNode => !!n) } : null
+  const l = lists.get(keyOf(parentId)), mine = parentId ? unsent.has(parentId) : false
+  const own = [...unsent.values()].filter(n => n.parentId === parentId && !n.aside && (parentId || n.workspaceId === current))
+  if (!l && !own.length && !mine) return null
+  // Its message may have put one into the server's list already.
+  const ids = (l?.ids ?? []).filter(id => !unsent.has(id))
+  return { next: l?.next ?? null, limit: l?.limit ?? CHILD_PAGE, ids: [...ids, ...own.map(n => n.id)], nodes: [...ids.map(id => nodes.get(id)).filter((n): n is TreeNode => !!n), ...own] }
 }
+/** The server has no list for a page it does not have. */
+const askable = (parentId: string | null) => !parentId || !unsent.has(parentId)
 export function useChildren(parentId: string | null, opts: { limit?: number, enabled?: boolean } = {}) {
   useTreeVersion()
   const enabled = opts.enabled ?? true
   const key = keyOf(parentId)
   useEffect(() => {
-    if (!enabled || lists.has(key) || !current) return
+    if (!enabled || lists.has(key) || !current || !askable(parentId)) return
     void loadLists([{ parent: parentId, limit: opts.limit ?? CHILD_PAGE }])
-  }, [key, enabled, lists.has(key)])
+  }, [key, enabled, lists.has(key), askable(parentId)])
   return childrenOf(parentId)
 }
 /** The workspace's collections the reader may see, by title; fetched when first `enabled`. */
@@ -365,9 +377,9 @@ export function useCurrentWorkspace(): WorkspaceInfo | null {
 // ---- local changes, applied before the server confirms ----
 
 function setNode(id: string, patch: Partial<TreeNode>) {
-  const n = nodes.get(id)
-  if (!n) return
-  nodes.set(id, { ...n, ...patch })
+  const own = unsent.get(id), n = nodes.get(id)
+  if (own) unsent.set(id, { ...own, ...patch })
+  if (n) nodes.set(id, { ...n, ...patch })
 }
 /** `sure`: made here, so no count read so far has it in it. */
 function bumpChildren(parentId: Place, by: number, sure: boolean) {
@@ -619,29 +631,34 @@ export function deletedHere(id: string, from: string | null, below: number) {
   emit()
 }
 
-// Optimistic creation: the page shows up and opens at once; its draft waits for the server via
-// pendingCreate before loading. A failed create takes the page back out of the tree.
-const pending = new Map<string, Promise<unknown>>()
-export function pendingCreate(id: string) { return pending.get(id) }
-/** `model`: a React component or style page, starting from its template, or an empty canvas. `properties`: a member's first values, by property id. */
-export function createPageOptimistic(parentId: string | null, kind: 'page' | 'collection', title = '', model?: 'tsx' | 'css' | 'canvas' | 'slides', properties?: Props): string {
-  // Nothing to open: the caller goes no further.
-  if (refuseEdit()) throw new Error('read-only')
-  const id = ulid()
-  const parent = parentId ? nodes.get(parentId) : undefined
-  const workspaceId = current!
-  nodes.set(id, { id, parentId, workspaceId, kind, title, sortKey: ulid(), memberAccess: parent?.memberAccess ?? 0, isPublic: parent?.isPublic ?? false, access: 3, icon: null, bodyLen: 0, contentModel: model ?? 'markdown', updatedAt: 0, children: 0 })
-  bumpChildren(parentId, 1, true)
-  counted.set(id, { parent: parentId, at: Date.now() })
-  // New pages go last among their siblings.
-  const l = lists.get(keyOf(parentId))
-  if (l && !l.next) { lists.set(keyOf(parentId), { ...l, ids: [...l.ids, id] }); fit(parentId) }
+/** Shows a page only this browser has, or (null) no longer does. */
+export function setUnsent(id: string, node: UnsentNode | null) {
+  if (node) unsent.set(id, node)
+  else unsent.delete(id)
   emit()
-  const req = api('/api/pages', { body: { id, parentId, workspaceId, kind, title, model, properties } })
-    .catch(e => { count(id, parentId, undefined, true); forget(id); counted.delete(id); emit(); throw e })
-    .finally(() => { pending.delete(id) })
-  pending.set(id, req)
-  return id
+}
+/** An unsent page is on the server now. `again`: it may have been there for a while, and counted among its parent's children. */
+export function landed(node: TreeNode, again: boolean) {
+  const { id, parentId } = node
+  unsent.delete(id)
+  missing.delete(id)
+  if (node.workspaceId === current) {
+    const told = nodes.get(id)
+    if (told) nodes.set(id, { ...told, title: node.title, icon: node.icon, contentModel: node.contentModel })
+    else {
+      if (again) { counted.set(id, { parent: parentId, at: Date.now() }); if (parentId) doubt({ page: parentId }) }
+      else count(id, undefined, parentId, true)
+      const { aside: _, ...entry } = node as UnsentNode
+      nodes.set(id, entry)
+      place(id, parentId)
+      fit(parentId)
+      // Beyond what is loaded: the list brings it.
+      if (lists.get(keyOf(parentId))?.next && !lists.get(keyOf(parentId))!.ids.includes(id)) nodes.delete(id)
+      else if (!again && !lists.has(id)) lists.set(id, { ids: [], next: null, limit: pageSize(id) })
+    }
+    if (node.kind === 'collection') collections = null
+  }
+  emit()
 }
 
 // Recently opened pages, newest first, kept in this browser only.
