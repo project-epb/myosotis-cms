@@ -42,10 +42,13 @@ export function requestImageSizes(wanted: string[]) {
   void api<Info>(wsApi('/files/info'), { body: { ids } }).then(info => applyImageSizes(ids, info)).catch(() => ids.forEach(id => requested.delete(id)))
 }
 
-/** The face in a stored picture, once known. */
-export function useFace(id: string | null): Face | null {
+/** What is known of a stored file; null until it is read. */
+export function useImageSize(id: string | null): ImageSize | null {
   const [, update] = useReducer((n: number) => n + 1, 0)
   useEffect(() => onImageSizes(update), [])
   useEffect(() => { if (id) requestImageSizes([id]) }, [id])
-  return id ? imageSize(id)?.face ?? null : null
+  return id ? imageSize(id) : null
 }
+
+/** The face in a stored picture, once known. */
+export const useFace = (id: string | null): Face | null => useImageSize(id)?.face ?? null

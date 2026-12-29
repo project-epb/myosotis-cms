@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
-import { File, FileText, ImagePlus, Paintbrush, Puzzle, Smile, Table2, Trash2, Link2, Move, Presentation, Workflow } from 'lucide-react'
+import { Crop, File, FileText, ImagePlus, Images, Paintbrush, Puzzle, Smile, Table2, Trash2, Link2, Move, Presentation, Workflow } from 'lucide-react'
 import { SYS, coverProblem, cropPosition, iconProblem, isImageRef, ownCoverPosition, storedPosition, refUrl, fileUrl, type Props, modelSuffix } from '@/shared/model'
 import { fileIdOf, fileRef } from '@/shared/file-ref'
-import { uploadFile } from '../../api'
-import { useFace } from '../../imageSizes'
+import { api, uploadFile, type FileRow } from '../../api'
+import { useFace, useImageSize } from '../../imageSizes'
 import type { Draft } from '../PageRoute'
-import { setLocalIcon } from '../../store'
-import { Button, Popover, Spinner, cx } from '../primitives'
+import { setLocalIcon, wsApi } from '../../store'
+import { FilePicker } from '../FileBrowser'
+import { IconCrop, canCrop, type IconSource } from './IconCrop'
+import { Button, Modal, Popover, Spinner, cx } from '../primitives'
 
 
 /** A page icon: emoji text, or an image (`upload:<id>` or URL). Renders nothing for an empty value. */
@@ -130,8 +132,9 @@ function MediaPicker({ draft, field, label, trigger }: { draft: Draft, field: ty
 }
 
 /**
- * Pick an icon (emoji, image URL or upload) or a cover (image URL or upload). Shared by pages and anything else
- * with an icon, so they all offer the same choices.
+ * Pick an icon (emoji, image URL, upload or a picture of the library, which can be cropped) or a cover (the same without
+ * emoji and cropping). Shared by pages and anything else with an icon, so they all offer the same choices.
+ * The windows it opens are beside the popover, which closes for them: inside it they would go when it does.
  */
 export function MediaPopover({ kind, value, onChange, label, trigger, align = 'left', disabled }: {
   kind: 'icon' | 'cover'
@@ -148,19 +151,30 @@ export function MediaPopover({ kind, value, onChange, label, trigger, align = 'l
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
+  const [picking, setPicking] = useState(false)
+  const [cropping, setCropping] = useState<IconSource | null>(null)
   const isIcon = kind === 'icon'
+  const current = isIcon && value ? fileIdOf(value) : null
+  const currentMime = useImageSize(open ? current : null)?.mime
   const set = async (v: string | null) => {
     setError('')
     try { await onChange(v) } catch (e) { setError(e instanceof Error ? e.message : '保存失败'); return }
     setOpen(false)
     setText('')
   }
-  const upload = async (f: File | undefined) => {
-    if (!f) return
+  const crop = (f: IconSource) => { setOpen(false); setCropping(f) }
+  const choose = async (f: IconSource) => {
+    setPicking(false)
+    if (isIcon && canCrop(f.mime)) crop(f)
+    else await set(fileRef(f))
+  }
+  const run = async (fn: () => Promise<void>, failed: string) => {
     setBusy(true)
     setError('')
-    try { await set(fileRef(await uploadFile(f))) } catch (e) { setError(e instanceof Error ? e.message : '上传失败') } finally { setBusy(false) }
+    try { await fn() } catch (e) { setError(e instanceof Error ? e.message : failed) } finally { setBusy(false) }
   }
+  const upload = (f: File | undefined) => f && run(async () => choose(await uploadFile(f)), '上传失败')
+  const cropCurrent = () => run(async () => crop((await api<{ file: FileRow }>(wsApi(`/files/${current}/usage`))).file), '打不开这张图')
   const submitText = () => {
     const v = text.trim()
     if (!v) return
@@ -182,13 +196,20 @@ export function MediaPopover({ kind, value, onChange, label, trigger, align = 'l
             className="flex-1 min-w-0 h-8 rounded-md bg-sunken px-2.5 text-sm outline-none" />
           <Button size="sm" variant="solid" onClick={submitText}>{isIcon ? '确定' : <Link2 size={14} />}</Button>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => { setError(''); setOpen(false); setPicking(true) }}><Images size={14} /> 从图库选</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => fileInput.current?.click()}>{busy ? <Spinner /> : <ImagePlus size={14} />} 上传图片</Button>
+          {currentMime && canCrop(currentMime) && <Button size="sm" variant="outline" disabled={busy} onClick={() => void cropCurrent()}><Crop size={14} /> 裁切</Button>}
           {value !== null && <Button size="sm" variant="danger" onClick={() => void set(null)}><Trash2 size={13} /> 移除</Button>}
         </div>
         {error && <div className="text-xs text-danger">{error}</div>}
         <input ref={fileInput} type="file" accept="image/*" hidden onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />
       </Popover>
+      <FilePicker images single title={isIcon ? '从图库选图标' : '从图库选封面'} open={picking} onClose={() => setPicking(false)}
+        onPick={f => void choose(f)} onUpload={async ([f]) => choose(await uploadFile(f))} />
+      <Modal open={!!cropping} onClose={() => setCropping(null)} title="裁切图标">
+        {cropping && <IconCrop file={cropping} onPick={async ref => { await onChange(ref); setCropping(null) }} onCancel={() => setCropping(null)} />}
+      </Modal>
     </div>
   )
 }
