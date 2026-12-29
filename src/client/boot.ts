@@ -16,11 +16,12 @@ let assumed: string | null = null
 
 const copyKey = (ws: string) => `boot:${ws}`
 
-function apply(b: BootData, copy: boolean) {
+/** `at`: when it was asked for. */
+function apply(b: BootData, copy: boolean, at = 0) {
   applyInstance(b.instance)
   applyMe(b.me)
   applyPrefs(b.prefs)
-  applyBoot(b, copy)
+  applyBoot(b, copy, at)
 }
 
 /**
@@ -33,6 +34,7 @@ export function boot(): Promise<void> {
     const ws = savedWorkspace(), page = /^\/p\/([0-9A-Z]{26})/.exec(location.pathname)?.[1]
     if (ws) query.set('ws', ws)
     if (page) query.set('page', page)
+    const at = Date.now()
     const mine = request = api<BootData>(`/api/boot?${query}`).then(async b => {
       if (assumed && assumed !== b.me.id) {
         // The copy on screen is someone else's: start over without it.
@@ -41,7 +43,7 @@ export function boot(): Promise<void> {
         return
       }
       assumed = null
-      apply(b, false)
+      apply(b, false, at)
       void writeCopy(copyKey(b.current), b)
     })
     mine.catch(() => { if (request === mine) request = null })

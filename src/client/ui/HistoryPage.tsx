@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { diffLines } from 'diff'
 import { ArrowLeft, RotateCcw, UnfoldVertical } from 'lucide-react'
 import { api, type PageData } from '../api'
-import { refreshTree } from '../store'
 import { PROP_TYPE_LABEL, SYS, type CollectionSchema, type Props, type SlotRole, type SlotsPayload } from '@/shared/model'
 import { botNameOf } from '@/shared/log'
 import { Button, Modal, BotBadge, formatTime, cx } from './primitives'
@@ -43,7 +42,6 @@ export function HistoryPage() {
   const rollback = async () => {
     setConfirm(false)
     await api(`/api/pages/${id}/rollback`, { body: { revId: selected } })
-    await refreshTree()
     navigate(`/p/${id}`)
   }
 

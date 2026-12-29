@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { AppWindow, Check, Copy, CopyPlus, Download, ExternalLink, FolderInput, Import, Link2, PanelRight, Trash2, Waypoints } from 'lucide-react'
-import { api, movePage } from '../../api'
+import { api } from '../../api'
 import { staleAll } from '../../pageCache'
 import { hasUnsavedFields } from '../../draft'
 import { meNow } from '../../me'
 import { usePrefs } from '../../prefs'
 import { bodyTypedHere } from '../../room'
-import { nodeOf, pendingCreate, refreshTree, useNode, useWorkspaces } from '../../store'
+import { deletedHere, moveHere, nodeOf, pendingCreate, useNode, useWorkspaces } from '../../store'
 import { CopyPanel, ExportPanel } from '../CopyPage'
 import { PagePicker } from '../PagePicker'
 import { PEEK_PARAM, PEEK_QUERY, usePageLink } from '../peek'
@@ -59,13 +59,13 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
     const gone = (id: string | null | undefined) => { for (let at = id; at; at = nodeOf(at)?.parentId) if (at === page.id) return true; return false }
     const params = new URLSearchParams(search)
     const underneath = gone(/^\/p\/([^/]+)/.exec(pathname)?.[1]), beside = gone(params.get(PEEK_PARAM))
-    const { discarded } = await api<{ discarded: boolean }>(`/api/pages/${page.id}${ifBlank ? '?if=blank' : ''}`, { method: 'DELETE' })
+    const { deleted, discarded } = await api<{ deleted: string[], discarded: boolean }>(`/api/pages/${page.id}${ifBlank ? '?if=blank' : ''}`, { method: 'DELETE' })
     if (ifBlank && !discarded) return false
     setDialog(null)
-    // Before the tree is read: the open page also hears that it is gone, and would say so for a moment.
+    // Before the tree forgets it: the open page also hears that it is gone, and would say so for a moment.
     if (underneath) navigate(page.parentId ? `/p/${page.parentId}` : '/')
     else if (beside) { params.delete(PEEK_PARAM); navigate({ pathname, search: params.toString() }, { replace: true }) }
-    void refreshTree()
+    deletedHere(page.id, page.parentId, deleted.length - 1)
     return true
   }
   const [remove, removing] = useOnce(async () => {
@@ -86,8 +86,7 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
   })
   const move = async (parentId: string | null) => {
     setDialog(null)
-    await movePage(page.id, { parentId })
-    await refreshTree()
+    await moveHere(page.id, { parentId })
     // Its ancestors, and what it inherits from them, are others now.
     staleAll()
     await onMoved?.()

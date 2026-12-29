@@ -14,17 +14,15 @@ const lower = (s: string) => s.replace(/[A-Z]+/g, x => x.toLowerCase())
 const sqlValue = (v: unknown): string | number | null => v === null || v === undefined ? null : typeof v === 'object' ? JSON.stringify(v) : typeof v === 'boolean' ? Number(v) : v as string | number
 
 export function matchesFilters(row: Pick<Row, 'title' | 'images' | 'props'>, filters: ViewFilter[], schema: CollectionSchema): boolean {
-  return filters.every(f => matches(row, f, schema) === true)
+  return filters.every(f => matches(row, f, schema))
 }
 
-/** Null is SQL's: neither the condition nor its opposite holds. */
-function matches(row: Pick<Row, 'title' | 'images' | 'props'>, f: ViewFilter, schema: CollectionSchema): boolean | null {
+function matches(row: Pick<Row, 'title' | 'images' | 'props'>, f: ViewFilter, schema: CollectionSchema): boolean {
   if (Array.isArray(f.value) && f.op !== 'empty' && f.op !== 'not_empty') {
     // The server refuses to answer these.
     if (!ANY_OF_OPS.has(f.op) || f.value.length > MAX_FILTER_VALUES) return false
     if (!f.value.length) return true
   }
-  const not = (x: boolean | null) => x === null ? null : !x
   const values: unknown[] = Array.isArray(f.value) ? f.value : [f.value]
   const wants = values.map(v => String(v ?? ''))
   const contains = (x: string) => wants.some(w => lower(x).includes(lower(w)))
@@ -52,7 +50,7 @@ function matches(row: Pick<Row, 'title' | 'images' | 'props'>, f: ViewFilter, sc
   const def = schema.properties.find(p => p.id === f.property), value = row.props[f.property] as unknown
   const empty = value === undefined || EMPTY_JSON.has(JSON.stringify(value))
   const text = (x: string | number | null) => x === null ? wants.includes('') : typeof x === 'string' && wants.includes(x)
-  const is = (): boolean | null => {
+  const is = (): boolean => {
     if (def && LIST_TYPES.has(def.type)) {
       if (value === undefined) return wants.includes('')
       const items = value !== null && typeof value === 'object' ? Object.values(value) : [value]
@@ -65,8 +63,6 @@ function matches(row: Pick<Row, 'title' | 'images' | 'props'>, f: ViewFilter, sc
     if (def?.type === 'number') {
       if (wants.includes('') && empty) return true
       if (!numbers.length) return false
-      // Without a row in prop_value the comparison is NULL.
-      if (value === undefined) return null
       return typeof value === 'number' && numbers.includes(value)
     }
     if (def?.type === 'date') return text(value !== null && typeof value === 'object' ? sqlValue((value as { start?: unknown }).start) : null)
@@ -80,7 +76,7 @@ function matches(row: Pick<Row, 'title' | 'images' | 'props'>, f: ViewFilter, sc
     case 'empty': return empty
     case 'not_empty': return !empty
     case 'is': return is()
-    case 'is_not': return not(is())
+    case 'is_not': return !is()
     case 'contains': return contains(sortText(row.props[f.property], def).text ?? '')
     case 'gt': return beyond((a, b) => a > b)
     case 'lt': return beyond((a, b) => a < b)

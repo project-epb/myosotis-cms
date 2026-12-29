@@ -119,6 +119,15 @@ describe('a pushed row passes the filters when SQL lets it through', () => {
     }
     expect(passed).toBeGreaterThan(0)
   })
+  test('a member without a number is not equal to any', async () => {
+    const [none, two] = [add({}), add({ number: 2 })], { rows } = await read([])
+    for (const value of ['2', ['2', '3']]) {
+      const filters: ViewFilter[] = [{ property: 'number', op: 'is_not', value }]
+      expect(ids((await read([], undefined, 0, filters)).rows)).toEqual([none])
+      expect(ids(rows.filter(r => matchesFilters(r, filters, schema)))).toEqual([none])
+    }
+    expect(ids((await read([], undefined, 0, [{ property: 'number', op: 'is', value: '2' }])).rows)).toEqual([two])
+  })
   test('several filters all have to hold', async () => {
     for (let k = 0; k < 60; k++) add()
     const { rows } = await read([])
@@ -207,6 +216,15 @@ describe('what a change does to the list', () => {
     expect(applyChange(list, { kind: 'joined', row, seen: null }, rules([]))).toEqual({ list, doubt: 'rows' })
     expect(applyChange(list, { kind: 'joined', row: { ...row, sortKey: undefined }, seen: true }, rules([])).doubt).toBe('rows')
     expect(applyChange(list, { kind: 'joined', row: { ...row, props: { select: 'new' } }, seen: true }, rules(select)).doubt).toBe('rows')
+  })
+  test('a member the viewer may no longer see is taken out', async () => {
+    const m = add({ text: 'a' }); add({ text: 'a' })
+    const list = await open([], 5), change: MemberChange = { kind: 'saved', row: await rowOf(m), seen: false }
+    remove(m)
+    const next = applyChange(list, change, rules([]))
+    await expectAsRead(next.list, [])
+    expect(next.doubt).toBeNull()
+    expect(applyChange({ rows: [], total: 0, all: 2 }, change, rules([], { filters })).doubt).toBe('total')
   })
   test('a board keeps to its size, and rereads when cards beyond it could move up', async () => {
     const list = await manual(3), r = rules([], { max: 3 })

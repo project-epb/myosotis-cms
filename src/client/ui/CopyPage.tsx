@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router'
 import { FileText, Search } from 'lucide-react'
 import type { CopyPlan } from '@/shared/copy'
 import { copyPages, planCopy } from '../copy'
-import { currentWorkspace, refreshTree, useCurrentWorkspace, useTreeLoaded, useWorkspaces } from '../store'
+import { useCurrentWorkspace, useTreeLoaded, useWorkspaces } from '../store'
 import { api, type PageData } from '../api'
 import { PagePicker } from './PagePicker'
 import { Button, Spinner } from './primitives'
@@ -62,8 +62,6 @@ export function CopyPanel({ id, onBusy, onDone }: { id: string, onBusy?: (busy: 
     onBusy?.(true); setError(''); setStep('正在复制…')
     try {
       const root = await copyPages(id, { parentId: parent?.id ?? null, workspaceId: workspace }, (done, of) => setStep(of > 20 ? `正在复制 ${done}/${of}` : '正在复制…'))
-      // Another workspace's tree is read when its page opens.
-      if (workspace === currentWorkspace()) await refreshTree()
       onDone?.()
       navigate(`/p/${root}`)
     } catch (e) { setError(message(e)); setStep('') } finally { onBusy?.(false) }

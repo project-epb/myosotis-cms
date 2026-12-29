@@ -161,7 +161,7 @@ function filterSql(f: ViewFilter, def: PropertyDef | undefined, col: (prop: stri
     if (def?.type === 'number') {
       const any = [
         ...(wants.includes('') ? [empty] : []),
-        ...(numbers.length ? [sql`(json_type(${v}.value_json) in ('integer', 'real') and ${among(sql`${v}.value_num`, numbers)})`] : []),
+        ...(numbers.length ? [sql`(coalesce(json_type(${v}.value_json), '') in ('integer', 'real') and ${among(sql`${v}.value_num`, numbers)})`] : []),
       ]
       return any.length ? sql`(${sql.join(any, sql` or `)})` : sql`0`
     }

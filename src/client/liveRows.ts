@@ -24,13 +24,25 @@ export type MemberChange =
   /** Something about the members changed that the message does not tell. */
   | { kind: 'unknown' }
 
-/** As levelOf in server/core/access.ts, for a person and `view`. */
-function sees(seen: LiveMessage['seen'], viewer: Viewer): boolean | null {
+const FULL = 3
+/** What a page's settings alone give the viewer. */
+const common = (seen: { memberAccess: number, isPublic: boolean }, viewer: Viewer) =>
+  Math.max(seen.isPublic ? 1 : 0, viewer.role === 'owner' || viewer.role === 'member' ? seen.memberAccess : 0)
+
+/** The viewer's level on a page, as levelOf in server/core/access.ts gives a person; null when the message does not settle it. */
+export function levelIn(seen: LiveMessage['seen'], viewer: Viewer): number | null {
   if (!seen) return null
-  if (seen.isPublic) return true
-  if ((viewer.role === 'owner' || viewer.role === 'member') && seen.memberAccess >= 1) return true
+  const level = common(seen, viewer)
+  if (level >= FULL) return level
   if (!seen.users || !viewer.id) return null
-  return !!viewer.role && seen.users.includes(viewer.id)
+  const at = viewer.role ? seen.users.indexOf(viewer.id) : -1
+  return at < 0 ? level : seen.levels ? Math.max(level, seen.levels[at]) : null
+}
+
+function sees(seen: LiveMessage['seen'], viewer: Viewer): boolean | null {
+  const level = levelIn(seen, viewer)
+  if (level !== null) return level > 0
+  return seen && (common(seen, viewer) > 0 || (!!viewer.id && !!seen.users?.includes(viewer.id))) ? true : null
 }
 
 /** Null when the message has nothing to do with the collection's members. Not for changes to the collection itself. */
@@ -85,7 +97,10 @@ export function applyChange(list: RowList, change: MemberChange, rules: RowRules
   }
   const insert = (among: ViewRow[], at: number, row: ViewRow) => [...among.slice(0, at), row, ...among.slice(at)].slice(0, rules.max)
 
-  if (change.kind === 'left') {
+  // Who may see it changed, and the viewer does not. Among the rows not shown, it may have been counted until now.
+  const hidden = change.kind === 'saved' && change.seen === false
+  if (hidden && !held) return same(complete && !filters.length ? null : 'total')
+  if (change.kind === 'left' || hidden) {
     if (held) {
       loose.delete(id)
       appended.delete(id)
@@ -165,7 +180,7 @@ export function appendRows(rows: ViewRow[], page: ViewRow[], anchor: string | un
   return [...rows, ...page.slice(at + 1).filter(r => !have.has(r.id))]
 }
 
-const QUIET_MS = 5_000, LONGEST_MS = 60_000
+const QUIET_MS = 5_000, LONGEST_MS = 60_000, SOON_MS = 300
 /** Rereads once doubts pause: `quiet` after the last change, and `longest` after the first doubt about rows even if they do not. */
 export function rereadLater(reread: () => void, quiet = QUIET_MS, longest = LONGEST_MS) {
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -183,5 +198,21 @@ export function rereadLater(reread: () => void, quiet = QUIET_MS, longest = LONG
     },
     /** Doubts so far are settled, or no longer matter. */
     clear,
+    waiting: () => timer !== null,
+  }
+}
+
+/** Rereads for the first doubt in a while at once, or nearly; for those that follow once they pause. */
+export function rereadSoon(reread: () => void) {
+  let soon: ReturnType<typeof setTimeout> | null = null, last = 0
+  const run = () => { soon = null; last = Date.now(); reread() }
+  const later = rereadLater(run)
+  return {
+    doubt() {
+      if (soon) return
+      if (later.waiting() || Date.now() - last < QUIET_MS) later.changed('rows')
+      else soon = setTimeout(run, SOON_MS)
+    },
+    clear: later.clear,
   }
 }

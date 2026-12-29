@@ -6,6 +6,7 @@ import { rebuildPersonalAccess } from './access'
 import { isBlank } from './blank'
 import { logAction, type By } from './log'
 import { bumpEpoch } from '../cache'
+import { CHILDREN_CAP } from '@/shared/model'
 import { notifyChange } from '../live/notify'
 import { bodyUntouched } from '../live/rooms'
 
@@ -51,12 +52,13 @@ async function trashRoot(db: DB, id: string) {
   const byId = new Map(all.map(p => [p.id, p]))
   const root = byId.get(id)
   if (!root || !isRoot(byId, root)) throw new HttpError(404, '回收站里没有这个页面')
-  return { root: { ...root, workspaceId: self.workspaceId }, ids: batchOf(all, root) }
+  const ids = batchOf(all, root), below = new Set(ids)
+  return { root: { ...root, workspaceId: self.workspaceId }, ids, children: Math.min(CHILDREN_CAP, all.filter(p => p.parentId === id && below.has(p.id)).length) }
 }
 
 /** Restore a trash entry with everything deleted along with it; it goes back to its parent, or to the top level. */
 export async function restorePage(db: DB, id: string, by: By) {
-  const { root, ids } = await trashRoot(db, id)
+  const { root, ids, children } = await trashRoot(db, id)
   const [parent] = root.parentId
     ? await db.select({ id: t.page.id }).from(t.page).where(and(eq(t.page.id, root.parentId), isNull(t.page.deletedAt)))
     : []
@@ -69,7 +71,7 @@ export async function restorePage(db: DB, id: string, by: By) {
   await rebuildPersonalAccess(db, id)
   const { node, row } = await materialize(db, id)
   await logAction(db, 'restore', root, by, { pages: ids.length })
-  notifyChange({ type: 'tree', pageId: id, move: { to: parentId }, seen: await seenBy(db, node, true), ...(row ? { row } : {}) })
+  notifyChange({ type: 'tree', pageId: id, move: { to: parentId }, node: { ...node, children }, below: ids.length - 1, seen: await seenBy(db, node, true), ...(row ? { row } : {}) })
   return { restored: ids, parentId }
 }
 
@@ -125,6 +127,6 @@ export async function discardIfBlank(db: DB, id: string): Promise<boolean> {
   await purgeRows(db, [id])
   await db.delete(t.log).where(and(eq(t.log.workspaceId, page.workspaceId), gte(t.log.at, page.createdAt), eq(t.log.pageId, id)))
   await bumpEpoch(db)
-  notifyChange({ type: 'tree', pageId: id, move: { from: page.parentId }, seen })
+  notifyChange({ type: 'tree', pageId: id, move: { from: page.parentId }, below: 0, seen })
   return true
 }

@@ -11,13 +11,13 @@ export interface LiveMessage {
   type: 'page' | 'tree' | 'code' | 'reconnect', pageId?: string, parentId?: string | null, revId?: string | null, shas?: Record<string, string>, source?: string
   /** Whose change it was, also when an agent made it with their token. */
   userId?: string
-  /** `page` only: the saved page's tree entry; absent when the whole tree must be refetched. */
-  node?: TreeNode
+  /** The tree entry of a page that was saved, moved to another parent or restored; absent when the whole tree must be refetched. */
+  node?: Omit<TreeNode, 'children'> & { children?: number }
   /** For a collection member that was saved, moved in or restored: its row as the collection's rows endpoint lists it. */
   row?: ViewRow
   /** What happened to the page's place, and who may see it (server/live/hub.ts). All absent from an older deployment's messages. */
-  created?: true, move?: { from?: string | null, to?: string | null }, sortKey?: string
-  seen?: { memberAccess: number, isPublic: boolean, users?: string[] }
+  created?: true, move?: { from?: string | null, to?: string | null }, sortKey?: string, below?: number, cascaded?: true
+  seen?: { memberAccess: number, isPublic: boolean, users?: string[], levels?: number[] }
 }
 
 const listeners = new Set<(m: LiveMessage) => void>()
@@ -29,20 +29,31 @@ export function onLive(fn: (m: LiveMessage) => void) {
   return () => { listeners.delete(fn) }
 }
 
+let recent: { m: LiveMessage, at: number }[] = []
+const RECENT_MS = 60_000
+/** Messages heard since then, a minute back at most. An answer to a request sent then may lack their changes. */
+export const heardSince = (at: number) => recent.filter(r => r.at >= at).map(r => r.m)
+/** Tells every listener. */
+export function hear(m: LiveMessage) {
+  const at = Date.now()
+  recent = [...recent.filter(r => at - r.at < RECENT_MS), { m, at }]
+  listeners.forEach(l => l(m))
+}
+
 export function startLive() {
   if (started) return
   started = true
   let delay = 1000
   let ping: ReturnType<typeof setInterval> | null = null
   let first = true
-  onThaw(() => listeners.forEach(l => l({ type: 'reconnect' })))
+  onThaw(() => hear({ type: 'reconnect' }))
   const connect = () => {
     socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`)
     socket.onopen = () => {
       delay = 1000
       // The hub answers with its build; after a deploy this socket reconnects to the new one.
       socket?.send('hello')
-      if (!first) listeners.forEach(l => l({ type: 'reconnect' }))
+      if (!first) hear({ type: 'reconnect' })
       first = false
       ping = setInterval(() => socket?.readyState === WebSocket.OPEN && socket.send('ping'), 25_000)
     }
@@ -55,7 +66,7 @@ export function startLive() {
           // The hub may run the previous deployment for a while: only a reason to ask.
           if (!!m.readOnly !== !!readOnlyNow()) void askServer()
         }
-        else listeners.forEach(l => l(m))
+        else hear(m)
       } catch { /* ignore */ }
     }
     socket.onclose = () => {

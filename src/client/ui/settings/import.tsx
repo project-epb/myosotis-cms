@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { FileArchive, FileCode, FolderOpen, Search } from 'lucide-react'
 import { api, ApiError, uploadFile } from '../../api'
-import { refreshTree, useNode, wsApi } from '../../store'
+import { useNode, wsApi } from '../../store'
 import type { BundleFile, BundlePage } from '@/shared/notion/html'
 import { contentModelOf, type CollectionSchema } from '@/shared/model'
 import { Button, Spinner, cx } from '../primitives'
@@ -182,7 +182,6 @@ export function ImportTab() {
         step(`整理链接 ${Math.min(i + BATCH, ids.length)}/${ids.length}`)
         await api(wsApi('/import/finish'), { body: { ids: ids.slice(i, i + BATCH) } })
       }
-      await refreshTree()
       setStage({ kind: 'done', prepared, ...counts, root: pages.find(p => p.parentId === null)?.id ?? null })
     } catch (e) { fail(e) }
   }
