@@ -337,7 +337,51 @@ export interface CreateInput {
   comment?: string
 }
 
-export async function createPage(db: DB, input: CreateInput): Promise<string> {
+/** A page's first version, and where the page is. */
+export interface CreatedPage { id: string, parentId: string | null, workspaceId: string, revId: string, shas: SlotShas }
+
+export const createPage = async (db: DB, input: CreateInput): Promise<string> => (await makePage(db, input)).id
+
+function firstSlots(input: CreateInput): SlotsPayload {
+  const slots: SlotsPayload = {
+    main: input.main ?? '',
+    props: { ...input.props, [SYS.title]: input.title },
+  }
+  if (input.kind === 'collection') {
+    slots.schema = input.schema ?? { properties: [] }
+    slots.views = input.views ?? defaultViews(slots.schema)
+  }
+  return slots
+}
+
+/** A page row without a version may still be written by the request that made it, for this long. */
+const MAKING_MS = 60_000
+
+/**
+ * The page this same request made before, when its answer was lost (spec: 2026-12-29-write-before-created, 1); null when
+ * there is none and it has to be made. Asked before anything else about the request: its parent may be gone since.
+ *
+ * The hashes are those of what the request asks for, not of the first version: saves within the merge window go into
+ * that one, and a client given their hashes would write over them.
+ */
+export async function madeBefore(db: DB, input: CreateInput & { id: string }): Promise<CreatedPage | null> {
+  const [page] = await db.select().from(t.page).where(eq(t.page.id, input.id))
+  if (!page) return null
+  if (page.createdBy !== input.userId) throw new HttpError(409, '页面 id 已存在', { code: 'id_taken' })
+  if (!page.latestRevId) {
+    if (Date.now() - page.createdAt < MAKING_MS) throw new HttpError(503, '页面正在创建，请稍后再试')
+    await db.delete(t.page).where(and(eq(t.page.id, page.id), isNull(t.page.latestRevId)))
+    return null
+  }
+  // It may have been cut off after the version was stored.
+  if (!page.deletedAt) await materialize(db, page.id)
+  const [first] = await db.select({ id: t.revision.id }).from(t.revision).where(eq(t.revision.pageId, page.id)).orderBy(t.revision.createdAt).limit(1)
+  const shas: SlotShas = {}
+  for (const [role, value] of Object.entries(firstSlots(input))) shas[role as SlotRole] = await sha1(encodeSlot(role as SlotRole, value))
+  return { id: page.id, parentId: page.parentId, workspaceId: page.workspaceId, revId: first.id, shas }
+}
+
+export async function makePage(db: DB, input: CreateInput): Promise<CreatedPage> {
   const id = input.id ?? ulid()
   const now = input.createdAt ?? Date.now()
   let workspaceId = input.workspaceId
@@ -349,16 +393,8 @@ export async function createPage(db: DB, input: CreateInput): Promise<string> {
   if (!workspaceId) throw new HttpError(400, '顶层页面需要指定工作区')
   await db.insert(t.page).values({ id, parentId: input.parentId, workspaceId, createdBy: input.userId, kind: input.kind, title: input.title, sortKey: input.sortKey ?? ulid(now), createdAt: now, updatedAt: now })
   await rebuildPersonalAccess(db, id)
-  const slots: SlotsPayload = {
-    main: input.main ?? '',
-    props: { ...input.props, [SYS.title]: input.title },
-  }
-  if (input.kind === 'collection') {
-    slots.schema = input.schema ?? { properties: [] }
-    slots.views = input.views ?? defaultViews(slots.schema)
-  }
-  await savePage(db, id, { userId: input.userId, base: {}, slots, forceNew: true, comment: input.comment ?? '创建页面', source: input.source, direct: true })
-  return id
+  const { revId, shas } = await savePage(db, id, { userId: input.userId, base: {}, slots: firstSlots(input), forceNew: true, comment: input.comment ?? '创建页面', source: input.source, direct: true })
+  return { id, parentId: input.parentId, workspaceId, revId, shas }
 }
 
 const defaultViews = (schema: CollectionSchema): ViewDef[] =>
