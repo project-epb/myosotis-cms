@@ -201,11 +201,12 @@ export function usePageDraft(pageId: string) {
     const stored = await readDraft(pageId), mine = !!stored && !(await ownerAlive(stored.owner)), r = newPage(pageId)
     if (!isUnsent(r)) return
     opened(pageId)
-    const typed: SlotsPayload = Object.fromEntries([...dirty.current].map(role => [role, draftRef.current[role]]))
     const local = localPage(r)
     // The collection it is a member of may be unsent too, and have changed since.
     const above = r.collection && isUnsent(newPage(r.collection.id)) ? (await readDraft(r.collection.id))?.slots.schema : undefined
     if (above) local.collection = { ...r.collection!, schema: above }
+    // Nothing is awaited from here until it shows: what is typed meanwhile would be lost.
+    const typed: SlotsPayload = Object.fromEntries([...dirty.current].map(role => [role, draftRef.current[role]]))
     draftRef.current = { ...local.slots, ...stored?.slots, ...typed }
     if (mine) for (const role of Object.keys(stored.slots) as SlotRole[]) dirty.current.add(role)
     base.current = {}
@@ -265,12 +266,13 @@ export function usePageDraft(pageId: string) {
       validating.current = false
     }
     // Edits typed on the cached copy are a draft based on it, reconciled like one recovered from IndexedDB.
+    // Nothing is awaited from here until it shows: what is typed meanwhile would be lost.
+    const stored = await adoptable(pageId)
     const typed: Pending | undefined = dirty.current.size ? { pageId, base: {}, slots: {}, at: Date.now() } : undefined
     for (const role of dirty.current) { (typed!.slots as Record<string, unknown>)[role] = draftRef.current[role]; typed!.base[role] = base.current[role] }
     base.current = { ...server.shas }
     dirty.current = new Set()
     let next: SlotsPayload = { ...server.slots }
-    const stored = await adoptable(pageId)
     const pending = stored || typed ? { pageId, at: Date.now(), base: { ...stored?.base, ...typed?.base }, slots: { ...stored?.slots, ...typed?.slots } } : undefined
     if (pending) {
       const stale = (Object.keys(pending.slots) as SlotRole[]).some(r => (pending.base[r] ?? null) !== (server.shas[r] ?? null))

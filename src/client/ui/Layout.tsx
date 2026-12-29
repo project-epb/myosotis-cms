@@ -87,6 +87,11 @@ export function Layout() {
   useEffect(() => { boot().catch(() => {}).finally(() => setPrefsReady(true)) }, [])
   useEffect(() => { void boot().then(fillFiles, () => {}) }, [])
   useEffect(() => installHoverPrefetch(), [])
+  // Offline is too late to ask for the code of a new canvas, or of exporting a page only this browser has.
+  useEffect(() => {
+    const timer = setTimeout(() => { void import('./canvas/CanvasPage').catch(() => {}); void import('../export').catch(() => {}) }, 3_000)
+    return () => clearTimeout(timer)
+  }, [])
   const wsFont = useCurrentWorkspace()?.font
   useEffect(() => { if (wsFont) setWorkspaceFont(wsFont) }, [wsFont])
   useEffect(() => { localStorage.setItem('sidebar-width', String(width)) }, [width])
