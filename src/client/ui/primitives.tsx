@@ -80,6 +80,9 @@ const EXIT_MS = 120
  * Keeps a layer mounted for its exit animation after `open` turns false. Returns whether to render it and
  * whether it is on its way out (render the exit animation, ignore input). Content is frozen while closing:
  * callers often clear the state the children read in the same update that closes the layer.
+ *
+ * The layer must be there in the very render that closes it: gone for one, it mounts anew for the animation, and an
+ * autoFocus field in it takes the focus from the window that was opened in its place.
  */
 export function usePresence(open: boolean, children?: ReactNode) {
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
@@ -97,7 +100,8 @@ export function usePresence(open: boolean, children?: ReactNode) {
     wasOpen.current = open
     setLeaving(false)
   }, [open, reduced])
-  return { shown: open || leaving, closing: !open && leaving, content: open ? children : last.current }
+  const closing = !open && (leaving || (wasOpen.current && !reduced))
+  return { shown: open || closing, closing, content: open ? children : last.current }
 }
 
 /**
