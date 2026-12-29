@@ -265,10 +265,10 @@ function ExportUnsent({ id, onDone }: { id: string, onDone: () => void }) {
   const run = async () => {
     setBusy(true); setMessage('')
     try {
-      const { exportUnsent } = await import('../export')
+      const { exportUnsent, zipName } = await import('../export')
       const { blob, missing } = await exportUnsent([newPage(id)!, ...unsentBelow(newPages(), id)])
       const url = URL.createObjectURL(blob)
-      Object.assign(document.createElement('a'), { href: url, download: `${titleOf(id).replace(/[\\/:*?"<>|]/g, '_')}.zip` }).click()
+      Object.assign(document.createElement('a'), { href: url, download: zipName(titleOf(id), id) }).click()
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
       if (missing) setMessage(`已导出，但有 ${missing} 个图片或附件没能下载，不在包里。联网后可以再导出一次。`)
       else onDone()

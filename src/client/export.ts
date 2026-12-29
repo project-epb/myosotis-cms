@@ -10,14 +10,30 @@ import { readBody } from './room'
 
 const PACKED = /^(image\/(?!svg|bmp)|video\/|audio\/|font\/woff|application\/(zip|gzip|pdf))/
 
+/**
+ * The most an export may hold of files, in bytes. Files and zip are both whole in memory while it is packed, about
+ * twice this, and fflate writes no ZIP64: past 4 GB the zip would be broken without an error. More than this needs a
+ * zip written to disk as the files arrive, which an import has to be able to read piece by piece; not done yet.
+ */
+const MAX_BYTES = 1024 ** 3
+
+/** What a zip is saved as: its page's title and id, and when it was made. */
+export function zipName(title: string, id: string, at = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  const when = `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}`
+  return `${title.replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 80) || '未命名'}-${id}-${when}.zip`
+}
+
 /** The zip of a page and everything below it, ready to be saved. */
 export async function exportZip(plan: CopyPlan, progress: (what: 'pages' | 'files', done: number, of: number) => void): Promise<Blob> {
   const pages: GroupPage[] = [], files = new Map<string, GroupFile>()
+  let bytes = 0
   for (let at = 0; at < plan.pages.length; at += COPY_BATCH) {
     progress('pages', at, plan.pages.length)
-    const r = await api<{ pages: GroupPage[], files: GroupFile[] }>(`/api/pages/${plan.root.id}/export`, { body: { pages: plan.pages.slice(at, at + COPY_BATCH) } })
+    const r = await api<{ pages: GroupPage[], files: (GroupFile & { size: number })[] }>(`/api/pages/${plan.root.id}/export`, { body: { pages: plan.pages.slice(at, at + COPY_BATCH) } })
     pages.push(...r.pages)
-    for (const f of r.files) files.set(f.id, f)
+    for (const f of r.files) { if (!files.has(f.id)) bytes += f.size; files.set(f.id, f) }
+    if (bytes > MAX_BYTES) throw new Error('图片和附件合计超过 1 GB，暂时无法一次导出。请进入下面的子页面，分别导出。')
   }
   const list = [...files.values()], out = texts(pages, list)
   let next = 0, done = 0

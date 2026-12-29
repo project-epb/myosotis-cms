@@ -105,11 +105,11 @@ export function ExportPanel({ id, onBusy, onDone }: { id: string, onBusy?: (busy
     onBusy?.(true); setError(''); setStep('正在打包…')
     try {
       // Loaded on demand: only an export needs to pack a zip.
-      const { exportZip } = await import('../export')
+      const { exportZip, zipName } = await import('../export')
       const url = URL.createObjectURL(await exportZip(plan!, (what, done, of) => setStep(what === 'pages' ? `读取页面 ${done}/${of}` : `下载文件 ${done}/${of}`)))
       const a = document.createElement('a')
       a.href = url
-      a.download = `${plan!.root.title.replace(/[\\/:*?"<>|]/g, '_').trim() || '未命名'}.zip`
+      a.download = zipName(plan!.root.title, plan!.root.id)
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
       onDone?.()
