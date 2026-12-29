@@ -9,7 +9,7 @@ import { CURRENT_USE, createPage, deletePage, loadPage, savePage } from '../src/
 import { queryRows } from '../src/server/core/collections'
 import { withLive } from '../src/server/live/notify'
 import type { ChangeMessage } from '../src/server/live/hub'
-import { LARGE_PICTURE, posterSize, type Face, type ViewDef } from '../src/shared/model'
+import { LARGE_PICTURE, SYS, posterSize, type Face, type ViewDef } from '../src/shared/model'
 import { galleryCover } from '../src/shared/view'
 import { keepPreviews, previewKeys, thumbKey, type Previews } from '../src/server/core/previews'
 
@@ -302,6 +302,18 @@ describe('where files are used', () => {
     expect(plan.map(d => /^SEARCH (\w)/.exec(d)?.[1]).join('')).toBe('rsvp')
     expect(plan.at(-1)).toMatch(/[( ]id=\?/)
   })
+})
+
+test('a page icon that shows part of a picture keeps its file', async () => {
+  const { db, sqlite, bucket } = setup()
+  const up = async (n: string) => (await uploadFile(db, bucket, 'W', new TextEncoder().encode(n).buffer as ArrayBuffer, n, 'image/png')).id
+  const icon = await up('icon.png'), loose = await up('loose.png')
+  sqlite.exec(`insert into user (id, name, email, email_verified, created_at, updated_at) values ('U', 'u', 'u@x', 1, 0, 0)`)
+  await createPage(db, { userId: 'U', workspaceId: 'W', parentId: null, kind: 'page', title: 'p', props: { [SYS.icon]: `upload:${icon}.png#xywh=percent:10,20.5,30,40` } })
+  sqlite.exec('update file set created_at = 0')
+  await sweep(db)
+  expect((await listOrphans(db, 'W')).map(f => f.id)).toEqual([loose])
+  expect((await fileUsage(db, 'W', icon)).pages).toHaveLength(1)
 })
 
 test("a workspace's icon is in use: the sweep, the lists and deleting all leave it", async () => {

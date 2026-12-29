@@ -5,7 +5,7 @@ import type { Face } from '@/shared/model'
 
 export interface Point { x: number, y: number }
 export interface Box extends Point { side: number }
-interface Size { width: number, height: number }
+export interface Size { width: number, height: number }
 
 const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v))
 

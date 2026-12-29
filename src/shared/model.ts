@@ -1,7 +1,7 @@
 // Shapes stored in revision slots. Everything here is part of the persisted format:
 // renaming a field is a data migration, not a refactor.
 
-import { fileIdOf } from './file-ref'
+import { fileIdOf, fragmentOf } from './file-ref'
 
 export type PropType =
   | 'text' | 'number' | 'checkbox' | 'date' | 'url'
@@ -90,7 +90,7 @@ export const SYS = {
   access: 'sys.access',
   /** Own "published to the web" setting (boolean); absent means inherit from the parent. */
   public: 'sys.public',
-  /** An emoji, an image URL, or `upload:<id>`. */
+  /** An emoji, an image URL, or `upload:<id>`; either picture may name the part to show (icon-cut.ts). */
   icon: 'sys.icon',
   /** An image URL or `upload:<id>`. */
   cover: 'sys.cover',
@@ -276,7 +276,8 @@ export function slugsOf(props: Props): string[] {
 
 /** sys.icon / sys.cover values that point at an image rather than an emoji. */
 export const isImageRef = (v: string) => fileIdOf(v) !== null || /^https?:\/\//.test(v)
-export const refUrl = (v: string, file: (id: string) => string) => { const id = fileIdOf(v); return id === null ? v : file(id) }
+/** The address of what a value points at. A fragment stays, last: the part an icon shows goes with its address. */
+export const refUrl = (v: string, file: (id: string) => string) => { const id = fileIdOf(v); return id === null ? v : file(id) + fragmentOf(v) }
 
 /** Thumbnail widths `/files/:id?w=` serves. Any other width gets the original, so a visitor cannot burn transforms. */
 export const THUMB_WIDTHS = [320, 800, 1600] as const

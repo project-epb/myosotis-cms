@@ -472,6 +472,8 @@ function applyItemProps(edit: SchemaEdit | null, current: Props, patch: Record<s
   return props
 }
 
+const ICON_HINT = 'An emoji, an image URL, or upload:<id>. Icons are square: upload:<id>#xywh=percent:<x>,<y>,<w>,<h> shows that part of the picture, in percent of its width and height; keep it when you see one'
+
 type Look = { icon?: string | null, cover?: string | null, description?: string | null }
 /** Sets the given icon, cover and description in place; null (or an empty description) removes one. */
 function setLook(props: Props, { icon, cover, description }: Look) {
@@ -1096,7 +1098,7 @@ function buildOps(ctx: Ctx): Op[] {
       parent_id: z.string().nullable(),
       pages: z.array(z.object({
         title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional(),
-        icon: z.string().optional().describe('An emoji, an image URL, or upload:<id>'),
+        icon: z.string().optional().describe(ICON_HINT),
         cover: z.string().optional().describe('An image URL or upload:<id>'),
         description: z.string().optional().describe('One-line plain-text summary sites use as the meta description'),
         content_model: z.enum(['markdown', 'tsx', 'css', 'canvas', 'slides']).optional().describe('"slides" makes a slide deck written like Slidev (read_syntax topic "slides"). "tsx" makes a React component page, "css" a style page: markdown is then its source. "canvas" makes a whiteboard: markdown is then its items, one JSON object per line (or a whole .canvas document)'),
@@ -1149,7 +1151,7 @@ function buildOps(ctx: Ctx): Op[] {
         slugs: z.array(z.string()).optional().describe('Replaces all addresses: first is canonical, the rest are aliases that redirect to it'),
         access: z.enum(['inherit', ...ACCESS]).optional().describe('Member default access; "inherit" follows the parent. Needs full access'),
         public: z.union([z.boolean(), z.literal('inherit')]).optional().describe('Published to the web: readable by websites (CMS) and the public site; "inherit" follows the parent. Needs full access'),
-        icon: z.string().nullable().optional().describe('An emoji, an image URL, or upload:<id>; null removes it'),
+        icon: z.string().nullable().optional().describe(`${ICON_HINT}; null removes it`),
         cover: z.string().nullable().optional().describe('An image URL or upload:<id>; null removes it'),
         description: z.string().nullable().optional().describe('One-line plain-text summary sites use as the meta description; null removes it'),
       })).min(1).max(UPDATE_MAX),
@@ -1586,7 +1588,7 @@ function buildOps(ctx: Ctx): Op[] {
     inputSchema: {
       workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several'),
       name: z.string().optional(),
-      icon: z.string().nullable().optional().describe('An emoji, an image URL, or upload:<id>; null removes it'),
+      icon: z.string().nullable().optional().describe(`${ICON_HINT}; null removes it`),
       alias: z.string().nullable().optional().describe('3–32 lowercase letters, digits and hyphens, starting with a letter; null releases it'),
     },
   }, ({ workspace, name, icon, alias }) => run(async () => {

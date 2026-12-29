@@ -187,6 +187,13 @@ body {
 /* Mention icons: the target's own icon, else a glyph (lucide file-text / file / table-2) drawn with a mask. */
 .prose-myo .mention-icon { display: inline-block; width: 1.05em; height: 1.05em; margin-right: 0.2em; vertical-align: -0.15em; line-height: 1; text-align: center; font-size: 0.95em; border-radius: 2px; object-fit: contain; }
 .prose-myo img.mention-icon { margin-top: 0; margin-bottom: 0; }
+/* A square that shows part of a picture (shared/icon-cut.ts): --x --y --w --h are that part, in percent of the picture.
+   Twice the class, to beat what is said of any picture in a body. */
+.icon-cut { position: relative; display: inline-block; overflow: hidden; }
+.icon-cut.icon-cut > img {
+  position: absolute; left: calc(var(--x) / var(--w) * -100%); top: calc(var(--y) / var(--h) * -100%);
+  width: calc(10000% / var(--w)); height: calc(10000% / var(--h)); max-width: none; margin: 0; border-radius: 0; object-fit: cover;
+}
 .prose-myo .mention-glyph-page, .prose-myo .mention-glyph-page-empty, .prose-myo .mention-glyph-collection, .prose-myo .mention-glyph-component, .prose-myo .mention-glyph-style, .prose-myo .mention-glyph-canvas, .prose-myo .mention-glyph-slides {
   background: currentColor; opacity: 0.75;
   -webkit-mask: var(--glyph) center / contain no-repeat; mask: var(--glyph) center / contain no-repeat;

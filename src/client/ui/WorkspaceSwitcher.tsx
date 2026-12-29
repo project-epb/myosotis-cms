@@ -32,7 +32,7 @@ export function WorkspaceSwitcher() {
     <div className="relative min-w-0 mr-auto">
       <button onClick={() => setOpen(o => !o)} title="切换工作区"
         className="inline-flex items-center gap-1.5 min-w-0 max-w-full h-8 pl-1 pr-1.5 rounded hover:bg-sunken font-serif text-[15px] font-semibold tracking-wide text-ink">
-        {icon ? <PageIcon icon={icon} size={20} /> : <img src={iconUrl(instance.icon)} alt="" className="size-5 rounded object-contain shrink-0" />}
+        <PageIcon icon={icon} size={20} fallback={<img src={iconUrl(instance.icon)} alt="" className="size-5 rounded object-contain shrink-0" />} />
         <span className="truncate">{current?.name ?? instance.name}</span>
         <ChevronsUpDown size={13} className="shrink-0 text-muted" />
       </button>
@@ -40,7 +40,7 @@ export function WorkspaceSwitcher() {
         <div className="px-2.5 pt-1 pb-1.5 text-[11px] text-muted">{instance.name}</div>
         {list.map(w => (
           <button key={w.id} onClick={() => void pick(w.id)} className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-sm text-left hover:bg-sunken', w.id === current?.id && 'bg-accent-soft')}>
-            {w.icon ? <PageIcon icon={w.icon} size={16} emojiStyle={w.emojiStyle} /> : <span className="size-4 rounded bg-sunken text-[10px] inline-flex items-center justify-center text-muted shrink-0">{[...w.name][0]}</span>}
+            <PageIcon icon={w.icon} size={16} emojiStyle={w.emojiStyle} fallback={<span className="size-4 rounded bg-sunken text-[10px] inline-flex items-center justify-center text-muted shrink-0">{[...w.name][0]}</span>} />
             <span className="truncate">{w.name}</span>
             {w.id === current?.id && <Check size={13} className="ml-auto text-accent shrink-0" />}
           </button>

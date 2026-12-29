@@ -36,13 +36,24 @@ export const bodyResolver = (mentionIcons: boolean, emojiStyle: EmojiStyle, trac
   page: id => {
     const n = nodeOf(id)
     if (n === undefined) return { title: '…', href: `/p/${id}` }
-    return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, id => fileUrl(id, 320), emojiStyle) : undefined } : null
+    return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, fileUrl, emojiStyle) : undefined } : null
   },
   file: (id, w) => fileUrl(id, w),
   image: id => imageSize(id),
   poster: id => imageSize(id)?.poster ? posterUrl(id) : null,
   track,
 })
+
+// A mention whose icon cannot be shown gets the glyph of a page without one. Bodies are plain HTML, with nothing on the
+// pictures to tell; listening from the start misses none.
+document.addEventListener('error', e => {
+  const icon = (e.target as Element).closest?.('.mention-icon'), id = icon?.closest<HTMLElement>('[data-page-id]')?.dataset.pageId
+  const page = id && nodeOf(id), look = page && mentionIconOf({ ...page, icon: null }, fileUrl)
+  if (!look || !('glyph' in look)) return
+  const glyph = document.createElement('span')
+  glyph.className = `mention-icon mention-glyph-${look.glyph}`
+  icon!.replaceWith(glyph)
+}, true)
 
 /** Follows a link clicked in a rendered body. */
 export function useLinkClick() {

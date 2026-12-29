@@ -28,8 +28,17 @@ describe('reading a reference', () => {
     expect(dropExt(`${A}.mp4#t=1.5`)).toBe(`${A}#t=1.5`)
     expect(dropExt(`${A}#t=1.5`)).toBe(`${A}#t=1.5`)
   })
+  test('the id is there without it, and the address with it', () => {
+    for (const ref of [`upload:${A}#xywh=percent:1,2,3,4`, `upload:${A}.png#xywh=percent:1.5,2,3,4`, `upload:${A}.mp4#t=1.5`]) expect(fileIdOf(ref)).toBe(A)
+    expect(refUrl(`upload:${A}.png#xywh=percent:1.5,2,3,4`, id => fileUrl(id, 320))).toBe(`/files/${A}?w=320#xywh=percent:1.5,2,3,4`)
+    const out = renderHtml(`::video{src="upload:${A}.mp4#t=1.5"}\n\n[f](upload:${B}.pdf#page=3)`, { page: () => null, file: fileUrl, poster: () => '/poster' })
+    expect(out).toContain(`src="/files/${A}#t=1.5"`)
+    // Going to that moment would take the cover away.
+    expect(out).not.toContain('poster')
+    expect(out).toContain(`href="/files/${B}#page=3"`)
+  })
   test('the id in an address', () => {
-    for (const url of [`/files/${A}`, `/files/${A}.webp`, `https://cms.x/files/${A}.png`]) expect(fileIdInUrl(url)).toBe(A)
+    for (const url of [`/files/${A}#xywh=percent:1,2,3,4`, `/files/${A}`, `/files/${A}.webp`, `https://cms.x/files/${A}.png`]) expect(fileIdInUrl(url)).toBe(A)
     for (const url of ['https://e.x/files/PHOTO.JPG', `/files/${A}?w=320`, `https://e.x/a/files/${A}`]) expect(fileIdInUrl(url)).toBeNull()
   })
 })

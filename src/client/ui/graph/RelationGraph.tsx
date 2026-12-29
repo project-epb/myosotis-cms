@@ -6,9 +6,9 @@ import {
 } from '@xyflow/react'
 import './graph.css'
 import { X } from 'lucide-react'
-import { fileUrl, isImageRef, refUrl } from '@/shared/model'
+import { isImageRef } from '@/shared/model'
 import type { GraphEdge, GraphNode, PageGraph } from '@/shared/graph'
-import { NodeIcon, ModelSuffix } from '../doc/PageMedia'
+import { IconImage, NodeIcon, ModelSuffix } from '../doc/PageMedia'
 import { usePageLink } from '../peek'
 import { PANEL, ViewBar } from '../flow/ViewBar'
 import { useWheel } from '../flow/wheel'
@@ -317,14 +317,14 @@ function ZoomLevel({ box }: { box: React.RefObject<HTMLDivElement | null> }) {
 }
 
 const PageCircle = memo(function PageCircle({ data: { page, r, title, outside, hue, dim, picked } }: NodeProps<PageNode>) {
-  const image = page.icon && isImageRef(page.icon) ? refUrl(page.icon, id => fileUrl(id, 320)) : null
+  const glyph = <NodeIcon node={{ ...page, icon: null }} size={Math.round(r * 0.9)} />
   return (
     <button type="button" aria-pressed={picked} className={cx('graph-node', page.depth === 0 && 'is-centre', outside && 'is-outside', dim && 'is-dim', picked && 'is-picked')}
       style={{ '--hue': hue ?? 'var(--myo-muted)', '--title': `${title}px` } as React.CSSProperties}>
       {/* Lines run between the middles and are cut short at the circles (Line). */}
       <Handle type="source" position={Position.Top} className="graph-middle" /><Handle type="target" position={Position.Top} className="graph-middle" />
       <span className="graph-circle">
-        {image ? <img src={image} alt="" draggable={false} /> : <NodeIcon node={page} size={Math.round(r * (page.icon ? 1.05 : 0.9))} />}
+        {!page.icon ? glyph : isImageRef(page.icon) ? <IconImage icon={page.icon} size={2 * r} className="size-full" fallback={glyph} /> : <NodeIcon node={page} size={Math.round(r * 1.05)} />}
       </span>
       <span className="graph-title" style={{ maxWidth: TITLE_MAX + 2 }}>{page.title || '未命名'}</span>
     </button>
