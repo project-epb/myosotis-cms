@@ -12,7 +12,7 @@ import * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
 import type { ChangeAnchor } from '@/shared/changeRanges'
 import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
-import { nodeOf, requestNodes, titleOf, useTreeVersion } from '../../store'
+import { emojiIconUrl, nodeOf, requestNodes, titleOf, useTreeVersion } from '../../store'
 import { pagesTitled } from '../PagePicker'
 import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
@@ -160,7 +160,9 @@ class IncludeWidget extends WidgetType {
     el.className = title === null ? 'cm-include cm-include-red' : 'cm-include'
     const icon = document.createElement('span')
     icon.className = 'cm-include-icon'
-    if (node?.icon && !isImageRef(node.icon)) icon.textContent = node.icon
+    const drawn = node?.icon && emojiIconUrl(node.icon)
+    if (drawn) Object.assign(icon.appendChild(new Image(14, 14)), { src: drawn, alt: node.icon })
+    else if (node?.icon && !isImageRef(node.icon)) icon.textContent = node.icon
     else icon.innerHTML = node?.contentModel === 'tsx' ? PUZZLE : node?.contentModel === 'css' ? PAINTBRUSH : node?.contentModel === 'canvas' ? WORKFLOW : node?.contentModel === 'slides' ? PRESENTATION : FILE_TEXT
     el.appendChild(icon)
     el.appendChild(document.createTextNode(title === null ? `找不到「${ref}」` : title === undefined ? '…' : title || '未命名'))

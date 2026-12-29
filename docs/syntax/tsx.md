@@ -80,7 +80,7 @@ export default function Notice({ tone = 'info', children }: Props) {
 | 字段 | 说明 |
 | --- | --- |
 | `id`、`title`、`slug` | 页面标识、标题与路径别名（无 `slug` 时为 `null`） |
-| `icon` | `{ type: 'emoji', value }` 或 `{ type: 'image', url }`，未设置时为 `null` |
+| `icon` | `{ type: 'emoji', value }` 或 `{ type: 'image', url }`，未设置时为 `null`。裁切过的图标，`url` 末尾带 `#xywh=percent:<x>,<y>,<w>,<h>`，是要显示的部分占原图宽、高的百分比；直接放进 `<img>` 会显示整张图 |
 | `cover`、`description` | 封面图地址与摘要，未设置时为 `null` |
 | `kind` | `'page'` 或 `'collection'` |
 | `contentModel` | `'markdown'`、`'tsx'`、`'css'` 或 `'canvas'` |

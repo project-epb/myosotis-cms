@@ -8,12 +8,15 @@ export const UPLOAD = 'upload:'
 /** `<id>.<ext>` as the id alone. What follows (`#t=1`) stays. */
 export const dropExt = (s: string) => s.replace(/^([\w-]+)\.[^?#]*/, '$1')
 
-/** The id in `upload:<id>` or `upload:<id>.<ext>`; null for anything else. */
-export const fileIdOf = (ref: string) => ref.startsWith(UPLOAD) ? dropExt(ref.slice(UPLOAD.length)) : null
+/** What follows the file in a reference, `#` included: a moment of a video, the part of a picture an icon shows. */
+export const fragmentOf = (ref: string) => /#.*/s.exec(ref)?.[0] ?? ''
+
+/** The id in `upload:<id>`, whatever extension and fragment follow it; null for anything else. */
+export const fileIdOf = (ref: string) => ref.startsWith(UPLOAD) ? dropExt(ref.slice(UPLOAD.length).split('#')[0]) : null
 
 const ID = '[0-9A-HJKMNP-TV-Z]{26}'
-const URL_RE = new RegExp(`^(?:https?://[^/]+)?/files/(${ID})(?:\\.[^/?#]*)?$`)
-/** The id in a file's own address, whole and without a query; null for anything else. */
+const URL_RE = new RegExp(`^(?:https?://[^/]+)?/files/(${ID})(?:\\.[^/?#]*)?(?:#.*)?$`)
+/** The id in a file's own address, whole and without a query, with or without a fragment; null for anything else. */
 export const fileIdInUrl = (url: string) => URL_RE.exec(url)?.[1] ?? null
 
 const ANY_RE = new RegExp(`(?:${UPLOAD}|/files/)(${ID})`, 'g')

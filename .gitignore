@@ -8,3 +8,4 @@ dist
 .DS_Store
 /public/myo-components/
 /public/myo-type-check/
+/public/myo-emoji/

@@ -14,3 +14,9 @@ declare module 'virtual:myo-site-script' {
 declare module 'virtual:myo-type-libraries' {
   export const libraries: Record<string, string>
 }
+
+/** The icons to choose from (vite.config.ts). */
+declare module 'virtual:myo-icons' {
+  const groups: import('./client/ui/icons/icons').IconGroup[]
+  export default groups
+}

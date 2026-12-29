@@ -1,5 +1,5 @@
 import { build, type Plugin as EsbuildPlugin } from 'esbuild'
-import { readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
@@ -8,6 +8,10 @@ import tailwindcss from '@tailwindcss/vite'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { fileURLToPath } from 'node:url'
 import { execSync } from 'node:child_process'
+import { STYLE_PACKAGES, drawingsOf, emojiData, emojiMessages, everyEmoji, iconOf } from './src/client/ui/icons/build.ts'
+import type { IconVariant } from './src/client/ui/icons/icons.ts'
+import { ICON_GROUPS } from './src/client/ui/icons/list.ts'
+import { emojiCode, emojiUrl, type EmojiStyle } from './src/shared/emoji-style.ts'
 
 /**
  * One id for the page and the Worker built together (see src/shared/build.ts). Workers Builds names the
@@ -131,12 +135,68 @@ function siteScript(): Plugin {
   }
 }
 
+/**
+ * One file for each emoji a style draws (src/shared/emoji-style.ts), in public/myo-emoji/<style>/. There are thousands, so
+ * they are written again only when what CREDITS.txt says has changed; it is written last.
+ */
+async function writeDrawings(style: EmojiStyle, name: string, all: string[]) {
+  const dir = `public/myo-emoji/${style}`, from = `node_modules/${name}`
+  const emoji = all.filter(e => emojiUrl(style, e))
+  const read = async (file: string) => JSON.parse(await readFile(`${from}/${file}.json`, 'utf8'))
+  const info = await read('info'), { version } = await read('package')
+  const credits = `${info.name}, by ${info.author.name} and contributors: ${info.author.url}\nLicense: ${info.license.title}, ${info.license.url}\n`
+    + `Converted by Iconify (${name} ${version}), and written here unchanged, ${emoji.length} drawings, one file for each emoji.\n`
+  if (await readFile(`${dir}/CREDITS.txt`, 'utf8').catch(() => '') === credits) return
+  await rm(dir, { recursive: true, force: true })
+  await mkdir(dir, { recursive: true })
+  const find = drawingsOf(await read('chars'), await read('icons'))
+  await Promise.all(emoji.map(e => {
+    const svg = find(e)
+    if (!svg) throw new Error(`${name} has no drawing of ${e}: run \`bun scripts/emoji-drawn.ts\``)
+    return writeFile(`${dir}/${emojiCode(e)}.svg`, svg)
+  }))
+  await writeFile(`${dir}/CREDITS.txt`, credits)
+}
+
+/**
+ * What the icon picker chooses from: the icons of src/client/ui/icons/list.ts with their drawings, as a module, and the
+ * emoji, as the files frimousse fetches, in public/myo-emoji/.
+ */
+function iconPicker(): Plugin {
+  const NAME = 'virtual:myo-icons'
+  return {
+    name: 'myo-icon-picker',
+    async configResolved() {
+      const read = async (file: string) => JSON.parse(await readFile(`node_modules/emojibase-data/${file}.json`, 'utf8'))
+      const zh = await read('zh/data')
+      await mkdir('public/myo-emoji/zh', { recursive: true })
+      await writeFile('public/myo-emoji/zh/data.json', JSON.stringify(emojiData(zh, await read('en/compact'))))
+      await writeFile('public/myo-emoji/zh/messages.json', JSON.stringify(emojiMessages(await read('zh/messages'))))
+      for (const [style, name] of Object.entries(STYLE_PACKAGES)) await writeDrawings(style as EmojiStyle, name, everyEmoji(zh))
+    },
+    resolveId: id => id === NAME ? '\0' + NAME : undefined,
+    async load(id) {
+      if (id !== '\0' + NAME) return
+      const { icons: all } = await import('@phosphor-icons/core')
+      const tags = new Map<string, readonly string[]>(all.map(i => [i.name, i.tags]))
+      const drawing = (name: string, variant: IconVariant) => readFile(`node_modules/@phosphor-icons/core/assets/${variant}/${name}${variant === 'regular' ? '' : `-${variant}`}.svg`, 'utf8')
+      const groups = await Promise.all(ICON_GROUPS.map(async ([label, icons]) => ({
+        label,
+        icons: await Promise.all(Object.entries(icons).map(async ([name, words]) => iconOf(name, words, tags.get(name)!, {
+          regular: await drawing(name, 'regular'), fill: await drawing(name, 'fill'), duotone: await drawing(name, 'duotone'),
+        }))),
+      })))
+      return `export default ${JSON.stringify(groups)}`
+    },
+  }
+}
+
 export default defineConfig(({ command }) => ({
   define: {
     'import.meta.env.BUILD_VERSION': JSON.stringify(buildVersion(command)),
     'import.meta.env.BUILD_TIME': JSON.stringify(command === 'serve' ? 0 : Date.now()),
   },
-  plugins: [componentRuntime(), typeChecker(), siteScript(), react(), tailwindcss(), cloudflare(AGENT_TYPE_CHECK ? { config: { worker_loaders: [{ binding: 'LOADER' }] } } : {})],
+  plugins: [componentRuntime(), typeChecker(), siteScript(), iconPicker(), react(), tailwindcss(), cloudflare(AGENT_TYPE_CHECK ? { config: { worker_loaders: [{ binding: 'LOADER' }] } } : {})],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The first versions with light-dark(). For older ones the build rewrites it into variables settled at :root, and a
   // canvas with a fixed theme would keep the reader's colours.

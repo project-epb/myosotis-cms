@@ -29,6 +29,24 @@ in the browser on demand; they are dependencies like any other.
   applies the cascade the way OpenCV (Apache License 2.0) does; none of its code
   is included.
 
+## Data built from packages
+
+- **Phosphor Icons** (`@phosphor-icons/core`): the drawings of the icons offered for pages and
+  workspaces, chosen in `src/client/ui/icons/list.ts`. An icon somebody picks is
+  stored as an SVG file with that drawing in it. Copyright (c) 2023 Phosphor
+  Icons, MIT License.
+- **Emojibase** (`emojibase-data`): the names, keywords and groups of emoji, in
+  `myo-emoji/` of a build. Copyright (c) 2017-2019 Miles Johnson, MIT License.
+- **Fluent Emoji** (`@iconify-json/fluent-emoji-flat`): the drawings in
+  `myo-emoji/fluent/` of a build, for workspaces that choose this style.
+  Copyright (c) Microsoft Corporation, MIT License,
+  <https://github.com/microsoft/fluentui-emoji>.
+- **Twemoji** (`@iconify-json/twemoji`): the drawings in `myo-emoji/twemoji/` of
+  a build, for workspaces that choose this style. Copyright Twitter, Inc and
+  other contributors, licensed under CC BY 4.0
+  (<https://creativecommons.org/licenses/by/4.0/>),
+  <https://github.com/jdecked/twemoji>. The files are as Iconify optimised them.
+
 ## Services and names
 
 - **Cloudflare.** Myosotis runs on Cloudflare Workers, D1, R2 and Durable

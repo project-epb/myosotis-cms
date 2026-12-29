@@ -315,7 +315,7 @@ export const meta = sqliteTable('meta', {
 export const workspace = sqliteTable('workspace', {
   id: text().primaryKey(),
   name: text().notNull(),
-  /** An emoji, an image URL, or `upload:<id>`. */
+  /** As sys.icon: an emoji, an image URL, or `upload:<id>`, with the part to show. */
   icon: text(),
   /** Short public name for the site URL (/s/<alias>); globally unique, see aliasProblem. */
   alias: text(),
@@ -325,6 +325,8 @@ export const workspace = sqliteTable('workspace', {
   font: text({ enum: ['serif', 'sans', 'mono'] }).notNull().default('serif'),
   /** Show the target page's icon before page mentions (admin, public and shared pages; never in CMS output). */
   mentionIcons: integer('mention_icons', { mode: 'boolean' }).notNull().default(true),
+  /** How the emoji in page and workspace icons are drawn (spec: 2026-12-29-emoji-style). */
+  emojiStyle: text('emoji_style', { enum: ['system', 'fluent', 'twemoji'] }).notNull().default('system'),
   /** The style page applied to every body in the admin and to the whole public site (spec: 2026-12-24-css-pages). */
   cssPageId: text('css_page_id'),
   /** Store uploaded pictures as they are, with where, when and with what they were taken (spec: 2026-12-26-strip-exif). */

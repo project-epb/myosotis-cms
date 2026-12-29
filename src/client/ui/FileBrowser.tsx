@@ -37,7 +37,7 @@ export function fileMarkdown(f: { id: string, name: string, mime: string }) {
  * `manage` adds the housekeeping filters (未使用 / 孤儿), the orphan sweep and per-file usage counts.
  * `reloadKey` refetches from the first page when it changes; `onUpload` resolving refetches as well.
  */
-export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTotal, scrollClassName, images }: {
+export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTotal, scrollClassName, images, single }: {
   onOpen: (f: FileItem) => void
   onUpload: (files: File[]) => Promise<unknown>
   manage?: boolean
@@ -49,6 +49,8 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
   scrollClassName?: string
   /** Offers images only. */
   images?: boolean
+  /** Takes one file at a time to upload. */
+  single?: boolean
 }) {
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<Kind>(images ? 'image' : '')
@@ -56,6 +58,7 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
   const [data, setData] = useState<FileList | null>(null)
   const fileLoad = useLoading(!data)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null)
   // Opening /files directly renders before the workspaces have loaded; fetch once there is one (and again on a switch).
   const wsId = useCurrentWorkspace()?.id
@@ -74,7 +77,8 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
   const upload = async (files: File[]) => {
     if (!files.length) return
     setBusy(true)
-    try { await onUpload(files) } finally { setBusy(false); void load(0) }
+    setError('')
+    try { await onUpload(files) } catch (e) { setError(`上传失败：${e instanceof Error ? e.message : '请再试一次'}`) } finally { setBusy(false); void load(0) }
   }
 
   const grid: ReactNode = (
@@ -127,8 +131,9 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
         </select>
         {manage && kind === 'orphan' && <Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); await api('/api/orphans/sweep', { body: {} }); await load(0); setBusy(false) }}><RefreshCw size={13} /> 立即扫描</Button>}
         <Button size="sm" variant="solid" disabled={busy} onClick={() => input.current?.click()}>{busy ? <Spinner /> : <Upload size={14} />} 上传</Button>
-        <input ref={input} type="file" accept={images ? 'image/*' : undefined} multiple hidden onChange={e => { void upload([...(e.target.files ?? [])]); e.target.value = '' }} />
+        <input ref={input} type="file" accept={images ? 'image/*' : undefined} multiple={!single} hidden onChange={e => { void upload([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
+      {error && <p role="alert" className="-mt-2 mb-3 text-xs text-danger">{error}</p>}
       {scrollClassName ? <div className={scrollClassName}>{grid}</div> : grid}
     </>
   )
@@ -138,18 +143,21 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
  * The editor's 「图片 / 文件」 picker: clicking a file picks it; uploaded files are handed to `onUpload`, which
  * inserts them once stored (the server answers an identical upload with the file it already has).
  */
-export function FilePicker({ open, onClose, onPick, onUpload, images }: {
+export function FilePicker({ open, onClose, onPick, onUpload, images, single, title = images ? '插入图片' : '插入图片 / 文件' }: {
   open: boolean
+  title?: string
   /** Offers images only. */
   images?: boolean
+  /** Takes one file at a time to upload. */
+  single?: boolean
   onClose: () => void
   onPick: (f: FileItem) => void
   onUpload: (files: File[]) => Promise<unknown>
 }) {
   return (
-    <Modal open={open} onClose={onClose} title={images ? '插入图片' : '插入图片 / 文件'} wide top>
+    <Modal open={open} onClose={onClose} title={title} wide top>
       <div className="px-5 max-sm:px-3 pb-4 pt-1">
-        <FileBrowser onOpen={onPick} onUpload={onUpload} images={images} dense scrollClassName="max-h-[60dvh] max-sm:max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain scroll-thin -mx-1 px-1 pb-1" />
+        <FileBrowser onOpen={onPick} onUpload={onUpload} images={images} single={single} dense scrollClassName="max-h-[60dvh] max-sm:max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain scroll-thin -mx-1 px-1 pb-1" />
       </div>
     </Modal>
   )

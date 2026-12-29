@@ -4,7 +4,7 @@ import * as t from './db/schema'
 import { HttpError, loadPage, pageTitles } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
-import { CMS_PAGE, cmsCollection, cmsPage, filled, pageMeta } from './core/cms'
+import { CMS_PAGE, cmsCollection, cmsPage, filled, iconImg, pageMeta } from './core/cms'
 import { fillTitles } from './core/page-text'
 import { documentTitle, type PageMeta } from '@/shared/page-meta'
 import { excerptOf, textBlocks } from '@/shared/page-text'
@@ -25,8 +25,10 @@ import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
 import { SYS, SYS_CREATED, SYS_IMAGES, SYS_UPDATED, cropPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type Face, type PropertyDef, type ThumbWidth, type ViewDef } from '@/shared/model'
-import { fileIdInUrl } from '@/shared/file-ref'
+import { fileIdInUrl, fragmentOf } from '@/shared/file-ref'
+import { cutOf, cutThumb } from '@/shared/icon-cut'
 import { faviconUrl } from '@/shared/favicon'
+import { emojiUrl, type EmojiStyle } from '@/shared/emoji-style'
 import { readSetting } from './core/instance'
 import { LOGO } from './logo'
 import { columnsOf, galleryCover, type Row } from '@/shared/view'
@@ -48,10 +50,10 @@ async function stylesheetHref(assets: Fetcher, origin: string) {
   return href ?? '/src/client/styles.css?direct'
 }
 
-interface Space { workspaceId: string, homeId: string | null, seg: string, title: string, settings: SiteSettings, reader: Reader, font: BodyFont, mentionIcons: boolean, css: string | null, favicon: string }
+interface Space { workspaceId: string, homeId: string | null, seg: string, title: string, settings: SiteSettings, reader: Reader, font: BodyFont, mentionIcons: boolean, emojiStyle: EmojiStyle, css: string | null, favicon: string }
 
 /** The workspace's icon, else the instance's, which is looked up only then. */
-const faviconOf = async (db: DB, workspaceIcon: string | null) => faviconUrl(workspaceIcon || await readSetting<string>(db, 'icon'))
+const faviconOf = async (db: DB, workspaceIcon: string | null, style?: EmojiStyle) => faviconUrl(workspaceIcon, workspaceIcon ? null : await readSetting<string>(db, 'icon'), style)
 
 async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   // The workspace segment is its alias, or its id for workspaces without one.
@@ -68,7 +70,7 @@ async function resolveSpace(db: DB, seg: string): Promise<Space | null> {
   }
   // The site is named after its home page when that is public, else after the workspace.
   const [home] = homeId ? await db.select({ title: t.page.title, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, homeId)) : []
-  return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader, font: ws.font, mentionIcons: ws.mentionIcons, css: await workspaceCss(db, ws), favicon: await faviconOf(db, ws.icon) }
+  return { workspaceId: ws.id, homeId, seg: ws.alias ?? ws.id, title: home?.isPublic ? home.title : ws.name, settings, reader, font: ws.font, mentionIcons: ws.mentionIcons, emojiStyle: ws.emojiStyle, css: await workspaceCss(db, ws), favicon: await faviconOf(db, ws.icon, ws.emojiStyle) }
 }
 
 const hrefIn = (space: Space, pageId: string, slug: string | null | undefined) =>
@@ -108,7 +110,7 @@ async function relink(hrefsOf: HrefsOf, html: string) {
 }
 
 /** A /files URL's thumbnail; anything else (an external image) as it is. */
-const thumb = (url: string, w: ThumbWidth) => fileIdInUrl(url) ? `${url}?w=${w}` : url
+const thumb = (url: string, w: ThumbWidth) => fileIdInUrl(url) ? `${url.split('#')[0]}?w=${w}${fragmentOf(url)}` : url
 
 /** Where each page mentioned in text values leads: its title and site path when linkable, else null. */
 type Mentions = Map<string, { href: string, title: string } | null>
@@ -229,7 +231,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 .site{max-width:46rem;margin:0 auto;padding:1.5rem 1.25rem 5rem}
 .site-crumbs{font:13px var(--font-sans);color:var(--myo-muted);margin-bottom:2rem}.site-crumbs a{color:inherit;text-decoration:none}.site-crumbs a:hover{color:var(--myo-ink)}.site-crumbs .site-copy{float:right;margin-left:1rem;color:var(--myo-accent)}
 .site-cover{height:14rem;overflow:hidden;container-type:size;background:var(--myo-sunken)}.site-cover img{width:100%;height:100%;object-fit:cover}
-.site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon img{width:3.5rem;height:3.5rem;object-fit:contain}
+.site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon-img{width:3.5rem;height:3.5rem;object-fit:contain}
 .site h1.site-title{font-family:var(--font-body);font-size:2.1rem;margin:0 0 1rem;font-weight:600}
 .site-props{display:grid;grid-template-columns:8rem 1fr;gap:.35rem .75rem;font:14px var(--font-sans);border-block:1px solid var(--myo-line);padding:.75rem 0;margin-bottom:2rem}.site-props dt{color:var(--myo-muted)}.site-props dd{margin:0}
 .site-props a{color:var(--myo-accent);text-decoration:none}.site-props a:hover{text-decoration:underline}.page-mention-unlinked{color:var(--myo-muted)}
@@ -269,7 +271,7 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, safe },
     // Links reach public pages of this workspace only.
     hrefsOf: ids => publicHrefs(db, space, ids),
-    siteTitle: space.title, favicon: space.favicon, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
+    siteTitle: space.title, favicon: space.favicon, home: `/s/${encodeURIComponent(space.seg)}`, font: space.font, mentionIcons: space.mentionIcons, emojiStyle: space.emojiStyle, css: styles ? { workspace: space.css } : null,
     index: !!space.settings.index, copy: await isCopyable(db, pageId) ? `/copy/${pageId}` : undefined,
     canonical: space.settings.canonical && slug ? space.settings.canonical.replace('{slug}', encodeURIComponent(slug)) : null,
   })
@@ -287,7 +289,7 @@ export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token:
   return renderPage(db, assets, url, share.pageId, space.reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, share: token, safe },
     hrefsOf: ids => publicHrefs(db, space, ids),
-    siteTitle: space.title, favicon: space.favicon, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons, css: styles ? { workspace: space.css } : null,
+    siteTitle: space.title, favicon: space.favicon, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons, emojiStyle: space.emojiStyle, css: styles ? { workspace: space.css } : null,
   })
 }
 
@@ -299,7 +301,7 @@ export async function renderPreview(db: DB, assets: Fetcher, url: URL, ticket: s
   return renderPage(db, assets, url, pageId, reader, {
     components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, preview: ticket, safe: env.SAFE_MODE === 'true' },
     hrefsOf: async ids => new Map([...await publicHrefs(db, space, ids), [pageId, url.pathname]]),
-    siteTitle: space.title, favicon: space.favicon, home: null, index: false, canonical: null, font: space.font, mentionIcons: space.mentionIcons, css: stylesOn(env) ? { workspace: space.css } : null,
+    siteTitle: space.title, favicon: space.favicon, home: null, index: false, canonical: null, font: space.font, mentionIcons: space.mentionIcons, emojiStyle: space.emojiStyle, css: stylesOn(env) ? { workspace: space.css } : null,
     preview: { problems: await previewProblems(db, env, reader, pageId) },
   })
 }
@@ -327,7 +329,7 @@ interface RenderMode {
   components: ComponentHost
   hrefsOf: HrefsOf, siteTitle: string, favicon: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
   /** The workspace's typography settings. */
-  font: BodyFont, mentionIcons: boolean
+  font: BodyFont, mentionIcons: boolean, emojiStyle: EmojiStyle
   /** A preview: never stored by anyone, and its problems go to the browser's console. */
   preview?: { problems: string[] }
   /** The workspace's global CSS; null when style pages are switched off. */
@@ -340,6 +342,12 @@ function userStyles(css: RenderMode['css'], pageId: string, styles: { id: string
   const sheets = [...(css.workspace ? [compileCss(css.workspace, 'document')] : []), ...styles.map((s, n) => compileCss(s.css, s.via === 'include' ? { page: s.id } : { tree: pageId, n, document: true }))]
   const out = sheets.map(s => 'css' in s ? `<style data-myo-user-css>${styleText(s.css)}</style>` : '').join('')
   return out && `${out}<script>try{if(/[?&]safemode=1(&|$)/.test(location.search)||localStorage.getItem('${SAFE_MODE_KEY}')==='1')document.querySelectorAll('style[data-myo-user-css]').forEach(e=>e.remove())}catch{}</script>`
+}
+
+/** A page's icon that is an emoji. */
+function emojiHtml(style: EmojiStyle, emoji: string) {
+  const drawn = emojiUrl(style, emoji)
+  return drawn ? `<img class="site-icon-img" src="${drawn}" alt="${esc(emoji)}">` : esc(emoji)
 }
 
 /** The cover across the top of a page. */
@@ -358,7 +366,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
 
   // `?page=` turns the pages of a collection's rows, or of any other page's list of children.
   const n = Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1)
-  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true, drawCanvas: true, mentionIcons: mode.mentionIcons, childrenOffset: meta.kind === 'page' ? (n - 1) * CMS_PAGE : 0 })
+  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true, drawCanvas: true, mentionIcons: mode.mentionIcons, emojiStyle: mode.emojiStyle, childrenOffset: meta.kind === 'page' ? (n - 1) * CMS_PAGE : 0 })
   let body = await relink(mode.hrefsOf, page.html ?? '')
   // Embedded views become static tables / galleries.
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
@@ -384,7 +392,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) { const h = await hrefOf(String((x as { id: string }).id)); if (h) relLinks.set(String((x as { id: string }).id), h) }
   const propMentions = await mentionTargets(db, hrefOf, propsHtml.map(([, v]) => v))
 
-  const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
+  const icon = page.icon ? (page.icon.type === 'emoji' ? emojiHtml(mode.emojiStyle, page.icon.value) : iconImg(thumb(page.icon.url, cutThumb(56, cutOf(page.icon.url))), 'site-icon-img')) : ''
   // The page's own, else its first paragraph. Pages mentioned there are named by the body's rule: the title only of one
   // this reader may see.
   const deck = page.contentModel === 'slides' ? parseDeck(page.markdown) : null

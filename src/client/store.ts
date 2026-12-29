@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { api, movePage, type MoveTarget, type TreeNode } from './api'
 import { heardSince, type LiveMessage } from './live'
 import { levelIn, rereadSoon } from './liveRows'
+import { emojiUrl, type EmojiStyle } from '@/shared/emoji-style'
 import { CHILDREN_CAP, type BodyFont } from '@/shared/model'
 
 // Tiny global store for the current workspace and what this tab knows of its pages. Pages are read on demand
@@ -14,6 +15,8 @@ export interface WorkspaceInfo {
   id: string, name: string, icon: string | null, alias: string | null, role: 'owner' | 'member' | 'guest'
   /** Typography of this workspace's pages, in the admin as on its public site. */
   font: BodyFont, mentionIcons: boolean
+  /** How the emoji in its icons are drawn. */
+  emojiStyle: EmojiStyle
   /** The style page used as global CSS. */
   cssPageId: string | null
 }
@@ -373,6 +376,12 @@ export function useWorkspaces() {
 export function useCurrentWorkspace(): WorkspaceInfo | null {
   return useSyncExternalStore(subscribe, () => workspaces.find(w => w.id === current) ?? null)
 }
+
+const emojiStyleNow = () => currentWorkspaceInfo()?.emojiStyle ?? 'system'
+/** How emoji icons are drawn in the current workspace. */
+export const useEmojiStyle = () => useSyncExternalStore(subscribe, emojiStyleNow)
+/** For what is drawn outside React. */
+export const emojiIconUrl = (emoji: string) => emojiUrl(emojiStyleNow(), emoji)
 
 // ---- local changes, applied before the server confirms ----
 

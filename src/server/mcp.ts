@@ -27,6 +27,7 @@ import { ACCESS, ANY_OF_OPS, MAX_FILTER_VALUES, fileUrl, listOf, COVER_FROM_BODY
 import { boardGroup } from '@/shared/board'
 import { columnsOf } from '@/shared/view'
 import { MAX_SIZE, listFiles, reuseFile, uploadFile } from './core/files'
+import type { EmojiStyle } from '@/shared/emoji-style'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
 import { contentModelOf, type ContentModel } from '@/shared/model'
@@ -264,7 +265,7 @@ function noWorkspaceWithPage(workspace: string | undefined, pageArg: string) {
 }
 
 const reachCache = new WeakMap<Ctx, Promise<Reachable[]>>()
-type Reachable = { id: string, name: string, icon: string | null, alias: string | null, role: MemberRole }
+type Reachable = { id: string, name: string, icon: string | null, alias: string | null, emojiStyle: EmojiStyle, role: MemberRole }
 /**
  * The workspaces the token reaches: those in its scope that its creator still belongs to, once per request.
  * Outside them nothing is readable, not even public pages (those are for the CMS and the public site); otherwise
@@ -274,7 +275,7 @@ function reachable(ctx: Ctx) {
   let p = reachCache.get(ctx)
   if (!p) reachCache.set(ctx, p = (async () => {
     // Not as the admin lists them: no workspace is created for a fresh account here.
-    const mine = await ctx.db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, role: t.workspaceMember.role })
+    const mine = await ctx.db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, emojiStyle: t.workspace.emojiStyle, role: t.workspaceMember.role })
       .from(t.workspaceMember).innerJoin(t.workspace, eq(t.workspace.id, t.workspaceMember.workspaceId))
       .where(eq(t.workspaceMember.userId, ctx.actor.userId)).orderBy(asc(t.workspace.createdAt))
     const keep = await Promise.all(mine.map(w => tokenCovers(ctx.db, ctx.actor, w.id)))
@@ -470,6 +471,8 @@ function applyItemProps(edit: SchemaEdit | null, current: Props, patch: Record<s
   if (edit && trial?.changed) { edit.schema = trial.schema; edit.changed = true }
   return props
 }
+
+const ICON_HINT = 'An emoji, an image URL, or upload:<id>. Icons are square: upload:<id>#xywh=percent:<x>,<y>,<w>,<h> shows that part of the picture, in percent of its width and height; keep it when you see one'
 
 type Look = { icon?: string | null, cover?: string | null, description?: string | null }
 /** Sets the given icon, cover and description in place; null (or an empty description) removes one. */
@@ -1095,7 +1098,7 @@ function buildOps(ctx: Ctx): Op[] {
       parent_id: z.string().nullable(),
       pages: z.array(z.object({
         title: z.string(), markdown: z.string().optional(), properties: z.record(z.string(), z.any()).optional(),
-        icon: z.string().optional().describe('An emoji, an image URL, or upload:<id>'),
+        icon: z.string().optional().describe(ICON_HINT),
         cover: z.string().optional().describe('An image URL or upload:<id>'),
         description: z.string().optional().describe('One-line plain-text summary sites use as the meta description'),
         content_model: z.enum(['markdown', 'tsx', 'css', 'canvas', 'slides']).optional().describe('"slides" makes a slide deck written like Slidev (read_syntax topic "slides"). "tsx" makes a React component page, "css" a style page: markdown is then its source. "canvas" makes a whiteboard: markdown is then its items, one JSON object per line (or a whole .canvas document)'),
@@ -1148,7 +1151,7 @@ function buildOps(ctx: Ctx): Op[] {
         slugs: z.array(z.string()).optional().describe('Replaces all addresses: first is canonical, the rest are aliases that redirect to it'),
         access: z.enum(['inherit', ...ACCESS]).optional().describe('Member default access; "inherit" follows the parent. Needs full access'),
         public: z.union([z.boolean(), z.literal('inherit')]).optional().describe('Published to the web: readable by websites (CMS) and the public site; "inherit" follows the parent. Needs full access'),
-        icon: z.string().nullable().optional().describe('An emoji, an image URL, or upload:<id>; null removes it'),
+        icon: z.string().nullable().optional().describe(`${ICON_HINT}; null removes it`),
         cover: z.string().nullable().optional().describe('An image URL or upload:<id>; null removes it'),
         description: z.string().nullable().optional().describe('One-line plain-text summary sites use as the meta description; null removes it'),
       })).min(1).max(UPDATE_MAX),
@@ -1573,11 +1576,11 @@ function buildOps(ctx: Ctx): Op[] {
 
   // ---- workspaces ----
   server.registerTool('list_workspaces', {
-    description: 'The workspaces this token reaches, with your role in each. Pass an id or alias as "workspace" to operations that take no page.',
+    description: 'The workspaces this token reaches, with your role in each; emoji_style is how emoji used as icons are drawn there. Pass an id or alias as "workspace" to operations that take no page.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, () => run(async () => {
-    return { workspaces: (await reachable(ctx)).map(w => ({ id: w.id, name: w.name, icon: w.icon, alias: w.alias, role: w.role })) }
+    return { workspaces: (await reachable(ctx)).map(w => ({ id: w.id, name: w.name, icon: w.icon, alias: w.alias, emoji_style: w.emojiStyle, role: w.role })) }
   }))
 
   server.registerTool('update_workspace', {
@@ -1585,7 +1588,7 @@ function buildOps(ctx: Ctx): Op[] {
     inputSchema: {
       workspace: z.string().optional().describe('Workspace id or alias; needed when your token reaches several'),
       name: z.string().optional(),
-      icon: z.string().nullable().optional().describe('An emoji, an image URL, or upload:<id>; null removes it'),
+      icon: z.string().nullable().optional().describe(`${ICON_HINT}; null removes it`),
       alias: z.string().nullable().optional().describe('3–32 lowercase letters, digits and hyphens, starting with a letter; null releases it'),
     },
   }, ({ workspace, name, icon, alias }) => run(async () => {

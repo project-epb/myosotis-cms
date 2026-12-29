@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
+import type { EmojiStyle } from '@/shared/emoji-style'
 import { mentionIconOf, parseMd, renderHtml, type Node, type RenderResolver } from '@/shared/markdown'
 import { composes, expandTree } from '@/shared/include'
 import { propertyPageIds, type PageProperties } from '@/shared/page-properties'
@@ -10,7 +11,7 @@ import { fileUrl, posterUrl } from '@/shared/model'
 import { mentionedIds, sizedIds } from '@/shared/refs'
 import { enhanceGalleries, enhanceTabs } from '@/shared/widgets'
 import { imageSize, onImageSizes, requestImageSizes } from '../imageSizes'
-import { nodeOf, useCurrentWorkspace, useNodes, useTreeVersion } from '../store'
+import { nodeOf, useCurrentWorkspace, useEmojiStyle, useNodes, useTreeVersion } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
 import { enhanceCodeBlocks } from './codeblocks'
 import { Toc } from './doc/Toc'
@@ -30,18 +31,29 @@ export function useImageSizes(ids: string[]) {
 }
 
 /** Names the pages and files a body refers to, from the page cache. */
-export const bodyResolver = (mentionIcons: boolean, track?: boolean): RenderResolver => ({
+export const bodyResolver = (mentionIcons: boolean, emojiStyle: EmojiStyle, track?: boolean): RenderResolver => ({
   // Undefined while the title is on its way: a neutral link, not a broken one.
   page: id => {
     const n = nodeOf(id)
     if (n === undefined) return { title: '…', href: `/p/${id}` }
-    return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, id => fileUrl(id, 320)) : undefined } : null
+    return n ? { title: n.title || '未命名', href: `/p/${id}`, icon: mentionIcons ? mentionIconOf(n, fileUrl, emojiStyle) : undefined } : null
   },
   file: (id, w) => fileUrl(id, w),
   image: id => imageSize(id),
   poster: id => imageSize(id)?.poster ? posterUrl(id) : null,
   track,
 })
+
+// A mention whose icon cannot be shown gets the glyph of a page without one. Bodies are plain HTML, with nothing on the
+// pictures to tell; listening from the start misses none.
+document.addEventListener('error', e => {
+  const icon = (e.target as Element).closest?.('.mention-icon'), id = icon?.closest<HTMLElement>('[data-page-id]')?.dataset.pageId
+  const page = id && nodeOf(id), look = page && mentionIconOf({ ...page, icon: null }, fileUrl)
+  if (!look || !('glyph' in look)) return
+  const glyph = document.createElement('span')
+  glyph.className = `mention-icon mention-glyph-${look.glyph}`
+  icon!.replaceWith(glyph)
+}, true)
 
 /** Follows a link clicked in a rendered body. */
 export function useLinkClick() {
@@ -94,11 +106,11 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
   const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
   const [view, setView] = useState<ImageView | null>(null)
   const sizesVersion = useImageSizes(useMemo(() => sizedIds(md), [md]))
-  const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true
+  const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true, emojiStyle = useEmojiStyle()
 
   const html = useMemo(() => {
-    return renderHtml(source, bodyResolver(mentionIcons, !!pageId))
-  }, [source, pages, sizesVersion, mentionIcons, pageId])
+    return renderHtml(source, bodyResolver(mentionIcons, emojiStyle, !!pageId))
+  }, [source, pages, sizesVersion, mentionIcons, emojiStyle, pageId])
 
   useEffect(() => {
     const root = ref.current

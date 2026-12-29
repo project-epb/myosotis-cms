@@ -16,7 +16,9 @@ import { composedNotes, composedSlides, composedTree } from './compose'
 import { deckHtml, slideHtml } from '@/shared/slide-render'
 import { isHidden, parseDeck, readersSource } from '@/shared/slides'
 import type { PageMeta } from '@/shared/page-meta'
+import type { EmojiStyle } from '@/shared/emoji-style'
 import { fileIdOf } from '@/shared/file-ref'
+import { cutOf, cutStyle } from '@/shared/icon-cut'
 import { compileCss, styleText } from '@/shared/css'
 import { columnsOf } from '@/shared/view'
 import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normalizeSlug, slugsOf, isImageRef, ownCoverPosition, refUrl, fileUrl, posterUrl, SYSTEM_FIELDS, type CollectionSchema, type PropertyDef, type Props, type ViewDef, type ViewFilter } from '@/shared/model'
@@ -27,8 +29,16 @@ import { SYS, contentModelOf, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, normaliz
 /** Titles of referenced pages, with the subset the reader may see. */
 interface Lookup { titles: Awaited<ReturnType<typeof pageTitles>>, seen: Set<string>, workspaceId: string }
 
+/** Pages by id, without the icons whose file is gone or is no picture: they count as having none. */
+async function drawable<P extends { icon: string | null }>(db: DB, pages: Record<string, P>): Promise<Record<string, P>> {
+  const files = new Map(Object.entries(pages).flatMap(([id, p]) => { const file = p.icon && fileIdOf(p.icon); return file ? [[id, file] as const] : [] }))
+  if (!files.size) return pages
+  const rows = await fileRows(db, [...files.values()])
+  return Object.fromEntries(Object.entries(pages).map(([id, p]) => [id, files.has(id) && !rows.get(files.get(id)!)?.mime.startsWith('image/') ? { ...p, icon: null } : p]))
+}
+
 async function lookup(db: DB, r: Reader, ids: string[]): Promise<Lookup> {
-  return { titles: await pageTitles(db, ids), seen: await permitted(db, r, ids), workspaceId: r.workspaceId }
+  return { titles: await drawable(db, await pageTitles(db, ids)), seen: await permitted(db, r, ids), workspaceId: r.workspaceId }
 }
 
 /** A page reference the reader may follow, else null. */
@@ -96,9 +106,11 @@ function fileIds(props: Props, schema: CollectionSchema | null) {
   return (schema?.properties ?? []).filter(p => p.type === 'files').flatMap(p => listOf(props[p.id]))
 }
 
-/** sys.icon / sys.cover as the CMS exposes them: emoji text or an absolute image URL. */
-function media(props: Props, origin: string) {
-  const icon = typeof props[SYS.icon] === 'string' ? props[SYS.icon] as string : ''
+const iconOf = (props: Props) => typeof props[SYS.icon] === 'string' ? props[SYS.icon] as string : null
+
+/** sys.icon / sys.cover as the CMS exposes them: emoji text or an absolute image URL, which names the part an icon shows. */
+async function media(db: DB, props: Props, origin: string) { return mediaOut(props, (await drawable(db, { it: { icon: iconOf(props) } })).it.icon, origin) }
+function mediaOut(props: Props, icon: string | null, origin: string) {
   const cover = typeof props[SYS.cover] === 'string' ? props[SYS.cover] as string : ''
   const url = (v: string) => refUrl(v, id => fileUrl(id, undefined, origin))
   return {
@@ -133,7 +145,7 @@ export async function cmsMeta(db: DB, r: Reader, id: string, origin: string, for
   const props = slots.props ?? {}
   const l = await lookup(db, r, relationIds(props, schema))
   const properties = resolveProps(props, schema, l, origin, await fileRows(db, fileIds(props, schema)))
-  return pageMeta({ id, title: page.title, slug: page.slug, kind: page.kind, contentModel: contentModelOf(props), createdAt: page.createdAt, updatedAt: page.updatedAt, ...media(props, origin), properties, refs: { pages: pageRefsOut(mentionIds(props, schema), l, origin) } })
+  return pageMeta({ id, title: page.title, slug: page.slug, kind: page.kind, contentModel: contentModelOf(props), createdAt: page.createdAt, updatedAt: page.updatedAt, ...await media(db, props, origin), properties, refs: { pages: pageRefsOut(mentionIds(props, schema), l, origin) } })
 }
 
 /** Root → parent chain for breadcrumbs. Ancestors the reader may not see are flagged without title. */
@@ -146,8 +158,8 @@ async function ancestors(db: DB, r: Reader, parentId: string | null, origin: str
     chain.unshift(p)
     id = p.parentId
   }
-  const seen = await permitted(db, r, chain.map(p => p.id))
-  return chain.map(p => seen.has(p.id) ? { id: p.id, title: p.title, slug: p.slug, kind: p.kind, icon: iconOut(p.icon, origin) } : { id: p.id, hidden: true as const })
+  const seen = await permitted(db, r, chain.map(p => p.id)), icons = await drawable(db, Object.fromEntries(chain.map(p => [p.id, p])))
+  return chain.map(p => seen.has(p.id) ? { id: p.id, title: p.title, slug: p.slug, kind: p.kind, icon: iconOut(icons[p.id].icon, origin) } : { id: p.id, hidden: true as const })
 }
 
 export interface CmsPageOptions {
@@ -159,6 +171,8 @@ export interface CmsPageOptions {
   force?: boolean
   /** Put the target's icon before page mentions in `html` (public and shared pages; the CMS API never does). */
   mentionIcons?: boolean
+  /** How the emoji among those icons, and on the page cards of a canvas, are drawn. */
+  emojiStyle?: EmojiStyle
   /** Expand ::include, :param, :prop and ::slot in `html` and `ast` (default). False returns the body as written. */
   expand?: boolean
   /** Leave the page's own props and slot as markers for the component runtime (a Markdown page imported into TSX). */
@@ -173,17 +187,22 @@ export interface CmsPageOptions {
   drawCanvas?: boolean
 }
 
-const iconHtml = (icon: MentionIcon) => 'image' in icon ? `<img class="mention-icon" src="${esc(icon.image)}" alt="">`
+/** An icon's picture in a box of class `box`, or the part of it that its address names. */
+export function iconImg(url: string, box: string) {
+  const cut = cutOf(url)
+  return cut ? `<span class="${box} icon-cut"><img src="${esc(url)}" alt="" style="${cutStyle(cut)}"></span>` : `<img class="${box}" src="${esc(url)}" alt="">`
+}
+const iconHtml = (icon: MentionIcon) => 'image' in icon ? iconImg(icon.image, 'mention-icon')
   : 'emoji' in icon ? `<span class="mention-icon">${esc(icon.emoji)}</span>` : `<span class="mention-icon mention-glyph-${icon.glyph}"></span>`
 
-async function drawCanvas(db: DB, r: Reader, canvas: Canvas, look: CanvasLook, notes: Map<string, Node>, l: Lookup, resolver: RenderResolver, views: Map<string, { collection: string, title: string, name: string }>, files: Map<string, typeof t.file.$inferSelect>, origin: string) {
+async function drawCanvas(db: DB, r: Reader, canvas: Canvas, look: CanvasLook, notes: Map<string, Node>, l: Lookup, resolver: RenderResolver, views: Map<string, { collection: string, title: string, name: string }>, files: Map<string, typeof t.file.$inferSelect>, origin: string, style?: EmojiStyle) {
   const cards = await pageCards(db, r, canvasRefs(canvas).pages)
   return canvasHtml(canvas, look, {
     note: id => renderHtml(notes.get(id)!, resolver),
     page: id => {
       const ref = publicRef(id, l), card = cards[id]
       if (!ref || !card) return null
-      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin))), image: card.image && refUrl(card.image, fid => fileUrl(fid, 800, origin)), imagePosition: card.imagePosition, face: card.face, text: card.text }
+      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], (fid, w) => fileUrl(fid, w, origin), style, origin)), image: card.image && refUrl(card.image, fid => fileUrl(fid, 800, origin)), imagePosition: card.imagePosition, face: card.face, text: card.text }
     },
     view: id => views.get(id) ?? null,
     file: id => files.get(id) ?? null,
@@ -251,7 +270,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     page: pid => {
       const ref = publicRef(pid, l)
       if (!ref) return l.titles[pid]?.workspaceId === r.workspaceId ? 'hidden' : null
-      return { title: ref.title, href: `myo:page/${ref.id}`, icon: opts.mentionIcons ? mentionIconOf(l.titles[pid], fid => fileUrl(fid, 320, origin)) : undefined }
+      return { title: ref.title, href: `myo:page/${ref.id}`, icon: opts.mentionIcons ? mentionIconOf(l.titles[pid], (fid, w) => fileUrl(fid, w, origin), opts.emojiStyle, origin) : undefined }
     },
     file: (fid, w) => fileUrl(fid, w, origin),
     image: fid => { const f = files.get(fid); return f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime } : null },
@@ -271,7 +290,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   }
   const html = !opts.html ? undefined
     : deck && slides ? deckHtml(deck, slides, styles.keys(), resolver)
-    : canvas && opts.drawCanvas ? await drawCanvas(db, r, canvas, canvasLook(props[SYS.canvas]), new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin)
+    : canvas && opts.drawCanvas ? await drawCanvas(db, r, canvas, canvasLook(props[SYS.canvas]), new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin, opts.emojiStyle)
     : renderHtml(tree, resolver)
   // Markers: this body goes into a component, and only what it includes itself goes along.
   const set = opts.noStyles || opts.markers ? [] : await pageStylesQuery(db, id)
@@ -285,7 +304,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   const back = { links: all.links.filter(x => !x.internal), relations: all.relations.filter(x => !x.internal) }
   const bl = await lookup(db, r, [...back.links.map(x => x.id), ...back.relations.flatMap(x => x.pages.map(p => p.id))])
   return {
-    id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...media(props, origin),
+    id, kind: loaded.page.kind, title: loaded.page.title, slug: loaded.page.slug, slugs: slugsOf(props), ...await media(db, props, origin),
     parent: loaded.page.parentId, ancestors: await ancestors(db, r, loaded.page.parentId, origin), collection: col?.id ?? null,
     createdAt: loaded.page.createdAt, updatedAt: loaded.page.updatedAt,
     properties: resolveProps(props, schema, l, origin, files),
@@ -385,16 +404,17 @@ export async function cmsCollection(db: DB, r: Reader, id: string, origin: strin
   const { rows, total } = await queryRows(db, id, schema, {
     reader: r, filters: [...view?.filters ?? [], ...more.filters], sorts: more.sorts.length ? more.sorts : view?.sorts, ...paging,
   })
+  const icons = await drawable(db, Object.fromEntries(rows.map(x => [x.id, { icon: iconOf(x.props) }])))
   const l = await lookup(db, r, rows.flatMap(x => [...relationIds(x.props, schema), ...mentionIds(x.props, schema)]))
   const files = await fileRows(db, rows.flatMap(x => [...fileIds(x.props, schema), ...(x.coverFile ? [x.coverFile] : [])]))
   return {
-    id, title: loaded.page.title, slug: loaded.page.slug, ...media(loaded.slots.props ?? {}, origin),
+    id, title: loaded.page.title, slug: loaded.page.slug, ...await media(db, loaded.slots.props ?? {}, origin),
     properties: schema.properties.filter(p => !p.internal).map(p => ({ name: p.name, type: p.type, ...(p.options ? { options: p.options.map(o => ({ name: o.name, color: o.color })) } : {}) })),
     views: (loaded.slots.views ?? []).map(v => ({ id: v.id, name: v.name, type: v.type })),
     ...(view ? { view: { id: view.id, name: view.name, type: view.type, cover: viewCover(view.cover, schema), columns: columnNames(view, schema) } } : {}),
     total,
     pages: rows.map(x => ({
-      id: x.id, title: x.title, slug: x.slug, createdAt: x.createdAt, updatedAt: x.updatedAt, images: x.images, ...media(x.props, origin),
+      id: x.id, title: x.title, slug: x.slug, createdAt: x.createdAt, updatedAt: x.updatedAt, images: x.images, ...mediaOut(x.props, icons[x.id].icon, origin),
       bodyImage: !x.coverFile ? null : files.get(x.coverFile)?.poster ? posterUrl(x.coverFile, origin) : fileUrl(x.coverFile, undefined, origin),
       properties: resolveProps(x.props, schema, l, origin, files),
     })),

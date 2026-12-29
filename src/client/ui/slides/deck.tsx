@@ -7,7 +7,7 @@ import { isHidden, parseDeck, type Deck } from '@/shared/slides'
 import { enhanceGalleries, enhanceTabs } from '@/shared/widgets'
 import { adminIncludeLoader } from '../../compose'
 import { loadRuntime, setComponentPage } from '../../components'
-import { nodeOf, useChildren, useCurrentWorkspace, useNodes, useTreeVersion } from '../../store'
+import { nodeOf, useChildren, useCurrentWorkspace, useEmojiStyle, useNodes, useTreeVersion } from '../../store'
 import { enhanceCodeBlocks } from '../codeblocks'
 import { EmbeddedView } from '../collection/EmbeddedView'
 import { bodyResolver, useImageSizes, useLinkClick } from '../Markdown'
@@ -35,7 +35,7 @@ export function useDeck(md: string, pageId: string, properties: PageProperties |
   useNodes(useMemo(() => [...mentionedIds(md), ...(properties ? propertyPageIds(properties) : []), ...(themeId ? [themeId] : []), pageId], [md, properties, themeId, pageId]))
   const kids = useChildren(themeId, { enabled: !!themeId, limit: 200 })
   const pages = useTreeVersion(), sizes = useImageSizes(useMemo(() => sizedIds(md), [md]))
-  const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true
+  const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true, emojiStyle = useEmojiStyle()
   const names = new Set(deck.slides.map(layoutOf))
   const parts = !themeId ? [] : (kids?.nodes ?? []).filter(k => k.kind === 'page' && (k.contentModel === 'css' || ((k.contentModel === 'markdown' || k.contentModel === 'tsx') && names.has(k.title.trim()))))
   const partsKey = parts.map(p => `${p.id}:${p.updatedAt}:${p.title}`).join()
@@ -68,12 +68,12 @@ export function useDeck(md: string, pageId: string, properties: PageProperties |
 
   return useMemo(() => {
     if (!done) return null
-    const resolver = bodyResolver(mentionIcons), cache = new Map<ComposedSlide, string>()
+    const resolver = bodyResolver(mentionIcons, emojiStyle), cache = new Map<ComposedSlide, string>()
     return {
       ...done, pageId, themeProblem, shown: done.slides.filter(s => !isHidden(s.slide)),
       html: s => { if (!cache.has(s)) cache.set(s, slideHtml(s, resolver)); return cache.get(s)! },
     }
-  }, [done, pages, sizes, mentionIcons, pageId, themeProblem])
+  }, [done, pages, sizes, mentionIcons, emojiStyle, pageId, themeProblem])
 }
 
 export function DeckStyles({ view }: { view: DeckView }) {

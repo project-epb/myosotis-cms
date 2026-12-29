@@ -17,6 +17,7 @@ import {
 import { NO_PAGE } from '@/shared/page-meta'
 import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 import { CSS_TEMPLATE } from '@/shared/css-template'
+import type { EmojiStyle } from '@/shared/emoji-style'
 import { dropExt, fileRef } from '@/shared/file-ref'
 import { SYS, TOKEN_CAPS, contentModelOf, fileUrl, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, pageReader, permitted, personReader, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
@@ -479,7 +480,7 @@ api.post('/workspaces', async c => c.json({ id: await createWorkspace(c.var.db, 
 api.get('/workspaces/:ws', async c => {
   const role = await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner', 'member', 'guest'])
   const ws = (await getWorkspace(c.var.db, c.req.param('ws')))!
-  return c.json({ id: ws.id, name: ws.name, icon: ws.icon, alias: ws.alias, font: ws.font, mentionIcons: ws.mentionIcons, cssPageId: ws.cssPageId, keepExif: ws.keepExif, site: siteOf(ws), role })
+  return c.json({ id: ws.id, name: ws.name, icon: ws.icon, alias: ws.alias, font: ws.font, mentionIcons: ws.mentionIcons, emojiStyle: ws.emojiStyle, cssPageId: ws.cssPageId, keepExif: ws.keepExif, site: siteOf(ws), role })
 })
 // Readable by every member whatever the style page's own access: choosing it as the global CSS publishes it.
 api.get('/workspaces/:ws/css', async c => {
@@ -489,7 +490,7 @@ api.get('/workspaces/:ws/css', async c => {
 })
 api.patch('/workspaces/:ws', async c => {
   await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])
-  return c.json(await updateWorkspace(c.var.db, c.req.param('ws'), await c.req.json<{ name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null, keepExif?: boolean }>()))
+  return c.json(await updateWorkspace(c.var.db, c.req.param('ws'), await c.req.json<{ name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, emojiStyle?: EmojiStyle, cssPageId?: string | null, keepExif?: boolean }>()))
 })
 api.put('/workspaces/:ws/site', async c => {
   await assertRole(c.var.db, c.req.param('ws'), c.var.userId, ['owner'])

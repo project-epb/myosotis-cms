@@ -4,3 +4,9 @@
 # Module scripts of a sandboxed preview (/preview/*) load from another origin.
 /myo-components/*
   Access-Control-Allow-Origin: *
+
+# Drawings change only when their package is upgraded. Not for /myo-emoji/zh/, which the picker checks for changes itself.
+/myo-emoji/fluent/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=31536000
+/myo-emoji/twemoji/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=31536000
