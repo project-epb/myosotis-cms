@@ -101,8 +101,13 @@ function StatusDot({ draft, room, rows }: { draft: Draft, room: PageRoom | null,
   const s = draft.status
   const readOnly = useReadOnly()
   const id = draft.data!.page.id, unsent = !!useUnsent(id), mark = useMark(id)
+  // What says that the edits are on this device would be wrong now.
+  const unstored = (draft.unstored || room?.stored === false) && s !== 'conflict' && s !== 'error' && !readOnly && mark !== 'local' && mark !== 'sign-in'
+  const offline = s === 'offline' || room?.status === 'offline' || mark === 'waiting'
   const [icon, label] =
-    unsent && mark ? [markIcon(mark, 14), MARK_TEXT[mark]]
+    unstored && offline ? [<AlertTriangle size={14} className="text-danger" />, '当前离线，这台设备也暂时存不了内容：请先不要关闭这个页面，联网后会自动保存']
+    : unstored ? [<AlertTriangle size={14} style={{ color: WARN }} />, '这台设备暂时存不了内容，联网时仍会保存到服务器']
+    : unsent && mark ? [markIcon(mark, 14), MARK_TEXT[mark]]
     : unsent ? [<Spinner />, '正在保存']
     : s === 'conflict' ? [<AlertTriangle size={14} className="text-danger" />, '内容已在别处更新：直接保存会覆盖对方的改动，需要您选择保留哪一份']
     : s === 'error' ? [<AlertTriangle size={14} className="text-danger" />, draft.error || '保存失败：您的改动尚未同步']

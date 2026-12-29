@@ -3,6 +3,7 @@ import { ulid } from 'ulid'
 import { api, ApiError, movePage, newId, type PageData } from './api'
 import { dropDraft, readDraft, rebaseDraft, sendDraft } from './draft'
 import { onLive } from './live'
+import { LocalDb, answer } from './localDb'
 import { currentWorkspace, landed, nodeOf, setUnsent } from './store'
 import { firstSlots, isUnsent, judge, misplaced, nextToSend, placed, retryDelay, unsentBelow, type NewPage } from './newPageRules'
 import { onThaw, readOnlyNow, refuseEdit } from './readOnly'
@@ -60,19 +61,9 @@ if (channel) channel.onmessage = ({ data: m }: MessageEvent<Message>) => {
 
 // ---- the database ----
 
-let opening: Promise<IDBDatabase> | null = null
-const open = () => opening ??= new Promise((resolve, reject) => {
-  const req = indexedDB.open(DB, 1)
-  req.onupgradeneeded = () => req.result.createObjectStore('pages', { keyPath: 'id' })
-  req.onsuccess = () => resolve(req.result)
-  req.onerror = () => reject(req.error)
-})
-async function ask<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest): Promise<T> {
-  const tx = (await open()).transaction('pages', mode)
-  const req = run(tx.objectStore('pages'))
-  return new Promise((resolve, reject) => { tx.oncomplete = () => resolve(req.result as T); tx.onabort = tx.onerror = () => reject(tx.error) })
-}
-/** Without a database the record lives in this tab only. */
+const db = new LocalDb(DB, 'pages', { keyPath: 'id' })
+const ask = <T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest): Promise<T> => db.run(mode, s => answer<T>(run(s)))
+/** Without a database the record lives in this tab only, until a later round finds one (see `round`). */
 async function put(r: NewPage) {
   if (closed) return
   unstored.add(r.id)
@@ -257,6 +248,7 @@ async function round() {
       stop = done === 'stop'
     }
     for (const r of newPages()) if (!stop && r.state === 'created' && !await deliver(r)) failed = true
+    for (const r of newPages()) if (unstored.has(r.id)) await put(r)
   } finally { running = false }
   mind()
   if (more) { more = false; void round(); return }

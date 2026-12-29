@@ -4,6 +4,7 @@ import { SYS, encodeSlot, type SlotRole, type SlotsPayload } from '@/shared/mode
 import { findNewPage, isUntouched, localPage, newPage, onNewPage, openLock, opened, opensLocally, sendNewPages, tellFields } from './newPages'
 import { firstSlots, isUnsent } from './newPageRules'
 import { onLive } from './live'
+import { LocalDb, answer } from './localDb'
 import { readOnlyNow, refuseEdit } from './readOnly'
 import { boot } from './boot'
 import { cachedPage, fetchPage, storeSaved } from './pageCache'
@@ -38,39 +39,19 @@ async function adoptable(pageId: string) {
 /** Whether this browser, in any tab, holds changes to the page's fields the server has not accepted. */
 export const hasUnsavedFields = async (pageId: string) => !!await idbGet(pageId)
 /** Drop the page's draft unless another open tab owns it. */
-async function idbDeleteOwn(pageId: string) {
-  if (await adoptable(pageId)) await idbDelete(pageId)
+async function dropOwn(pageId: string) {
+  const p = await idbGet(pageId)
+  if (p && !(await ownerAlive(p.owner))) await idbDelete(pageId)
 }
+const idbDeleteOwn = (pageId: string) => dropOwn(pageId).catch(() => {})
 /** Roles other than the body, which the room owns. */
 const fieldShas = (shas: Record<string, string> | undefined) => Object.entries(shas ?? {}).filter(([role]) => role !== 'main')
 
-let dbPromise: Promise<IDBDatabase> | null = null
-function idb(): Promise<IDBDatabase> {
-  dbPromise ??= new Promise((resolve, reject) => {
-    // The product's former name; renaming the database would lose drafts saved before an upgrade.
-    const req = indexedDB.open('sili', 1)
-    req.onupgradeneeded = () => req.result.createObjectStore('pending', { keyPath: 'pageId' })
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
-  return dbPromise
-}
-async function idbGet(pageId: string): Promise<Pending | undefined> {
-  const db = await idb()
-  return new Promise((resolve, reject) => {
-    const req = db.transaction('pending').objectStore('pending').get(pageId)
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
-}
-async function idbPut(p: Pending) {
-  const db = await idb()
-  db.transaction('pending', 'readwrite').objectStore('pending').put(p)
-}
-async function idbDelete(pageId: string) {
-  const db = await idb()
-  db.transaction('pending', 'readwrite').objectStore('pending').delete(pageId)
-}
+// The product's former name; renaming the database would lose drafts saved before an upgrade.
+const db = new LocalDb('sili', 'pending', { keyPath: 'pageId' })
+const idbGet = (pageId: string) => db.run('readonly', s => answer<Pending | undefined>(s.get(pageId)))
+const idbPut = (p: Pending) => db.run('readwrite', async s => { await answer(s.put(p)) })
+const idbDelete = (pageId: string) => db.run('readwrite', async s => { await answer(s.delete(pageId)) })
 
 // ---- drafts of pages the server does not have yet, or that nobody has open ----
 
@@ -108,6 +89,8 @@ export type SaveStatus = 'loading' | 'saved' | 'dirty' | 'saving' | 'offline' | 
 export interface Conflict { server: PageData, mine: SlotsPayload }
 
 const DEBOUNCE_MS = 1200
+/** A draft the browser's database did not take is written again after this long. */
+const STORE_AGAIN_MS = 5_000
 const HELD = '网站暂时只读，刚才的改动还没有保存。它们留在这台设备上，恢复编辑后会自动保存。'
 
 export function usePageDraft(pageId: string) {
@@ -122,6 +105,8 @@ export function usePageDraft(pageId: string) {
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState<Conflict | null>(null)
   const [notFound, setNotFound] = useState(false)
+  /** Unsaved edits, or that there are none any more, could not be written on this device. */
+  const [unstored, setUnstored] = useState(false)
 
   const base = useRef<SlotShas>({})
   const dirty = useRef<Set<SlotRole>>(new Set())
@@ -134,8 +119,8 @@ export function usePageDraft(pageId: string) {
   const dataRef = useRef(data)
   dataRef.current = data
 
-  const persistPending = useCallback(async () => {
-    if (!dirty.current.size) return idbDeleteOwn(pageId)
+  const storePending = useCallback(async () => {
+    if (!dirty.current.size) return dropOwn(pageId)
     // Another tab may have written other fields of it.
     const others = isUnsent(newPage(pageId)) ? await readDraft(pageId) : undefined
     if (!dirty.current.size) return
@@ -148,6 +133,18 @@ export function usePageDraft(pageId: string) {
     await idbPut({ pageId, base: { ...others?.base, ...pbase }, slots: { ...others?.slots, ...slots }, at: Date.now(), owner: TAB_ID })
     if (isUnsent(newPage(pageId))) tellFields(pageId, dirty)
   }, [pageId])
+  const storeAgain = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), left = useRef(false)
+  /** Never fails: saving to the server goes on without this device's database. */
+  const persistPending = useCallback(async () => {
+    clearTimeout(storeAgain.current)
+    try { await storePending(); setUnstored(false) } catch {
+      setUnstored(true)
+      clearTimeout(storeAgain.current)
+      // Opened again, the page may have a newer draft than this one.
+      if (!left.current) storeAgain.current = setTimeout(() => void persistPending(), STORE_AGAIN_MS)
+    }
+  }, [storePending])
+  useEffect(() => { left.current = false; return () => { left.current = true; clearTimeout(storeAgain.current) } }, [])
 
   const save = useCallback(async () => {
     if (timer.current) { clearTimeout(timer.current); timer.current = null }
@@ -312,7 +309,7 @@ export function usePageDraft(pageId: string) {
       const r = newPage(pageId)
       if (!r) return
       // Whoever opens or sends it next may have the draft, though this tab lives on.
-      void readDraft(pageId).then(async p => { if (p?.owner === TAB_ID) await idbPut({ ...p, owner: undefined }) }).then(sendNewPages)
+      void readDraft(pageId).then(async p => { if (p?.owner === TAB_ID) await idbPut({ ...p, owner: undefined }) }).catch(() => {}).then(sendNewPages)
     }
   }, [load, pageId])
 
@@ -429,7 +426,7 @@ export function usePageDraft(pageId: string) {
     await save()
   }, [conflict, load, pageId, save])
 
-  return { data, draft, status, error, conflict, notFound, update, save, reload: load, resolveConflict, remote,
+  return { data, draft, status, error, unstored, conflict, notFound, update, save, reload: load, resolveConflict, remote,
     /** Drop unsaved local edits (memory and IndexedDB) and load the server's version. */
     discardAndReload: async () => { dirty.current.clear(); await idbDeleteOwn(pageId); setRemote(null); await load() } }
 }
