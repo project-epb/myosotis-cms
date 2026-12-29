@@ -6,7 +6,8 @@ import { uploadFile } from '../../api'
 import { useFace } from '../../imageSizes'
 import type { Draft } from '../PageRoute'
 import { setLocalIcon } from '../../store'
-import { Button, Popover, Spinner, cx } from '../primitives'
+import { MediaPanel } from '../icons/MediaPanel'
+import { Button, Spinner, cx } from '../primitives'
 
 
 /** A page icon: emoji text, or an image (`upload:<id>` or URL). Renders nothing for an empty value. */
@@ -175,20 +176,20 @@ export function MediaPopover({ kind, value, onChange, label, trigger, align = 'l
         : <Button size="sm" disabled={disabled} onClick={() => setOpen(true)} className={cx(!isIcon && label === '更换封面' && 'bg-surface/90 backdrop-blur')}>
             {isIcon ? <Smile size={14} /> : <ImagePlus size={14} />} {label}
           </Button>}
-      <Popover open={open} onClose={() => setOpen(false)} align={align} className={cx('w-72 p-2 space-y-2')}>
+      <MediaPanel kind={kind} value={value} open={open} onClose={() => setOpen(false)} align={align} busy={busy} error={error} onPick={set} onFile={upload}>
         <div className="flex gap-1.5">
           <input autoFocus value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') submitText() }}
-            placeholder={isIcon ? '输入一个 emoji 或图片地址' : '图片地址 https://…'}
+            placeholder="图片地址 https://…"
             className="flex-1 min-w-0 h-8 rounded-md bg-sunken px-2.5 text-sm outline-none" />
           <Button size="sm" variant="solid" onClick={submitText}>{isIcon ? '确定' : <Link2 size={14} />}</Button>
         </div>
         <div className="flex items-center gap-1.5">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => fileInput.current?.click()}>{busy ? <Spinner /> : <ImagePlus size={14} />} 上传图片</Button>
-          {value !== null && <Button size="sm" variant="danger" onClick={() => void set(null)}><Trash2 size={13} /> 移除</Button>}
+          {!isIcon && value !== null && <Button size="sm" variant="danger" onClick={() => void set(null)}><Trash2 size={13} /> 移除</Button>}
         </div>
         {error && <div className="text-xs text-danger">{error}</div>}
         <input ref={fileInput} type="file" accept="image/*" hidden onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />
-      </Popover>
+      </MediaPanel>
     </div>
   )
 }
