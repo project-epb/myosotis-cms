@@ -9,6 +9,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
 import { galleryPlaces, gallerySettings, imageAttrsAt, imageSettings } from './gallery'
 import { fileIdOf } from './file-ref'
+import { cutOf, cutStyle, cutThumb } from './icon-cut'
 import { THUMB_WIDTHS, iconProblem, isImageRef, refUrl, thumbShrinks, type Face, type ThumbWidth } from './model'
 
 // Body syntax (see spec): CommonMark + GFM + directives + whitelisted raw HTML.
@@ -132,9 +133,13 @@ export const canLead = (width: number | null | undefined, height: number | null 
  */
 export type MentionIcon = { emoji: string } | { image: string } | { glyph: 'page' | 'page-empty' | 'collection' | 'component' | 'style' | 'canvas' | 'slides' }
 
+/** Of its icon on screen, in px, at the usual text size. */
+const MENTION_SIZE = 20
+
 /** Same choice as the sidebar tree: the page's own icon, else a glyph for a collection, a page, or an empty page. */
-export function mentionIconOf(p: { icon: string | null, kind: string, bodyLen: number, contentModel?: string }, file: (id: string) => string): MentionIcon {
-  if (p.icon) return isImageRef(p.icon) ? { image: refUrl(p.icon, file) } : { emoji: p.icon }
+export function mentionIconOf(p: { icon: string | null, kind: string, bodyLen: number, contentModel?: string }, file: (id: string, w: ThumbWidth) => string): MentionIcon {
+  const { icon } = p
+  if (icon) return isImageRef(icon) ? { image: refUrl(icon, id => file(id, cutThumb(MENTION_SIZE, cutOf(icon)))) } : { emoji: icon }
   return { glyph: p.kind === 'collection' ? 'collection' : p.contentModel === 'tsx' ? 'component' : p.contentModel === 'css' ? 'style' : p.contentModel === 'canvas' ? 'canvas' : p.contentModel === 'slides' ? 'slides' : p.bodyLen ? 'page' : 'page-empty' }
 }
 
@@ -144,6 +149,8 @@ function mentionIconHast(icon: MentionIcon) {
 }
 
 function mentionIconNode(icon: MentionIcon) {
+  const cut = 'image' in icon ? cutOf(icon.image) : null
+  if ('image' in icon && cut) return { type: 'text', value: '', data: { hName: 'span', hProperties: { className: ['mention-icon', 'icon-cut'] }, hChildren: [{ type: 'element', tagName: 'img', properties: { src: icon.image, alt: '', style: cutStyle(cut) }, children: [] }] } }
   if ('image' in icon) return { type: 'text', value: '', data: { hName: 'img', hProperties: { className: ['mention-icon'], src: icon.image, alt: '' }, hChildren: [] } }
   if ('emoji' in icon) return { type: 'text', value: '', data: { hName: 'span', hProperties: { className: ['mention-icon'] }, hChildren: [{ type: 'text', value: icon.emoji }] } }
   return { type: 'text', value: '', data: { hName: 'span', hProperties: { className: ['mention-icon', `mention-glyph-${icon.glyph}`] }, hChildren: [] } }
@@ -308,7 +315,7 @@ function directivesToHast(resolver: RenderResolver) {
         } }
       }
       // [text](upload:<id>) downloads; [text](page:<id>) is the same as :page[text]{#<id>}.
-      if (node.type === 'link' && file !== null) node.url = resolver.file(file)
+      if (node.type === 'link' && file !== null) node.url = refUrl(node.url as string, id => resolver.file(id))
       if (node.type === 'link' && typeof node.url === 'string' && node.url.startsWith('page:')) {
         const id = node.url.slice(5)
         const resolved = resolver.page(id)
@@ -427,7 +434,7 @@ function directivesToHast(resolver: RenderResolver) {
       } else if (node.type === 'leafDirective' && (node.name === 'video' || node.name === 'audio')) {
         const src = String(((node.attributes ?? {}) as Record<string, string>).src ?? '')
         const url = refUrl(src, id => resolver.file(id)), id = node.name === 'video' ? fileIdOf(src) : null
-        const poster = id === null ? null : resolver.poster?.(id), size = poster ? resolver.image?.(id!) : null
+        const poster = id === null || url.includes('#') ? null : resolver.poster?.(id), size = poster ? resolver.image?.(id!) : null
         // iOS Safari paints nothing until play with preload=metadata; a start fragment makes it draw that frame as the cover.
         // Not with a cover: going to the fragment takes the cover away.
         const media = node.name === 'video' && !poster && !url.includes('#') ? `${url}#t=0.001` : url

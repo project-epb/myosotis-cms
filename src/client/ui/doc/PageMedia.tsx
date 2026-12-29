@@ -1,22 +1,31 @@
 import { useRef, useState } from 'react'
 import { Crop, File, FileText, ImagePlus, Images, Paintbrush, Puzzle, Smile, Table2, Trash2, Link2, Move, Presentation, Workflow } from 'lucide-react'
-import { SYS, coverProblem, cropPosition, iconProblem, isImageRef, ownCoverPosition, storedPosition, refUrl, fileUrl, type Props, modelSuffix } from '@/shared/model'
+import { SYS, contentModelOf, coverProblem, cropPosition, iconProblem, isImageRef, ownCoverPosition, storedPosition, refUrl, fileUrl, type Props, modelSuffix } from '@/shared/model'
 import { fileIdOf, fileRef } from '@/shared/file-ref'
-import { api, uploadFile, type FileRow } from '../../api'
+import { cutOf, cutThumb, cutVars } from '@/shared/icon-cut'
+import { uploadFile } from '../../api'
 import { useFace, useImageSize } from '../../imageSizes'
 import type { Draft } from '../PageRoute'
-import { setLocalIcon, wsApi } from '../../store'
+import { setLocalIcon } from '../../store'
 import { FilePicker } from '../FileBrowser'
-import { IconCrop, canCrop, type IconSource } from './IconCrop'
+import { IconCrop, canCrop } from './IconCrop'
 import { Button, Modal, Popover, Spinner, cx } from '../primitives'
 
 
-/** A page icon: emoji text, or an image (`upload:<id>` or URL). Renders nothing for an empty value. */
-export function PageIcon({ icon, size = 16, className }: { icon: string | null | undefined, size?: number, className?: string }) {
-  if (!icon) return null
-  if (isImageRef(icon)) {
-    return <img src={refUrl(icon, id => fileUrl(id, 320))} alt="" className={cx('shrink-0 object-contain rounded-[3px]', className)} style={{ width: size, height: size }} />
-  }
+/** The picture of an icon `size` px wide, or the part of it the icon names; `fallback` when it cannot be shown. The box is up to `className` and `style`. */
+export function IconImage({ icon, size, className, style, fallback }: { icon: string, size: number, className?: string, style?: React.CSSProperties, fallback?: React.ReactNode }) {
+  const [broken, setBroken] = useState('')
+  if (broken === icon) return fallback
+  const cut = cutOf(icon)
+  const img = { src: refUrl(icon, id => fileUrl(id, cutThumb(size, cut))), alt: '', draggable: false, onError: () => setBroken(icon) }
+  return cut ? <span className={cx('icon-cut', className)} style={style}><img {...img} style={cutVars(cut) as React.CSSProperties} /></span>
+    : <img {...img} className={className} style={style} />
+}
+
+/** A page icon: emoji text, or an image (`upload:<id>` or URL). `fallback` stands for none, and for an image that cannot be shown. */
+export function PageIcon({ icon, size = 16, className, fallback = null }: { icon: string | null | undefined, size?: number, className?: string, fallback?: React.ReactNode }) {
+  if (!icon) return fallback
+  if (isImageRef(icon)) return <IconImage icon={icon} size={size} className={cx('shrink-0 object-contain rounded-[3px]', className)} style={{ width: size, height: size }} fallback={fallback} />
   return <span className={cx('shrink-0 inline-flex items-center justify-center leading-none overflow-hidden', className)} style={{ width: size, height: size, fontSize: size * 0.9 }}>{icon}</span>
 }
 
@@ -25,9 +34,8 @@ export function PageIcon({ icon, size = 16, className }: { icon: string | null |
  * `bodyLen` left out shows any page as a written one.
  */
 export function NodeIcon({ node, size = 15, className }: { node: { icon: string | null, kind: string, contentModel?: string, bodyLen?: number }, size?: number, className?: string }) {
-  if (node.icon) return <PageIcon icon={node.icon} size={size} className={className} />
   const Glyph = node.kind === 'collection' ? Table2 : node.contentModel === 'tsx' ? Puzzle : node.contentModel === 'css' ? Paintbrush : node.contentModel === 'canvas' ? Workflow : node.contentModel === 'slides' ? Presentation : node.bodyLen === 0 ? File : FileText
-  return <Glyph size={size - 1} className={cx('shrink-0 text-muted', className)} />
+  return <PageIcon icon={node.icon} size={size} className={className} fallback={<Glyph size={size - 1} className={cx('shrink-0 text-muted', className)} />} />
 }
 
 /** The faint `.tsx` / `.css` after a title (shared/model modelSuffix). Beside a truncated title it stays whole. */
@@ -106,7 +114,7 @@ export function PageIconAndActions({ draft }: { draft: Draft }) {
   const cover = typeof props[SYS.cover] === 'string' ? props[SYS.cover] as string : ''
   return (
     <div className="group/media">
-      {icon && <div className="mb-2"><MediaPicker draft={draft} field={SYS.icon} trigger={<PageIcon icon={icon} size={56} />} /></div>}
+      {icon && <div className="mb-2"><MediaPicker draft={draft} field={SYS.icon} trigger={<NodeIcon node={{ icon, kind: draft.data?.page.kind ?? 'page', contentModel: contentModelOf(props) }} size={56} />} /></div>}
       {(!icon || !cover) && (
         <div className="flex gap-1 -ml-2 mb-1 text-muted opacity-0 group-hover/media:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition">
           {!icon && <MediaPicker draft={draft} field={SYS.icon} label="添加图标" />}
@@ -152,7 +160,7 @@ export function MediaPopover({ kind, value, onChange, label, trigger, align = 'l
   const [error, setError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const [picking, setPicking] = useState(false)
-  const [cropping, setCropping] = useState<IconSource | null>(null)
+  const [cropping, setCropping] = useState<string | null>(null)
   const isIcon = kind === 'icon'
   const current = isIcon && value ? fileIdOf(value) : null
   const currentMime = useImageSize(open ? current : null)?.mime
@@ -162,19 +170,18 @@ export function MediaPopover({ kind, value, onChange, label, trigger, align = 'l
     setOpen(false)
     setText('')
   }
-  const crop = (f: IconSource) => { setOpen(false); setCropping(f) }
-  const choose = async (f: IconSource) => {
+  const crop = (ref: string) => { setOpen(false); setCropping(ref) }
+  const choose = async (f: { id: string, name: string, mime: string }) => {
     setPicking(false)
-    if (isIcon && canCrop(f.mime)) crop(f)
+    if (isIcon && canCrop(f.mime)) crop(fileRef(f))
     else await set(fileRef(f))
   }
-  const run = async (fn: () => Promise<void>, failed: string) => {
+  const upload = async (f: File | undefined) => {
+    if (!f) return
     setBusy(true)
     setError('')
-    try { await fn() } catch (e) { setError(e instanceof Error ? e.message : failed) } finally { setBusy(false) }
+    try { await choose(await uploadFile(f)) } catch (e) { setError(e instanceof Error ? e.message : '上传失败') } finally { setBusy(false) }
   }
-  const upload = (f: File | undefined) => f && run(async () => choose(await uploadFile(f)), '上传失败')
-  const cropCurrent = () => run(async () => crop((await api<{ file: FileRow }>(wsApi(`/files/${current}/usage`))).file), '打不开这张图')
   const submitText = () => {
     const v = text.trim()
     if (!v) return
@@ -199,7 +206,7 @@ export function MediaPopover({ kind, value, onChange, label, trigger, align = 'l
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => { setError(''); setOpen(false); setPicking(true) }}><Images size={14} /> 从图库选</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => fileInput.current?.click()}>{busy ? <Spinner /> : <ImagePlus size={14} />} 上传图片</Button>
-          {currentMime && canCrop(currentMime) && <Button size="sm" variant="outline" disabled={busy} onClick={() => void cropCurrent()}><Crop size={14} /> 裁切</Button>}
+          {currentMime && canCrop(currentMime) && <Button size="sm" variant="outline" disabled={busy} onClick={() => crop(value!)}><Crop size={14} /> 裁切</Button>}
           {value !== null && <Button size="sm" variant="danger" onClick={() => void set(null)}><Trash2 size={13} /> 移除</Button>}
         </div>
         {error && <div className="text-xs text-danger">{error}</div>}
@@ -208,7 +215,7 @@ export function MediaPopover({ kind, value, onChange, label, trigger, align = 'l
       <FilePicker images single title={isIcon ? '从图库选图标' : '从图库选封面'} open={picking} onClose={() => setPicking(false)}
         onPick={f => void choose(f)} onUpload={async ([f]) => choose(await uploadFile(f))} />
       <Modal open={!!cropping} onClose={() => setCropping(null)} title="裁切图标">
-        {cropping && <IconCrop file={cropping} onPick={async ref => { await onChange(ref); setCropping(null) }} onCancel={() => setCropping(null)} />}
+        {cropping && <IconCrop icon={cropping} onPick={async ref => { await onChange(ref); setCropping(null) }} onCancel={() => setCropping(null)} />}
       </Modal>
     </div>
   )

@@ -1,11 +1,11 @@
+import type { Cut } from '@/shared/icon-cut'
 import type { Face } from '@/shared/model'
 import { boxAt, type Box, type Point, type Size } from './faceBox'
 
-// Cutting a square icon out of a picture (spec: 2026-12-29-icon-from-library). The box is the part of the picture inside a
+// Choosing the square part of a picture that an icon shows (spec: 2026-12-29-icon-from-library). The box is the part of the picture inside a
 // frame that stays where it is, in the picture's pixels. Points are in shares of the frame, whatever its size on screen.
 
 export const MAX_ZOOM = 8
-const ICON_MAX = 512
 
 const shorter = ({ width, height }: Size) => Math.min(width, height)
 
@@ -29,5 +29,11 @@ export function moveBox(box: Box, from: Point, to: Point, zoom: number, size: Si
 
 export const isWhole = ({ side }: Box, { width, height }: Size) => side === width && side === height
 
-/** Side of the icon to draw, in px. */
-export const iconSide = ({ side }: Box) => Math.min(ICON_MAX, Math.max(1, Math.round(side)))
+/** The box as the part of the picture to store. */
+export const cutOfBox = ({ x, y, side }: Box, { width, height }: Size): Cut => ({ x: x / width * 100, y: y / height * 100, w: side / width * 100, h: side / height * 100 })
+
+/** The square that a stored part shows: the middle of one that is not square itself. */
+export function boxOfCut({ x, y, w, h }: Cut, size: Size): Box {
+  const width = w / 100 * size.width, height = h / 100 * size.height, side = Math.min(width, height)
+  return boxAt({ x: 0, y: 0, side }, { x: x / 100 * size.width + (width - side) / 2, y: y / 100 * size.height + (height - side) / 2 }, size)
+}

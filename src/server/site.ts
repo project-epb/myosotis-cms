@@ -4,7 +4,7 @@ import * as t from './db/schema'
 import { HttpError, loadPage, pageTitles } from './core/pages'
 import { permitted, readerFor, type Reader } from './core/access'
 import { resolveWorkspace, siteOf, getWorkspace, workspaceCss, type SiteSettings } from './core/workspaces'
-import { CMS_PAGE, cmsCollection, cmsPage, filled, pageMeta } from './core/cms'
+import { CMS_PAGE, cmsCollection, cmsPage, filled, iconImg, pageMeta } from './core/cms'
 import { fillTitles } from './core/page-text'
 import { documentTitle, type PageMeta } from '@/shared/page-meta'
 import { excerptOf, textBlocks } from '@/shared/page-text'
@@ -25,7 +25,8 @@ import { SAFE_MODE_KEY } from '@/shared/safe-mode'
 import { mentionedIds, splitMentions, UNKNOWN_PAGE } from '@/shared/mentions'
 import { boardColumns, boardGroup } from '@/shared/board'
 import { SYS, SYS_CREATED, SYS_IMAGES, SYS_UPDATED, cropPosition, ownCoverPosition, listOf, refUrl, fileUrl, slugsOf, type CollectionSchema, type Face, type PropertyDef, type ThumbWidth, type ViewDef } from '@/shared/model'
-import { fileIdInUrl } from '@/shared/file-ref'
+import { fileIdInUrl, fragmentOf } from '@/shared/file-ref'
+import { cutOf, cutThumb } from '@/shared/icon-cut'
 import { faviconUrl } from '@/shared/favicon'
 import { readSetting } from './core/instance'
 import { LOGO } from './logo'
@@ -108,7 +109,7 @@ async function relink(hrefsOf: HrefsOf, html: string) {
 }
 
 /** A /files URL's thumbnail; anything else (an external image) as it is. */
-const thumb = (url: string, w: ThumbWidth) => fileIdInUrl(url) ? `${url}?w=${w}` : url
+const thumb = (url: string, w: ThumbWidth) => fileIdInUrl(url) ? `${url.split('#')[0]}?w=${w}${fragmentOf(url)}` : url
 
 /** Where each page mentioned in text values leads: its title and site path when linkable, else null. */
 type Mentions = Map<string, { href: string, title: string } | null>
@@ -229,7 +230,7 @@ const SITE_CSS = `@layer myo{body{background:var(--myo-paper);color:var(--myo-in
 .site{max-width:46rem;margin:0 auto;padding:1.5rem 1.25rem 5rem}
 .site-crumbs{font:13px var(--font-sans);color:var(--myo-muted);margin-bottom:2rem}.site-crumbs a{color:inherit;text-decoration:none}.site-crumbs a:hover{color:var(--myo-ink)}.site-crumbs .site-copy{float:right;margin-left:1rem;color:var(--myo-accent)}
 .site-cover{height:14rem;overflow:hidden;container-type:size;background:var(--myo-sunken)}.site-cover img{width:100%;height:100%;object-fit:cover}
-.site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon img{width:3.5rem;height:3.5rem;object-fit:contain}
+.site-icon{font-size:3rem;line-height:1;margin-bottom:.5rem}.site-icon-img{width:3.5rem;height:3.5rem;object-fit:contain}
 .site h1.site-title{font-family:var(--font-body);font-size:2.1rem;margin:0 0 1rem;font-weight:600}
 .site-props{display:grid;grid-template-columns:8rem 1fr;gap:.35rem .75rem;font:14px var(--font-sans);border-block:1px solid var(--myo-line);padding:.75rem 0;margin-bottom:2rem}.site-props dt{color:var(--myo-muted)}.site-props dd{margin:0}
 .site-props a{color:var(--myo-accent);text-decoration:none}.site-props a:hover{text-decoration:underline}.page-mention-unlinked{color:var(--myo-muted)}
@@ -384,7 +385,7 @@ async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, rea
   for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) { const h = await hrefOf(String((x as { id: string }).id)); if (h) relLinks.set(String((x as { id: string }).id), h) }
   const propMentions = await mentionTargets(db, hrefOf, propsHtml.map(([, v]) => v))
 
-  const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : `<img src="${esc(thumb(page.icon.url, 320))}" alt="">`) : ''
+  const icon = page.icon ? (page.icon.type === 'emoji' ? esc(page.icon.value) : iconImg(thumb(page.icon.url, cutThumb(56, cutOf(page.icon.url))), 'site-icon-img')) : ''
   // The page's own, else its first paragraph. Pages mentioned there are named by the body's rule: the title only of one
   // this reader may see.
   const deck = page.contentModel === 'slides' ? parseDeck(page.markdown) : null

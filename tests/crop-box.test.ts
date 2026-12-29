@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { MAX_ZOOM, firstBox, iconSide, isWhole, moveBox, zoomOf } from '../src/client/cropBox'
+import { MAX_ZOOM, boxOfCut, cutOfBox, firstBox, isWhole, moveBox, zoomOf } from '../src/client/cropBox'
 
 const tall = { width: 1000, height: 3000 }, wide = { width: 3000, height: 1000 }, square = { width: 600, height: 600 }
 const middle = { x: 0.5, y: 0.5 }
@@ -47,8 +47,11 @@ test('only a square picture that is not zoomed is used whole', () => {
   expect(isWhole(firstBox(tall, null), tall)).toBe(false)
 })
 
-test('the icon is never enlarged, at most 512 and at least a pixel', () => {
-  expect(iconSide({ x: 0, y: 0, side: 1000 })).toBe(512)
-  expect(iconSide({ x: 0, y: 0, side: 99.6 })).toBe(100)
-  expect(iconSide({ x: 0, y: 0, side: 0.2 })).toBe(1)
+test('a stored part opens as the box that was chosen', () => {
+  const box = { x: 250, y: 600, side: 600 }
+  expect(cutOfBox(box, tall)).toEqual({ x: 25, y: 20, w: 60, h: 20 })
+  expect(boxOfCut(cutOfBox(box, tall), tall)).toEqual(box)
+  // Written by hand and not square, or the whole after a part that could not be read: the middle, as it is shown.
+  expect(boxOfCut({ x: 0, y: 0, w: 100, h: 100 }, tall)).toEqual({ x: 0, y: 1000, side: 1000 })
+  expect(boxOfCut({ x: 50, y: 0, w: 50, h: 50 }, tall)).toEqual({ x: 500, y: 500, side: 500 })
 })

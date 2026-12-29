@@ -93,7 +93,10 @@ The body comes as markdown. `refs` describes everything it points at: mentioned
 pages (with title, slug and icon, or flagged hidden when the reader may not see
 them), files (with URL, type, size and image dimensions) and embedded views.
 A body names a file as `upload:<id>` or `upload:<id>.<ext>`: the extension only tells what the file is and may be missing or
-wrong, so drop it before looking the id up. Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
+wrong, so drop it before looking the id up. The address of an icon may end in
+`#xywh=percent:<x>,<y>,<w>,<h>` ([Media Fragments](https://www.w3.org/TR/media-frags/#naming-space)): the square part of the picture
+chosen as the icon, in percent of its width and height. Browsers ignore it and show the whole picture; crop it yourself to
+show the part, and put `?w=` before the `#`. Render it your own way, or add `?html=1` for sanitized HTML or `?ast=1` for the
 syntax tree.
 
 `html` and `ast` come with embedded pages (`::include`, inline `:include`)

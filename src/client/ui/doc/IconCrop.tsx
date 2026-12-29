@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { ZoomIn, ZoomOut } from 'lucide-react'
-import { fileExt, fileRef } from '@/shared/file-ref'
+import { fileIdOf } from '@/shared/file-ref'
+import { cutOf, withCut } from '@/shared/icon-cut'
 import { fileUrl } from '@/shared/model'
-import { uploadFile } from '../../api'
-import { MAX_ZOOM, firstBox, iconSide, isWhole, moveBox, zoomOf } from '../../cropBox'
+import { MAX_ZOOM, boxOfCut, cutOfBox, firstBox, isWhole, moveBox, zoomOf } from '../../cropBox'
 import type { Box, Point, Size } from '../../faceBox'
 import { useImageSize } from '../../imageSizes'
 import { Button, Spinner } from '../primitives'
 
-export interface IconSource { id: string, name: string, mime: string }
-
-/** An SVG would lose its sharpness and a GIF its movement. */
-export const canCrop = (mime: string) => mime.startsWith('image/') && !/svg|gif/.test(mime)
+/** An SVG is drawn to be an icon as it is. */
+export const canCrop = (mime: string) => mime.startsWith('image/') && !mime.startsWith('image/svg')
 
 const MIDDLE = { x: 0.5, y: 0.5 }
 /** Share of the frame one press of an arrow key moves the picture by. */
@@ -19,25 +17,16 @@ const STEP = 0.04
 const ARROWS: Record<string, Point> = { ArrowLeft: { x: -STEP, y: 0 }, ArrowRight: { x: STEP, y: 0 }, ArrowUp: { x: 0, y: -STEP }, ArrowDown: { x: 0, y: STEP } }
 const ZOOMS: Record<string, number> = { '+': 1.1, '=': 1.1, '-': 1 / 1.1, '_': 1 / 1.1 }
 
-async function drawIcon(img: HTMLImageElement, box: Box, name: string) {
-  const canvas = document.createElement('canvas'), side = canvas.width = canvas.height = iconSide(box), ctx = canvas.getContext('2d')!
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(img, box.x, box.y, box.side, box.side, 0, 0, side, side)
-  const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/webp', 0.9))
-  if (!blob) throw new Error('浏览器没能生成图片')
-  // Safari writes no webp and answers with a PNG: go by what came out, not by what was asked for.
-  return new File([blob], `${name.replace(/\.[^.]*$/, '').replace(/-图标$/, '')}-图标.${fileExt({ mime: blob.type })}`, { type: blob.type })
-}
-
-/** Cuts a square out of a stored picture for an icon. `onPick` takes the reference to use: a new file, or the picture itself. */
-export function IconCrop({ file, onPick, onCancel }: { file: IconSource, onPick: (ref: string) => Promise<void>, onCancel: () => void }) {
-  const root = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null), img = useRef<HTMLImageElement>(null)
+/** Chooses the square part of a stored picture that an icon shows, starting from the one `icon` names. `onPick` takes the reference with the new one. */
+export function IconCrop({ icon, onPick, onCancel }: { icon: string, onPick: (ref: string) => Promise<void>, onCancel: () => void }) {
+  const root = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null)
+  const picture = icon.split('#')[0], id = fileIdOf(icon)!, cut = cutOf(icon)
   const [size, setSize] = useState<Size | null>(null)
   const [unreadable, setUnreadable] = useState(false)
-  // Until the person moves it, the box follows the face, which for a new upload is found a moment later.
+  // Until the person moves it, the box of a new icon follows the face, which after an upload is found a moment later.
   const [moved, setMoved] = useState<Box | null>(null)
-  const face = useImageSize(file.id)?.face ?? null
-  const box = moved ?? (size && firstBox(size, face))
+  const face = useImageSize(id)?.face ?? null
+  const box = moved ?? (size && (cut ? boxOfCut(cut, size) : firstBox(size, face)))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -75,21 +64,13 @@ export function IconCrop({ file, onPick, onCancel }: { file: IconSource, onPick:
     return () => el.removeEventListener('wheel', on)
   }, [])
 
-  // Cancelled while the icon uploads: it must not be set after all.
-  const gone = useRef(false)
-  useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
-  const use = async (whole: boolean) => {
+  const use = async (ref: string) => {
     if (busy) return
     setBusy(true)
     setError('')
-    try {
-      const ref = fileRef(whole ? file : await uploadFile(await drawIcon(img.current!, box!, file.name)))
-      if (!gone.current) await onPick(ref)
-    } catch (e) {
-      setError(`图标没有保存成功：${e instanceof Error ? e.message : '上传失败'}。选好的范围还在，可以再试一次。`)
-    } finally { setBusy(false) }
+    try { await onPick(ref) } catch (e) { setError(`图标没有保存成功：${e instanceof Error ? e.message : '请再试一次'}。选好的范围还在，可以再试一次。`) } finally { setBusy(false) }
   }
-  const confirm = () => { if (box && size) void use(isWhole(box, size)) }
+  const confirm = () => { if (box && size) void use(isWhole(box, size) ? picture : withCut(picture, cutOfBox(box, size))) }
 
   const key = (e: React.KeyboardEvent) => {
     const { tagName } = e.target as HTMLElement
@@ -120,7 +101,7 @@ export function IconCrop({ file, onPick, onCancel }: { file: IconSource, onPick:
         }}
         onPointerUp={release} onPointerCancel={release}>
         <div ref={frame} data-crop-frame className="relative size-64 shrink-0">
-          <img ref={img} src={fileUrl(file.id, 1600)} alt="" draggable={false} className="image-checker absolute max-w-none"
+          <img src={fileUrl(id, 1600)} alt="" draggable={false} className="image-checker absolute max-w-none"
             style={box && size ? { width: `${size.width / box.side * 100}%`, height: `${size.height / box.side * 100}%`, left: `${-box.x / box.side * 100}%`, top: `${-box.y / box.side * 100}%` } : { opacity: 0 }}
             onLoad={e => setSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setUnreadable(true)} />
           {size && <div className="absolute inset-0 rounded-[3px] shadow-[0_0_0_2px_#fff,0_0_0_3px_#0008,0_0_0_9999px_#0009] pointer-events-none" />}
@@ -133,10 +114,10 @@ export function IconCrop({ file, onPick, onCancel }: { file: IconSource, onPick:
           onChange={e => move(MIDDLE, MIDDLE, 2 ** Number(e.target.value) / zoom)} className="flex-1 min-w-0 accent-[var(--myo-accent)]" />
         <ZoomIn size={15} className="shrink-0" />
       </div>
-      <p className="text-xs text-muted">拖动图片，把想要的部分放进方框。裁好的图标会另存一份，原图不变。</p>
+      <p className="text-xs text-muted">拖动图片，把想要的部分放进方框。原图不变，以后随时可以重新裁。</p>
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
       <div className="flex items-center gap-2">
-        <Button variant="outline" disabled={busy} onClick={() => void use(true)}>使用整张图</Button>
+        <Button variant="outline" disabled={busy} onClick={() => void use(picture)}>使用整张图</Button>
         <span className="flex-1" />
         <Button onClick={onCancel}>取消</Button>
         <Button variant="solid" disabled={busy || !size} onClick={confirm}>{busy && <Spinner />} 确定</Button>

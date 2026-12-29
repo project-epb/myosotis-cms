@@ -17,9 +17,11 @@ export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetai
   const [name, setName] = useState(ws.name)
   const [error, setError] = useState('')
   useEffect(() => { setName(ws.name) }, [ws.name])
-  const save = async (patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null, keepExif?: boolean }) => {
+  type Patch = { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null, keepExif?: boolean }
+  const send = async (patch: Patch) => { await api(`/api/workspaces/${ws.id}`, { method: 'PATCH', body: patch }); await loadWorkspaces(); onSaved() }
+  const save = async (patch: Patch) => {
     setError('')
-    try { await api(`/api/workspaces/${ws.id}`, { method: 'PATCH', body: patch }); await loadWorkspaces(); onSaved() } catch (e) { setError(e instanceof Error ? e.message : '保存失败') }
+    try { await send(patch) } catch (e) { setError(e instanceof Error ? e.message : '保存失败') }
   }
   const choice = (active: boolean) => cx('h-8 px-3 rounded-md border text-sm disabled:opacity-60', active ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-ink-soft enabled:hover:border-line-strong')
   return (
@@ -27,8 +29,8 @@ export function WorkspaceGeneral({ ws, editable, onSaved }: { ws: WorkspaceDetai
       <div>
         <p className="text-[13px] text-muted mb-3">页面、文件、Token 和公开站点都按工作区分开。</p>
         <div className="flex items-center gap-3">
-          <MediaPopover kind="icon" value={ws.icon} disabled={!editable} onChange={async v => { await save({ icon: v }) }}
-            trigger={<span className="size-9 shrink-0 rounded-lg border border-line bg-surface flex items-center justify-center">{ws.icon ? <PageIcon icon={ws.icon} size={20} /> : <span className="text-muted text-sm">{[...name][0]}</span>}</span>} />
+          <MediaPopover kind="icon" value={ws.icon} disabled={!editable} onChange={v => send({ icon: v })}
+            trigger={<span className="size-9 shrink-0 rounded-lg border border-line bg-surface flex items-center justify-center"><PageIcon icon={ws.icon} size={20} fallback={<span className="text-muted text-sm">{[...name][0]}</span>} /></span>} />
           <input value={name} disabled={!editable} onChange={e => setName(e.target.value)} onBlur={() => { if (name.trim() !== ws.name) void save({ name }) }}
             onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
             className="flex-1 min-w-0 h-9 rounded-md border border-line bg-surface px-3 text-sm outline-none focus:border-accent disabled:opacity-60" />
