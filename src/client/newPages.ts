@@ -248,7 +248,8 @@ async function round() {
       stop = done === 'stop'
     }
     for (const r of newPages()) if (!stop && r.state === 'created' && !await deliver(r)) failed = true
-    for (const r of newPages()) if (unstored.has(r.id)) await put(r)
+    // Under the lock: a record moved or sent meanwhile must not be written over with what it was.
+    for (const { id } of newPages()) if (unstored.has(id)) await locked(async () => { const r = all.get(id); if (r && unstored.has(id)) await put(r) })
   } finally { running = false }
   mind()
   if (more) { more = false; void round(); return }

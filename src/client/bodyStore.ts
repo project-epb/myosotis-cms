@@ -12,6 +12,14 @@ const MERGE_ROWS = 500
 const OPEN_MS = 2_000
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
 
+/** Which incarnation of the body a document is (server/live/room.ts). Two merged together double the text. */
+export const genOf = (doc: Y.Doc) => doc.getMap('meta').get('gen') as string | undefined
+
+const CLEARED = 'myo-bodies-cleared'
+/** Someone signs out, and the copies are about to be deleted: a tab that never got to open its own must not make it afterwards. */
+export const noteCleared = () => { try { localStorage.setItem(CLEARED, String(Date.now())) } catch { /* full */ } }
+const clearedSince = (at: number) => { try { return Number(localStorage.getItem(CLEARED)) > at } catch { return false } }
+
 const apply = (doc: Y.Doc, rows: Uint8Array[], origin?: unknown) =>
   Y.transact(doc, () => { for (const r of rows) Y.applyUpdate(doc, r) }, origin, false)
 
@@ -34,7 +42,13 @@ export class BodyStore {
   private readonly db: LocalDb
   private readonly settle: (loaded: boolean) => void
   private openedWithout = false
-  private loaded = false
+  /** The copy is in, or it was replaced. */
+  loaded = false
+  private readonly since = Date.now()
+  /** The connection whose database is known to hold this document. */
+  private checked: IDBDatabase | undefined
+  /** It has had rows. */
+  private had = false
   /** Updates the database does not have. */
   private updates: Uint8Array[] = []
   /** It may lack more than those: the next write is the whole document. */
@@ -49,7 +63,8 @@ export class BodyStore {
 
   constructor(name: string, private readonly doc: Y.Doc, private readonly on: BodyStoreHooks = {}) {
     this.db = new LocalDb(name, 'updates', { autoIncrement: true }, {
-      deleted: () => { this.ended = true; clearTimeout(this.timer); this.settle(false); this.tell(false) },
+      deleted: () => this.stop(),
+      over: () => clearedSince(this.since),
       lost: () => { this.gap = true; this.flush() },
     })
     let settle!: (loaded: boolean) => void
@@ -105,6 +120,14 @@ export class BodyStore {
     })().finally(() => { this.writing = null })
   }
 
+  /** For good: what is there now, or nothing, is not this document's any more. */
+  private stop() {
+    this.ended = true
+    clearTimeout(this.timer)
+    this.settle(false)
+    this.tell(false)
+  }
+
   private tell(stored: boolean) {
     if (this.stored === stored) return
     this.stored = stored
@@ -112,7 +135,8 @@ export class BodyStore {
   }
 
   private async load() {
-    const rows = await this.db.run('readonly', s => answer<Uint8Array[]>(s.getAll()))
+    const rows = await this.db.run('readonly', async s => { const r = await answer<Uint8Array[]>(s.getAll()); this.checked = s.transaction.db; return r })
+    this.had = !!rows.length
     const late = this.openedWithout
     if (late && rows.length && this.on.late) {
       const copy = new Y.Doc()
@@ -133,17 +157,23 @@ export class BodyStore {
     this.updates = []
     this.gap = false
     try {
-      await this.db.run('readwrite', async s => {
+      const ours = await this.db.run('readwrite', async s => {
         if (replace) await answer(s.clear())
+        // While the connection was gone, another tab may have deleted the database and made it anew for another incarnation.
+        else if (s.transaction.db !== this.checked && !await this.isOurs(s)) return false
+        this.checked = s.transaction.db
         await answer(s.add(row))
-        if (!whole && await answer(s.count()) < MERGE_ROWS) return
+        if (!whole && await answer(s.count()) < MERGE_ROWS) return true
         // Other tabs write here too: what is merged is what is stored, not this tab's document.
         const all = new Y.Doc()
         apply(all, await answer<Uint8Array[]>(s.getAll()))
         await answer(s.clear())
         await answer(s.add(Y.encodeStateAsUpdate(all)))
         all.destroy()
+        return true
       })
+      if (!ours) { this.stop(); void this.db.close(); return }
+      this.had = true
       this.replace = false
     } catch (e) {
       // It may have been written all the same; twice does no harm.
@@ -151,5 +181,15 @@ export class BodyStore {
       this.gap = true
       throw e
     }
+  }
+
+  private async isOurs(s: IDBObjectStore) {
+    const rows = await answer<Uint8Array[]>(s.getAll())
+    if (!rows.length) return !this.had
+    const there = new Y.Doc()
+    apply(there, rows)
+    const gen = genOf(there), mine = genOf(this.doc)
+    there.destroy()
+    return !gen || !mine || gen === mine
   }
 }

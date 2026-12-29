@@ -28,10 +28,11 @@ export class LocalDb {
   private ended = false
 
   /**
-   * `onDeleted`: once the database is deleted, from this tab or another, it is never made again, and this is called.
-   * Without it a deleted database is made anew. `onLost`: the browser closed the connection by itself.
+   * `deleted`: once the database is deleted, from this tab or another, it is never made again, and this is called.
+   * Without it a deleted database is made anew. `over`: whether it was deleted before this ever reached it.
+   * `lost`: the browser closed the connection by itself.
    */
-  constructor(private readonly name: string, private readonly store: string, private readonly keys: IDBObjectStoreParameters, private readonly on: { deleted?: () => void, lost?: () => void } = {}) {}
+  constructor(private readonly name: string, private readonly store: string, private readonly keys: IDBObjectStoreParameters, private readonly on: { deleted?: () => void, over?: () => boolean, lost?: () => void } = {}) {}
 
   /** One transaction. They run in the order asked for: two that failed together could otherwise succeed in reverse, the older value last. */
   run<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => Promise<T>): Promise<T> {
@@ -83,7 +84,7 @@ export class LocalDb {
       const req = indexedDB.open(this.name)
       let deleted = false
       req.onupgradeneeded = () => {
-        deleted = this.known && !!this.on.deleted
+        deleted = !!this.on.deleted && (this.known || !!this.on.over?.())
         // Aborted, the database is not made.
         if (deleted || this.ended) req.transaction!.abort()
         else req.result.createObjectStore(this.store, this.keys)

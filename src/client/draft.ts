@@ -31,17 +31,16 @@ async function ownerAlive(owner: string | undefined) {
   const { held } = await navigator.locks.query()
   return !!held?.some(l => l.name === ownerLock(owner))
 }
-/** This tab's draft of a page, or a dead tab's; never a draft another open tab is still writing. */
+/** This tab's draft of a page, or a dead tab's; never a draft another open tab is still writing. Fails when it cannot be read, which is not the same as none. */
 async function adoptable(pageId: string) {
-  const p = await idbGet(pageId).catch(() => undefined)
+  const p = await idbGet(pageId)
   return p && !(await ownerAlive(p.owner)) ? p : undefined
 }
 /** Whether this browser, in any tab, holds changes to the page's fields the server has not accepted. */
 export const hasUnsavedFields = async (pageId: string) => !!await idbGet(pageId)
 /** Drop the page's draft unless another open tab owns it. */
 async function dropOwn(pageId: string) {
-  const p = await idbGet(pageId)
-  if (p && !(await ownerAlive(p.owner))) await idbDelete(pageId)
+  if (await adoptable(pageId)) await idbDelete(pageId)
 }
 const idbDeleteOwn = (pageId: string) => dropOwn(pageId).catch(() => {})
 /** Roles other than the body, which the room owns. */
@@ -119,10 +118,20 @@ export function usePageDraft(pageId: string) {
   const dataRef = useRef(data)
   dataRef.current = data
 
+  /** The draft of the last visit could not be read when the page opened: it must not be written over, nor dropped, unseen. */
+  const unread = useRef(false), loadNow = useRef<() => void>(() => {})
+  const storeAgain = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), left = useRef(false)
   const storePending = useCallback(async () => {
+    if (unread.current) {
+      const older = await adoptable(pageId)
+      // What is typed now goes to the server first. The older draft is weighed against that, and may conflict.
+      if (older && dirty.current.size) throw new Error('an older draft is in its place')
+      unread.current = false
+      if (older) { if (!left.current) loadNow.current(); return }
+    }
     if (!dirty.current.size) return dropOwn(pageId)
     // Another tab may have written other fields of it.
-    const others = isUnsent(newPage(pageId)) ? await readDraft(pageId) : undefined
+    const others = isUnsent(newPage(pageId)) ? await idbGet(pageId) : undefined
     if (!dirty.current.size) return
     const slots: SlotsPayload = {}
     const pbase: SlotShas = {}
@@ -133,16 +142,21 @@ export function usePageDraft(pageId: string) {
     await idbPut({ pageId, base: { ...others?.base, ...pbase }, slots: { ...others?.slots, ...slots }, at: Date.now(), owner: TAB_ID })
     if (isUnsent(newPage(pageId))) tellFields(pageId, dirty)
   }, [pageId])
-  const storeAgain = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), left = useRef(false)
-  /** Never fails: saving to the server goes on without this device's database. */
+  const storing = useRef(false), more = useRef(false)
+  /** Never fails: saving to the server goes on without this device's database. One at a time, and then only the latest: a database that does not answer would keep each keystroke waiting. */
   const persistPending = useCallback(async () => {
+    if (storing.current) { more.current = true; return }
+    storing.current = true
     clearTimeout(storeAgain.current)
-    try { await storePending(); setUnstored(false) } catch {
+    try {
+      do { more.current = false; await storePending() } while (more.current)
+      setUnstored(false)
+    } catch {
       setUnstored(true)
       clearTimeout(storeAgain.current)
       // Opened again, the page may have a newer draft than this one.
       if (!left.current) storeAgain.current = setTimeout(() => void persistPending(), STORE_AGAIN_MS)
-    }
+    } finally { storing.current = false }
   }, [storePending])
   useEffect(() => { left.current = false; return () => { left.current = true; clearTimeout(storeAgain.current) } }, [])
 
@@ -173,7 +187,7 @@ export function usePageDraft(pageId: string) {
       else if (remoteRef.current) setRemote(remoteRef.current)
       // Edits typed while the request was in flight stay dirty and go out next round.
       if (version.current === sentVersion) dirty.current.clear()
-      await persistPending()
+      void persistPending()
       setError('')
       setStatus(dirty.current.size ? 'dirty' : 'saved')
       if (dirty.current.size) timer.current = setTimeout(() => void save(), DEBOUNCE_MS)
@@ -264,7 +278,8 @@ export function usePageDraft(pageId: string) {
     }
     // Edits typed on the cached copy are a draft based on it, reconciled like one recovered from IndexedDB.
     // Nothing is awaited from here until it shows: what is typed meanwhile would be lost.
-    const stored = await adoptable(pageId)
+    const stored = await adoptable(pageId).then(p => { unread.current = false; return p }, () => { unread.current = true; return undefined })
+    if (unread.current) void persistPending()
     const typed: Pending | undefined = dirty.current.size ? { pageId, base: {}, slots: {}, at: Date.now() } : undefined
     for (const role of dirty.current) { (typed!.slots as Record<string, unknown>)[role] = draftRef.current[role]; typed!.base[role] = base.current[role] }
     base.current = { ...server.shas }
@@ -291,7 +306,8 @@ export function usePageDraft(pageId: string) {
     knownRev.current = server.revId
     setStatus(dirty.current.size ? 'dirty' : 'saved')
     if (dirty.current.size) void save()
-  }, [pageId, save, loadUnsent])
+  }, [pageId, save, loadUnsent, persistPending])
+  loadNow.current = () => void load()
 
   // Every tab with the page open holds this lock. Without it, what was written before the page was created is sent
   // for it (newPages.ts).
@@ -371,7 +387,7 @@ export function usePageDraft(pageId: string) {
       for (const role of dirty.current) { (slots as Record<string, unknown>)[role] = draftRef.current[role]; sentBase[role] = base.current[role] }
       const body = JSON.stringify({ base: sentBase, slots, seal: true })
       void fetch(`/api/pages/${pageId}`, { method: 'PUT', headers, body, keepalive: body.length < 60_000 })
-        .then(r => { if (r.ok) { dirty.current.clear(); void idbDeleteOwn(pageId) } }).catch(() => {})
+        .then(r => { if (r.ok) { dirty.current.clear(); if (!unread.current) void idbDeleteOwn(pageId) } }).catch(() => {})
     } else {
       void fetch(`/api/pages/${pageId}/seal`, { method: 'POST', headers, body: '{}', keepalive: true }).catch(() => {})
     }

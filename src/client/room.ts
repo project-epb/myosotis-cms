@@ -4,7 +4,7 @@ import YProvider from 'y-partyserver/provider'
 import { encodeAwarenessUpdate, removeAwarenessStates, type Awareness } from 'y-protocols/awareness'
 import * as encoding from 'lib0/encoding'
 import { ROOM_READ_ONLY, SAVED, STALE_COPY } from '@/shared/room'
-import { BodyStore } from './bodyStore'
+import { BodyStore, genOf, noteCleared } from './bodyStore'
 import { keepLeftover } from './leftover'
 import { dbNames, deleteDb } from './localDb'
 import { askServer, readOnlyNow, useReadOnly, useThaws } from './readOnly'
@@ -48,7 +48,6 @@ const bodyCopyName = (userId: string, pageId: string) => `${BODY_COPY_PREFIX}${u
 const UNSAVED_PREFIX = 'myo-body-unsaved:'
 const unsavedKey = (userId: string, pageId: string) => `${UNSAVED_PREFIX}${userId}:${pageId}`
 
-const genOf = (doc: Y.Doc) => doc.getMap('meta').get('gen') as string | undefined
 async function sha1(text: string) {
   const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text))
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
@@ -74,6 +73,7 @@ async function dropCopy(name: string, gen: string | undefined) {
 
 /** Delete every local body copy in this browser. A database another tab still holds open is left to the browser. */
 export async function clearBodyCopies() {
+  noteCleared()
   for (const k of Object.keys(localStorage)) if (k.startsWith(UNSAVED_PREFIX)) localStorage.removeItem(k)
   await Promise.all((await dbNames()).filter(n => n.startsWith(BODY_COPY_PREFIX)).map(deleteDb))
 }
@@ -159,6 +159,8 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
     const doc = new Y.Doc()
     const text = doc.getText('main')
     const copy = bodyCopyName(userId, pageId), unsaved = unsavedKey(userId, pageId)
+    /** The copy holds something unsaved. The mark stays until the copy is in, whatever is saved meanwhile: the copy may be of another incarnation. */
+    const owing = localStorage.getItem(unsaved) !== null
     let marked = false
     let provider: YProvider | null = null
     const local = new BodyStore(copy, doc, {
@@ -166,7 +168,7 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
         const gen = genOf(doc), was = genOf(old)
         if (gen && was && gen !== was) {
           const mine = old.getText('main').toString()
-          if (localStorage.getItem(unsaved) !== null && mine !== text.toString()) keepLeftover(userId, pageId, mine)
+          if (owing && mine !== text.toString()) keepLeftover(userId, pageId, mine)
           return false
         }
         // The room is asked again, now naming the incarnation: without that it would merge its document into another's copy.
@@ -199,6 +201,7 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
     }
     text.observe(changed)
     const saved = async (sha: string) => {
+      if (owing && !local.loaded) return
       const now = text.toString()
       if (localStorage.getItem(unsaved) === null || await sha1(now) !== sha || text.toString() !== now) return
       marked = false
@@ -261,7 +264,7 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
         const mine = text.toString(), gen = genOf(doc), kept = e.reason
         void (async () => {
           if (localStorage.getItem(unsaved) !== null && await sha1(mine) !== kept) keepLeftover(userId, pageId, mine)
-          localStorage.removeItem(unsaved)
+          if (!owing || local.loaded) localStorage.removeItem(unsaved)
           await local.destroy()
           await dropCopy(copy, gen)
         })().finally(() => setAttempt(a => a + 1))

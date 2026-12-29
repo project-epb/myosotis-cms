@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test'
 import * as Y from 'yjs'
-import { BodyStore } from '../src/client/bodyStore'
+import { BodyStore, noteCleared } from '../src/client/bodyStore'
 
 // As much of IndexedDB as the store uses. `down`: nothing opens. `drop()`: the browser closed every connection, without a word.
 const dbs = new Map<string, Uint8Array[]>()
@@ -8,8 +8,8 @@ let connections = new Set<any>(), down = false
 const later = (f: () => void) => setTimeout(f)
 const drop = () => { connections.forEach(c => { c.closed = true }); connections.clear() }
 
-function transaction(name: string) {
-  const tx: any = {}
+function transaction(name: string, db: unknown) {
+  const tx: any = { db }
   let rows = [...dbs.get(name)!], asked = 0, over = false
   const request = (run: () => unknown) => {
     const req: any = {}
@@ -24,6 +24,7 @@ function transaction(name: string) {
   }
   tx.abort = () => { if (over) throw new Error('over'); over = true }
   tx.objectStore = () => ({
+    transaction: tx,
     add: (row: Uint8Array) => request(() => { rows = [...rows, row] }), getAll: () => request(() => rows), count: () => request(() => rows.length), clear: () => request(() => { rows = [] }),
   })
   return tx
@@ -35,7 +36,7 @@ Object.assign(globalThis, {
       later(() => {
         const fail = () => { req.error = new Error('cannot open'); req.onerror() }
         if (down) return fail()
-        const db = { closed: false, close() { db.closed = true; connections.delete(db) }, createObjectStore() {}, transaction() { if (db.closed) throw new DOMException('closing', 'InvalidStateError'); return transaction(name) }, name } as any
+        const db = { closed: false, close() { db.closed = true; connections.delete(db) }, createObjectStore() {}, transaction() { if (db.closed) throw new DOMException('closing', 'InvalidStateError'); return transaction(name, db) }, name } as any
         req.result = db
         if (!dbs.has(name)) {
           let aborted = false
@@ -55,7 +56,9 @@ Object.assign(globalThis, {
     },
   },
 })
-beforeEach(() => { dbs.clear(); drop(); down = false })
+const local = new Map<string, string>()
+Object.assign(globalThis, { localStorage: { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => { local.set(k, v) } } })
+beforeEach(() => { dbs.clear(); local.clear(); drop(); down = false })
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 /** Longer than a transaction and its quick retries; shorter than the store's own next try. */
@@ -109,6 +112,29 @@ test.each([['told', false], ['with a dead connection, so not told', true]])('a d
   await wait(SOON)
   await store.destroy()
   expect([...dbs.keys()]).toEqual([])
+  expect(store.stored).toBe(false)
+})
+
+test('a copy not opened before signing out is not made afterwards', async () => {
+  down = true
+  const { type, store } = await open()
+  type('secret')
+  noteCleared()
+  down = false
+  await wait(1_200)
+  expect([...dbs.keys()]).toEqual([])
+  expect(store.stored).toBe(false)
+})
+
+test('a tab whose connection died does not write into a copy made anew for another incarnation', async () => {
+  const born = (gen: string) => { const doc = new Y.Doc(); doc.getMap('meta').set('gen', gen); doc.getText('main').insert(0, 'hello'); return Y.encodeStateAsUpdate(doc) }
+  dbs.set('b', [born('A')])
+  const { type, store } = await open()
+  drop()
+  dbs.set('b', [born('B')])
+  type(' more')
+  await wait(SOON)
+  expect(stored()).toBe('hello')
   expect(store.stored).toBe(false)
 })
 
