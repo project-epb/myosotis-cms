@@ -9,6 +9,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import rehypeStringify from 'rehype-stringify'
 import { galleryPlaces, gallerySettings, imageAttrsAt, imageSettings } from './gallery'
 import { fileIdOf } from './file-ref'
+import { emojiUrl, type EmojiStyle } from './emoji-style'
 import { THUMB_WIDTHS, iconProblem, isImageRef, refUrl, thumbShrinks, type Face, type ThumbWidth } from './model'
 
 // Body syntax (see spec): CommonMark + GFM + directives + whitelisted raw HTML.
@@ -133,7 +134,9 @@ export const canLead = (width: number | null | undefined, height: number | null 
 export type MentionIcon = { emoji: string } | { image: string } | { glyph: 'page' | 'page-empty' | 'collection' | 'component' | 'style' | 'canvas' | 'slides' }
 
 /** Same choice as the sidebar tree: the page's own icon, else a glyph for a collection, a page, or an empty page. */
-export function mentionIconOf(p: { icon: string | null, kind: string, bodyLen: number, contentModel?: string }, file: (id: string) => string): MentionIcon {
+export function mentionIconOf(p: { icon: string | null, kind: string, bodyLen: number, contentModel?: string }, file: (id: string) => string, style: EmojiStyle = 'system', origin = ''): MentionIcon {
+  const drawn = p.icon && emojiUrl(style, p.icon, origin)
+  if (drawn) return { image: drawn }
   if (p.icon) return isImageRef(p.icon) ? { image: refUrl(p.icon, file) } : { emoji: p.icon }
   return { glyph: p.kind === 'collection' ? 'collection' : p.contentModel === 'tsx' ? 'component' : p.contentModel === 'css' ? 'style' : p.contentModel === 'canvas' ? 'canvas' : p.contentModel === 'slides' ? 'slides' : p.bodyLen ? 'page' : 'page-empty' }
 }

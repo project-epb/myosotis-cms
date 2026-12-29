@@ -1,22 +1,24 @@
 import { useRef, useState } from 'react'
 import { File, FileText, ImagePlus, Paintbrush, Puzzle, Smile, Table2, Trash2, Link2, Move, Presentation, Workflow } from 'lucide-react'
 import { SYS, coverProblem, cropPosition, iconProblem, isImageRef, ownCoverPosition, storedPosition, refUrl, fileUrl, type Props, modelSuffix } from '@/shared/model'
+import type { EmojiStyle } from '@/shared/emoji-style'
 import { fileIdOf, fileRef } from '@/shared/file-ref'
 import { uploadFile } from '../../api'
 import { useFace } from '../../imageSizes'
 import type { Draft } from '../PageRoute'
 import { setLocalIcon } from '../../store'
+import { EmojiIcon } from '../icons/EmojiIcon'
 import { MediaPanel } from '../icons/MediaPanel'
 import { Button, Spinner, cx } from '../primitives'
 
 
 /** A page icon: emoji text, or an image (`upload:<id>` or URL). Renders nothing for an empty value. */
-export function PageIcon({ icon, size = 16, className }: { icon: string | null | undefined, size?: number, className?: string }) {
+export function PageIcon({ icon, size = 16, className, emojiStyle }: { icon: string | null | undefined, size?: number, className?: string, /** For the icon of another workspace. */ emojiStyle?: EmojiStyle }) {
   if (!icon) return null
   if (isImageRef(icon)) {
     return <img src={refUrl(icon, id => fileUrl(id, 320))} alt="" className={cx('shrink-0 object-contain rounded-[3px]', className)} style={{ width: size, height: size }} />
   }
-  return <span className={cx('shrink-0 inline-flex items-center justify-center leading-none overflow-hidden', className)} style={{ width: size, height: size, fontSize: size * 0.9 }}>{icon}</span>
+  return <EmojiIcon emoji={icon} size={size} className={className} emojiStyle={emojiStyle} />
 }
 
 /**

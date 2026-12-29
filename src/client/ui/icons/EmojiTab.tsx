@@ -2,6 +2,7 @@ import { createContext, useContext, useState, type KeyboardEvent } from 'react'
 import { EmojiPicker, type EmojiPickerListComponents, type SkinTone } from 'frimousse'
 import { iconProblem } from '@/shared/model'
 import { Button, Spinner, cx, useMediaQuery } from '../primitives'
+import { EmojiIcon } from './EmojiIcon'
 
 const COLUMNS = 8
 const RECENT_KEY = 'recent-emoji', TONE_KEY = 'emoji-skin-tone'
@@ -12,7 +13,7 @@ const TONES: Record<SkinTone, string> = { 'none': '默认', 'light': '较浅', '
 /** One emoji, as opposed to a letter, which an icon may be as well. */
 const isEmoji = (v: string) => /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u.test(v) && !iconProblem(v)
 
-const CELL = 'h-10 flex-1 min-w-0 rounded-md text-2xl leading-none flex items-center justify-center'
+const CELL = 'h-10 flex-1 min-w-0 rounded-md flex items-center justify-center'
 const CHOSEN = 'ring-2 ring-inset ring-accent'
 
 const Current = createContext<string | null>(null)
@@ -21,7 +22,7 @@ const components: Partial<EmojiPickerListComponents> = {
   Row: ({ children, ...props }) => <div {...props}>{children}</div>,
   Emoji: ({ emoji, ...props }) => {
     const chosen = useContext(Current) === emoji.emoji
-    return <button type="button" {...props} title={emoji.label} aria-current={chosen || undefined} className={cx(CELL, emoji.isActive && 'bg-sunken', chosen && CHOSEN)}>{emoji.emoji}</button>
+    return <button type="button" {...props} title={emoji.label} aria-current={chosen || undefined} className={cx(CELL, emoji.isActive && 'bg-sunken', chosen && CHOSEN)}><EmojiIcon emoji={emoji.emoji} size={26} /></button>
   },
 }
 
@@ -60,14 +61,14 @@ export default function EmojiTab({ value, onPick }: { value: string | null, onPi
           <div role="group" aria-label="最近用过">
             <div className="px-1 pb-1 text-xs text-muted">最近用过</div>
             <div className="grid grid-cols-8">
-              {recent.map(e => <button key={e} type="button" onClick={() => pick(e)} className={cx(CELL, 'hover:bg-sunken', e === value && CHOSEN)}>{e}</button>)}
+              {recent.map(e => <button key={e} type="button" onClick={() => pick(e)} className={cx(CELL, 'hover:bg-sunken', e === value && CHOSEN)}><EmojiIcon emoji={e} size={26} /></button>)}
             </div>
           </div>
         )}
         <EmojiPicker.Viewport className="flex-1 min-h-0" style={{ scrollbarGutter: 'auto' }}>
           <EmojiPicker.Loading className="absolute inset-0 flex items-center justify-center"><Spinner /></EmojiPicker.Loading>
           <EmojiPicker.Empty className="absolute inset-0 flex items-center justify-center text-sm text-muted">
-            {isEmoji(pasted) ? <Button variant="outline" onClick={() => pick(pasted)}>使用 {pasted}</Button> : '没有找到这样的 emoji'}
+            {isEmoji(pasted) ? <Button variant="outline" onClick={() => pick(pasted)}>使用 <EmojiIcon emoji={pasted} size={16} /></Button> : '没有找到这样的 emoji'}
           </EmojiPicker.Empty>
           <EmojiPicker.List components={components} aria-label="Emoji" />
         </EmojiPicker.Viewport>

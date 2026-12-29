@@ -27,6 +27,7 @@ import { ACCESS, ANY_OF_OPS, MAX_FILTER_VALUES, fileUrl, listOf, COVER_FROM_BODY
 import { boardGroup } from '@/shared/board'
 import { columnsOf } from '@/shared/view'
 import { MAX_SIZE, listFiles, reuseFile, uploadFile } from './core/files'
+import type { EmojiStyle } from '@/shared/emoji-style'
 import { extractRefs, parseMd, type Node } from '@/shared/markdown'
 import { markdownParams, tsxParams } from '@/shared/params'
 import { contentModelOf, type ContentModel } from '@/shared/model'
@@ -264,7 +265,7 @@ function noWorkspaceWithPage(workspace: string | undefined, pageArg: string) {
 }
 
 const reachCache = new WeakMap<Ctx, Promise<Reachable[]>>()
-type Reachable = { id: string, name: string, icon: string | null, alias: string | null, role: MemberRole }
+type Reachable = { id: string, name: string, icon: string | null, alias: string | null, emojiStyle: EmojiStyle, role: MemberRole }
 /**
  * The workspaces the token reaches: those in its scope that its creator still belongs to, once per request.
  * Outside them nothing is readable, not even public pages (those are for the CMS and the public site); otherwise
@@ -274,7 +275,7 @@ function reachable(ctx: Ctx) {
   let p = reachCache.get(ctx)
   if (!p) reachCache.set(ctx, p = (async () => {
     // Not as the admin lists them: no workspace is created for a fresh account here.
-    const mine = await ctx.db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, role: t.workspaceMember.role })
+    const mine = await ctx.db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, emojiStyle: t.workspace.emojiStyle, role: t.workspaceMember.role })
       .from(t.workspaceMember).innerJoin(t.workspace, eq(t.workspace.id, t.workspaceMember.workspaceId))
       .where(eq(t.workspaceMember.userId, ctx.actor.userId)).orderBy(asc(t.workspace.createdAt))
     const keep = await Promise.all(mine.map(w => tokenCovers(ctx.db, ctx.actor, w.id)))
@@ -1573,11 +1574,11 @@ function buildOps(ctx: Ctx): Op[] {
 
   // ---- workspaces ----
   server.registerTool('list_workspaces', {
-    description: 'The workspaces this token reaches, with your role in each. Pass an id or alias as "workspace" to operations that take no page.',
+    description: 'The workspaces this token reaches, with your role in each; emoji_style is how emoji used as icons are drawn there. Pass an id or alias as "workspace" to operations that take no page.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, () => run(async () => {
-    return { workspaces: (await reachable(ctx)).map(w => ({ id: w.id, name: w.name, icon: w.icon, alias: w.alias, role: w.role })) }
+    return { workspaces: (await reachable(ctx)).map(w => ({ id: w.id, name: w.name, icon: w.icon, alias: w.alias, emoji_style: w.emojiStyle, role: w.role })) }
   }))
 
   server.registerTool('update_workspace', {

@@ -37,7 +37,15 @@ in the browser on demand; they are dependencies like any other.
   Contributors, ISC License; some drawings derive from Feather, MIT License.
 - **Emojibase** (`emojibase-data`): the names, keywords and groups of emoji, in
   `myo-emoji/` of a build. Copyright (c) 2017-2019 Miles Johnson, MIT License.
-  The emoji themselves are drawn by the reader's own system.
+- **Fluent Emoji** (`@iconify-json/fluent-emoji-flat`): the drawings in
+  `myo-emoji/fluent/` of a build, for workspaces that choose this style.
+  Copyright (c) Microsoft Corporation, MIT License,
+  <https://github.com/microsoft/fluentui-emoji>.
+- **Twemoji** (`@iconify-json/twemoji`): the drawings in `myo-emoji/twemoji/` of
+  a build, for workspaces that choose this style. Copyright Twitter, Inc and
+  other contributors, licensed under CC BY 4.0
+  (<https://creativecommons.org/licenses/by/4.0/>),
+  <https://github.com/jdecked/twemoji>. The files are as Iconify optimised them.
 
 ## Services and names
 

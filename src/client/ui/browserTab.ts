@@ -27,5 +27,5 @@ export function useAppTab() {
   const page = root !== 'p' ? setting?.label ?? PLACES[root]
     : typeof title !== 'string' ? null
     : `${title.trim() || '未命名'}${sub === 'history' ? '：历史' : sub === 'graph' ? '：关系图' : ''}`
-  useBrowserTab(page ? documentTitle(page, site) : site, faviconUrl(ws?.icon, instance.icon))
+  useBrowserTab(page ? documentTitle(page, site) : site, faviconUrl(ws?.icon, instance.icon, ws?.emojiStyle))
 }

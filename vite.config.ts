@@ -8,8 +8,9 @@ import tailwindcss from '@tailwindcss/vite'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { fileURLToPath } from 'node:url'
 import { execSync } from 'node:child_process'
-import { emojiData, emojiMessages, iconOf } from './src/client/ui/icons/build.ts'
+import { STYLE_PACKAGES, drawingsOf, emojiData, emojiMessages, everyEmoji, iconOf } from './src/client/ui/icons/build.ts'
 import { ICON_GROUPS } from './src/client/ui/icons/list.ts'
+import { emojiCode, emojiUrl, type EmojiStyle } from './src/shared/emoji-style.ts'
 
 /**
  * One id for the page and the Worker built together (see src/shared/build.ts). Workers Builds names the
@@ -134,6 +135,29 @@ function siteScript(): Plugin {
 }
 
 /**
+ * One file for each emoji a style draws (src/shared/emoji-style.ts), in public/myo-emoji/<style>/. There are thousands, so
+ * they are written again only when what CREDITS.txt says has changed; it is written last.
+ */
+async function writeDrawings(style: EmojiStyle, name: string, all: string[]) {
+  const dir = `public/myo-emoji/${style}`, from = `node_modules/${name}`
+  const emoji = all.filter(e => emojiUrl(style, e))
+  const read = async (file: string) => JSON.parse(await readFile(`${from}/${file}.json`, 'utf8'))
+  const info = await read('info'), { version } = await read('package')
+  const credits = `${info.name}, by ${info.author.name} and contributors: ${info.author.url}\nLicense: ${info.license.title}, ${info.license.url}\n`
+    + `Converted by Iconify (${name} ${version}), and written here unchanged, ${emoji.length} drawings, one file for each emoji.\n`
+  if (await readFile(`${dir}/CREDITS.txt`, 'utf8').catch(() => '') === credits) return
+  await rm(dir, { recursive: true, force: true })
+  await mkdir(dir, { recursive: true })
+  const find = drawingsOf(await read('chars'), await read('icons'))
+  await Promise.all(emoji.map(e => {
+    const svg = find(e)
+    if (!svg) throw new Error(`${name} has no drawing of ${e}: run \`bun scripts/emoji-drawn.ts\``)
+    return writeFile(`${dir}/${emojiCode(e)}.svg`, svg)
+  }))
+  await writeFile(`${dir}/CREDITS.txt`, credits)
+}
+
+/**
  * What the icon picker chooses from: the icons of src/client/ui/icons/list.ts with their drawings, as a module, and the
  * emoji, as the files frimousse fetches, in public/myo-emoji/.
  */
@@ -143,9 +167,11 @@ function iconPicker(): Plugin {
     name: 'myo-icon-picker',
     async configResolved() {
       const read = async (file: string) => JSON.parse(await readFile(`node_modules/emojibase-data/${file}.json`, 'utf8'))
+      const zh = await read('zh/data')
       await mkdir('public/myo-emoji/zh', { recursive: true })
-      await writeFile('public/myo-emoji/zh/data.json', JSON.stringify(emojiData(await read('zh/data'), await read('en/compact'))))
+      await writeFile('public/myo-emoji/zh/data.json', JSON.stringify(emojiData(zh, await read('en/compact'))))
       await writeFile('public/myo-emoji/zh/messages.json', JSON.stringify(emojiMessages(await read('zh/messages'))))
+      for (const [style, name] of Object.entries(STYLE_PACKAGES)) await writeDrawings(style as EmojiStyle, name, everyEmoji(zh))
     },
     resolveId: id => id === NAME ? '\0' + NAME : undefined,
     async load(id) {

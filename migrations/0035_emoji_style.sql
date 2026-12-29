@@ -1,0 +1,1 @@
+ALTER TABLE `workspace` ADD `emoji_style` text DEFAULT 'system' NOT NULL;

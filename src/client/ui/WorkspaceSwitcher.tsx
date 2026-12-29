@@ -40,7 +40,7 @@ export function WorkspaceSwitcher() {
         <div className="px-2.5 pt-1 pb-1.5 text-[11px] text-muted">{instance.name}</div>
         {list.map(w => (
           <button key={w.id} onClick={() => void pick(w.id)} className={cx('w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-sm text-left hover:bg-sunken', w.id === current?.id && 'bg-accent-soft')}>
-            {w.icon ? <PageIcon icon={w.icon} size={16} /> : <span className="size-4 rounded bg-sunken text-[10px] inline-flex items-center justify-center text-muted shrink-0">{[...w.name][0]}</span>}
+            {w.icon ? <PageIcon icon={w.icon} size={16} emojiStyle={w.emojiStyle} /> : <span className="size-4 rounded bg-sunken text-[10px] inline-flex items-center justify-center text-muted shrink-0">{[...w.name][0]}</span>}
             <span className="truncate">{w.name}</span>
             {w.id === current?.id && <Check size={13} className="ml-auto text-accent shrink-0" />}
           </button>

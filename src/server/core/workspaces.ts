@@ -4,6 +4,7 @@ import type { DB } from '../db'
 import * as t from '../db/schema'
 import { HttpError, loadPage } from './pages'
 import { bumpEpoch } from '../cache'
+import { EMOJI_STYLES, type EmojiStyle } from '@/shared/emoji-style'
 import { BODY_FONTS, aliasProblem, contentModelOf, iconProblem, type BodyFont, type MemberRole } from '@/shared/model'
 
 export interface SiteSettings {
@@ -44,7 +45,7 @@ export async function createWorkspace(db: DB, userId: string, name: string) {
 
 /** The workspaces a person belongs to, oldest first. Someone in none (a fresh account) gets one. */
 export async function listWorkspaces(db: DB, userId: string) {
-  const rows = () => db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, font: t.workspace.font, mentionIcons: t.workspace.mentionIcons, cssPageId: t.workspace.cssPageId, role: t.workspaceMember.role })
+  const rows = () => db.select({ id: t.workspace.id, name: t.workspace.name, icon: t.workspace.icon, alias: t.workspace.alias, font: t.workspace.font, mentionIcons: t.workspace.mentionIcons, emojiStyle: t.workspace.emojiStyle, cssPageId: t.workspace.cssPageId, role: t.workspaceMember.role })
     .from(t.workspaceMember).innerJoin(t.workspace, eq(t.workspace.id, t.workspaceMember.workspaceId))
     .where(eq(t.workspaceMember.userId, userId)).orderBy(asc(t.workspace.createdAt))
   const list = await rows()
@@ -53,7 +54,7 @@ export async function listWorkspaces(db: DB, userId: string) {
   return rows()
 }
 
-export async function updateWorkspace(db: DB, id: string, patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, cssPageId?: string | null, keepExif?: boolean }) {
+export async function updateWorkspace(db: DB, id: string, patch: { name?: string, icon?: string | null, font?: BodyFont, mentionIcons?: boolean, emojiStyle?: EmojiStyle, cssPageId?: string | null, keepExif?: boolean }) {
   const set: Partial<Workspace> = {}
   if (patch.name !== undefined) {
     const name = patch.name.trim()
@@ -69,6 +70,10 @@ export async function updateWorkspace(db: DB, id: string, patch: { name?: string
   if (patch.font !== undefined) {
     if (!BODY_FONTS.includes(patch.font)) throw new HttpError(400, '未知的字体')
     set.font = patch.font
+  }
+  if (patch.emojiStyle !== undefined) {
+    if (!EMOJI_STYLES.includes(patch.emojiStyle)) throw new HttpError(400, '未知的 emoji 风格')
+    set.emojiStyle = patch.emojiStyle
   }
   if (patch.mentionIcons !== undefined) set.mentionIcons = patch.mentionIcons === true
   if (patch.keepExif !== undefined) set.keepExif = patch.keepExif === true

@@ -16,6 +16,7 @@ import { composedNotes, composedSlides, composedTree } from './compose'
 import { deckHtml, slideHtml } from '@/shared/slide-render'
 import { isHidden, parseDeck, readersSource } from '@/shared/slides'
 import type { PageMeta } from '@/shared/page-meta'
+import type { EmojiStyle } from '@/shared/emoji-style'
 import { fileIdOf } from '@/shared/file-ref'
 import { compileCss, styleText } from '@/shared/css'
 import { columnsOf } from '@/shared/view'
@@ -159,6 +160,8 @@ export interface CmsPageOptions {
   force?: boolean
   /** Put the target's icon before page mentions in `html` (public and shared pages; the CMS API never does). */
   mentionIcons?: boolean
+  /** How the emoji among those icons, and on the page cards of a canvas, are drawn. */
+  emojiStyle?: EmojiStyle
   /** Expand ::include, :param, :prop and ::slot in `html` and `ast` (default). False returns the body as written. */
   expand?: boolean
   /** Leave the page's own props and slot as markers for the component runtime (a Markdown page imported into TSX). */
@@ -176,14 +179,14 @@ export interface CmsPageOptions {
 const iconHtml = (icon: MentionIcon) => 'image' in icon ? `<img class="mention-icon" src="${esc(icon.image)}" alt="">`
   : 'emoji' in icon ? `<span class="mention-icon">${esc(icon.emoji)}</span>` : `<span class="mention-icon mention-glyph-${icon.glyph}"></span>`
 
-async function drawCanvas(db: DB, r: Reader, canvas: Canvas, look: CanvasLook, notes: Map<string, Node>, l: Lookup, resolver: RenderResolver, views: Map<string, { collection: string, title: string, name: string }>, files: Map<string, typeof t.file.$inferSelect>, origin: string) {
+async function drawCanvas(db: DB, r: Reader, canvas: Canvas, look: CanvasLook, notes: Map<string, Node>, l: Lookup, resolver: RenderResolver, views: Map<string, { collection: string, title: string, name: string }>, files: Map<string, typeof t.file.$inferSelect>, origin: string, style?: EmojiStyle) {
   const cards = await pageCards(db, r, canvasRefs(canvas).pages)
   return canvasHtml(canvas, look, {
     note: id => renderHtml(notes.get(id)!, resolver),
     page: id => {
       const ref = publicRef(id, l), card = cards[id]
       if (!ref || !card) return null
-      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin))), image: card.image && refUrl(card.image, fid => fileUrl(fid, 800, origin)), imagePosition: card.imagePosition, face: card.face, text: card.text }
+      return { title: ref.title, icon: iconHtml(mentionIconOf(l.titles[id], fid => fileUrl(fid, 320, origin), style, origin)), image: card.image && refUrl(card.image, fid => fileUrl(fid, 800, origin)), imagePosition: card.imagePosition, face: card.face, text: card.text }
     },
     view: id => views.get(id) ?? null,
     file: id => files.get(id) ?? null,
@@ -251,7 +254,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
     page: pid => {
       const ref = publicRef(pid, l)
       if (!ref) return l.titles[pid]?.workspaceId === r.workspaceId ? 'hidden' : null
-      return { title: ref.title, href: `myo:page/${ref.id}`, icon: opts.mentionIcons ? mentionIconOf(l.titles[pid], fid => fileUrl(fid, 320, origin)) : undefined }
+      return { title: ref.title, href: `myo:page/${ref.id}`, icon: opts.mentionIcons ? mentionIconOf(l.titles[pid], fid => fileUrl(fid, 320, origin), opts.emojiStyle, origin) : undefined }
     },
     file: (fid, w) => fileUrl(fid, w, origin),
     image: fid => { const f = files.get(fid); return f ? { width: f.width ?? 0, height: f.height ?? 0, mime: f.mime } : null },
@@ -271,7 +274,7 @@ export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opt
   }
   const html = !opts.html ? undefined
     : deck && slides ? deckHtml(deck, slides, styles.keys(), resolver)
-    : canvas && opts.drawCanvas ? await drawCanvas(db, r, canvas, canvasLook(props[SYS.canvas]), new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin)
+    : canvas && opts.drawCanvas ? await drawCanvas(db, r, canvas, canvasLook(props[SYS.canvas]), new Map(noted.map((n, i) => [n.id, noteTrees[i]])), l, resolver, viewCards, files, origin, opts.emojiStyle)
     : renderHtml(tree, resolver)
   // Markers: this body goes into a component, and only what it includes itself goes along.
   const set = opts.noStyles || opts.markers ? [] : await pageStylesQuery(db, id)
