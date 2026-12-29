@@ -6,6 +6,8 @@ import { dropCopy, readCopies, writeCopy } from './localCopy'
 import { onLive } from './live'
 import { applyCards } from './pageCards'
 import { cachedView, storeView, viewIdsIn, viewsFromCopy } from './viewCache'
+import { newPage } from './newPages'
+import { isUnsent } from './newPageRules'
 import { currentWorkspace, listRead, nodeOf, rememberPage } from './store'
 
 // Pages read this session, so opening one again (or one just hovered) renders at once. A cached page is "fresh" for a short while after it
@@ -131,7 +133,7 @@ onLive(m => {
 })
 
 function prefetch(id: string) {
-  if (inflight.has(id) || cachedPage(id)?.fresh) return
+  if (inflight.has(id) || cachedPage(id)?.fresh || isUnsent(newPage(id))) return
   fetchPage(id).catch(() => {})
 }
 

@@ -2,6 +2,7 @@ import { api, type TreeNode } from './api'
 import { applyInstance, type InstanceInfo } from './instance'
 import { clearCopies, readCopies, writeCopy } from './localCopy'
 import { applyMe, type Me } from './me'
+import { startNewPages } from './newPages'
 import { applyPrefs, type Prefs } from './prefs'
 import { applyBoot, savedWorkspace, type ListAnswer, type WorkspaceInfo } from './store'
 
@@ -22,6 +23,7 @@ function apply(b: BootData, copy: boolean, at = 0) {
   applyMe(b.me)
   applyPrefs(b.prefs)
   applyBoot(b, copy, at)
+  startNewPages(b.me.id, !copy)
 }
 
 /**

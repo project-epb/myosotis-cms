@@ -3,9 +3,15 @@ import { useNavigate } from 'react-router'
 import { Plus, Settings2 } from 'lucide-react'
 import { api, movePage, newId, patchProps, type ViewData, type ViewRow } from '../../api'
 import { neighbours, reorder } from '../dnd'
-import { createPageOptimistic, useWorkspaces } from '../../store'
+import { createPageOptimistic, useNewPages, useUnsent } from '../../newPages'
+import { isUnsent } from '../../newPageRules'
+import { useTreeVersion, useWorkspaces } from '../../store'
+import { UnsentMembers } from '../NewPages'
+import { readDraft } from '../../draft'
 import { BOARD_ROWS, boardGroup } from '@/shared/board'
-import { COVER_FROM_BODY, VIEW_NAME, type Props, type ViewDef } from '@/shared/model'
+import { matchesFilters } from '@/shared/row-filter'
+import { rowOrder } from '@/shared/row-order'
+import { COVER_FROM_BODY, SYS, VIEW_NAME, type Props, type ViewDef } from '@/shared/model'
 import type { Draft } from '../PageRoute'
 import { ConflictBanner, PublishRow, TitleInput, TopBar } from '../doc/PageChrome'
 import { PageBody, useDraftRoom } from '../doc/BodyEditor'
@@ -94,8 +100,21 @@ export function CollectionPage({ draft }: { draft: Draft }) {
    * they were given, and the last one a message told.
    */
   const placing = useRef(new Map<string, { left: number, keys: string[], told?: string }>())
-  const fetchRows = useCallback((offset: number, limit: number, known?: { total: number, all: number }) =>
-    api<ViewData>(`/api/collections/${colId}/query`, { body: { ...JSON.parse(query), offset, limit, known } }), [colId, query])
+  // The server knows nothing of an unsent collection: its members are those made here, unsent as well.
+  const unsent = !!useUnsent(colId)
+  const own = useNewPages().filter(r => r.parentId === colId && isUnsent(r))
+  const ownNow = useRef(own)
+  ownNow.current = own
+  const fetchRows = useCallback(async (offset: number, limit: number, known?: { total: number, all: number }): Promise<Pick<ViewData, 'rows' | 'total' | 'all'>> => {
+    if (!unsent) return api<ViewData>(`/api/collections/${colId}/query`, { body: { ...JSON.parse(query), offset, limit, known } })
+    const all = await Promise.all(ownNow.current.map(async (r): Promise<ViewRow> => {
+      const props = { ...r.properties, ...(await readDraft(r.id))?.slots.props }
+      return { id: r.id, title: String(props[SYS.title] ?? r.title), slug: null, isPublic: false, createdAt: r.at, updatedAt: r.at, images: 0, props, sortKey: r.id }
+    }))
+    const { filters, sorts } = JSON.parse(query) as Pick<RowRules, 'filters' | 'sorts'>, schema = schemaNow.current
+    const rows = all.filter(r => matchesFilters(r, filters, schema)).sort(rowOrder(schema, sorts))
+    return { rows, total: rows.length, all: all.length }
+  }, [colId, query, unsent])
   const schemaNow = useRef(schema)
   schemaNow.current = schema
   /** Takes a change into the list; what is left to doubt. */
@@ -134,8 +153,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
     setList({ rows: data.rows, total: data.total, all: data.all })
     for (const change of missed) later.changed(take(change))
     setStale(null)
-    if (shownView.current) keepRows(colId, shownView.current, { query, rows: data.rows.slice(0, first.current), total: data.total, all: data.all })
-  }, [fetchRows, colId, query, later, take, setList])
+    if (shownView.current && !unsent) keepRows(colId, shownView.current, { query, rows: data.rows.slice(0, first.current), total: data.total, all: data.all })
+  }, [fetchRows, colId, query, unsent, later, take, setList])
   reload.current = loadRows
   const firstQuery = useRef(true)
   useEffect(() => {
@@ -158,6 +177,8 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   }, [loadRows])
   // Coming from a table with the same filters and sorts, a board finds only the rows that table had read.
   // Not one whose cards were moved away or deleted since it was read: it keeps what is left until the reread.
+  const ownVersion = JSON.stringify([own, useTreeVersion()])
+  useEffect(() => { if (unsent && !firstQuery.current) void loadRows() }, [unsent && ownVersion])
   const partial = board && !!rows && rows.length < Math.min(counts.total, BOARD_ROWS) && readTo.current < BOARD_ROWS
   useEffect(() => { if (partial && !reading.current && answered.current === query) void loadRows(BOARD_ROWS) }, [partial, rows, loadRows])
   const loadMore = useCallback(async () => {
@@ -352,7 +373,7 @@ export function CollectionPage({ draft }: { draft: Draft }) {
   }
   /** `value`: the option of the board column it was added in. */
   const [addRow, adding] = useOnce(async (value: string | null = null) => {
-    navigate(`/p/${createPageOptimistic(colId, 'page', '', undefined, group && value ? { [group.id]: value } : undefined)}`)
+    navigate(`/p/${createPageOptimistic(colId, 'page', '', undefined, group && value ? { [group.id]: value } : undefined, { id: colId, title: String(draft.draft.props?.[SYS.title] ?? ''), schema })}`)
   })
 
   return (
@@ -382,12 +403,13 @@ export function CollectionPage({ draft }: { draft: Draft }) {
           </div>
         </div>
 
+        {!unsent && <UnsentMembers pages={own} />}
         {rowLoad.skeleton && (board ? <BoardSkeleton /> : view?.type === 'gallery' ? <GallerySkeleton /> : <div className="pt-3"><RowsSkeleton /></div>)}
         <div className={rowLoad.reveal}>
-        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onViewChange={updateView} onMove={view.sorts.length ? undefined : moveRow} locked={locked} host={host} openFilters={() => setPanel('filter')} />}
-        {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} onMove={view.sorts.length || locked ? undefined : moveRow} />}
+        {shown && view?.type === 'table' && <TableView rows={shown} schema={schema} view={view} collectionId={colId} onViewChange={updateView} onMove={view.sorts.length || unsent ? undefined : moveRow} locked={locked} host={host} openFilters={() => setPanel('filter')} />}
+        {shown && view?.type === 'gallery' && <GalleryView rows={shown} schema={schema} view={view} onMove={view.sorts.length || locked || unsent ? undefined : moveRow} />}
         {shown && view && board && <BoardView rows={shown} schema={schema} view={view} className="max-sm:-mx-5 max-sm:px-5"
-          onMove={canEdit && !locked ? moveCard : undefined} manual={!view.sorts.length && draft.data!.access >= 3}
+          onMove={canEdit && !locked ? moveCard : undefined} manual={!view.sorts.length && !unsent && draft.data!.access >= 3}
           onAdd={canEdit ? value => void addRow(value) : undefined} onPickGroup={canEdit ? group => updateView({ ...view, group }) : undefined} />}
         {shown && <div ref={sentinel} className="mt-2 flex items-center gap-2 text-xs text-muted">
           {counts.total} 项{counts.all !== counts.total ? ` · 共 ${counts.all} 项` : ''}

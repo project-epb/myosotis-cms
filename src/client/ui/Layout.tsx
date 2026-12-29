@@ -7,10 +7,13 @@ import { WorkspaceStyle } from './UserStyles'
 import { ArrowLeft, ChevronDown, ChevronRight, FileText, Paintbrush, Plus, Presentation, Puzzle, Settings, Search, PanelLeftClose, PanelLeftOpen, Menu, MoreHorizontal, Images, History, Table2, Workflow } from 'lucide-react'
 import type { TreeNode } from '../api'
 import { boot } from '../boot'
-import { CHILD_PAGE, MEMBER_PAGE, applyLive, chainOf, childrenOf, createPageOptimistic, loadChain, loadMore, loadTree, moveHere, nodeOf, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
+import { CHILD_PAGE, MEMBER_PAGE, applyLive, chainOf, childrenOf, loadChain, loadMore, loadTree, moveHere, nodeOf, refreshTree, setLocalPosition, useChildren, useCurrentWorkspace, useTreeLoaded, useTreeVersion } from '../store'
+import { createPageOptimistic, newPage } from '../newPages'
+import { isUnsent } from '../newPageRules'
 import { setWorkspaceFont, usePrefs } from '../prefs'
 import { draggedId, endDrag, neighbours, registerTouchDrop, startDrag, touchDragProps } from './dnd'
 import { IconButton, Popover, Spinner, cx, useMediaQuery, useOnce } from './primitives'
+import { askPlace, LocalPages, NewPageDialogs, PageMark } from './NewPages'
 import { PagePicker } from './PagePicker'
 import { PagePreview } from './PagePreview'
 import { PeekPanel } from './PeekPanel'
@@ -172,6 +175,7 @@ export function Layout() {
         <nav className="group/tree flex-1 overflow-y-auto overscroll-contain scroll-thin px-2 pb-4 flex flex-col">
           {inSettings ? <SettingsNav /> : (
             <>
+              <LocalPages />
               <Places />
               {loaded ? <div className={cx('grow shrink-0 flex flex-col', treeLoad.reveal)}><Tree prefsReady={prefsReady} /></div> : treeLoad.skeleton && <TreeSkeleton />}
             </>
@@ -211,6 +215,7 @@ export function Layout() {
       </main>
       <PeekPanel />
       <PagePreview />
+      <NewPageDialogs />
       <PagePicker open={search} onClose={() => setSearch(false)} onPick={id => { setSearch(false); navigate(`/p/${id}`) }} placeholder="搜索标题和正文…" fullText
         scope={/^\/p\/[0-9A-Z]{26}$/.test(location.pathname) ? location.pathname.slice(3) : undefined} />
     </div>
@@ -308,7 +313,8 @@ const savedOpen = (): string[] => { try { return JSON.parse(localStorage.getItem
  * saves nothing. Module state: the tree unmounts in the settings and must not settle again on its way back.
  */
 let openSettled = false
-const siblingIds = (parentId: string | null) => childrenOf(parentId)?.ids ?? []
+/** The server places a page between others it has. */
+const siblingIds = (parentId: string | null) => (childrenOf(parentId)?.ids ?? []).filter(id => !isUnsent(newPage(id)))
 
 function Tree({ prefsReady }: { prefsReady: boolean }) {
   const version = useTreeVersion()
@@ -381,9 +387,11 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
     setOver(null)
     const dragged = draggedId(DRAG_KIND)
     if (!dragged || dragged === target.id) return
+    // It goes last wherever it is put, until it is sent.
+    if (isUnsent(newPage(dragged))) { askPlace(dragged, zone === 'inside' ? target.id : target.parentId); return }
     const to = zone === 'inside'
       ? { parentId: target.id }
-      : { parentId: target.parentId, ...neighbours(siblingIds(target.parentId), dragged, target.id, zone) }
+      : { parentId: target.parentId, ...(isUnsent(newPage(target.id)) ? {} : neighbours(siblingIds(target.parentId), dragged, target.id, zone)) }
     // Optimistic: place it now with the same key rule the server uses; its answer or its message then corrects the key.
     const sibs = siblingIds(to.parentId).filter(id => id !== dragged)
     const keyOf = (id: string | null | undefined) => (id ? nodeOf(id)?.sortKey : undefined) ?? null
@@ -406,8 +414,11 @@ function Tree({ prefsReady }: { prefsReady: boolean }) {
     // A page cannot land on itself or anywhere inside its own subtree.
     for (let cur: string | null = node.id; cur; cur = nodeOf(cur)?.parentId ?? null) if (cur === dragged) return null
     const y = (clientY - rect.top) / rect.height
+    // The server cannot put a page under one it does not have.
+    const moves = isUnsent(newPage(dragged)), under = (id: string | null) => moves || !isUnsent(newPage(id ?? ''))
+    if (!under(node.parentId)) return null
     // A collection holding another collection as a row has no meaning.
-    const canNest = !(node.kind === 'collection' && nodeOf(dragged)?.kind === 'collection')
+    const canNest = under(node.id) && !(node.kind === 'collection' && nodeOf(dragged)?.kind === 'collection')
     return y < 0.25 || (!canNest && y < 0.5) ? 'before' : y > 0.75 || !canNest ? 'after' : 'inside'
   }
   // Below an expanded last page every row is one of its descendants, so reaching the top level by aiming
@@ -521,6 +532,7 @@ function TreeItem({ node, depth }: { node: TreeNode, depth: number }) {
           : <span className="size-5 inline-flex items-center justify-center shrink-0"><span className="size-1 rounded-full bg-line-strong" /></span>}
         <NodeIcon node={node} className="mr-1.5" />
         <span className="flex-1 min-w-0 flex"><span className={cx('truncate', !node.title && 'text-muted')}>{node.title || '未命名'}</span><ModelSuffix node={node} /></span>
+        <PageMark id={node.id} className="mr-1" />
         {node.kind === 'collection' && node.children > 0 && <span className="text-[11px] text-muted mr-1 group-hover:hidden pointer-coarse:hidden">{childrenLabel(node.children)}</span>}
         <IconButton className={cx('group-hover:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100 size-5', menuFor === node.id ? 'opacity-100' : 'opacity-0')} title="更多操作" aria-label="更多操作" onClick={e => { e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openMenu(node, r.left, r.bottom) }}><MoreHorizontal size={13} /></IconButton>
         {showKids && <IconButton className="opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 size-5" title="新建子页面" disabled={adding} onClick={e => { e.preventDefault(); e.stopPropagation(); void addChild() }}>{adding ? <Spinner /> : <Plus size={13} />}</IconButton>}
