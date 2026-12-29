@@ -9,9 +9,13 @@ const ICON_MAX = 512
 
 const shorter = ({ width, height }: Size) => Math.min(width, height)
 
-/** The largest square, around the middle of the face if there is one. */
+/** How many times as wide as the face the first box is: an icon is small, and the head has to fill it. */
+const AROUND_FACE = 2
+
+/** A square with the head in it if a face is known, else the largest, in the middle. */
 export function firstBox(size: Size, face: Face | null): Box {
-  const [x, y, w, h] = face?.length ? face : [0, 0, 1, 1], side = shorter(size)
+  const [x, y, w, h] = face?.length ? face : [0, 0, 1, 1], most = shorter(size)
+  const side = face?.length ? Math.min(most, Math.max(most / MAX_ZOOM, w * size.width * AROUND_FACE)) : most
   return boxAt({ x: 0, y: 0, side }, { x: (x + w / 2) * size.width - side / 2, y: (y + h / 2) * size.height - side / 2 }, size)
 }
 

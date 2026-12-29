@@ -4,12 +4,14 @@ import { MAX_ZOOM, firstBox, iconSide, isWhole, moveBox, zoomOf } from '../src/c
 const tall = { width: 1000, height: 3000 }, wide = { width: 3000, height: 1000 }, square = { width: 600, height: 600 }
 const middle = { x: 0.5, y: 0.5 }
 
-test('starts as the largest square, in the middle or around the face', () => {
+test('starts as the largest square in the middle, or closer around the face', () => {
   expect(firstBox(tall, null)).toEqual({ x: 0, y: 1000, side: 1000 })
   expect(firstBox(wide, [])).toEqual({ x: 1000, y: 0, side: 1000 })
   // A face whose middle is at 900 of 3000, then one too near the top to be in the middle.
-  expect(firstBox(tall, [0.4, 0.25, 0.3, 0.1])).toEqual({ x: 0, y: 400, side: 1000 })
-  expect(firstBox(tall, [0.4, 0.01, 0.3, 0.1])).toEqual({ x: 0, y: 0, side: 1000 })
+  expect(firstBox(tall, [0.4, 0.25, 0.3, 0.1])).toEqual({ x: 250, y: 600, side: 600 })
+  expect(firstBox(tall, [0.4, 0.01, 0.3, 0.1])).toEqual({ x: 250, y: 0, side: 600 })
+  // One that fills the picture.
+  expect(firstBox(square, [0.1, 0.1, 0.8, 0.8])).toEqual({ x: 0, y: 0, side: 600 })
 })
 
 test('dragged, the picture follows the pointer and stops at its edges', () => {
