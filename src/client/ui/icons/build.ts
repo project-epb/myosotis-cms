@@ -1,14 +1,19 @@
 // Data for the icon picker, made when Vite starts (vite.config.ts).
 import { emojiCode } from '../../../shared/emoji-style.ts'
-import type { Icon } from './icons'
+import type { Icon, IconVariant } from './icons'
 
-/** An icon from its words in list.ts and its drawing in lucide. */
-export function iconOf(name: string, words: string, node: [tag: string, attributes: Record<string, string>][]): Icon {
-  const all = words.split(' ')
-  return {
-    name, label: all[0], words: [...all.map(w => w.toLowerCase()), name],
-    shapes: node.map(([tag, { key: _, ...attributes }]) => `<${tag}${Object.entries(attributes).map(([k, v]) => ` ${k}="${v}"`).join('')}/>`).join(''),
-  }
+/**
+ * An icon from its words in list.ts, the tags Phosphor gives it, and Phosphor's files of it. Tags of several words are
+ * split, as a search is.
+ */
+export function iconOf(name: string, words: string, tags: readonly string[], files: Record<IconVariant, string>): Icon {
+  const own = words.split(' ')
+  const shapes = Object.entries(files).map(([variant, svg]) => {
+    const m = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 256 256" fill="currentColor">(.+)<\/svg>\s*$/.exec(svg)
+    if (!m) throw new Error(`Phosphor's ${variant} ${name} is not written as expected`)
+    return [variant, m[1]]
+  })
+  return { name, label: own[0], words: [...new Set([...own, ...tags.flatMap(t => t.split(' ')), name].map(w => w.toLowerCase()))], shapes: Object.fromEntries(shapes) }
 }
 
 interface EmojiSource {

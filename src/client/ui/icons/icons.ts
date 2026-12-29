@@ -1,5 +1,11 @@
-/** `words`: what the search looks at, the label and lucide's name among them. `shapes`: what is inside the <svg>. */
-export interface Icon { name: string, label: string, words: string[], shapes: string }
+/** The ways an icon is drawn, by Phosphor's names for them. */
+export const ICON_VARIANTS = { regular: '线条', fill: '实心', duotone: '双色' }
+export type IconVariant = keyof typeof ICON_VARIANTS
+/** One icon, drawn one way in one colour. */
+export interface IconLook { name: string, variant: IconVariant, color: string }
+
+/** `words`: what the search looks at, the label and Phosphor's name among them. `shapes`: what is inside the <svg>. */
+export interface Icon { name: string, label: string, words: string[], shapes: Record<IconVariant, string> }
 export interface IconGroup { label: string, icons: Icon[] }
 
 /**
@@ -19,14 +25,14 @@ export const ICON_COLORS = [
   { name: '粉色', value: '#da4699' },
 ]
 
-/** The same icon and colour must give the same bytes: files are told apart by their hash, and a second one would be kept. */
-export const svgOf = (icon: Icon, color: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-${icon.name}">${icon.shapes.replaceAll('currentColor', color)}</svg>`
+/** The same look must give the same bytes: files are told apart by their hash, and a second one would be kept. */
+export const svgOf = (icon: Icon, variant: IconVariant, color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="${color}" class="phosphor ${icon.name} ${variant}">${icon.shapes[variant]}</svg>`
 
-/** The icon and colour of a file made by svgOf; null for any other. */
-export function readSvg(svg: string) {
-  const m = /^<svg [^>]*viewBox="0 0 24 24" fill="none" stroke="(#[\da-f]{6})"[^>]* class="lucide lucide-([\w-]+)">/.exec(svg)
-  return m && { name: m[2], color: m[1] }
+/** The look of a file made by svgOf; null for any other. */
+export function readSvg(svg: string): IconLook | null {
+  const m = /^<svg [^>]*viewBox="0 0 256 256" fill="(#[\da-f]{6})" class="phosphor ([\w-]+) (regular|fill|duotone)">/.exec(svg)
+  return m && { name: m[2], variant: m[3] as IconVariant, color: m[1] }
 }
 
 /** How well a term matches a word, 0 the best. Latin letters only from the start of a word: "cat" is not in "location". */

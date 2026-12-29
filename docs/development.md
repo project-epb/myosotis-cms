@@ -58,7 +58,7 @@ the code is left out of every build. To see the login page again, turn it off.
   `:param`, `:prop`, `::slot`) lives in `src/shared/include.ts`; which TSX may run, in
   `src/server/core/code.ts`.
 - **Icon picker**: what it offers is made when Vite starts. The icons are listed in `src/client/ui/icons/list.ts`
-  under lucide's names; the emoji go from `emojibase-data` into `public/myo-emoji/` (ignored), and so do the drawings of
+  under Phosphor's names; the emoji go from `emojibase-data` into `public/myo-emoji/` (ignored), and so do the drawings of
   each emoji style. After updating a package with drawings or `emojibase-data`, run `bun scripts/emoji-drawn.ts`: it
   rewrites `src/shared/emoji-drawn.ts`, the list of emoji each style can draw. A build fails when the list names a drawing
   that is missing.

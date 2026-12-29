@@ -3,10 +3,10 @@ import { Trash2 } from 'lucide-react'
 import { fileIdOf } from '@/shared/file-ref'
 import { fileUrl, isImageRef } from '@/shared/model'
 import { Button, Popover, Spinner, cx } from '../primitives'
-import { readSvg } from './icons'
+import { readSvg, type IconLook } from './icons'
 
 const EmojiTab = lazy(() => import('./EmojiTab'))
-const LineIconTab = lazy(() => import('./LineIconTab'))
+const IconTab = lazy(() => import('./IconTab'))
 
 const TABS = { emoji: 'Emoji', icon: '图标', image: '图片' }
 type Tab = keyof typeof TABS
@@ -34,7 +34,7 @@ function IconTabs({ value, busy, error, onPick, onFile, children }: Choosing) {
   const file = value && value.endsWith('.svg') ? fileIdOf(value) : null
   // Null until the file tells whether it is one of our icons.
   const [tab, setTab] = useState<Tab | null>(file ? null : value && isImageRef(value) ? 'image' : 'emoji')
-  const [icon, setIcon] = useState<ReturnType<typeof readSvg>>(null)
+  const [icon, setIcon] = useState<IconLook | null>(null)
   useEffect(() => {
     if (!file) return
     void fetch(fileUrl(file)).then(r => r.text()).then(readSvg, () => null).then(found => {
@@ -61,7 +61,7 @@ function IconTabs({ value, busy, error, onPick, onFile, children }: Choosing) {
         <Suspense fallback={loading}>
           {tab === null ? loading
             : tab === 'emoji' ? <EmojiTab value={value} onPick={v => void onPick(v)} />
-            : tab === 'icon' ? <LineIconTab current={icon} disabled={busy} onFile={f => void onFile(f)} />
+            : tab === 'icon' ? <IconTab current={icon} disabled={busy} onFile={f => void onFile(f)} />
             : children}
         </Suspense>
       </div>

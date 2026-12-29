@@ -31,10 +31,10 @@ in the browser on demand; they are dependencies like any other.
 
 ## Data built from packages
 
-- **Lucide** (`lucide-react`): the drawings of the icons offered for pages and
+- **Phosphor Icons** (`@phosphor-icons/core`): the drawings of the icons offered for pages and
   workspaces, chosen in `src/client/ui/icons/list.ts`. An icon somebody picks is
-  stored as an SVG file with that drawing in it. Copyright (c) Lucide Icons and
-  Contributors, ISC License; some drawings derive from Feather, MIT License.
+  stored as an SVG file with that drawing in it. Copyright (c) 2023 Phosphor
+  Icons, MIT License.
 - **Emojibase** (`emojibase-data`): the names, keywords and groups of emoji, in
   `myo-emoji/` of a build. Copyright (c) 2017-2019 Miles Johnson, MIT License.
 - **Fluent Emoji** (`@iconify-json/fluent-emoji-flat`): the drawings in

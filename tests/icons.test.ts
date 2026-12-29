@@ -2,26 +2,28 @@ import { describe, expect, test } from 'bun:test'
 import { emojiData, iconOf } from '../src/client/ui/icons/build'
 import { readSvg, searchIcons, step, svgOf } from '../src/client/ui/icons/icons'
 
-const cat = iconOf('cat', '猫 猫咪 宠物 kitty', [['path', { d: 'M8 14v.5', key: '1nzgdb' }], ['circle', { cx: '8', cy: '8', r: '.5', fill: 'currentColor', key: 'a' }]])
-const pin = iconOf('map-pin', '定位 地点 location', [['path', { d: 'M1 1', key: 'b' }]])
-const paw = iconOf('paw-print', '爪印 猫爪 宠物', [['path', { d: 'M2 2', key: 'c' }]])
+const file = (shapes: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor">${shapes}</svg>`
+const files = { regular: file('<path d="M1,1"/>'), fill: file('<path d="M2,2"/>'), duotone: file('<path d="M3,3" opacity="0.2"/><path d="M1,1"/>') }
+const cat = iconOf('cat', '猫 猫咪 宠物', ['pets', 'kitty cat'], files)
+const pin = iconOf('map-pin', '定位 地点', ['location'], files)
+const paw = iconOf('paw-print', '爪印 猫爪 宠物', [], files)
 
 describe('an icon as a file', () => {
-  test('stands alone: every colour is written out, and the drawing is all there', () => {
-    const svg = svgOf(cat, '#2b80e3')
-    expect(svg).toStartWith('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24"')
-    expect(svg).toContain('stroke="#2b80e3"')
+  test('stands alone: the colour is written out, and the drawing is all there', () => {
+    const svg = svgOf(cat, 'duotone', '#2b80e3')
+    expect(svg).toStartWith('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="#2b80e3"')
+    expect(svg).toEndWith('><path d="M3,3" opacity="0.2"/><path d="M1,1"/></svg>')
     // In an <img>, currentColor is black.
-    expect(svg).toContain('<circle cx="8" cy="8" r=".5" fill="#2b80e3"/>')
     expect(svg).not.toContain('currentColor')
-    expect(svg).not.toContain('key=')
   })
-  test('says which icon it is and in what colour', () => {
-    expect(readSvg(svgOf(pin, '#848078'))).toEqual({ name: 'map-pin', color: '#848078' })
+  test('says which icon it is, how it is drawn and in what colour', () => {
+    for (const variant of ['regular', 'fill', 'duotone'] as const) {
+      expect(readSvg(svgOf(pin, variant, '#848078'))).toEqual({ name: 'map-pin', variant, color: '#848078' })
+    }
   })
   test('a drawing from elsewhere is not one of ours', () => {
-    expect(readSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 1"/></svg>')).toBeNull()
-    expect(readSvg('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" stroke="currentColor" class="lucide lucide-cat"></svg>')).toBeNull()
+    expect(readSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="#848078"><path d="M1 1"/></svg>')).toBeNull()
+    expect(readSvg(files.regular)).toBeNull()
   })
 })
 

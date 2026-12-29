@@ -9,6 +9,7 @@ import { cloudflare } from '@cloudflare/vite-plugin'
 import { fileURLToPath } from 'node:url'
 import { execSync } from 'node:child_process'
 import { STYLE_PACKAGES, drawingsOf, emojiData, emojiMessages, everyEmoji, iconOf } from './src/client/ui/icons/build.ts'
+import type { IconVariant } from './src/client/ui/icons/icons.ts'
 import { ICON_GROUPS } from './src/client/ui/icons/list.ts'
 import { emojiCode, emojiUrl, type EmojiStyle } from './src/shared/emoji-style.ts'
 
@@ -176,9 +177,14 @@ function iconPicker(): Plugin {
     resolveId: id => id === NAME ? '\0' + NAME : undefined,
     async load(id) {
       if (id !== '\0' + NAME) return
+      const { icons: all } = await import('@phosphor-icons/core')
+      const tags = new Map<string, readonly string[]>(all.map(i => [i.name, i.tags]))
+      const drawing = (name: string, variant: IconVariant) => readFile(`node_modules/@phosphor-icons/core/assets/${variant}/${name}${variant === 'regular' ? '' : `-${variant}`}.svg`, 'utf8')
       const groups = await Promise.all(ICON_GROUPS.map(async ([label, icons]) => ({
         label,
-        icons: await Promise.all(Object.entries(icons).map(async ([name, words]) => iconOf(name, words, (await import(`lucide-react/icons/${name}`)).__iconData.node))),
+        icons: await Promise.all(Object.entries(icons).map(async ([name, words]) => iconOf(name, words, tags.get(name)!, {
+          regular: await drawing(name, 'regular'), fill: await drawing(name, 'fill'), duotone: await drawing(name, 'duotone'),
+        }))),
       })))
       return `export default ${JSON.stringify(groups)}`
     },
