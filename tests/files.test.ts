@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import type { DB } from '../src/server/db'
-import { deleteFile, fileUsage, largeFiles, listFiles, noteFace, notePoster, redoThumbs, serveFile, servePoster, setFace, unseenFiles, uploadFile } from '../src/server/core/files'
+import { deleteFile, deleteOrphans, fileUsage, largeFiles, listFiles, listOrphans, noteFace, notePoster, redoThumbs, serveFile, servePoster, setFace, sweep, unseenFiles, uploadFile } from '../src/server/core/files'
 import { CURRENT_USE, createPage, deletePage, loadPage, savePage } from '../src/server/core/pages'
 import { queryRows } from '../src/server/core/collections'
 import { withLive } from '../src/server/live/notify'
@@ -302,4 +302,23 @@ describe('where files are used', () => {
     expect(plan.map(d => /^SEARCH (\w)/.exec(d)?.[1]).join('')).toBe('rsvp')
     expect(plan.at(-1)).toMatch(/[( ]id=\?/)
   })
+})
+
+test("a workspace's icon is in use: the sweep, the lists and deleting all leave it", async () => {
+  const { db, sqlite, bucket, objects } = setup()
+  const up = async (n: string) => (await uploadFile(db, bucket, 'W', new TextEncoder().encode(n).buffer as ArrayBuffer, n, 'image/png')).id
+  const icon = await up('icon.png'), loose = await up('loose.png')
+  sqlite.exec(`update file set created_at = 0; update workspace set icon = 'upload:${icon}.png' where id = 'W'`)
+  await sweep(db)
+  expect((await listOrphans(db, 'W')).map(f => f.id)).toEqual([loose])
+  expect((await listFiles(db, 'W', { kind: 'unused' })).files.map(f => f.id)).toEqual([loose])
+
+  // Marked while it was no icon yet.
+  sqlite.exec(`update file set orphan_since = 1`)
+  expect((await listFiles(db, 'W', { kind: 'orphan' })).files.map(f => f.id)).toEqual([loose])
+  expect(await deleteOrphans(db, bucket, 'W', [icon, loose])).toEqual([loose])
+  await expect(deleteFile(db, bucket, 'W', icon, true)).rejects.toThrow('图标')
+  expect(objects.size).toBe(1)
+  await sweep(db)
+  expect(sqlite.query('select orphan_since o from file').all()).toEqual([{ o: null }])
 })

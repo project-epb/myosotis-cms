@@ -176,10 +176,14 @@ const deleteObjects = (bucket: R2Bucket, row: { id: string, r2Key: string }) =>
 
 const GRACE_MS = 60 * 60 * 1000
 
+/** The file is a workspace's icon: that is no content, so it has no file_ref. `file` is its id, in SQL. */
+const isIcon = (file: SQL, workspaceId?: string) => sql`exists (select 1 from workspace i where instr(i.icon, ${file})${workspaceId ? sql` and i.id = ${workspaceId}` : sql``})`
+const THIS_FILE = sql`"file"."id"`
+
 /**
  * Garbage pass, run by cron or on demand:
  * 1. content rows no slot points at (left behind by the coalescing window) are deleted, with their file refs;
- * 2. files no remaining content mentions are marked orphan. Orphans are only listed, never deleted here.
+ * 2. files no remaining content mentions, and no workspace has as its icon, are marked orphan. Orphans are only listed, never deleted here.
  */
 export async function sweep(db: DB) {
   const cutoff = Date.now() - GRACE_MS
@@ -194,10 +198,10 @@ export async function sweep(db: DB) {
   const now = Date.now()
   await db.update(t.file).set({ orphanSince: now }).where(and(
     isNull(t.file.orphanSince), sql`${t.file.createdAt} < ${cutoff}`,
-    sql`not exists (select 1 from ${t.fileRef} where ${t.fileRef.fileId} = ${t.file.id})`,
+    sql`not exists (select 1 from ${t.fileRef} where ${t.fileRef.fileId} = ${t.file.id})`, sql`not ${isIcon(THIS_FILE)}`,
   ))
   await db.update(t.file).set({ orphanSince: null }).where(and(
-    isNotNull(t.file.orphanSince), sql`exists (select 1 from ${t.fileRef} where ${t.fileRef.fileId} = ${t.file.id})`,
+    isNotNull(t.file.orphanSince), sql`(exists (select 1 from ${t.fileRef} where ${t.fileRef.fileId} = ${t.file.id}) or ${isIcon(THIS_FILE)})`,
   ))
   return { contentDeleted: dead.length }
 }
@@ -205,7 +209,7 @@ export async function sweep(db: DB) {
 const ownedBy = (workspaceId: string) => sql`exists (select 1 from file_workspace fw where fw.file_id = "file"."id" and fw.workspace_id = ${workspaceId})`
 
 export async function listOrphans(db: DB, workspaceId: string) {
-  return db.select().from(t.file).where(and(isNotNull(t.file.orphanSince), ownedBy(workspaceId))).orderBy(t.file.orphanSince)
+  return db.select().from(t.file).where(and(isNotNull(t.file.orphanSince), ownedBy(workspaceId), sql`not ${isIcon(THIS_FILE)}`)).orderBy(t.file.orphanSince)
 }
 
 /**
@@ -225,7 +229,7 @@ export async function deleteOrphans(db: DB, bucket: R2Bucket, workspaceId: strin
   for (const id of ids) {
     // Re-check at delete time: a page may have started using the file since it was listed.
     const [row] = await db.select().from(t.file).where(and(eq(t.file.id, id), isNotNull(t.file.orphanSince), ownedBy(workspaceId),
-      sql`not exists (select 1 from ${t.fileRef} where ${t.fileRef.fileId} = ${t.file.id})`))
+      sql`not exists (select 1 from ${t.fileRef} where ${t.fileRef.fileId} = ${t.file.id})`, sql`not ${isIcon(THIS_FILE)}`))
     if (!row) continue
     await release(db, bucket, row, workspaceId)
     deleted.push(id)
@@ -247,9 +251,9 @@ export async function listFiles(db: DB, workspaceId: string, query: FileQuery) {
     query.q ? sql`${t.file.name} like ${'%' + query.q.replace(/[\\%_]/g, m => '\\' + m) + '%'} escape '\\'` : undefined,
     query.kind === 'image' ? sql`${t.file.mime} like 'image/%'` : undefined,
     query.kind === 'other' ? sql`${t.file.mime} not like 'image/%'` : undefined,
-    query.kind === 'orphan' ? isNotNull(t.file.orphanSince) : undefined,
+    query.kind === 'orphan' ? and(isNotNull(t.file.orphanSince), sql`not ${isIcon(THIS_FILE)}`) : undefined,
     // Not used by any current page, though history may still point at it.
-    query.kind === 'unused' ? sql`${currentUse(workspaceId, sql`"file"."id"`)} = 0` : undefined,
+    query.kind === 'unused' ? sql`${currentUse(workspaceId, THIS_FILE)} = 0 and not ${isIcon(THIS_FILE, workspaceId)}` : undefined,
   )
   const order = { new: desc(t.file.createdAt), old: t.file.createdAt, big: desc(t.file.size), name: t.file.name }[query.sort ?? 'new']
   const rows = await db.select({ id: t.file.id, name: t.file.name, mime: t.file.mime, size: t.file.size, width: t.file.width, height: t.file.height, poster: t.file.poster, createdAt: t.file.createdAt, orphanSince: t.file.orphanSince })
@@ -408,6 +412,8 @@ export async function renameFile(db: DB, workspaceId: string, id: string, name: 
  */
 export async function deleteFile(db: DB, bucket: R2Bucket, workspaceId: string, id: string, force: boolean) {
   const usage = await fileUsage(db, workspaceId, id)
+  const [icon] = await db.all(sql`select 1 where ${isIcon(sql`${id}`, workspaceId)}`)
+  if (icon) throw new HttpError(409, '它是这个工作区的图标，请先在设置里换掉图标，再删除')
   if (usage.pages.length && !force) throw new HttpError(409, '文件仍被页面使用', { pages: usage.pages })
   await release(db, bucket, usage.file, workspaceId)
   await bumpEpoch(db)
