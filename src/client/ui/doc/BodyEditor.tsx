@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { CircleHelp, ImageDown, Presentation, X } from 'lucide-react'
-import { api, uploadFile, type FileRow } from '../../api'
+import { api, uploadFiles, type FailedUpload, type FileRow, type UploadProgress } from '../../api'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
 import { fileRef } from '@/shared/file-ref'
@@ -113,7 +113,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const [picker, setPicker] = useState(false)
   const [help, setHelp] = useState(false)
   const [viewPicker, setViewPicker] = useState(false)
-  const [uploading, setUploading] = useState(0)
+  const [uploading, setUploading] = useState<UploadProgress | null>(null)
+  const [notUploaded, setNotUploaded] = useState<FailedUpload[]>([])
   const editor = useRef<MarkdownEditorHandle>(null)
   const source = useBodySource()
   // Side-by-side needs width; on narrow screens split falls back to plain writing.
@@ -179,20 +180,16 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   // The picker inserts a new mention unless it was opened by 「换一个页面」.
   const openPicker = useCallback(() => { setRepointing(null); setPicker(true) }, [])
 
-  const insertStored = (files: { id: string, name: string, mime: string }[]) =>
-    editor.current?.insertFiles(files.map(f => ({ md: fileMarkdown(f), image: f.mime.startsWith('image/') })))
+  const written = (files: { id: string, name: string, mime: string }[]) => files.map(f => ({ md: fileMarkdown(f), image: f.mime.startsWith('image/') }))
 
   const uploadAndInsert = async (files: File[]) => {
-    // The stored rows, not the dropped Files: an identical upload answers with the file already there.
-    const stored: FileRow[] = []
-    setUploading(n => n + 1)
-    try {
-      for (const f of files) stored.push(await uploadFile(f))
-    } finally {
-      // Together, for several images make a gallery; those that arrived before one failed are kept.
-      if (stored.length) insertStored(stored)
-      setUploading(n => n - 1)
-    }
+    const place = editor.current?.awaitFiles()
+    setNotUploaded([])
+    const { stored, failed } = await uploadFiles(files, p => { setUploading(p); place?.progress(p) })
+    // Together, for several images make a gallery.
+    place?.done(written(stored))
+    setUploading(null)
+    if (failed.length) setNotUploaded(failed)
   }
 
   const insertBlock = useCallback((b: typeof BLOCKS[number]) => {
@@ -246,7 +243,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         </div>
         {slides && value.trim() && <ShowButtons onShow={showHere} />}
         {slidesLike && onAsSlides && <span className="inline-flex items-center gap-1 text-xs">这看起来是幻灯片 <Button size="sm" onClick={onAsSlides} className="text-accent"><Presentation size={14} /> 作为幻灯片</Button></span>}
-        {uploading > 0 && <span className="text-xs">上传中…</span>}
+        {uploading && <span className="text-xs">正在上传{uploading.of > 1 ? ` ${uploading.at} / ${uploading.of}` : '…'}</span>}
         {(external.length > 0 || importing) && (
           <Button size="sm" disabled={importing} onClick={() => void importExternal()} title="把外链图片和 data: 图片存进文件库，换成 upload: 引用">
             <ImageDown size={14} /> {importing ? '转存中…' : `转存外链图片（${external.length}）`}
@@ -257,6 +254,12 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       {mode !== 'read' && (
         <div className="mt-1 pl-1">
           <EditorToolbar editor={editor} onMention={openPicker} onBlock={insertBlock} onImage={() => setFilePicker(true)} onView={() => setViewPicker(true)} onHelp={() => setHelp(true)} />
+        </div>
+      )}
+      {notUploaded.length > 0 && (
+        <div role="alert" className="mt-1 ml-2 flex items-start gap-2 text-xs text-danger">
+          <div className="flex-1 min-w-0">{notUploaded.length} 个文件没有传上去：{notUploaded.map((f, i) => <div key={i} className="truncate">{f.name}（{f.error}）</div>)}</div>
+          <button onClick={() => setNotUploaded([])} aria-label="关闭" className="text-muted hover:text-ink"><X size={13} /></button>
         </div>
       )}
       {imported && (
@@ -295,8 +298,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         placeholder="搜索页面…"
       />
       <FilePicker open={filePicker} images={filling} onClose={() => { setFilePicker(false); setFilling(false) }}
-        onPick={f => { setFilePicker(false); setFilling(false); insertStored([f]) }}
-        onUpload={async files => { await uploadAndInsert(files); setFilePicker(false); setFilling(false) }} />
+        onPick={f => { setFilePicker(false); setFilling(false); editor.current?.insertFiles(written([f])) }}
+        onUpload={async files => { setFilePicker(false); setFilling(false); void uploadAndInsert(files) }} />
       {gallery && (
         <GalleryPanel key={gallery.range.from} gallery={gallery} canWrite={!!room?.canWrite} onClose={() => setGallery(null)}
           onSave={next => { setGallery(null); editor.current?.editGallery(gallery, next) }}

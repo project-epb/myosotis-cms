@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AtSign, Ellipsis, ExternalLink, FileText, Plus, Upload, X } from 'lucide-react'
 import { fileUrl, listOf, type DateValue, type PropertyDef, type PropValue, type SelectOption } from '@/shared/model'
 import { OPTION_COLORS, SYS } from '@/shared/model'
-import { api, newId, patchCollection, uploadFile, type ViewData } from '../../api'
+import { api, newId, failedText, patchCollection, uploadFiles, type UploadProgress, type ViewData } from '../../api'
 import { titleOf, useNode, useNodes } from '../../store'
 import { OptionChip, Popover, cx } from '../primitives'
 import { OptionFields } from './PropertyMenu'
@@ -380,17 +380,15 @@ function RelationEditor({ def, value, onChange }: EditorProps) {
 
 function FilesEditor({ value, onChange }: { value: string[], onChange: (v: string[]) => void }) {
   const input = useRef<HTMLInputElement>(null)
-  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<UploadProgress | null>(null)
+  const [error, setError] = useState('')
   const upload = async (files: FileList | null) => {
     if (!files?.length) return
-    setBusy(true)
-    try {
-      const rows = []
-      for (const f of files) rows.push(await uploadFile(f))
-      onChange([...value, ...rows.map(r => r.id).filter(id => !value.includes(id))])
-    } finally {
-      setBusy(false)
-    }
+    setError('')
+    const { stored, failed } = await uploadFiles([...files], setProgress)
+    setProgress(null)
+    if (stored.length) onChange([...value, ...stored.map(r => r.id).filter(id => !value.includes(id))])
+    if (failed.length) setError(`没有传上去：${failedText(failed)}`)
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -401,11 +399,12 @@ function FilesEditor({ value, onChange }: { value: string[], onChange: (v: strin
             className="absolute -top-1.5 -right-1.5 size-5 rounded-full bg-surface border border-line text-muted hover:text-danger hidden group-hover:inline-flex pointer-coarse:inline-flex items-center justify-center"><X size={11} /></button>
         </span>
       ))}
-      <button onClick={() => input.current?.click()} disabled={busy}
+      <button onClick={() => input.current?.click()} disabled={!!progress}
         className="size-16 rounded-md border border-dashed border-line-strong text-muted hover:text-ink hover:border-accent inline-flex items-center justify-center">
-        {busy ? '…' : <Upload size={16} />}
+        {progress ? <span className="text-xs tabular-nums">{progress.of > 1 ? `${progress.at} / ${progress.of}` : `${Math.round(progress.part * 100)}%`}</span> : <Upload size={16} />}
       </button>
       <input ref={input} type="file" multiple hidden onChange={e => { void upload(e.target.files); e.target.value = '' }} />
+      {error && <p role="alert" className="w-full text-xs text-danger">{error}</p>}
     </div>
   )
 }
