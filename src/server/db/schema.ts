@@ -364,11 +364,17 @@ export const fileWorkspace = sqliteTable('file_workspace', {
   workspaceId: text('workspace_id').notNull(),
 }, t => [primaryKey({ columns: [t.fileId, t.workspaceId] }), index('file_workspace_ws_idx').on(t.workspaceId)])
 
-/** Unlisted read links for single pages, independent of visibility; deleting the row revokes the link. */
+/** Unlisted read links to a page, independent of visibility (core/share.ts); deleting the row revokes the link. */
 export const shareLink = sqliteTable('share_link', {
   token: text().primaryKey(),
   pageId: text('page_id').notNull(),
   createdAt: integer('created_at').notNull(),
+  /** Reaches what the page shows: components, included pages, a deck's theme, rows of collections. */
+  contents: integer({ mode: 'boolean' }).notNull().default(false),
+  /** Reaches the pages below it. */
+  subpages: integer({ mode: 'boolean' }).notNull().default(false),
+  /** Whose access `contents` and `subpages` go by: who last set them. Null on links older than both. */
+  grantedBy: text('granted_by'),
 }, t => [index('share_link_page_idx').on(t.pageId)])
 
 // ---- content (MediaWiki MCR style) ----

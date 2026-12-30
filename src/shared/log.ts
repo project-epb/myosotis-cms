@@ -14,7 +14,7 @@ export interface LogDetail {
   /** access: own settings before and after; null inherits. */
   access?: [Access | null, Access | null]
   public?: [boolean | null, boolean | null]
-  share?: 'create' | 'revoke'
+  share?: 'create' | 'change' | 'revoke'
 }
 
 /** `gone`: purged, or moved to another workspace. */

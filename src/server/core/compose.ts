@@ -10,10 +10,7 @@ import { contentModelOf } from '@/shared/model'
 import { composeSlides, layoutOf, themeOf, type ComposedSlide, type SlideTheme } from '@/shared/slide-render'
 import type { Deck } from '@/shared/slides'
 
-/**
- * Reads included pages for `reader`. A share link's token covers only its root page, so callers pass the
- * reader without `force`: an included page must be visible to that reader in its own right.
- */
+/** Reads included pages for `reader`, each of which that reader must be able to see. */
 export function includeLoader(db: DB, reader: Reader): IncludeLoader {
   return async id => {
     const [p] = await db.select({ kind: t.page.kind, workspaceId: t.page.workspaceId, deletedAt: t.page.deletedAt }).from(t.page).where(eq(t.page.id, id))

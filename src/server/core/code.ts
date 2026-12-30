@@ -97,17 +97,16 @@ export async function codeStatus(db: DB, env: CodeEnv, pageId: string, latestSha
 
 /**
  * What the runtime may execute for page `id` as `reader`: a Markdown page's body, or the TSX source the mode
- * allows. `force` is a share link's root page, readable without the reader's own access. `latest` skips the review:
- * only for a preview, which runs in an origin of its own, without anyone's session.
+ * allows. `latest` skips the review: only for a preview, which runs in an origin of its own, without anyone's session.
  */
-export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string, origin: string, force = false, latest = false) {
+export async function runnable(db: DB, env: CodeEnv, reader: Reader, id: string, origin: string, latest = false) {
   const { page, slots, shas } = await loadPage(db, id).catch(() => { throw new HttpError(404, '页面不存在') })
-  if (page.deletedAt || page.workspaceId !== reader.workspaceId || (!force && !(await permitted(db, reader, [id])).has(id))) throw new HttpError(404, '页面不存在')
+  if (page.deletedAt || page.workspaceId !== reader.workspaceId || !(await permitted(db, reader, [id])).has(id)) throw new HttpError(404, '页面不存在')
   const base = { id, title: page.title, slug: page.slug }
   if (page.kind === 'collection') throw new HttpError(400, '集合不能作为组件导入')
   if (contentModelOf(slots.props) === 'markdown') {
     // Rendered here, with the page's own props and slot left as markers the runtime fills from React props.
-    const { html, styles = [] } = await cmsPage(db, reader, id, origin, { html: true, force, markers: true, noStyles: !stylesOn(env) })
+    const { html, styles = [] } = await cmsPage(db, reader, id, origin, { html: true, markers: true, noStyles: !stylesOn(env) })
     // The style pages it includes, compiled for the element that lists them in `data-myo-css`.
     const css = styles.map(s => compileCss(s.css, { page: s.id }, origin)).map(c => 'css' in c ? c.css : '').join('')
     return { ...base, model: 'markdown' as const, html: html ?? '', ...(css ? { css, cssPages: styles.map(s => s.id).join(' ') } : {}) }

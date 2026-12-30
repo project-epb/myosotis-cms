@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { TOKEN_CAPS, type MemberRole, type TokenCap } from '@/shared/model'
+import { LEGACY_VISIBILITY_KEY, SYS, TOKEN_CAPS, type MemberRole, type TokenCap } from '@/shared/model'
 
 // Who may do what (spec: 2026-12-01-workspaces). A person's access to a page is the highest of:
 // - the page's member default access, if they are an owner or member of its workspace;
@@ -37,6 +37,19 @@ export interface Reader {
   publicOnly: boolean
   /** Token connected to a page: only its subtree. */
   scopePageId: string | null
+  /** Holds a share link (core/share.ts): reads what it reaches besides public pages. */
+  shared?: Shared
+}
+
+export interface Shared {
+  /** The person the link stands for: `below` and `rowsOf` reach only what they have full access to. */
+  by: Reader
+  /** Pages readable as they are, whoever the link stands for. */
+  ids: string[]
+  /** The page everything below which is readable, or null. */
+  below: string | null
+  /** Collections whose members are readable as rows: when listed as its children, never by their own id. */
+  rowsOf: string[]
 }
 
 export async function memberRole(db: DB, workspaceId: string, userId: string): Promise<MemberRole | null> {
@@ -143,6 +156,11 @@ export function accessWhere(r: Reader, need: number, alias = 'page', narrowed: b
   const a = sql.raw(`"${alias}"`)
   const parts: SQL[] = []
   if (need <= VIEW) parts.push(sql`${a}.is_public = 1`)
+  if (need <= VIEW && r.shared) {
+    if (r.shared.ids.length) parts.push(sql`${a}.id in (select value from json_each(${JSON.stringify(r.shared.ids)}))`)
+    const below = sharedBelow(r.shared, alias, narrowed)
+    if (below) parts.push(below)
+  }
   if (!r.publicOnly) {
     if (isMember(r) && r.cap >= need) parts.push(sql`${a}.member_access >= ${need}`)
     if (r.personal && r.role && r.userId && r.cap >= need) parts.push(sql`exists (select 1 from page_access pa where pa.page_id = ${a}.id and pa.user_id = ${r.userId} and pa.level >= ${need})`)
@@ -154,6 +172,22 @@ export function accessWhere(r: Reader, need: number, alias = 'page', narrowed: b
     : narrowed ? sql` and ${under(sql`${a}.id`)}`
     : sql` and ${a}.id in (with recursive sub(id) as (select ${r.scopePageId} union all select c.id from page c join sub on c.parent_id = sub.id) select id from sub)`
   return sql`(${sql.raw(narrowed ? '+' : '')}${a}.workspace_id = ${r.workspaceId} and (${reach})${scope})`
+}
+
+/** SQL condition: page `id` is set "not public" itself, rather than by what is above it. As ownPublic() in shared/model.ts. */
+export const closedWhere = (id: SQL) => sql`exists (select 1 from prop_value own where own.page_id = ${id} and
+  ((own.property_id = ${SYS.public} and own.value_json = 'false') or (own.property_id = ${LEGACY_VISIBILITY_KEY} and own.value_json <> '"public"')))`
+
+/** SQL condition: a share link reaches the row by where it is. A page closed by its own setting keeps itself and what is below it out. */
+export function sharedBelow(s: Pick<Shared, 'by' | 'below' | 'rowsOf'>, alias = 'page', narrowed: boolean | { childrenOf: string } = false): SQL | null {
+  const a = sql.raw(`"${alias}"`)
+  const open = (from: SQL) => sql`${s.below} in (with recursive up(id) as (select ${from} union select u.parent_id from page u join up on u.id = up.id where u.id <> ${s.below} and u.parent_id is not null and not ${closedWhere(sql`u.id`)}) select id from up)`
+  const parent = typeof narrowed === 'object' ? narrowed.childrenOf : null
+  const where = parent !== null && s.rowsOf.includes(parent) ? sql`not ${closedWhere(sql`${a}.id`)}`
+    : !s.below ? null
+    : parent !== null ? sql`not ${closedWhere(sql`${a}.id`)} and ${open(sql`${parent}`)}`
+    : open(sql`${a}.id`)
+  return where && sql`(${where} and ${accessWhere(s.by, FULL, alias, narrowed)})`
 }
 
 /** Which of `ids` the reader has at least `need` on (live pages only). */

@@ -164,7 +164,7 @@ function describe(r: LogRow): string {
     return `从${place(d.from)}到${place(d.to)}`
   }
   if (r.action === 'access' && d) {
-    if (d.share) return d.share === 'create' ? '新建分享链接' : '撤销分享链接'
+    if (d.share) return { create: '新建分享链接', change: '修改分享链接的范围', revoke: '撤销分享链接' }[d.share]
     const access = (a: Access | null) => a ? ACCESS_LABEL[a] : '继承上级'
     const pub = (p: boolean | null) => p === null ? '继承上级' : p ? '公开' : '不公开'
     return [d.access && `成员权限：${access(d.access[0])} → ${access(d.access[1])}`, d.public && `公开：${pub(d.public[0])} → ${pub(d.public[1])}`].filter(Boolean).join('；')

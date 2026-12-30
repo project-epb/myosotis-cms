@@ -20,6 +20,7 @@ import { CSS_TEMPLATE } from '@/shared/css-template'
 import type { EmojiStyle } from '@/shared/emoji-style'
 import { dropExt, fileRef } from '@/shared/file-ref'
 import { SYS, TOKEN_CAPS, contentModelOf, fileUrl, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
+import { openShare, shareScope } from './core/share'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, pageReader, permitted, personReader, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -168,7 +169,8 @@ app.on(['GET', 'HEAD'], '/.well-known/*', c => authFor(c).handler(c.req.raw))
 app.get('/api/instance', async c => c.json({ ...await instanceInfo(c.var.db, c.env.ALLOW_REGISTER, !!github(c.env)), code: await codePolicy(c.var.db, c.env), css: stylesOn(c.env) }))
 
 // What the component runtime may execute (core/code.ts), for whoever asks: the signed-in reader of the page's
-// workspace, else an anonymous one. `share` is a share link's token, covering only its own root page.
+// workspace, else an anonymous one. `share` is a share link's token and `at` the page looked at through it: its holders
+// all read the same, signed in or not, so whoever made the link sees what the others get.
 // `preview` is a preview ticket, covering its page and what that is made of; anything else is read as a visitor.
 async function runtimeReader(c: C, pageId: string, what: 'code' | 'query', session: Session): Promise<{ reader: Reader, preview?: boolean }> {
   const ticket = c.req.query('preview')
@@ -178,6 +180,8 @@ async function runtimeReader(c: C, pageId: string, what: 'code' | 'query', sessi
   }
   const ws = await workspaceOf(c.var.db, pageId)
   if (!ws) throw new HttpError(404, '页面不存在')
+  const share = c.req.query('share') && !ticket ? await openShare(c.var.db, c.req.query('share')!, c.req.query('at')) : null
+  if (share) return { reader: share.reader.workspaceId === ws && await share.covers(pageId, what) ? share.reader : await readerFor(c.var.db, { kind: 'anon' }, ws) }
   if (session && !ticket) {
     const member = await c.var.db.select({ role: t.workspaceMember.role }).from(t.workspaceMember)
       .where(and(eq(t.workspaceMember.workspaceId, ws), eq(t.workspaceMember.userId, session.user.id)))
@@ -212,9 +216,7 @@ app.get('/api/code/:id', c => {
   const id = c.req.param('id')
   return forComponent(c, id, ['code'], async session => {
     const { reader, preview } = await runtimeReader(c, id, 'code', session)
-    const token = c.req.query('share')
-    const share = token ? (await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)))[0] : undefined
-    return runnable(c.var.db, c.env, reader, id, new URL(c.req.url).origin, share?.pageId === id, preview)
+    return runnable(c.var.db, c.env, reader, id, new URL(c.req.url).origin, preview)
   })
 })
 // What components know of a page (`usePage`). One the reader may not see answers as if it did not exist, so nobody
@@ -224,9 +226,7 @@ app.get('/api/meta/:id', c => {
   return forComponent(c, id, ['meta'], async session => {
     try {
       const { reader } = await runtimeReader(c, id, 'code', session)
-      const token = c.req.query('share')
-      const [share] = token ? await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, token)) : []
-      return await cmsMeta(c.var.db, reader, id, new URL(c.req.url).origin, share?.pageId === id)
+      return await cmsMeta(c.var.db, reader, id, new URL(c.req.url).origin)
     } catch (e) {
       if (e instanceof HttpError && e.status === 404) return NO_PAGE
       throw e
@@ -379,8 +379,8 @@ const siteNotFound = (c: C, space?: string) => renderNotFound(c.var.db, c.env.AS
 /** People open these addresses: a page that is not there gets the site's 404 page, not the API's JSON. */
 const orNotFound = (c: C, space: string | undefined, build: () => Promise<Response>) =>
   build().catch(e => { if (e instanceof HttpError && e.status === 404) return siteNotFound(c, space); throw e })
-// Revoking a share link bumps the epoch, so a cached share page dies with it.
-app.get('/share/:token', c => orNotFound(c, undefined, () => cached(c.var.db, new URL(c.req.url).origin, { share: c.req.param('token') }, ['share', c.req.param('token'), new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.env.SAFE_MODE === 'true', stylesOn(c.env)), c.req.header('if-none-match'))))
+// Changing or revoking a share link bumps the epoch, so its cached pages die with it.
+app.get('/share/:token/:page?', c => orNotFound(c, undefined, () => cached(c.var.db, new URL(c.req.url).origin, { share: c.req.param('token') }, ['share', c.req.param('token'), c.req.param('page') ?? '', new URL(c.req.url).searchParams.get('page') ?? ''], () => renderSharedPage(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('token'), c.req.param('page'), c.env.SAFE_MODE === 'true', stylesOn(c.env)), c.req.header('if-none-match'))))
 app.get('/preview/:ticket', c => renderPreview(c.var.db, c.env.ASSETS, new URL(c.req.url), c.req.param('ticket'), c.env))
 app.get('/s/:space/sitemap.xml', c => cached(c.var.db, new URL(c.req.url).origin, { space: c.req.param('space') }, ['sitemap', c.req.param('space')], () => renderSitemap(c.var.db, new URL(c.req.url), c.req.param('space')), c.req.header('if-none-match')))
 // ?page=N turns the pages of a collection's rows or of a page's children; any other query string is ignored and shares the cache entry.
@@ -731,25 +731,41 @@ api.delete('/pages/:id', async c => {
   return c.json({ deleted: await deletePage(c.var.db, id, { userId: c.var.userId }), discarded: false })
 })
 
-async function logShare(c: C, pageId: string, share: 'create' | 'revoke') {
+async function logShare(c: C, pageId: string, share: 'create' | 'change' | 'revoke') {
   const [page] = await c.var.db.select({ id: t.page.id, workspaceId: t.page.workspaceId, title: t.page.title }).from(t.page).where(eq(t.page.id, pageId))
   if (page) await logAction(c.var.db, 'access', page, { userId: c.var.userId }, { share })
 }
 api.get('/pages/:id/shares', async c => {
   const id = c.req.param('id')
-  await requirePage(c, id, FULL)
-  const [site, links] = await Promise.all([publicPath(c.var.db, id), c.var.db.select().from(t.shareLink).where(eq(t.shareLink.pageId, id)).orderBy(desc(t.shareLink.createdAt))])
-  return c.json({ site, links })
+  const { reader } = await requirePage(c, id, FULL)
+  const [site, links, scope] = await Promise.all([
+    publicPath(c.var.db, id),
+    c.var.db.select({ token: t.shareLink.token, createdAt: t.shareLink.createdAt, contents: t.shareLink.contents, subpages: t.shareLink.subpages }).from(t.shareLink).where(eq(t.shareLink.pageId, id)).orderBy(desc(t.shareLink.createdAt)),
+    shareScope(c.var.db, reader, id),
+  ])
+  return c.json({ site, links, scope })
 })
 api.post('/pages/:id/shares', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), FULL)
+  const { contents, subpages } = await c.req.json<{ contents: boolean, subpages: boolean }>()
   const raw = new Uint8Array(18)
   crypto.getRandomValues(raw)
   const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_')
-  await c.var.db.insert(t.shareLink).values({ token, pageId: c.req.param('id'), createdAt: Date.now() })
+  await c.var.db.insert(t.shareLink).values({ token, pageId: c.req.param('id'), createdAt: Date.now(), contents, subpages, grantedBy: c.var.userId })
   await logShare(c, c.req.param('id'), 'create')
   await bumpEpoch(c.var.db, reader.workspaceId)
   return c.json({ token })
+})
+api.patch('/shares/:token', async c => {
+  const [share] = await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, c.req.param('token')))
+  if (!share) throw new HttpError(404, 'Not found')
+  const { reader } = await requirePage(c, share.pageId, FULL)
+  const { contents, subpages } = await c.req.json<{ contents: boolean, subpages: boolean }>()
+  // The link stands for whoever sets it: nobody opens up through someone else's link what they could not share themselves.
+  await c.var.db.update(t.shareLink).set({ contents, subpages, grantedBy: c.var.userId }).where(eq(t.shareLink.token, share.token))
+  await logShare(c, share.pageId, 'change')
+  await bumpEpoch(c.var.db, reader.workspaceId)
+  return c.json({ ok: true })
 })
 api.delete('/shares/:token', async c => {
   const [share] = await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, c.req.param('token')))

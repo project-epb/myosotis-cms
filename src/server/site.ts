@@ -18,6 +18,7 @@ import siteScript from 'virtual:myo-site-script'
 import { findViewCollection, queryRows } from './core/collections'
 import { stylesOn, type CodeEnv } from './core/code'
 import { isCopyable } from './core/copy'
+import { openShare } from './core/share'
 import { openPreview, previewProblems } from './core/preview'
 import type { BodyFont } from '@/shared/model'
 import { compileCss, styleText } from '@/shared/css'
@@ -99,7 +100,6 @@ export async function publicPath(db: DB, pageId: string) {
   return space ? pageHref(db, space, pageId) : null
 }
 
-type HrefOf = (pageId: string) => Promise<string | null>
 type HrefsOf = (pageIds: string[]) => Promise<Map<string, string>>
 
 /** Rewrite CMS links (myo:page/<id>) to reader URLs; pages without one become plain text. */
@@ -115,13 +115,13 @@ const thumb = (url: string, w: ThumbWidth) => fileIdInUrl(url) ? `${url.split('#
 /** Where each page mentioned in text values leads: its title and site path when linkable, else null. */
 type Mentions = Map<string, { href: string, title: string } | null>
 
-async function mentionTargets(db: DB, hrefOf: HrefOf, values: unknown[]): Promise<Mentions> {
+async function mentionTargets(db: DB, hrefsOf: HrefsOf, values: unknown[]): Promise<Mentions> {
   const ids = new Set<string>()
   const collect = (v: unknown) => { if (typeof v === 'string') mentionedIds(v).forEach(id => ids.add(id)); else if (Array.isArray(v)) v.forEach(collect) }
   values.forEach(collect)
-  const titles = await pageTitles(db, [...ids])
+  const titles = await pageTitles(db, [...ids]), hrefs = await hrefsOf([...ids])
   const out: Mentions = new Map()
-  for (const id of ids) { const href = await hrefOf(id); out.set(id, href ? { href, title: titles[id]?.title ?? '' } : null) }
+  for (const id of ids) { const href = hrefs.get(id); out.set(id, href ? { href, title: titles[id]?.title ?? '' } : null) }
   return out
 }
 
@@ -165,18 +165,17 @@ const SITE_ROWS = 100
  * collection page's own `?page=` (it gets page links); an embedded view shows its first page and links to the
  * collection for the rest.
  */
-async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: string, view: ViewDef | undefined, page: number | null) {
+async function renderView(db: DB, reader: Reader, hrefsOf: HrefsOf, collectionId: string, view: ViewDef | undefined, page: number | null) {
   const col = await loadPage(db, collectionId)
   const schema: CollectionSchema = col.slots.schema ?? { properties: [] }
   const v = view ?? col.slots.views?.[0]
   const slice = { limit: SITE_ROWS, offset: ((page ?? 1) - 1) * SITE_ROWS }
   const { rows, total } = await queryRows(db, collectionId, schema, { reader, filters: v?.filters, sorts: v?.sorts, ...slice, pictures: v?.type === 'gallery' })
   const readable = new Map((await cmsCollection(db, reader, collectionId, '', v?.id, slice).catch(() => ({ pages: [] as { id: string, properties: Record<string, unknown> }[] }))).pages.map(p => [p.id, p.properties]))
-  const more = await pager(hrefOf, collectionId, page, total)
-  const links = new Map<string, string>()
-  for (const r of rows) { const h = await hrefOf(r.id); if (h) links.set(r.id, h) }
+  const more = await pager(hrefsOf, collectionId, page, total)
+  const links = await hrefsOf(rows.map(r => r.id))
   const defs = v ? columnsOf(v, schema).filter(d => !d.internal) : []
-  const mentions = await mentionTargets(db, hrefOf, [...readable.values()].flatMap(props => defs.map(d => props[d.name])))
+  const mentions = await mentionTargets(db, hrefsOf, [...readable.values()].flatMap(props => defs.map(d => props[d.name])))
   const value = (r: Row, d: PropertyDef) => d.id === SYS_CREATED ? moment(r.createdAt) : d.id === SYS_UPDATED ? moment(r.updatedAt) : d.id === SYS_IMAGES ? String(r.images)
     : cell(readable.get(r.id)?.[d.name], links, mentions)
   /** On a card, where no header names it: as CardProp in the admin. */
@@ -207,10 +206,10 @@ async function renderView(db: DB, reader: Reader, hrefOf: HrefOf, collectionId: 
 }
 
 /** Page links under a collection page's view, or a link to the collection under an embedded one. */
-async function pager(hrefOf: HrefOf, collectionId: string, page: number | null, total: number) {
+async function pager(hrefsOf: HrefsOf, collectionId: string, page: number | null, total: number) {
   if (total <= SITE_ROWS) return ''
   if (page === null) {
-    const href = await hrefOf(collectionId)
+    const href = (await hrefsOf([collectionId])).get(collectionId)
     return `<p class="site-pager">${href ? `<a href="${esc(href)}">查看全部 ${total} 项</a>` : `共 ${total} 项，这里显示前 ${SITE_ROWS} 项`}</p>`
   }
   return pageLinks(page, Math.ceil(total / SITE_ROWS))
@@ -277,19 +276,27 @@ export async function renderSitePage(db: DB, assets: Fetcher, url: URL, spaceSeg
   })
 }
 
-/** A shared page: readable by anyone holding the token, whatever its access. Never indexed. */
-export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token: string, safe = false, styles = true): Promise<Response> {
-  const [share] = await db.select().from(t.shareLink).where(eq(t.shareLink.token, token))
-  const [meta] = share ? await db.select({ deletedAt: t.page.deletedAt, workspaceId: t.page.workspaceId }).from(t.page).where(eq(t.page.id, share.pageId)) : []
-  if (!share || !meta || meta.deletedAt) throw new HttpError(404, 'Not found')
-  const ws = await getWorkspace(db, meta.workspaceId)
-  // Links out of a shared page go to the workspace's public site, when the target is public.
-  const space = ws ? await resolveSpace(db, ws.id) : null
-  if (!space) throw new HttpError(404, 'Not found')
-  return renderPage(db, assets, url, share.pageId, space.reader, {
-    components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: `/s/${encodeURIComponent(space.seg)}/`, share: token, safe },
-    hrefsOf: ids => publicHrefs(db, space, ids),
-    siteTitle: space.title, favicon: space.favicon, home: null, index: false, canonical: null, force: true, font: space.font, mentionIcons: space.mentionIcons, emojiStyle: space.emojiStyle, css: styles ? { workspace: space.css } : null,
+/** A shared page, or one below it: readable by anyone holding the token, as far as the link reaches (core/share.ts). Never indexed. */
+export async function renderSharedPage(db: DB, assets: Fetcher, url: URL, token: string, pageSeg: string | undefined, safe = false, styles = true): Promise<Response> {
+  const share = await openShare(db, token, pageSeg)
+  const space = share && await resolveSpace(db, share.reader.workspaceId)
+  if (!share || !space) throw new HttpError(404, 'Not found')
+  const base = `/share/${encodeURIComponent(token)}`, pageId = pageSeg ?? share.root
+  // Pages the link opens stay under it; links out of them go to the workspace's public site, when the target is public.
+  const hrefsOf: HrefsOf = async ids => {
+    const inside = await share.opens(ids)
+    const out = await publicHrefs(db, space, ids.filter(id => !inside.has(id)))
+    for (const id of inside) out.set(id, id === share.root ? base : `${base}/${id}`)
+    return out
+  }
+  // Components know one address for every page (`pageHref`), so pages outside the link are asked for here too.
+  const own = pageSeg ? (await hrefsOf([pageSeg])).get(pageSeg) : base
+  if (!own) throw new HttpError(404, 'Not found')
+  if (pageSeg && own !== `${base}/${pageSeg}`) return new Response(null, { status: 302, headers: { location: new URL(own, url).toString(), 'cache-control': 'no-cache' } })
+  return renderPage(db, assets, url, pageId, share.reader, {
+    components: { siteName: space.title, siteUrl: `${url.origin}/s/${encodeURIComponent(space.seg)}`, pageHref: share.subpages ? `${base}/` : `/s/${encodeURIComponent(space.seg)}/`, share: token, safe },
+    hrefsOf, shared: share.root,
+    siteTitle: space.title, favicon: space.favicon, home: null, index: false, canonical: null, font: space.font, mentionIcons: space.mentionIcons, emojiStyle: space.emojiStyle, css: styles ? { workspace: space.css } : null,
   })
 }
 
@@ -327,7 +334,9 @@ interface RenderMode {
   copy?: string
   /** Present when components may mount. */
   components: ComponentHost
-  hrefsOf: HrefsOf, siteTitle: string, favicon: string, home: string | null, index: boolean, canonical: string | null, /** render even if not public (share links) */ force?: boolean
+  hrefsOf: HrefsOf, siteTitle: string, favicon: string, home: string | null, index: boolean, canonical: string | null
+  /** The page a share link was made for, when one opened this page. */
+  shared?: string
   /** The workspace's typography settings. */
   font: BodyFont, mentionIcons: boolean, emojiStyle: EmojiStyle
   /** A preview: never stored by anyone, and its problems go to the browser's console. */
@@ -362,35 +371,40 @@ const siteFoot = (site = '', before = '') => `<footer class="site-foot">${before
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {
   const [meta] = await db.select({ latestRevId: t.page.latestRevId, kind: t.page.kind, coverPosition: t.propValue.valueNum }).from(t.page)
     .leftJoin(t.propValue, and(eq(t.propValue.pageId, t.page.id), eq(t.propValue.propertyId, SYS.coverPosition))).where(eq(t.page.id, pageId))
-  const hrefOf: HrefOf = async id => (await mode.hrefsOf([id])).get(id) ?? null
 
   // `?page=` turns the pages of a collection's rows, or of any other page's list of children.
   const n = Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1)
-  const page = await cmsPage(db, reader, pageId, url.origin, { force: mode.force, html: true, drawCanvas: true, mentionIcons: mode.mentionIcons, emojiStyle: mode.emojiStyle, childrenOffset: meta.kind === 'page' ? (n - 1) * CMS_PAGE : 0 })
+  const page = await cmsPage(db, reader, pageId, url.origin, { html: true, drawCanvas: true, mentionIcons: mode.mentionIcons, emojiStyle: mode.emojiStyle, childrenOffset: meta.kind === 'page' ? (n - 1) * CMS_PAGE : 0 })
   let body = await relink(mode.hrefsOf, page.html ?? '')
   // Embedded views become static tables / galleries.
   for (const m of [...body.matchAll(/<div class="view-embed" data-view-id="([^"]+)"><\/div>/g)]) {
     const colId = await findViewCollection(db, m[1])
     const col = colId ? await loadPage(db, colId) : null
-    body = body.replace(m[0], col && (mode.force || (await permitted(db, reader, [colId!])).has(colId!)) ? await renderView(db, reader, hrefOf, colId!, col.slots.views?.find(v => v.id === m[1]), null) : '')
+    body = body.replace(m[0], col && (await permitted(db, reader, [colId!])).has(colId!) ? await renderView(db, reader, mode.hrefsOf, colId!, col.slots.views?.find(v => v.id === m[1]), null) : '')
   }
-  if (meta.kind === 'collection') body += await renderView(db, reader, hrefOf, pageId, undefined, n)
+  if (meta.kind === 'collection') body += await renderView(db, reader, mode.hrefsOf, pageId, undefined, n)
 
-  const crumbs: string[] = []
+  let crumbs: string[] = [], top = false
   for (let cur = (await db.select({ p: t.page.parentId }).from(t.page).where(eq(t.page.id, pageId)))[0]?.p; cur;) {
     const [p] = await db.select({ id: t.page.id, title: t.page.title, parentId: t.page.parentId, isPublic: t.page.isPublic }).from(t.page).where(eq(t.page.id, cur))
     if (!p) break
-    const h = p.isPublic ? await hrefOf(p.id) : null
+    const h = (await mode.hrefsOf([p.id])).get(p.id)
     crumbs.unshift(h ? `<a href="${esc(h)}">${esc(p.title || '未命名')}</a>` : p.isPublic ? esc(p.title || '未命名') : '…')
+    // Below a shared page the trail starts from it.
+    if (p.id === mode.shared) { top = true; break }
     cur = p.parentId
   }
-  const linked = async (items: { id: string, title: string }[]) => (await Promise.all(items.map(async i => { const h = await hrefOf(i.id); return h ? `<li><a href="${esc(h)}">${esc(i.title || '未命名')}</a></li>` : '' }))).filter(Boolean)
+  // The topmost page stands for the site, which is named already.
+  if (!top) crumbs = crumbs.slice(1)
+  const linked = async (items: { id: string, title: string }[]) => {
+    const hrefs = await mode.hrefsOf(items.map(i => i.id))
+    return items.filter(i => hrefs.has(i.id)).map(i => `<li><a href="${esc(hrefs.get(i.id))}">${esc(i.title || '未命名')}</a></li>`)
+  }
   const childLinks = await linked(page.children)
   const back = await linked((page.backlinks as ({ id: string, title: string } | null)[]).filter((b): b is { id: string, title: string } => !!b))
   const propsHtml = Object.entries(filled(page.properties))
-  const relLinks = new Map<string, string>()
-  for (const [, v] of propsHtml) for (const x of (Array.isArray(v) ? v : [v])) if (x && typeof x === 'object' && 'id' in x) { const h = await hrefOf(String((x as { id: string }).id)); if (h) relLinks.set(String((x as { id: string }).id), h) }
-  const propMentions = await mentionTargets(db, hrefOf, propsHtml.map(([, v]) => v))
+  const relLinks = await mode.hrefsOf(propsHtml.flatMap(([, v]) => (Array.isArray(v) ? v : [v]).flatMap(x => x && typeof x === 'object' && 'id' in x ? [String(x.id)] : [])))
+  const propMentions = await mentionTargets(db, mode.hrefsOf, propsHtml.map(([, v]) => v))
 
   const icon = page.icon ? (page.icon.type === 'emoji' ? emojiHtml(mode.emojiStyle, page.icon.value) : iconImg(thumb(page.icon.url, cutThumb(56, cutOf(page.icon.url))), 'site-icon-img')) : ''
   // The page's own, else its first paragraph. Pages mentioned there are named by the body's rule: the title only of one
@@ -413,7 +427,7 @@ ${mode.canonical ? `<link rel="canonical" href="${esc(mode.canonical)}">` : ''}
 ${body.includes('data-myo-component') ? componentScripts(mode.components, pageMeta(page)) : ''}</head><body>
 ${deck ? `<main class="site-deck">${body}${siteFoot('', copy && `${copy} · `)}</main>` : `${page.cover ? banner(page.cover, ownCoverPosition({ [SYS.coverPosition]: meta.coverPosition }), page.refs.files) : ''}
 <main class="site">
-<nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs.slice(1)].filter(Boolean).join(' / ')}${copy}</nav>
+<nav class="site-crumbs">${[mode.home ? `<a href="${esc(mode.home)}">${esc(mode.siteTitle)}</a>` : esc(mode.siteTitle), ...crumbs].filter(Boolean).join(' / ')}${copy}</nav>
 ${icon ? `<div class="site-icon">${icon}</div>` : ''}<h1 class="site-title">${esc(page.title || '未命名')}</h1>
 ${propsHtml.length ? `<dl class="site-props">${propsHtml.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${cell(v, relLinks, propMentions)}</dd>`).join('')}</dl>` : ''}
 <article class="prose prose-myo max-w-none"${included.length ? ` data-myo-css="${included.map(s => esc(s.id)).join(' ')}"` : ''}>${body}</article>
@@ -424,7 +438,7 @@ ${siteFoot(mode.siteTitle)}
   const res = new Response(html, { headers: {
     'content-type': 'text/html; charset=utf-8',
     // Browsers revalidate quickly; the edge cache (see cache.ts) carries the load.
-    'cache-control': mode.preview ? 'no-store' : `${mode.force ? 'private' : 'public'}, max-age=${CACHE_SECONDS}`,
+    'cache-control': mode.preview ? 'no-store' : `${mode.shared ? 'private' : 'public'}, max-age=${CACHE_SECONDS}`,
     // The address is the credential: outside images and scripts must not receive it.
     // Sandboxed into an origin of its own: it may run code nobody reviewed, which must not reach the session or
     // storage of whoever opens it. Never add allow-same-origin.

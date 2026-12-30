@@ -3,27 +3,45 @@ import { Copy, ExternalLink, Globe, Link2 } from 'lucide-react'
 import { api } from '../../api'
 import { Button, Modal, Spinner, cx, formatTime, useOnce } from '../primitives'
 
-/** Unlisted read links: anyone with the link can read this page, whatever its visibility. */
-export function ShareDialog({ open, pageId, onClose }: { open: boolean, pageId: string, onClose: () => void }) {
-  const [links, setLinks] = useState<{ token: string, createdAt: number }[] | null>(null)
+interface Reach { contents: boolean, subpages: boolean }
+interface ShareLink extends Reach { token: string, createdAt: number }
+interface Scope { contents: { id: string, title: string, as: 'page' | 'card' | 'rows' | 'all' }[], subpages: number, closed: number }
+const AS = { page: '', card: '卡片', rows: '视图里的条目', all: '组件可读取全部条目' }
+
+function ReachSwitches({ value, collection, disabled, onChange }: { value: Reach, collection: boolean, disabled?: boolean, onChange: (v: Reach) => void }) {
+  const box = (key: keyof Reach, label: string) => (
+    <label className="inline-flex items-center gap-1.5"><input type="checkbox" disabled={disabled} checked={value[key]} onChange={e => onChange({ ...value, [key]: e.target.checked })} className="accent-[var(--myo-accent)]" /> {label}</label>
+  )
+  return <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">{box('contents', '包含页面里显示的内容')}{box('subpages', collection ? '可以打开每个条目' : '包含子页面')}</div>
+}
+
+/** Unlisted read links: anyone with the link can read this page, and what its switches add, whatever their visibility. */
+export function ShareDialog({ open, pageId, collection, onClose }: { open: boolean, pageId: string, collection: boolean, onClose: () => void }) {
+  const [links, setLinks] = useState<ShareLink[] | null>(null)
+  const [scope, setScope] = useState<Scope | null>(null)
+  const [reach, setReach] = useState<Reach>({ contents: true, subpages: true })
   // The page's address on the public site, when it is published. Only the server knows it: the home page has none of its own.
   const [site, setSite] = useState<string | null>(null)
   const [copied, setCopied] = useState('')
-  const [revoking, setRevoking] = useState<string | null>(null)
-  const load = () => api<{ site: string | null, links: { token: string, createdAt: number }[] }>(`/api/pages/${pageId}/shares`)
-    .then(r => { setSite(r.site && location.origin + r.site); setLinks(r.links) })
+  const [busy, setBusy] = useState<string | null>(null)
+  const load = () => api<{ site: string | null, links: ShareLink[], scope: Scope }>(`/api/pages/${pageId}/shares`)
+    .then(r => { setSite(r.site && location.origin + r.site); setLinks(r.links); setScope(r.scope) })
   useEffect(() => { if (open) void load() }, [open, pageId])
   const url = (token: string) => `${location.origin}/share/${token}`
   const copyText = (key: string, text: string) => { void navigator.clipboard.writeText(text); setCopied(key) }
   const copy = (token: string) => copyText(token, url(token))
   const [create, creating] = useOnce(async () => {
-    const { token } = await api<{ token: string }>(`/api/pages/${pageId}/shares`, { body: {} })
+    const { token } = await api<{ token: string }>(`/api/pages/${pageId}/shares`, { body: reach })
     await load()
     copy(token)
   })
   const revoke = async (token: string) => {
-    setRevoking(token)
-    try { await api(`/api/shares/${token}`, { method: 'DELETE' }); await load() } finally { setRevoking(null) }
+    setBusy(token)
+    try { await api(`/api/shares/${token}`, { method: 'DELETE' }); await load() } finally { setBusy(null) }
+  }
+  const change = async (token: string, { contents, subpages }: Reach) => {
+    setBusy(token)
+    try { await api(`/api/shares/${token}`, { method: 'PATCH', body: { contents, subpages } }); await load() } finally { setBusy(null) }
   }
   return (
     <Modal open={open} onClose={onClose} title="分享链接">
@@ -38,15 +56,34 @@ export function ShareDialog({ open, pageId, onClose }: { open: boolean, pageId: 
             </div>
           </div>
         )}
-        <p className="text-[13px] text-muted">拿到链接的人可以阅读这个页面（不含编辑），与页面是否公开无关；页面里指向其他页面的链接，只有公开站点上能看到的才可以点。撤销后链接立刻失效。</p>
+        <p className="text-[13px] text-muted">拿到链接的人可以阅读这个页面（不含编辑），与页面是否公开无关。撤销后链接立刻失效。</p>
+        <ReachSwitches value={reach} collection={collection} onChange={setReach} />
+        {scope && (
+          <div className="text-xs text-muted space-y-1.5">
+            {reach.contents && scope.contents.length > 0 && (
+              <div>
+                会一并显示 {scope.contents.length} 个没有公开的页面：
+                <ul className="mt-1 max-h-32 overflow-y-auto list-disc pl-4">
+                  {scope.contents.map(p => <li key={p.id}>{p.title || '未命名'}{AS[p.as] && <span className={cx(p.as === 'all' && 'text-danger')}>（{AS[p.as]}）</span>}</li>)}
+                </ul>
+              </div>
+            )}
+            {reach.subpages && (scope.subpages > 0 || scope.closed > 0) && (
+              <div>可以打开 {scope.subpages} 个下级页面{scope.closed > 0 && `；${scope.closed} 个单独设为不公开的页面和它们的下级除外`}</div>
+            )}
+          </div>
+        )}
         <Button variant="solid" size="sm" disabled={creating} onClick={() => void create()}>{creating ? <Spinner /> : <Link2 size={13} />} {creating ? '生成中…' : '生成新链接并复制'}</Button>
         <ul className="divide-y divide-line border-y border-line empty:border-0">
           {links?.map(l => (
-            <li key={l.token} className={cx('flex items-center gap-2 py-2', revoking === l.token && 'opacity-60')}>
+            <li key={l.token} className={cx('py-2 space-y-1.5', busy === l.token && 'opacity-60')}>
+              <div className="flex items-center gap-2">
               <code className="font-mono text-xs truncate flex-1">{url(l.token)}</code>
               <span className="text-[11px] text-muted shrink-0">{formatTime(l.createdAt)}</span>
               <Button size="sm" onClick={() => copy(l.token)}>{copied === l.token ? '已复制' : <Copy size={13} />}</Button>
-              <Button size="sm" variant="danger" disabled={revoking === l.token} onClick={() => void revoke(l.token)} title="撤销">{revoking === l.token ? <Spinner /> : '撤销'}</Button>
+              <Button size="sm" variant="danger" disabled={busy === l.token} onClick={() => void revoke(l.token)} title="撤销">{busy === l.token ? <Spinner /> : '撤销'}</Button>
+              </div>
+              <ReachSwitches value={l} collection={collection} disabled={busy === l.token} onChange={v => void change(l.token, v)} />
             </li>
           ))}
         </ul>

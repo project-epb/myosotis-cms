@@ -10,7 +10,7 @@ export interface MyoContext {
   page: PageMeta | { id: string, properties?: undefined }
   /** Where a page link goes: `/p/` in the admin, the site's base path on the public site. */
   pageHref: string
-  /** A share link's token, which lets the runtime read the shared root page. */
+  /** A share link's token, which lets the runtime read what the shared page shows. */
   share?: string
   /** A preview's ticket, which lets the runtime read the parts of the previewed page. */
   preview?: string
@@ -39,8 +39,8 @@ export const api = (path: string) => new URL(path, import.meta.url).href
 
 /** What the runtime's requests add to be read as this page is, as `name=value`; empty for an ordinary reader. */
 export function credential() {
-  const { share, preview } = context()
-  return preview ? `preview=${encodeURIComponent(preview)}` : share ? `share=${encodeURIComponent(share)}` : ''
+  const { share, preview, page } = context()
+  return preview ? `preview=${encodeURIComponent(preview)}` : share ? `share=${encodeURIComponent(share)}&at=${encodeURIComponent(page.id)}` : ''
 }
 
 /** A live view of part of the context, for modules evaluated once but read after the reader navigates. */
