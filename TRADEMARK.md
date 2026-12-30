@@ -47,7 +47,7 @@ Myosotis 的源代码依据根目录下的 [MIT License](LICENSE) 开源。
 
 ## 5. 商业合作与授权联系
 
-如需品牌联合展示、官方背书、商业支持或白标合作，请联系：<xiaoyujundesu@outlook.com>。
+如需品牌联合展示、官方背书、商业支持或白标合作，请联系：<dragon-fish@qq.com>。
 
 ---
 
@@ -102,4 +102,4 @@ When you release a derived product of your own, or have to remove the branding u
 
 ## 5. Contact
 
-For co-branding, official endorsement, commercial support or white-label work: <xiaoyujundesu@outlook.com>.
+For co-branding, official endorsement, commercial support or white-label work: <dragon-fish@qq.com>.
