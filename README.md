@@ -101,4 +101,4 @@ Beyond the legal terms, the author has a small **gentlemen's agreement** to ask 
 3. **Come and talk money.** I'd like to believe that if this project really helped you or your team, you'll want to buy me a coffee, sponsor it, or talk to me about business, custom work or a white-label blessing (<xiaoyujundesu@outlook.com>).
 4. **About easter eggs.** I'm a bit of an oddball and may well hide a harmless one in the admin: purely local, no outside connections, never touching your public pages or your data. If I do, it will come with a switch to turn it off for serious deployments.
 
-The MIT License does not cover the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.
+The MIT License does not cover the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish or their respective owners.

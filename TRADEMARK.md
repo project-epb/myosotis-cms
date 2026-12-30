@@ -6,10 +6,11 @@
 
 Myosotis 的源代码依据根目录下的 [MIT License](LICENSE) 开源。
 
-但 **MIT 许可证不授予任何商标或品牌标识的使用权**。以下内容属于项目作者 dragon-fish 的品牌与美术作品资产，受著作权法、商标法等适用法律保护，不包含在 MIT 授权范围内：
+但 **MIT 许可证不授予任何商标或品牌标识的使用权**。以下品牌与美术作品资产受著作权法、商标法等适用法律保护，不包含在 MIT 授权范围内；除另有说明外，归项目作者 dragon-fish 所有：
 
-- 项目名称：`Myosotis`，以及 `Myosotis CMS`、`myosotis-cms`、`myocms`、`myo` 等写法
+- 项目名称：`Myosotis`，以及在指代本项目的语境下的 `Myosotis CMS`、`myosotis-cms`、`myocms`、`myo` 等写法
 - 官方图形徽标：`public/icon.svg` 与 `docs/brand/` 下的图标与标识，以及它们在仓库其他位置的副本
+- 截图中的角色与画作：`docs/images/` 下的图片所展示的角色与画作，版权归 dragon-fish 或对应权利人所有
 
 ## 2. 明确允许的使用（避风港规则）
 
@@ -22,7 +23,7 @@ Myosotis 的源代码依据根目录下的 [MIT License](LICENSE) 开源。
 2. **纯文字事实描述**：在文档、博客、教程或二次开发项目的说明中，使用纯文字 `Powered by Myosotis` 或 `Based on Myosotis` 客观说明技术来源。
 3. **介绍本项目**：在链接、评测、讲解本项目时展示未经修改的官方 Logo。
 4. **自己部署时的默认名称与图标**：供自己、家人朋友或所在组织内部使用的实例，可以保留默认的名称和图标，也可以在设置里换成自己的。
-5. **复制代码仓库**：fork、镜像或分发代码时，附带仓库里原有的 Logo 文件。
+5. **复制代码仓库**：fork、镜像或分发代码时，附带仓库里原有的 Logo 与截图文件。仅仅 fork 或提交 PR，不需要改名。
 
 ## 3. 明确禁止的行为
 
@@ -42,7 +43,7 @@ Myosotis 的源代码依据根目录下的 [MIT License](LICENSE) 开源。
 
 许可撤回后，你仍可依据 MIT 协议继续使用代码，但不得再展示官方 Logo；如仍需注明技术来源，仅可使用不具误导性的纯文字说明（例如「基于 Myosotis 二次开发」），或仅在源代码层面保留 MIT 版权声明。
 
-给 fork 改名时，需要替换 `public/icon.svg`、`src/server/core/instance.ts` 与 `src/client/instance.ts` 里的默认名称、`index.html` 的 `<title>` 和 README，并删除 `docs/brand/`。包名、数据库名和代码里的标识符不算品牌标识，可以不改。
+当你基于本项目发布自己的独立衍生产品，或因本节情形需要去除品牌标识时，需要替换 `public/icon.svg`、`src/server/core/instance.ts` 与 `src/client/instance.ts` 里的默认名称、`index.html` 的 `<title>` 和 README，并删除 `docs/brand/`。包名、数据库名和代码里的标识符不算品牌标识，可以不改。
 
 ## 5. 商业合作与授权联系
 
@@ -60,10 +61,11 @@ If the two versions differ, the Chinese one above prevails.
 
 The source code of Myosotis is open source under the [MIT License](LICENSE).
 
-**The MIT License grants no right to any trademark or brand asset.** The following belong to the author, dragon-fish, are protected by copyright, trademark and other applicable law, and are not covered by the MIT License:
+**The MIT License grants no right to any trademark or brand asset.** The following brand assets and artwork are protected by copyright, trademark and other applicable law and are not covered by the MIT License. Unless stated otherwise, they belong to the author, dragon-fish:
 
-- The project's name: `Myosotis`, also written `Myosotis CMS`, `myosotis-cms`, `myocms` or `myo`
+- The project's name: `Myosotis`, and variants such as `Myosotis CMS`, `myosotis-cms`, `myocms` or `myo` when referring to this project
 - The official logos: `public/icon.svg`, the files in `docs/brand/`, and copies of them elsewhere in the repository
+- The characters and artwork shown in the screenshots in `docs/images/`: all rights reserved by dragon-fish or their respective owners
 
 ## 2. What you may do (safe harbor)
 
@@ -76,7 +78,7 @@ The following uses are free and **need no separate permission**:
 2. **Plain statements of fact**: saying `Powered by Myosotis` or `Based on Myosotis` in plain text in documentation, articles, tutorials or the description of a derived project.
 3. **Writing about the project**: showing the unmodified logo when you link to, review or explain it.
 4. **The default name and icon on your own instance**: an instance used by yourself, your family and friends, or within your organisation may keep them, or you can set your own in the settings.
-5. **Copying the repository**: forks, mirrors and copies of the code may include the logo files that are already in it.
+5. **Copying the repository**: forks, mirrors and copies of the code may include the logo and screenshot files that are already in it. Forking the repository or opening a pull request does not require a rename.
 
 ## 3. What you may not do
 
@@ -96,7 +98,7 @@ Without the author's written permission, you may not:
 
 You may go on using the code under the MIT License, but may no longer show the official logo. If you still want to say where the technology comes from, use plain text that does not mislead (such as "Based on Myosotis"), or just keep the MIT copyright notice in the source.
 
-To rename a fork, replace `public/icon.svg`, the default name in `src/server/core/instance.ts` and `src/client/instance.ts`, the `<title>` in `index.html` and the README, and remove `docs/brand/`. Package names, database names and identifiers in the code are not brand elements and may stay.
+When you release a derived product of your own, or have to remove the branding under this section, replace `public/icon.svg`, the default name in `src/server/core/instance.ts` and `src/client/instance.ts`, the `<title>` in `index.html` and the README, and remove `docs/brand/`. Package names, database names and identifiers in the code are not brand elements and may stay.
 
 ## 5. Contact
 
