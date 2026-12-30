@@ -30,7 +30,7 @@ Myosotis 的源代码依据根目录下的 [MIT License](LICENSE) 开源。
 未经作者书面许可，不得：
 
 - 将 `Myosotis` 或官方 Logo 用作你自己的产品名、商业发行版、SaaS 服务或组织的主标识；
-- 以任何方式冒充官方版本、官方托管服务或官方授权合作伙伴；
+- 以任何方式冒充作者本人、官方版本、官方托管服务或官方授权合作伙伴，或暗示你的产品、服务由作者开发、运营、赞助或背书；
 - 使用易造成混淆的近似名称或修改后的官方 Logo 进行宣传。
 
 ## 4. 许可自动撤回
@@ -85,7 +85,7 @@ The following uses are free and **need no separate permission**:
 Without the author's written permission, you may not:
 
 - use `Myosotis` or the official logo as the main identity of your own product, commercial distribution, SaaS or organisation;
-- pass yourself off in any way as the official version, the official hosted service or an officially authorised partner;
+- pass yourself off in any way as the author, the official version, the official hosted service or an officially authorised partner, or suggest that the author develops, operates, sponsors or endorses your product or service;
 - promote anything with a confusingly similar name or an altered version of the logo.
 
 ## 4. When the permission ends
