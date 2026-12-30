@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as Y from 'yjs'
 import YProvider from 'y-partyserver/provider'
-import { IndexeddbPersistence, clearDocument } from 'y-indexeddb'
 import { encodeAwarenessUpdate, removeAwarenessStates, type Awareness } from 'y-protocols/awareness'
 import * as encoding from 'lib0/encoding'
 import { ROOM_READ_ONLY, SAVED, STALE_COPY } from '@/shared/room'
+import { BodyStore, genOf, noteCleared } from './bodyStore'
 import { keepLeftover } from './leftover'
+import { dbNames, deleteDb } from './localDb'
 import { askServer, readOnlyNow, useReadOnly, useThaws } from './readOnly'
 
 // A page body's live document: the page's room on the server (server/live/room.ts), a local copy in IndexedDB
@@ -29,6 +30,8 @@ export interface PageRoom {
   status: 'connecting' | 'online' | 'offline'
   /** The body as it is now. */
   value: string
+  /** This device keeps a copy. While it cannot, what is typed offline is in this tab only. */
+  stored: boolean
   canWrite: boolean
 }
 
@@ -45,69 +48,62 @@ const bodyCopyName = (userId: string, pageId: string) => `${BODY_COPY_PREFIX}${u
 const UNSAVED_PREFIX = 'myo-body-unsaved:'
 const unsavedKey = (userId: string, pageId: string) => `${UNSAVED_PREFIX}${userId}:${pageId}`
 
-const genOf = (doc: Y.Doc) => doc.getMap('meta').get('gen') as string | undefined
 async function sha1(text: string) {
   const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text))
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
+/** What `read` finds in a body's local copy; undefined when the browser does not give it. */
+async function fromCopy<T>(name: string, read: (doc: Y.Doc) => T): Promise<T | undefined> {
+  const doc = new Y.Doc(), copy = new BodyStore(name, doc)
+  const found = await copy.ready ? read(doc) : undefined
+  await copy.destroy()
+  doc.destroy()
+  return found
+}
+
 /** Drop the local copy of an incarnation that is over, unless another tab already has: what is there now is then the new one. */
 async function dropCopy(name: string, gen: string | undefined) {
   const drop = async () => {
-    const doc = new Y.Doc(), copy = new IndexeddbPersistence(name, doc)
-    await copy.whenSynced
-    const now = genOf(doc)
-    await copy.destroy()
-    doc.destroy()
-    if (now === gen) await clearDocument(name)
+    const now = await fromCopy(name, doc => ({ gen: genOf(doc) }))
+    if (now && now.gen === gen) await deleteDb(name)
   }
   await (navigator.locks ? navigator.locks.request(`drop:${name}`, drop) : drop())
 }
 
 /** Delete every local body copy in this browser. A database another tab still holds open is left to the browser. */
 export async function clearBodyCopies() {
+  noteCleared()
   for (const k of Object.keys(localStorage)) if (k.startsWith(UNSAVED_PREFIX)) localStorage.removeItem(k)
-  const dbs = await indexedDB.databases?.() ?? []
-  await Promise.all(dbs.filter(d => d.name?.startsWith(BODY_COPY_PREFIX)).map(d => new Promise<void>(resolve => {
-    const req = indexedDB.deleteDatabase(d.name!)
-    req.onsuccess = req.onerror = req.onblocked = () => resolve()
-  })))
+  await Promise.all((await dbNames()).filter(n => n.startsWith(BODY_COPY_PREFIX)).map(deleteDb))
 }
 
-/** Whether anything was ever typed into the page's body in this browser, in any tab, sent to the room or not. */
+/** Whether anything was ever typed into the page's body in this browser, in any tab, sent to the room or not. True when it cannot be known. */
 export async function bodyTypedHere(userId: string, pageId: string) {
-  const doc = new Y.Doc()
-  const local = new IndexeddbPersistence(bodyCopyName(userId, pageId), doc)
-  await local.whenSynced
   // Deleted text leaves its items behind: typed and cleared again counts.
-  const typed = doc.getText('main')._start !== null
-  await local.destroy()
-  doc.destroy()
-  return typed
+  return await fromCopy(bodyCopyName(userId, pageId), doc => doc.getText('main')._start !== null) ?? true
 }
 
-/** An unsent page's body as it was typed here (newPages.ts). */
+/** An unsent page's body as it was typed here (newPages.ts). Fails when it cannot be read: an export must not leave it out in silence. */
 export async function readBody(userId: string, pageId: string) {
-  const doc = new Y.Doc(), local = new IndexeddbPersistence(bodyCopyName(userId, pageId), doc)
-  await local.whenSynced
-  const text = doc.getText('main').toString()
-  await local.destroy()
-  doc.destroy()
+  const text = await fromCopy(bodyCopyName(userId, pageId), doc => doc.getText('main').toString())
+  if (text === undefined) throw new Error('the local copy cannot be read')
   return text
 }
 export async function dropBody(userId: string, pageId: string) {
   localStorage.removeItem(unsavedKey(userId, pageId))
-  await clearDocument(bodyCopyName(userId, pageId)).catch(() => {})
+  await deleteDb(bodyCopyName(userId, pageId))
 }
 
 /** Each part of sending a body nobody has open waits this long. The room saves two seconds after the last change. */
 const SEND_BODY_MS = 20_000
 /** Brings what was typed into a new page's body to its room, while no editor does. False: try again later. */
 export async function sendBody(userId: string, pageId: string): Promise<boolean> {
-  const doc = new Y.Doc(), text = doc.getText('main'), local = new IndexeddbPersistence(bodyCopyName(userId, pageId), doc)
+  const doc = new Y.Doc(), text = doc.getText('main'), local = new BodyStore(bodyCopyName(userId, pageId), doc)
   let provider: YProvider | undefined
   try {
-    await local.whenSynced
+    // Nothing read is not nothing typed.
+    if (!await local.ready) return false
     const unsaved = unsavedKey(userId, pageId)
     if (text._start === null || (genOf(doc) && localStorage.getItem(unsaved) === null)) return true
     const p = provider = new YProvider(location.host, pageId, doc, { prefix: `/api/pages/${pageId}/room`, params: () => ({ gen: genOf(doc) ?? '' }), connect: false, disableBc: true })
@@ -163,9 +159,28 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
     const doc = new Y.Doc()
     const text = doc.getText('main')
     const copy = bodyCopyName(userId, pageId), unsaved = unsavedKey(userId, pageId)
-    const local = new IndexeddbPersistence(copy, doc)
+    /** The copy holds something unsaved. The mark stays until the copy is in, whatever is saved meanwhile: the copy may be of another incarnation. */
+    const owing = localStorage.getItem(unsaved) !== null
     let marked = false
     let provider: YProvider | null = null
+    const local = new BodyStore(copy, doc, {
+      late: old => {
+        const gen = genOf(doc), was = genOf(old)
+        if (gen && was && gen !== was) {
+          const mine = old.getText('main').toString()
+          if (owing && mine !== text.toString()) keepLeftover(userId, pageId, mine)
+          return false
+        }
+        // The room is asked again, now naming the incarnation: without that it would merge its document into another's copy.
+        const p = provider
+        if (was && !gen && p?.shouldConnect) {
+          p.disconnect()
+          setTimeout(() => { if (provider === p && !readOnlyNow()) void p.connect() })
+        }
+        return true
+      },
+      changed: () => { own ||= text._start !== null && !genOf(doc); publish() },
+    })
     let synced = false
     /** Typed before there was a room: safe to go on with, as the room had nothing when the page was created. */
     let own = false
@@ -175,7 +190,7 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
     const publish = () => {
       if (disposed || !provider) return
       const hasLocal = doc.getMap('meta').has('gen')
-      setRoom({ text, awareness: provider.awareness, ready: synced || hasLocal || own, status: status === 'online' && !synced ? 'connecting' : status, value: text.toString(), canWrite })
+      setRoom({ text, awareness: provider.awareness, ready: synced || hasLocal || own, status: status === 'online' && !synced ? 'connecting' : status, value: text.toString(), stored: local.stored, canWrite })
     }
     const changed = (_e: unknown, tr: Y.Transaction) => {
       if (tr.local && !marked) {
@@ -186,13 +201,15 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
     }
     text.observe(changed)
     const saved = async (sha: string) => {
+      if (owing && !local.loaded) return
       const now = text.toString()
       if (localStorage.getItem(unsaved) === null || await sha1(now) !== sha || text.toString() !== now) return
       marked = false
       localStorage.removeItem(unsaved)
     }
 
-    void local.whenSynced.then(() => {
+    // Without its copy, too: the room has the page.
+    void local.ready.then(() => {
       if (disposed || frozen()) return
       own = unsentNow.current || (text._start !== null && !genOf(doc))
       // The incarnation is asked for on every connection: a tab that opened without a copy learns it only from the room.
@@ -247,7 +264,7 @@ export function usePageRoom(pageId: string, canWrite: boolean, user: RoomUser | 
         const mine = text.toString(), gen = genOf(doc), kept = e.reason
         void (async () => {
           if (localStorage.getItem(unsaved) !== null && await sha1(mine) !== kept) keepLeftover(userId, pageId, mine)
-          localStorage.removeItem(unsaved)
+          if (!owing || local.loaded) localStorage.removeItem(unsaved)
           await local.destroy()
           await dropCopy(copy, gen)
         })().finally(() => setAttempt(a => a + 1))

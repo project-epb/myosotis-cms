@@ -30,7 +30,7 @@
    自己的其他连接（另一个标签页或另一台设备）也显示光标，用不显眼的颜色，标签为「你*」。在线成员按用户去重。
    Why：用户和 agent 同时编辑时能看到对方在改哪里；同一用户多处打开时也能看出另一处停在哪里。awareness 不落库，成本可忽略。
 7. 连接权限：WebSocket 握手经 Worker 鉴权（会话 + 页面访问级别）。edit 及以上可写，view 只读（房间拒收其文档更新），阅读模式也显示实时正文。无权访问的拒绝握手。
-8. 离线：客户端用 `y-indexeddb` 在本地持久化 Y.Doc，断网可继续编辑，重连后自动合并；同一浏览器的多个标签页通过 provider 自带的 BroadcastChannel 互相同步。正文不再走 `usePageDraft` 的 IndexedDB 草稿和 409 流程。
+8. 离线：客户端用自己的 `bodyStore.ts` 把 Y.Doc 持久化到 IndexedDB（每个用户每页一个库，连接断开后自动重连，见 2026-12-30-local-store-reconnect），断网可继续编辑，重连后自动合并；同一浏览器的多个标签页通过 provider 自带的 BroadcastChannel 互相同步。正文不再走 `usePageDraft` 的 IndexedDB 草稿和 409 流程。
    Why：保留「断网、关标签页不丢字」的现有保证；CRDT 下离线编辑合并没有冲突。
 9. `usePageDraft` 只管 props / schema / views，仍是 base + 409。IndexedDB 草稿记录写入它所属的标签页 id；每个标签页在生命周期内持有一把 Web Lock（`draft-owner:<tabId>`）。加载时只采纳自己写的草稿，或主人已不在（锁已释放）的草稿；其他标签页的草稿不读也不删。
    Why：已复现的缺陷：B 在重新加载时把 A 尚未保存的草稿当成自己的去保存，导致 A 409。改为房间后正文不再有此问题，但其余 slot 仍共享同一草稿存储。
