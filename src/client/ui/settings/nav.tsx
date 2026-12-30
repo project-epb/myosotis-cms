@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router'
-import { AppWindow, ChartColumn, Globe, Import, Trash2, Info, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
+import { AppWindow, ChartColumn, Globe, Import, Link2, Trash2, Info, Server, Settings2, SlidersHorizontal, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { useMe } from '../../me'
 import { useCurrentWorkspace, useWorkspaces, type WorkspaceInfo } from '../../store'
 import { cx } from '../primitives'
@@ -23,8 +23,8 @@ export function settingsTabs(role: WorkspaceInfo['role'] | null, instanceOwner: 
     tabs.push(tab('workspace', 'general', '基本', Settings2))
     if (role !== 'guest') tabs.push(tab('workspace', 'members', '成员', Users), tab('workspace', 'import', '导入', Import))
     if (role === 'owner') tabs.push(tab('workspace', 'site', '公开站点', Globe), tab('workspace', 'stats', '统计', ChartColumn))
-    // Everyone: the list holds only the pages the reader could delete.
-    tabs.push(tab('workspace', 'trash', '回收站', Trash2))
+    // Everyone: these list only the pages the reader could share, or delete.
+    tabs.push(tab('workspace', 'shares', '分享', Link2), tab('workspace', 'trash', '回收站', Trash2))
   }
   tabs.push(tab('me', 'prefs', '偏好', SlidersHorizontal), tab('me', 'account', '账号', UserRound))
   if (instanceOwner) tabs.push(tab('admin', 'instance', '实例', Server), tab('admin', 'apps', '应用', AppWindow))

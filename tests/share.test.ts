@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite'
+import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { afterEach, beforeEach, expect, mock, setSystemTime, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -7,7 +8,7 @@ import * as t from '../src/server/db/schema'
 import { cached } from '../src/server/cache'
 import { cmsCollection } from '../src/server/core/cms'
 import { HttpError, createPage } from '../src/server/core/pages'
-import { openShare, shareScope, sweepShares } from '../src/server/core/share'
+import { listShares, openShare, shareScope, sweepShares } from '../src/server/core/share'
 import { personReader } from '../src/server/core/access'
 import { SYS, type CollectionSchema, type Props, type ViewDef } from '../src/shared/model'
 
@@ -137,4 +138,13 @@ test('an expired link is gone, its cached page too', async () => {
     await sweepShares(db)
     expect(await db.select().from(t.shareLink)).toEqual([])
   } finally { g.caches = before }
+})
+
+test('the list of links holds those to pages the reader could share, newest first', async () => {
+  const mine = await add('mine'), theirs = await add('theirs', { by: 'OTHER', props: { [SYS.access]: 'none' } })
+  const a = await link(mine), b = await link(theirs), c = await link(mine), d = await link(mine)
+  for (const [i, token] of [a, b, c, d].entries()) await db.update(t.shareLink).set({ createdAt: i, ...(token === d ? { expiresAt: 1 } : {}) }).where(eq(t.shareLink.token, token))
+  const tokens = async (user: string, role: 'owner' | 'member') => (await listShares(db, personReader('W', user, role), 0)).links.map(l => l.token)
+  expect(await tokens('ME', 'owner')).toEqual([c, a])
+  expect(await tokens('OTHER', 'member')).toEqual([b])
 })

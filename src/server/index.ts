@@ -20,7 +20,7 @@ import { CSS_TEMPLATE } from '@/shared/css-template'
 import type { EmojiStyle } from '@/shared/emoji-style'
 import { dropExt, fileRef } from '@/shared/file-ref'
 import { SYS, TOKEN_CAPS, contentModelOf, fileUrl, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
-import { liveShare, openShare, shareScope, sweepShares } from './core/share'
+import { listShares, liveShare, openShare, shareScope, sharesOf, sweepShares } from './core/share'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, pageReader, permitted, personReader, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
   assertRole, createWorkspace, getWorkspace, listMembers, listWorkspaces, releaseAlias, resolveWorkspace, setAlias, siteOf,
@@ -735,23 +735,25 @@ async function logShare(c: C, pageId: string, share: 'create' | 'change' | 'revo
   const [page] = await c.var.db.select({ id: t.page.id, workspaceId: t.page.workspaceId, title: t.page.title }).from(t.page).where(eq(t.page.id, pageId))
   if (page) await logAction(c.var.db, 'access', page, { userId: c.var.userId }, { share })
 }
-/** `days` from now; null: never expires; absent: as it was. */
-interface ShareInput { contents: boolean, subpages: boolean, days?: number | null }
-function expiry({ days }: ShareInput) {
-  if (days === undefined || days === null) return days
-  if (!Number.isInteger(days) || days < 1 || days > 3650) throw new HttpError(400, '有效期要在 1 到 3650 天之间')
-  return Date.now() + days * 86_400_000
+/** `expiresAt` in ms; null: never; absent: as it was. */
+interface ShareInput { contents: boolean, subpages: boolean, expiresAt?: number | null }
+function expiry({ expiresAt }: ShareInput) {
+  if (expiresAt === undefined || expiresAt === null) return expiresAt
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) throw new HttpError(400, '失效时间要晚于现在')
+  return expiresAt
 }
 api.get('/pages/:id/shares', async c => {
   const id = c.req.param('id')
-  const { reader } = await requirePage(c, id, FULL)
-  const [site, links, scope] = await Promise.all([
-    publicPath(c.var.db, id),
-    c.var.db.select({ token: t.shareLink.token, createdAt: t.shareLink.createdAt, contents: t.shareLink.contents, subpages: t.shareLink.subpages, expiresAt: t.shareLink.expiresAt }).from(t.shareLink).where(and(eq(t.shareLink.pageId, id), liveShare())).orderBy(desc(t.shareLink.createdAt)),
-    shareScope(c.var.db, reader, id),
-  ])
-  return c.json({ site, links, scope })
+  await requirePage(c, id, FULL)
+  const [site, links] = await Promise.all([publicPath(c.var.db, id), sharesOf(c.var.db, id)])
+  return c.json({ site, links })
 })
+api.get('/pages/:id/share-scope', async c => {
+  const { reader } = await requirePage(c, c.req.param('id'), FULL)
+  return c.json(await shareScope(c.var.db, reader, c.req.param('id')))
+})
+// Everyone: the list holds only the links to pages they could share.
+api.get('/workspaces/:ws/shares', async c => c.json(await listShares(c.var.db, await wsReader(c, c.req.param('ws')), Math.max(0, Math.floor(Number(c.req.query('offset'))) || 0))))
 api.post('/pages/:id/shares', async c => {
   const { reader } = await requirePage(c, c.req.param('id'), FULL)
   const input = await c.req.json<ShareInput>(), { contents, subpages } = input
@@ -761,7 +763,7 @@ api.post('/pages/:id/shares', async c => {
   await c.var.db.insert(t.shareLink).values({ token, pageId: c.req.param('id'), createdAt: Date.now(), contents, subpages, grantedBy: c.var.userId, expiresAt: expiry(input) })
   await logShare(c, c.req.param('id'), 'create')
   await bumpEpoch(c.var.db, reader.workspaceId)
-  return c.json({ token })
+  return c.json((await sharesOf(c.var.db, c.req.param('id'))).find(l => l.token === token))
 })
 api.patch('/shares/:token', async c => {
   const [share] = await c.var.db.select().from(t.shareLink).where(and(eq(t.shareLink.token, c.req.param('token')), liveShare()))
@@ -772,7 +774,7 @@ api.patch('/shares/:token', async c => {
   await c.var.db.update(t.shareLink).set({ contents, subpages, grantedBy: c.var.userId, expiresAt: expiry(input) }).where(eq(t.shareLink.token, share.token))
   await logShare(c, share.pageId, 'change')
   await bumpEpoch(c.var.db, reader.workspaceId)
-  return c.json({ ok: true })
+  return c.json((await sharesOf(c.var.db, share.pageId)).find(l => l.token === share.token))
 })
 api.delete('/shares/:token', async c => {
   const [share] = await c.var.db.select().from(t.shareLink).where(eq(t.shareLink.token, c.req.param('token')))

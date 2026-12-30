@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import { canvasRefs, canvasTarget, parseCanvas } from '@/shared/canvas'
 import { INCLUDE_HEAD_RE } from '@/shared/include'
 import { extractRefs } from '@/shared/markdown'
@@ -113,6 +113,23 @@ export async function openShare(db: DB, token: string, at?: string): Promise<Ope
     reader, root, subpages: link.subpages, opens,
     covers: async (id, what) => (what === 'code' ? shown?.parts : shown?.queried)?.includes(id) || (await opens([id])).has(id),
   }
+}
+
+/** Links one page of the list shows. */
+const LISTED = 50
+const linkColumns = { token: t.shareLink.token, createdAt: t.shareLink.createdAt, contents: t.shareLink.contents, subpages: t.shareLink.subpages, expiresAt: t.shareLink.expiresAt, grantedBy: t.user.name }
+
+/** The links to page `id`, newest first. */
+export const sharesOf = (db: DB, id: string) => db.select(linkColumns).from(t.shareLink).leftJoin(t.user, eq(t.user.id, t.shareLink.grantedBy))
+  .where(and(eq(t.shareLink.pageId, id), liveShare())).orderBy(desc(t.shareLink.createdAt))
+
+/** The links of a workspace to pages the reader could share themselves, newest first, a slice at a time. */
+export async function listShares(db: DB, r: Reader, offset: number) {
+  const rows = await db.select({ ...linkColumns, page: { id: t.page.id, title: t.page.title, kind: t.page.kind } })
+    .from(t.shareLink).innerJoin(t.page, eq(t.page.id, t.shareLink.pageId)).leftJoin(t.user, eq(t.user.id, t.shareLink.grantedBy))
+    .where(and(liveShare(), isNull(t.page.deletedAt), accessWhere(r, FULL, 'page', true)))
+    .orderBy(desc(t.shareLink.createdAt), t.shareLink.token).limit(LISTED + 1).offset(offset)
+  return { links: rows.slice(0, LISTED), more: rows.length > LISTED }
 }
 
 export interface ShareScope {

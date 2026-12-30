@@ -114,7 +114,7 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
           </>
         ) : <>
         <MenuItem icon={copied ? <Check size={14} className="text-accent" /> : <Copy size={14} />} onClick={copyLink}>{copied ? '已复制' : '复制链接'}</MenuItem>
-        {full && <MenuItem icon={<Link2 size={14} />} onClick={show('share')}>分享链接…</MenuItem>}
+        {full && <MenuItem icon={<Link2 size={14} />} onClick={show('share')}>分享…</MenuItem>}
         <MenuItem icon={<Waypoints size={14} />} onClick={then(() => navigate(`/p/${page.id}/graph`))}>关系图</MenuItem>
         {children && <><div className="my-1 border-t border-line" />{children}</>}
         <div className="my-1 border-t border-line" />
@@ -125,7 +125,7 @@ export function PageMenu({ page, open, onClose, align, ways, onMoved, children }
         {full && <MenuItem icon={<Trash2 size={14} />} danger onClick={then(() => void askRemove())}>删除</MenuItem>}
         </>}
       </Popover>
-      <ShareDialog open={dialog === 'share'} pageId={page.id} collection={node?.kind === 'collection'} onClose={() => setDialog(null)} />
+      <ShareDialog open={dialog === 'share'} page={{ id: page.id, kind: node?.kind ?? 'page' }} onClose={() => setDialog(null)} />
       <PagePicker open={dialog === 'move'} onClose={() => setDialog(null)} onPick={id => void move(id)} title={`移动「${page.title || '未命名'}」到…`} placeholder="搜索目标页面…" filter={n => n.id !== page.id && !isUnsent(newPage(n.id))} />
       <Modal open={dialog === 'copy'} onClose={() => { if (!working) setDialog(null) }} title={`复制「${page.title || '未命名'}」`}>
         <div className="px-5 pb-4"><CopyPanel id={page.id} onBusy={setWorking} onDone={() => setDialog(null)} /></div>
