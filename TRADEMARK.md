@@ -43,7 +43,7 @@ Myosotis 的源代码依据根目录下的 [MIT License](LICENSE) 开源。
 
 许可撤回后，你仍可依据 MIT 协议继续使用代码，但不得再展示官方 Logo；如仍需注明技术来源，仅可使用不具误导性的纯文字说明（例如「基于 Myosotis 二次开发」），或仅在源代码层面保留 MIT 版权声明。
 
-当你基于本项目发布自己的独立衍生产品，或因本节情形需要去除品牌标识时，需要替换 `public/icon.svg`、`src/server/core/instance.ts` 与 `src/client/instance.ts` 里的默认名称、`index.html` 的 `<title>` 和 README，并删除 `docs/brand/`。包名、数据库名和代码里的标识符不算品牌标识，可以不改。
+当你基于本项目发布自己的独立衍生产品，或因本节情形需要去除品牌标识时，需要替换 `public/icon.svg`、`src/server/core/instance.ts` 与 `src/client/instance.ts` 里的默认名称、`index.html` 的 `<title>` 和 README，删除 `docs/brand/`，并把 `src/server/logo.ts` 里内联的字标（显示在公开页和分享页的角标里）换成纯文字。包名、数据库名和代码里的标识符不算品牌标识，可以不改。
 
 ## 5. 商业合作与授权联系
 
@@ -98,7 +98,7 @@ Without the author's written permission, you may not:
 
 You may go on using the code under the MIT License, but may no longer show the official logo. If you still want to say where the technology comes from, use plain text that does not mislead (such as "Based on Myosotis"), or just keep the MIT copyright notice in the source.
 
-When you release a derived product of your own, or have to remove the branding under this section, replace `public/icon.svg`, the default name in `src/server/core/instance.ts` and `src/client/instance.ts`, the `<title>` in `index.html` and the README, and remove `docs/brand/`. Package names, database names and identifiers in the code are not brand elements and may stay.
+When you release a derived product of your own, or have to remove the branding under this section, replace `public/icon.svg`, the default name in `src/server/core/instance.ts` and `src/client/instance.ts`, the `<title>` in `index.html` and the README, remove `docs/brand/`, and replace the inline wordmark in `src/server/logo.ts` (shown in the badge on public and share pages) with plain text. Package names, database names and identifiers in the code are not brand elements and may stay.
 
 ## 5. Contact
 

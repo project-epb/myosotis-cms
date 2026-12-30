@@ -17,7 +17,8 @@ add your name to `AUTHORS.md` if you like.
 bun run typecheck
 ```
 
-There is no test suite yet: describe in the pull request how you tried the change.
+Run the tests that cover your change (`bun test tests/<file>`), and describe in the
+pull request how you tried it.
 Schema changes go through Drizzle: edit `src/server/db/schema.ts`, run
 `bun run db:generate`, and commit the generated migration with the code. Never
 edit a migration that has already been released.

@@ -10,8 +10,8 @@ export const GROUP_LABEL: Record<SettingsGroup, string> = { workspace: '工作�
 
 export interface SettingsTab { group: SettingsGroup, id: string, label: string, icon: LucideIcon, path: string }
 
-// Holds the attribution: every reader must be able to open it.
 export const TRASH_PATH = '/settings/workspace/trash'
+// Holds the attribution: every reader must be able to open it.
 export const ABOUT_PATH = '/settings/about'
 
 const tab = (group: SettingsGroup, id: string, label: string, icon: LucideIcon): SettingsTab => ({ group, id, label, icon, path: `/settings/${group}/${id}` })

@@ -96,7 +96,7 @@ The code is open source under the [MIT License](LICENSE): use it, change it, dis
 
 Beyond the legal terms, the author has a small **gentlemen's agreement** to ask of you:
 
-1. **Please keep the badge.** MIT won't stop you from deleting it, but as an independent developer I hope you'll choose to keep `Powered by Myosotis` in the footer of public and share pages and on the About page of the admin. As long as you haven't reworked the thing heavily or posed as official, the safe harbor in [TRADEMARK.md](TRADEMARK.md) already covers you, so just leave it there.
+1. **Please keep the badge.** MIT won't stop you from deleting it, but as an independent developer I hope you'll choose to keep `Powered by Myosotis` in the footer of public and share pages and on the About page of the admin. You generally don't need to ask me to leave the built-in badge as it is; sections 2 and 4 of [TRADEMARK.md](TRADEMARK.md) have the conditions and exceptions.
 2. **Don't pose as official, and own your changes.** Change whatever you like. But if you've reworked it heavily, give it your own name and icon and say it is "based on Myosotis". Don't let the official logo vouch for your version, and don't let my name take the blame when it breaks.
 3. **Come and talk money.** I'd like to believe that if this project really helped you or your team, you'll want to buy me a coffee, sponsor it, or talk to me about business, custom work or a white-label blessing (<xiaoyujundesu@outlook.com>).
 4. **About easter eggs.** I'm a bit of an oddball and may well hide a harmless one in the admin: purely local, no outside connections, never touching your public pages or your data. If I do, it will come with a switch to turn it off for serious deployments.
