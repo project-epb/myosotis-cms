@@ -90,12 +90,10 @@ Having grown out of one novel series, it has clear leanings: it is strong at lin
 
 We are considering a hosted version. If you would use one, tell us in [Discussions](https://github.com/project-epb/myosotis-cms/discussions): what you would use it for, and what a fair price would be. This is a voluntary interest survey, nothing more.
 
-## License
+## License and a gentlemen's agreement
 
-The [MIT License with one attribution condition](LICENSE): use it, change it, host it and sell it, open or closed, as long as "Powered by Myosotis" stays in the footer of public and share pages and on the About page of the admin. This includes instances you host for yourself. Removing the line takes a [paid agreement](COMMERCIAL-LICENSING.md).
+The code is open source under the [MIT License](LICENSE). For the name and the official logo, see [TRADEMARK.md](TRADEMARK.md). The author also has a [DFish Gentlemen's Agreement](https://github.com/dragon-fish/dfish-agreement/blob/master/README.en.md), and hopes you'll take a minute to read it.
 
-We can't promise that a future version won't also require you to keep a mascot in some corner of the admin. (Versions already released keep the terms they came with, mascot-free.)
+If an easter egg ever hides in the admin, it will be purely local, make no outside connections, leave your public pages and data alone, and come with a switch to turn it off.
 
-You may say that your work is built on Myosotis and show the [logo](docs/brand/README.md) in that line, but not suggest that it is official or endorsed by the project. Give a fork its own name and logo ([TRADEMARKS.md](TRADEMARKS.md)).
-
-The licence does not cover the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.
+The MIT License does not cover the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish or their respective owners.

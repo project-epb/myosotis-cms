@@ -90,12 +90,10 @@ Myosotis 就这样诞生了：MediaWiki 的版本历史与编辑习惯，Obsidia
 
 我们正在考虑推出托管版。如果你有兴趣，欢迎到 [Discussions](https://github.com/project-epb/myosotis-cms/discussions) 告诉我们你打算用它来做什么，以及你心目中合理的价格。这只是一项自愿参与的意向调查。
 
-## 许可证
+## 开源协议与君子协定
 
-本项目采用 [MIT 许可证，并附加一项署名条款](LICENSE)：可以自由使用、修改、托管和销售，开源闭源均可，但公开页面和分享页的页脚，以及后台的「关于」页面，必须保留「Powered by Myosotis」字样和链接，自己部署的实例也不例外。如需去掉，请[付费取得授权](COMMERCIAL-LICENSING.md)。
+本项目代码采用 [MIT License](LICENSE) 开源，名称与官方 Logo 的使用请参阅 [TRADEMARK.md](TRADEMARK.md)。另外，作者还有一份 [DFish 君子协定](https://github.com/dragon-fish/dfish-agreement)，希望你能花一分钟读完。
 
-我们不保证未来的版本不会要求你在后台的某个角落保留一位看板娘（已经发布的版本仍按当时的条款，不会突然长出看板娘）。
+后台如果藏了彩蛋，一定是纯本地、无外联、不影响前台和数据的，并且能一键关闭。
 
-你可以说明自己的作品「基于 Myosotis 构建」，也可以在这行署名里使用 [logo](docs/brand/README.md)，但不得宣称或暗示自己是官方版本或有官方背景。你自己的 fork 请换用自己的名称和图标（详见 [TRADEMARKS.md](TRADEMARKS.md)）。
-
-截图（`docs/images/`）中的角色与画作不在许可范围内，版权归 dragon-fish 所有。
+截图（`docs/images/`）中的角色与画作不在 MIT 范围内，版权归 dragon-fish 或对应权利人所有。

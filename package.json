@@ -1,6 +1,6 @@
 {
   "name": "myosotis-cms",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
