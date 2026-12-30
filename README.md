@@ -92,8 +92,10 @@ We are considering a hosted version. If you would use one, tell us in [Discussio
 
 ## License
 
-[GNU AGPL v3.0](LICENSE), with one additional term: keep the "Powered by Myosotis" line on the About tab of the settings and in the footer of public and share pages ([ATTRIBUTION.md](ATTRIBUTION.md)). Running it for yourself, your team or your company asks nothing more of you. A commercial licence is available for closed public services and white-labelling. See [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md).
+The [MIT License with one attribution condition](LICENSE): use it, change it, host it and sell it, open or closed, as long as "Powered by Myosotis" stays in the footer of public and share pages and on the About page of the admin. This includes instances you host for yourself. Removing the line takes a [paid agreement](COMMERCIAL-LICENSING.md).
 
-The name and [logo](docs/brand/README.md) are not part of that licence: show them when you write about or link to Myosotis, but give a fork its own ([TRADEMARKS.md](TRADEMARKS.md)).
+We can't promise that a future version won't also require you to keep a mascot in some corner of the admin. (Versions already released keep the terms they came with, mascot-free.)
 
-Neither are the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.
+You may say that your work is built on Myosotis and show the [logo](docs/brand/README.md) in that line, but not suggest that it is official or endorsed by the project. Give a fork its own name and logo ([TRADEMARKS.md](TRADEMARKS.md)).
+
+The licence does not cover the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.

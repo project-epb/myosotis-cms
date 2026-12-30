@@ -1,11 +1,9 @@
 # Third-party components
 
-This repository's own code and documentation are licensed under the GNU AGPL
-version 3 only (`LICENSE`) with the attribution term (`ATTRIBUTION.md`); a
-commercial licence is available from the copyright holder
-(`COMMERCIAL-LICENSING.md`). None of that extends to the components below,
-which keep their own terms — **a commercial licence to this code is not a
-licence to anything on this page.**
+This repository's own code and documentation are under the Myosotis License
+(`LICENSE`). It does not extend to the components below, which keep their own
+terms; neither does an agreement to remove the attribution
+(`COMMERCIAL-LICENSING.md`).
 
 ## Dependencies
 
@@ -14,10 +12,9 @@ and each package keeps the licence it publishes under. `bun.lock` is the
 authoritative list of what a build resolves.
 
 This matters at deployment: `bun run build` bundles dependency code into the
-Worker you deploy. **The Corresponding Source the AGPL asks you for is this
-repository plus its lockfile**, which is what lets someone reproduce that
-artifact. Some components (code highlighting and diagram rendering) are loaded
-in the browser on demand; they are dependencies like any other.
+Worker you deploy, so those packages' notices apply to a build you pass on. Some
+components (code highlighting and diagram rendering) are loaded in the browser on
+demand; they are dependencies like any other.
 
 ## Vendored data
 
