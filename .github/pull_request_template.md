@@ -6,8 +6,8 @@
 
 <!-- `bun run typecheck`, which tests you ran, migrations or configuration changes. Screenshots for UI changes. -->
 
-## Licence grant
+## Licence
 
-<!-- Required. A pull request without this box ticked is not merged, and no grant is made. Read CONTRIBUTING.md first: this is a legal agreement, not a formality. -->
+<!-- Required: a pull request without this box ticked is not merged. -->
 
-- [ ] I have read [the inbound licence grant in CONTRIBUTING.md](../blob/master/CONTRIBUTING.md#the-inbound-licence-grant) and agree to it for this contribution: I grant dragon-fish copyright and patent licences broad enough to sublicense it under any terms, **including proprietary ones**. I keep my copyright and my attribution, and the contribution is mine to give.
+- [ ] I license this contribution under the plain MIT License, and it is mine to give, as described in [CONTRIBUTING.md](../blob/master/CONTRIBUTING.md#licence-of-contributions).

@@ -1,16 +1,19 @@
 # 开源发布
 
 ## Goal
-把 SILI cms 作为开源项目公开：陌生人能看懂它是什么、一键或交给 Agent 部署出自己的实例，并按自己的需要命名；同时保留商业授权的空间。
+把 SILI cms 作为开源项目公开：陌生人能看懂它是什么、一键或交给 Agent 部署出自己的实例，并按自己的需要命名；同时保留付费去除署名的空间。
 
 ## Scope
 - In：许可证与配套文件；README（英文 + 中文）与 `docs/` 下的分篇文档；实例设置（名称、图标）；首个账号的创建方式；部署配置可被他人复用；演示截图。
 - Out：界面 i18n（以后做）；多用户协作与邀请；托管版（SaaS）。
 
 ## Decisions
-1. 双许可：GNU AGPL-3.0-only 免费授权给所有人，另可与版权人签商业授权。配套文件沿用 only-chat 的结构：`LICENSE`、`COMMERCIAL-LICENSING.md`、`ATTRIBUTION.md`、`NOTICE.md`、`CONTRIBUTING.md`（贡献者授予可再许可的版权与专利许可）、`TRADEMARKS.md`。没有插件体系，不设插件例外。
-   Why：与 only-chat 一致，公开服务要么回馈源码、要么购买商业授权。
-2. 附加条款：设置里「关于」的署名，以及公开页和分享页页脚的「Powered by Myosotis」必须保留；去掉它（白标）需要商业授权。
+1. 许可证：MIT 加一项署名条款，全文在 `LICENSE`。允许闭源修改、托管和销售。配套文件：`COMMERCIAL-LICENSING.md`（付费去除署名）、`TRADEMARKS.md`、`NOTICE.md`、`CONTRIBUTING.md`。对外写「MIT 加一项署名条款」，不单称 MIT；`package.json` 写 `SEE LICENSE IN LICENSE`。
+   Why：条款越少，别人越敢用；加了条款就不是标准 MIT。
+   - 此前以 AGPL-3.0-only 发布的版本，仍可按 AGPL 使用。
+   - 贡献以标准 MIT（不带署名条款）授权进来。
+     Why：这样才能对整个项目出售去除署名的授权，又不需要单独的贡献者协议。
+2. 署名条款：公开页和分享页的页脚，以及后台的「关于」，必须保留带链接的「Powered by Myosotis」，自己部署的实例也一样；只有付费协议可以免除。署名可以使用未修改的 logo，也可以说「基于 Myosotis 构建」，但不得宣称或暗示官方身份或官方背景，付费也不免除这一点。经 API 自建的网站和嵌到别站的内容不需要署名。
 3. 对外品牌名写作 **SILI cms**；仓库、包名、命令、域名里的 `sili-cms` 不变。
 4. 实例设置（存于数据库，所有者在设置页修改）：
    - 实例名称：替换界面与浏览器标题中的产品名，缺省为 SILI cms。
