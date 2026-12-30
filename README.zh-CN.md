@@ -92,10 +92,14 @@ Myosotis 就这样诞生了：MediaWiki 的版本历史与编辑习惯，Obsidia
 
 ## 许可证
 
-本项目采用 [MIT 许可证，并附加一项署名条款](LICENSE)：可以自由使用、修改、托管和销售，开源闭源均可，但公开页面和分享页的页脚，以及后台的「关于」页面，必须保留「Powered by Myosotis」字样和链接，自己部署的实例也不例外。如需去掉，请[付费取得授权](COMMERCIAL-LICENSING.md)。
+[MIT](LICENSE)。另外，作者想说：
 
-我们不保证未来的版本不会要求你在后台的某个角落保留一位看板娘（已经发布的版本仍按当时的条款，不会突然长出看板娘）。
+> 随便你用，或者拿去改，但我希望你自觉保留角标，并且不要冒充官方。我愿意相信你会来找我付钱 or 谈商业合作，别拿走乱改一通，不感谢我还破坏我的名誉。
+>
+> 我这人有点怪癖，搞不好会在后台弄点无伤大雅的彩蛋。
 
-你可以说明自己的作品「基于 Myosotis 构建」，也可以在这行署名里使用 [logo](docs/brand/README.md)，但不得宣称或暗示自己是官方版本或有官方背景。你自己的 fork 请换用自己的名称和图标（详见 [TRADEMARKS.md](TRADEMARKS.md)）。
+付钱或谈合作：<xiaoyujundesu@outlook.com>。
 
-截图（`docs/images/`）中的角色与画作不在许可范围内，版权归 dragon-fish 所有。
+名称和 [logo](docs/brand/README.md) 不在 MIT 范围内。欢迎在「Powered by Myosotis」角标里使用；如果有人滥用，这项许可可以收回（详见 [TRADEMARKS.md](TRADEMARKS.md)）。
+
+截图（`docs/images/`）中的角色与画作也不在 MIT 范围内，版权归 dragon-fish 所有。

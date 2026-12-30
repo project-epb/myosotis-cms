@@ -92,10 +92,14 @@ We are considering a hosted version. If you would use one, tell us in [Discussio
 
 ## License
 
-The [MIT License with one attribution condition](LICENSE): use it, change it, host it and sell it, open or closed, as long as "Powered by Myosotis" stays in the footer of public and share pages and on the About page of the admin. This includes instances you host for yourself. Removing the line takes a [paid agreement](COMMERCIAL-LICENSING.md).
+[MIT](LICENSE). And a word from the author:
 
-We can't promise that a future version won't also require you to keep a mascot in some corner of the admin. (Versions already released keep the terms they came with, mascot-free.)
+> Use it however you like, or take it and change it. But I hope you'll keep the "Powered by Myosotis" line of your own accord, and please don't pass yourself off as official. I'd like to believe you'll come to me to pay or to talk business. Just don't run off with it, mess it up, give no thanks and drag my name through the mud as well.
+>
+> I'm a bit of an oddball, so some harmless easter egg may well turn up in the admin.
 
-You may say that your work is built on Myosotis and show the [logo](docs/brand/README.md) in that line, but not suggest that it is official or endorsed by the project. Give a fork its own name and logo ([TRADEMARKS.md](TRADEMARKS.md)).
+To pay or talk business: <xiaoyujundesu@outlook.com>.
 
-The licence does not cover the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.
+The name and [logo](docs/brand/README.md) are not under MIT. You're welcome to show them in the "Powered by" line; that permission can be withdrawn from anyone who misuses them ([TRADEMARKS.md](TRADEMARKS.md)).
+
+Nor are the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.

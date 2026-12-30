@@ -6,21 +6,10 @@ proposing one is a fine first issue.
 
 ## Licence of contributions
 
-Myosotis is under the MIT License with an attribution condition
-([LICENSE](LICENSE)), and dragon-fish may release someone from that condition for
-a fee ([COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md)). For that to cover the
-whole project, contributions come in under the plain
-[MIT License](https://opensource.org/license/mit), without the condition.
-
-By ticking the box in the pull request template you confirm that:
-
-1. **You license your contribution under the MIT License**, so it can be released
-   under this project's licence and under paid agreements.
-2. **It is yours to give**, including your employer's or client's authorisation
-   where that applies.
-
-You keep your copyright, and your name stays in the commit history and in
-`AUTHORS.md`. A pull request without the box ticked is not merged.
+Contributions are under the [MIT License](LICENSE), like the rest of the project.
+By opening a pull request you confirm that yours is yours to give, including your
+employer's or client's authorisation where that applies. You keep your copyright;
+add your name to `AUTHORS.md` if you like.
 
 ## Before you open the pull request
 

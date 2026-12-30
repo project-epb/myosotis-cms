@@ -1,5 +1,4 @@
-Myosotis License
-MIT License with an attribution condition
+MIT License
 
 Copyright (c) 2026 dragon-fish and Myosotis contributors
 
@@ -12,26 +11,6 @@ furnished to do so, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
-
-Attribution condition:
-
-(a) Every public page and share page rendered by the Software, and the About
-    page of its admin interface, must legibly show "Powered by Myosotis" with a
-    working link to https://github.com/project-epb/myosotis-cms. This applies
-    to every instance, including one you host for yourself, whether or not you
-    modified the Software. You may restyle the line, move it within the page or
-    write a footer of your own that carries it. Hiding it counts as removing
-    it. Websites you build from the Software's API, and its output embedded in
-    other websites, do not need it.
-
-(b) You may use the Myosotis name and its unmodified logo to show that line,
-    and may say that your work is "powered by", "built on", "based on" or "a
-    fork of" Myosotis. You must not claim or suggest that you, your version or
-    your service is official, or is affiliated with, endorsed by or operated by
-    the Myosotis project. No other right to the name or logo is granted.
-
-(c) A paid written agreement with dragon-fish may release you from (a). It does
-    not release you from (b).
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

@@ -365,7 +365,6 @@ function banner(cover: string, own: number | null, files: Record<string, { face?
   return `<div class="site-cover"><img src="${esc(thumb(cover, 1600))}" alt="" style="object-position:${cropPosition('banner', own, face)}"></div>`
 }
 
-// Keeping this line on public and share pages is a licence condition (LICENSE); removing or hiding it requires a paid agreement.
 const siteFoot = (site = '', before = '') => `<footer class="site-foot">${before}${esc(site)}<span class="site-powered">${site && ' · '}<a href="https://github.com/project-epb/myosotis-cms" target="_blank" rel="noopener" title="© dragon-fish 及 Myosotis 贡献者">Powered by ${LOGO}</a></span></footer>`
 
 async function renderPage(db: DB, assets: Fetcher, url: URL, pageId: string, reader: Reader, mode: RenderMode): Promise<Response> {

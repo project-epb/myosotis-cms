@@ -1,9 +1,7 @@
 # Third-party components
 
-This repository's own code and documentation are under the Myosotis License
-(`LICENSE`). It does not extend to the components below, which keep their own
-terms; neither does an agreement to remove the attribution
-(`COMMERCIAL-LICENSING.md`).
+This repository's own code and documentation are under the MIT License
+(`LICENSE`). The components below keep their own terms.
 
 ## Dependencies
 

@@ -4,7 +4,6 @@ import { formatTime } from '../primitives'
 
 const REPO = 'https://github.com/project-epb/myosotis-cms'
 
-// Keeping this section on the settings pages is a licence condition (LICENSE); removing it requires a paid agreement.
 export function PoweredBy() {
   return (
     <footer className="text-[13px] text-muted space-y-1.5">
@@ -18,7 +17,7 @@ export function PoweredBy() {
       </p>
       <p>A self-hosted, Notion-like knowledge base that doubles as your website and headless CMS.<br />AI-native · Markdown-first · Fully versioned</p>
       <p>
-        开源于 <a href={REPO} target="_blank" rel="noopener" className="text-accent hover:underline">GitHub</a>，采用附带署名条款的 MIT 许可，欢迎 star、反馈与 PR。最初为一部小说的设定集而写。
+        开源于 <a href={REPO} target="_blank" rel="noopener" className="text-accent hover:underline">GitHub</a>，MIT 许可，欢迎 star、反馈与 PR。最初为一部小说的设定集而写。
       </p>
     </footer>
   )
