@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Awareness } from 'y-protocols/awareness'
 import type { TextNode } from '@/shared/canvas'
-import { uploadFile } from '../../api'
+import { failedText, uploadFiles } from '../../api'
 import { useMe } from '../../me'
 import { MarkdownEditor, type MarkdownEditorHandle } from '../doc/MarkdownEditor'
 import { fileMarkdown } from '../FileBrowser'
@@ -58,7 +58,11 @@ export default function NoteEditor({ item, room }: { item: TextNode, /** Height 
   }, [note, room])
 
   const insertFiles = async (files: File[]) => {
-    for (const f of files) editor.current?.insert(fileMarkdown(await uploadFile(f)) + '\n')
+    const place = editor.current?.awaitFiles()
+    const { stored, failed } = await uploadFiles(files, p => place?.progress(p))
+    // A line each: a note has no galleries.
+    place?.done(stored.map(f => ({ md: fileMarkdown(f), image: false })))
+    if (failed.length) board.fail(`没有传上去：${failedText(failed)}`)
   }
   return (
     <div ref={box} onBlur={() => write.current()}

@@ -12,6 +12,7 @@ import * as Y from 'yjs'
 import type { Awareness } from 'y-protocols/awareness'
 import type { ChangeAnchor } from '@/shared/changeRanges'
 import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
+import type { UploadProgress } from '../../api'
 import { emojiIconUrl, nodeOf, requestNodes, titleOf, useTreeVersion } from '../../store'
 import { pagesTitled } from '../PagePicker'
 import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
@@ -48,12 +49,21 @@ export interface MarkdownEditorHandle {
   editInclude: (m: IncludeClick, next: IncludeParts | null, form?: IncludeForm) => void
   /** Insert stored files as Markdown: several images as a gallery, and in a gallery as lines of it. */
   insertFiles: (files: { md: string, image: boolean }[]) => void
+  /** Mark the cursor as the place where files being uploaded will go. */
+  awaitFiles: () => AwaitedFiles | null
   /** Insert an empty gallery with the cursor in it. */
   insertGallery: () => void
   /** Rewrite a clicked gallery's opening line; `unwrap` leaves its pictures only, `delete` nothing. */
   editGallery: (m: GalleryClick, next: GallerySettings | 'unwrap' | 'delete') => void
   /** Rewrite a clicked image. Does nothing if it is no longer there. */
   editImage: (m: ImageClick, next: ImageSettings & { alt: string }) => void
+}
+
+/** A place in the text that waits for uploads. It stays put while the person writes on, and outlives this editor (reading, side by side). */
+export interface AwaitedFiles {
+  progress: (p: UploadProgress) => void
+  /** Puts the files there, as `insertFiles` does, and takes the mark away. */
+  done: (files: { md: string, image: boolean }[]) => void
 }
 
 /** A mention chip the writer clicked. Its range follows later edits (local or remote) until the next click. */
@@ -253,6 +263,48 @@ class ImageWidget extends WidgetType {
   }
   ignoreEvent() { return false }
 }
+
+/** Files on their way, under the line they will go to. Only this person sees it. */
+class UploadWidget extends WidgetType {
+  constructor(readonly p: UploadProgress) { super() }
+  eq(other: UploadWidget) { return other.p === this.p }
+  toDOM() {
+    const el = document.createElement('div'), label = document.createElement('span'), bar = document.createElement('div')
+    el.className = 'cm-upload'
+    bar.className = 'cm-upload-bar'
+    bar.setAttribute('role', 'progressbar')
+    bar.setAttribute('aria-label', '上传进度')
+    bar.appendChild(document.createElement('div'))
+    for (const part of [label, bar]) el.appendChild(part)
+    this.updateDOM(el)
+    return el
+  }
+  /** The same bar moves on, instead of a new one at every step. */
+  updateDOM(el: HTMLElement) {
+    const { at, of, part } = this.p, bar = el.lastElementChild as HTMLElement, percent = Math.round(part * 100)
+    el.firstElementChild!.textContent = of > 1 ? `正在上传 ${at} / ${of}` : '正在上传'
+    bar.setAttribute('aria-valuenow', String(percent))
+    ;(bar.firstElementChild as HTMLElement).style.width = `${percent}%`
+    return true
+  }
+  ignoreEvent() { return true }
+}
+interface ShownUpload { key: object, at: number, p: UploadProgress }
+/** Shows an upload, moves it on, or with no progress takes it away. */
+const showUpload = StateEffect.define<{ key: object, at: number, p: UploadProgress | null }>()
+const uploads = StateField.define<ShownUpload[]>({
+  create: () => [],
+  update(shown, tr) {
+    if (tr.docChanged && shown.length) shown = shown.map(u => ({ ...u, at: tr.changes.mapPos(u.at, -1) }))
+    for (const { value: { key, at, p } } of tr.effects.filter(e => e.is(showUpload))) {
+      const next = p && { key, at, p }
+      shown = next && shown.some(u => u.key === key) ? shown.map(u => u.key === key ? next : u) : [...shown.filter(u => u.key !== key), ...(next ? [next] : [])]
+    }
+    return shown
+  },
+  provide: f => EditorView.decorations.compute([f, 'doc'], state => Decoration.set(
+    state.field(f).map(u => Decoration.widget({ widget: new UploadWidget(u.p), block: true, side: 2 }).range(state.doc.lineAt(u.at).to)), true)),
+})
 
 interface Decorations { inline: DecorationSet, blocks: DecorationSet, /** Where what could be a chip starts, but is being typed. */ typing: Set<number> }
 
@@ -626,6 +678,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       placeholderExt(placeholder ?? ''),
       scaled ? tooltips({ position: 'fixed', parent: document.body }) : [],
       theme,
+      uploads,
       EditorView.updateListener.of(u => {
         if (u.selectionSet || u.docChanged) cb.current.onCursor?.(u.state.doc.lineAt(u.state.selection.main.head).number - 1)
         const m = clicked.current
@@ -831,6 +884,35 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       v.dispatch({ changes: r.changes, selection: { anchor: r.cursor }, annotations: roomMade.of(true), userEvent: 'input', scrollIntoView: true })
       v.focus()
     },
+    awaitFiles() {
+      const v = view.current
+      if (!v) return null
+      const { from, to } = v.state.selection.main, key = {}
+      // To the text on the left, so that writing on from here leaves the place where it is.
+      const [start, end] = [from, to].map(i => Y.createRelativePositionFromTypeIndex(text, i, -1))
+      const place = () => {
+        const at = (p: Y.RelativePosition) => Y.createAbsolutePositionFromRelativePosition(p, text.doc!)?.index ?? text.length
+        return { from: Math.min(at(start), at(end)), to: at(end) }
+      }
+      v.focus()
+      return {
+        progress: p => { if (view.current) view.current.dispatch({ effects: showUpload.of({ key, at: place().from, p }) }) },
+        done(files) {
+          const v = view.current, at = place(), doc = text.toString()
+          const effects = showUpload.of({ key, at: at.from, p: null })
+          if (!files.length) { v?.dispatch({ effects }); return }
+          const md = files.map(f => f.md + '\n').join('')
+          const r = placeFiles(doc, at, files) ?? { changes: [{ ...at, insert: md }], cursor: at.from + md.length }
+          if (!v) {
+            text.doc!.transact(() => { for (const c of [...r.changes].sort((a, b) => b.from - a.from)) { text.delete(c.from, c.to - c.from); text.insert(c.from, c.insert) } })
+            return
+          }
+          // The cursor goes on only if it waited here.
+          const { main } = v.state.selection, waited = main.from === at.from && main.to === at.to
+          step(v, { changes: r.changes, effects, ...(waited ? { selection: { anchor: r.cursor }, scrollIntoView: true } : {}), annotations: roomMade.of(true), userEvent: 'input' })
+        },
+      }
+    },
     insertGallery() {
       const v = view.current
       if (!v) return
@@ -882,7 +964,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       v.dispatch({ changes: { from, to, insert }, selection: { anchor, head }, scrollIntoView: true })
       v.focus()
     },
-  }), [])
+  }), [text])
 
   return <div ref={host} className="cm-host" />
 })

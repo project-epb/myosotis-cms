@@ -296,7 +296,7 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
     pageLink(id).onClick(e)
     if (!e.defaultPrevented) { e.preventDefault(); navigate(`/p/${id}`) }
   }
-  const api = useMemo<BoardApi>(() => ({ edit, write: setWriting, openPage: (id, e) => latest.current.openPage(id, e), closed: id => {
+  const api = useMemo<BoardApi>(() => ({ edit, write: setWriting, fail: setError, openPage: (id, e) => latest.current.openPage(id, e), closed: id => {
     const n = doc.read(id)
     // A note left without a word was not meant.
     if (latest.current.writing !== id && n && 'type' in n && n.type === 'text' && !n.text.trim()) edit({ remove: [id] }, `note:${id}`)

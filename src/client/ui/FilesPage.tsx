@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Copy, ExternalLink, FileText, Trash2, X } from 'lucide-react'
-import { ApiError, api, uploadFile } from '../api'
+import { ApiError, api, failedText, uploadFiles } from '../api'
 import { wsApi } from '../store'
 import { Button, IconButton, Modal, Spinner, formatTime } from './primitives'
 import { ImageViewer, type ImageView } from './ImageViewer'
@@ -25,7 +25,7 @@ export function FilesPage() {
       <p className="text-[13px] text-muted mb-5">「未使用」指当前没有页面在用，历史版本可能还引用着；「孤儿」指连历史版本都不再引用，可以放心删除。</p>
 
       <FileBrowser manage onOpen={setOpen} onTotal={setTotal} reloadKey={reload}
-        onUpload={async files => { for (const f of files) await uploadFile(f) }} />
+        onUpload={async (files, onProgress) => { const { failed } = await uploadFiles(files, onProgress); if (failed.length) throw new Error(failedText(failed)) }} />
 
       <FileDetail file={open} onClose={() => setOpen(null)} onChanged={() => setReload(n => n + 1)} />
     </div>

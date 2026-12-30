@@ -138,6 +138,13 @@ body {
 .cm-image-preview img, .cm-image-thumb img { cursor: pointer; }
 .cm-image-thumb { display: inline-block; margin-left: 0.5em; vertical-align: middle; }
 .cm-image-thumb img { height: 2.6rem; max-width: 6rem; object-fit: cover; border-radius: 4px; outline: 1px solid color-mix(in srgb, currentColor 10%, transparent); outline-offset: -1px; }
+/* The bar still moves while a picture is being shrunk before it is sent. */
+.cm-upload { display: flex; align-items: center; gap: 0.75em; max-width: 24rem; margin: 0.3rem 0; padding: 0.5em 0.8em; font-family: var(--font-sans); font-size: 0.82em; line-height: 1.5; color: var(--myo-ink-soft); background: var(--myo-sunken); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.cm-upload > span { flex: none; }
+.cm-upload-bar { flex: 1; height: 4px; border-radius: 2px; overflow: hidden; background: var(--myo-line-strong); }
+.cm-upload-bar > div { height: 100%; min-width: 6%; border-radius: inherit; background: var(--myo-accent); transition: width 0.2s; animation: cm-upload 1.2s ease-in-out infinite alternate; }
+@keyframes cm-upload { to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .cm-upload-bar > div { animation: none; } }
 .cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; color: var(--myo-muted); }
 
 .scroll-thin { scrollbar-width: thin; scrollbar-color: var(--myo-line-strong) transparent; }

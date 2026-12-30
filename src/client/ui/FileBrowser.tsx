@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FileText, Play, RefreshCw, Search, Upload } from 'lucide-react'
 import { fileRef } from '@/shared/file-ref'
 import { fileUrl, posterUrl } from '@/shared/model'
-import { api } from '../api'
+import { api, type UploadProgress } from '../api'
 import { useCurrentWorkspace, wsApi } from '../store'
 import { Button, Modal, Spinner, cx } from './primitives'
 import { FileGridSkeleton, useLoading } from './skeletons'
@@ -39,7 +39,7 @@ export function fileMarkdown(f: { id: string, name: string, mime: string }) {
  */
 export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTotal, scrollClassName, images, single }: {
   onOpen: (f: FileItem) => void
-  onUpload: (files: File[]) => Promise<unknown>
+  onUpload: (files: File[], onProgress: (p: UploadProgress) => void) => Promise<unknown>
   manage?: boolean
   /** Smaller cards, for the picker modal on a phone. */
   dense?: boolean
@@ -58,6 +58,7 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
   const [data, setData] = useState<FileList | null>(null)
   const fileLoad = useLoading(!data)
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<UploadProgress | null>(null)
   const [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null)
   // Opening /files directly renders before the workspaces have loaded; fetch once there is one (and again on a switch).
@@ -78,7 +79,7 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
     if (!files.length) return
     setBusy(true)
     setError('')
-    try { await onUpload(files) } catch (e) { setError(`上传失败：${e instanceof Error ? e.message : '请再试一次'}`) } finally { setBusy(false); void load(0) }
+    try { await onUpload(files, setProgress) } catch (e) { setError(`上传失败：${e instanceof Error ? e.message : '请再试一次'}`) } finally { setBusy(false); setProgress(null); void load(0) }
   }
 
   const grid: ReactNode = (
@@ -130,7 +131,7 @@ export function FileBrowser({ onOpen, onUpload, manage, dense, reloadKey, onTota
           <option value="new">最新上传</option><option value="old">最早上传</option><option value="big">最大</option><option value="name">文件名</option>
         </select>
         {manage && kind === 'orphan' && <Button size="sm" variant="outline" disabled={busy} onClick={async () => { setBusy(true); await api('/api/orphans/sweep', { body: {} }); await load(0); setBusy(false) }}><RefreshCw size={13} /> 立即扫描</Button>}
-        <Button size="sm" variant="solid" disabled={busy} onClick={() => input.current?.click()}>{busy ? <Spinner /> : <Upload size={14} />} 上传</Button>
+        <Button size="sm" variant="solid" disabled={busy} onClick={() => input.current?.click()}>{busy ? <Spinner /> : <Upload size={14} />} {progress ? `正在上传 ${progress.of > 1 ? `${progress.at} / ${progress.of}` : `${Math.round(progress.part * 100)}%`}` : '上传'}</Button>
         <input ref={input} type="file" accept={images ? 'image/*' : undefined} multiple={!single} hidden onChange={e => { void upload([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
       {error && <p role="alert" className="-mt-2 mb-3 text-xs text-danger">{error}</p>}

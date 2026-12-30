@@ -17,9 +17,22 @@ const isReadOnly = (status: number, body: any) => status === 503 && body?.code =
 /** Refused because the site is read-only for now; api() has already said so to the person. */
 export const refusedReadOnly = (e: unknown) => e instanceof ApiError && isReadOnly(e.status, e.body)
 
-/** `quiet`: asked by itself, not by the person, so a refusal neither sends them to sign in nor says an edit was lost. `timeout`: ms. */
-export async function api<T = any>(path: string, init: { method?: string, body?: unknown, form?: FormData, quiet?: boolean, timeout?: number } = {}): Promise<T> {
-  const res = await fetch(path, {
+/** Posts a form and tells how much of it has gone (0–1), which fetch cannot. */
+const postCounted = (path: string, form: FormData, onSent: (part: number) => void) => new Promise<Response>((resolve, reject) => {
+  const x = new XMLHttpRequest()
+  x.open('POST', path)
+  x.upload.onprogress = e => { if (e.lengthComputable) onSent(e.loaded / e.total) }
+  x.onload = () => resolve(new Response(x.responseText, {
+    status: x.status,
+    headers: x.getAllResponseHeaders().trim().split('\r\n').map(l => { const i = l.indexOf(':'); return [l.slice(0, i), l.slice(i + 1).trim()] as [string, string] }),
+  }))
+  x.onerror = x.onabort = () => reject(new Error('网络断了'))
+  x.send(form)
+})
+
+/** `quiet`: asked by itself, not by the person, so a refusal neither sends them to sign in nor says an edit was lost. `timeout`: ms. `onSent`: with a form only. */
+export async function api<T = any>(path: string, init: { method?: string, body?: unknown, form?: FormData, quiet?: boolean, timeout?: number, onSent?: (part: number) => void } = {}): Promise<T> {
+  const res = init.form && init.onSent ? await postCounted(path, init.form, init.onSent) : await fetch(path, {
     method: init.method ?? (init.body !== undefined || init.form ? 'POST' : 'GET'),
     headers: init.form ? undefined : { 'content-type': 'application/json' },
     body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
@@ -115,7 +128,7 @@ export interface SaveResult { revId: string, shas: SlotShas, merged: boolean }
 export interface FileRow { id: string, name: string, mime: string, size: number, createdAt: number, orphanSince: number | null, width: number | null, height: number | null, face: Face | null, poster: boolean | null }
 
 /** Upload a file with the smaller pictures of it that this browser can make. */
-export async function uploadFile(file: File): Promise<FileRow> {
+export async function uploadFile(file: File, onSent?: (part: number) => void): Promise<FileRow> {
   // Before the wait: the person may turn to another workspace meanwhile.
   const workspace = wsApi('')
   const form = new FormData()
@@ -124,10 +137,32 @@ export async function uploadFile(file: File): Promise<FileRow> {
   for (const { w, blob } of thumbs) form.append(`thumb${w}`, blob)
   const poster = file.type.startsWith('video/') ? await posterOfFile(file) : null
   if (poster) addPoster(form, poster)
-  const row = api<FileRow>(`${workspace}/files`, { form })
+  const row = api<FileRow>(`${workspace}/files`, { form, onSent })
   if (file.type.startsWith('image/')) noteUpload(thumbs.find(t => t.w === 320)?.blob ?? file, row, workspace)
   return row
 }
+
+/** How far a batch is: `at` is the file being sent, from 1; `part` is what has gone of all their bytes, 0–1. */
+export interface UploadProgress { at: number, of: number, part: number }
+export interface FailedUpload { name: string, error: string }
+
+/** Upload one after another. A file that fails does not hold up the rest. The stored rows, not the given Files: an identical upload answers with the file already there. */
+export async function uploadFiles(files: File[], onProgress: (p: UploadProgress) => void): Promise<{ stored: FileRow[], failed: FailedUpload[] }> {
+  const stored: FileRow[] = [], failed: FailedUpload[] = [], total = files.reduce((n, f) => n + f.size, 0) || 1
+  let gone = 0
+  for (const [i, f] of files.entries()) {
+    const tell = (part: number) => onProgress({ at: i + 1, of: files.length, part: (gone + f.size * part) / total })
+    tell(0)
+    try { stored.push(await uploadFile(f, tell)) } catch (e) {
+      // Refused for all of them; api() has told the person or sent them to sign in.
+      if (refusedReadOnly(e) || (e instanceof ApiError && e.status === 401)) break
+      failed.push({ name: f.name, error: e instanceof Error ? e.message : String(e) })
+    }
+    gone += f.size
+  }
+  return { stored, failed }
+}
+export const failedText = (failed: FailedUpload[]) => failed.map(f => `${f.name}（${f.error}）`).join('、')
 
 /** An empty property is absent, null, '' or [], depending on who cleared it. */
 export function samePropValue(a: unknown, b: unknown) {

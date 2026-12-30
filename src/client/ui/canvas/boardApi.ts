@@ -9,6 +9,8 @@ export interface BoardApi {
   write: (id: string | null) => void
   /** A note's editor has closed, its text on the canvas by now. */
   closed: (id: string) => void
+  /** Tell the person what went wrong. */
+  fail: (message: string) => void
 }
 export const BoardContext = createContext<BoardApi>(null!)
 export const useBoard = () => useContext(BoardContext)
