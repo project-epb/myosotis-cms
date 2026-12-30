@@ -37,7 +37,8 @@ the resources behind them are yours.
 | `LOADER` | Dynamic Worker loader | Runs the type checker for agents. Not in `wrangler.jsonc`: the build adds it with `AGENT_TYPE_CHECK=1` |
 
 A daily cron (`0 4 * * *`) marks files no page references any more, so the file
-manager can offer them for deletion. It skips days when the instance is read-only.
+manager can offer them for deletion, and deletes expired share links. It skips days when the
+instance is read-only.
 
 ## In the app
 

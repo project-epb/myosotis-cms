@@ -9,6 +9,7 @@ import { MOBILE_QUERY } from '../Layout'
 import { GROUP_LABEL, SettingsNav, useSettingsTabs, type SettingsTab } from './nav'
 import { useMe } from '../../me'
 import { Members, PublicSite, WorkspaceGeneral, type WorkspaceDetail } from './workspace'
+import { Shares } from './shares'
 import { Trash } from './trash'
 import { Stats } from './stats'
 import { Instance, TsxModeSetting } from './admin'
@@ -69,6 +70,7 @@ function WorkspaceTab({ id }: { id: string }) {
   const reload = () => ws ? api<WorkspaceDetail>(`/api/workspaces/${ws.id}`).then(setDetail) : Promise.resolve()
   useEffect(() => { setDetail(null); void reload() }, [ws?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   if (id === 'members') return <Members key={ws?.id} />
+  if (id === 'shares') return <Shares key={ws?.id} />
   if (id === 'trash') return <Trash key={ws?.id} />
   if (id === 'stats') return <Stats key={ws?.id} />
   if (id === 'import') return <ImportTab key={ws?.id} />

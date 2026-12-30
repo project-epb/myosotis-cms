@@ -27,10 +27,10 @@ export const bumpSharedEpoch = (db: DB) => bump(db, sql`values (${SHARED})`)
 /** Names the workspace a response is about: by a page in it, its alias or id, or a share link of a page in it. */
 export type Scope = { page: string } | { space: string } | { share: string }
 
-/** The workspace and its epochs, in the one query a cache hit costs; null when there is no such workspace. */
+/** The workspace and its epochs, in the one query a cache hit costs; null when there is no such workspace. A share link that expired names none: time moves no epoch, so its cached pages would go on being served. */
 async function versionOf(db: DB, scope: Scope): Promise<string | null> {
   const where = 'page' in scope ? sql`w.id = (select workspace_id from page where id = ${scope.page})`
-    : 'share' in scope ? sql`w.id = (select p.workspace_id from share_link s join page p on p.id = s.page_id where s.token = ${scope.share})`
+    : 'share' in scope ? sql`w.id = (select p.workspace_id from share_link s join page p on p.id = s.page_id where s.token = ${scope.share} and (s.expires_at is null or s.expires_at > ${Date.now()}))`
     // An alias goes before an id, as in resolveWorkspace.
     : sql`w.alias = ${scope.space.toLowerCase()} or w.id = ${scope.space} order by w.alias = ${scope.space.toLowerCase()} desc limit 1`
   const [row] = await db.all<{ id: string, shared: number | null, own: number | null }>(sql`

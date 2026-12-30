@@ -1,56 +1,60 @@
 import { useEffect, useState } from 'react'
-import { Copy, ExternalLink, Globe, Link2 } from 'lucide-react'
+import { Link } from 'react-router'
+import { Globe, Link2, Plus } from 'lucide-react'
 import { api } from '../../api'
-import { Button, Modal, Spinner, cx, formatTime, useOnce } from '../primitives'
+import { Button, Modal, Spinner, useOnce } from '../primitives'
+import { AddressField, CopyButton, ShareLinkCard, type ShareLink } from '../ShareLinkCard'
 
-/** Unlisted read links: anyone with the link can read this page, whatever its visibility. */
-export function ShareDialog({ open, pageId, onClose }: { open: boolean, pageId: string, onClose: () => void }) {
-  const [links, setLinks] = useState<{ token: string, createdAt: number }[] | null>(null)
+/** Unlisted read links: anyone with the link can read this page, and what its settings add, whatever their visibility. */
+export function ShareDialog({ open, page, onClose }: { open: boolean, page: { id: string, kind: string }, onClose: () => void }) {
+  const [links, setLinks] = useState<ShareLink[] | null>(null)
   // The page's address on the public site, when it is published. Only the server knows it: the home page has none of its own.
   const [site, setSite] = useState<string | null>(null)
-  const [copied, setCopied] = useState('')
-  const [revoking, setRevoking] = useState<string | null>(null)
-  const load = () => api<{ site: string | null, links: { token: string, createdAt: number }[] }>(`/api/pages/${pageId}/shares`)
-    .then(r => { setSite(r.site && location.origin + r.site); setLinks(r.links) })
-  useEffect(() => { if (open) void load() }, [open, pageId])
-  const url = (token: string) => `${location.origin}/share/${token}`
-  const copyText = (key: string, text: string) => { void navigator.clipboard.writeText(text); setCopied(key) }
-  const copy = (token: string) => copyText(token, url(token))
+  const [fresh, setFresh] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    setLinks(null); setFresh(null); setError('')
+    void api<{ site: string | null, links: ShareLink[] }>(`/api/pages/${page.id}/shares`)
+      .then(r => { setSite(r.site && location.origin + r.site); setLinks(r.links) }, e => setError(e instanceof Error ? e.message : '读取失败'))
+  }, [open, page.id])
   const [create, creating] = useOnce(async () => {
-    const { token } = await api<{ token: string }>(`/api/pages/${pageId}/shares`, { body: {} })
-    await load()
-    copy(token)
+    setError('')
+    try {
+      const link = await api<ShareLink>(`/api/pages/${page.id}/shares`, { body: { contents: true, subpages: true } })
+      // Some browsers no longer count this as part of the click; the card has a button for it.
+      const copied = await navigator.clipboard.writeText(`${location.origin}/share/${link.token}`).then(() => true, () => false)
+      setFresh(copied ? link.token : null)
+      setLinks(l => [link, ...l ?? []])
+    } catch (e) { setError(e instanceof Error ? e.message : '创建失败') }
   })
-  const revoke = async (token: string) => {
-    setRevoking(token)
-    try { await api(`/api/shares/${token}`, { method: 'DELETE' }); await load() } finally { setRevoking(null) }
-  }
   return (
-    <Modal open={open} onClose={onClose} title="分享链接">
+    <Modal open={open} onClose={onClose} title="分享">
       <div className="px-5 pb-5 text-sm space-y-3">
         {site && (
-          <div className="rounded-lg border border-accent/30 bg-accent-soft/50 px-3 py-2.5 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[13px] text-accent"><Globe size={13} /> 已公开发布，任何人都能在公开站点阅读</div>
-            <div className="flex items-center gap-2">
-              <code className="font-mono text-xs truncate flex-1">{site}</code>
-              <Button size="sm" onClick={() => copyText('site', site)}>{copied === 'site' ? '已复制' : <Copy size={13} />}</Button>
-              <a href={site} target="_blank" rel="noreferrer" title="在新标签页打开" className="inline-flex items-center justify-center size-7 rounded-md text-ink-soft hover:bg-sunken"><ExternalLink size={13} /></a>
-            </div>
+          <div className="rounded-lg border border-accent/30 bg-accent-soft/50 px-3 py-2.5 space-y-2">
+            <div className="flex items-center gap-1.5 text-[13px] text-accent"><Globe size={13} /> 这一页已经公开，直接发公开网址就行</div>
+            <div className="flex items-center gap-2"><AddressField value={site} /><CopyButton text={site} /></div>
           </div>
         )}
-        <p className="text-[13px] text-muted">拿到链接的人可以阅读这个页面（不含编辑），与页面是否公开无关；页面里指向其他页面的链接，只有公开站点上能看到的才可以点。撤销后链接立刻失效。</p>
-        <Button variant="solid" size="sm" disabled={creating} onClick={() => void create()}>{creating ? <Spinner /> : <Link2 size={13} />} {creating ? '生成中…' : '生成新链接并复制'}</Button>
-        <ul className="divide-y divide-line border-y border-line empty:border-0">
-          {links?.map(l => (
-            <li key={l.token} className={cx('flex items-center gap-2 py-2', revoking === l.token && 'opacity-60')}>
-              <code className="font-mono text-xs truncate flex-1">{url(l.token)}</code>
-              <span className="text-[11px] text-muted shrink-0">{formatTime(l.createdAt)}</span>
-              <Button size="sm" onClick={() => copy(l.token)}>{copied === l.token ? '已复制' : <Copy size={13} />}</Button>
-              <Button size="sm" variant="danger" disabled={revoking === l.token} onClick={() => void revoke(l.token)} title="撤销">{revoking === l.token ? <Spinner /> : '撤销'}</Button>
-            </li>
-          ))}
-        </ul>
-        {links && !links.length && <div className="text-xs text-muted">还没有分享链接</div>}
+        {links && !links.length && (
+          <div className="rounded-lg border border-dashed border-line px-4 py-5 text-center space-y-3">
+            <p className="text-[13px] text-muted">拿到链接的人不用登录就能阅读，不能编辑。<br />默认包含页面里显示的内容和{page.kind === 'collection' ? '每个条目' : '子页面'}，永久有效，创建后可以改。</p>
+            <Button variant="solid" disabled={creating} onClick={() => void create()}>{creating ? <Spinner /> : <Link2 size={14} />} 创建链接并复制</Button>
+          </div>
+        )}
+        {links?.map(l => (
+          <ShareLinkCard key={l.token} link={l} page={page} fresh={l.token === fresh}
+            onChange={n => setLinks(ls => ls!.map(x => x.token === n.token ? n : x))} onRevoked={() => setLinks(ls => ls!.filter(x => x.token !== l.token))} />
+        ))}
+        {links && links.length > 0 && (
+          <div className="flex items-center justify-between">
+            <Button size="sm" disabled={creating} onClick={() => void create()}>{creating ? <Spinner /> : <Plus size={13} />} 再建一条</Button>
+            <Link to="/settings/workspace/shares" onClick={onClose} className="text-xs text-muted hover:text-ink">管理全部链接</Link>
+          </div>
+        )}
+        {!links && !error && <div className="py-4 text-center"><Spinner /></div>}
+        {error && <p className="text-xs text-danger">{error}</p>}
       </div>
     </Modal>
   )

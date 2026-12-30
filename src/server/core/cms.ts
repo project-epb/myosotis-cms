@@ -136,10 +136,10 @@ export const pageMeta = (p: PageMeta & { refs: { pages: Record<string, { title?:
   properties: Object.fromEntries(Object.entries(filled(p.properties)).map(([k, v]) => [k, typeof v === 'string' ? plainMentions(v, id => p.refs.pages[id]?.title) : v])),
 })
 
-/** pageMeta() of page `id`. `force`: a share link opened it. */
-export async function cmsMeta(db: DB, r: Reader, id: string, origin: string, force = false) {
+/** pageMeta() of page `id`. */
+export async function cmsMeta(db: DB, r: Reader, id: string, origin: string) {
   const { page, slots } = await loadPage(db, id)
-  if (page.deletedAt || page.workspaceId !== r.workspaceId || (!force && !(await permitted(db, r, [id])).has(id))) throw new HttpError(404, 'Not found')
+  if (page.deletedAt || page.workspaceId !== r.workspaceId || !(await permitted(db, r, [id])).has(id)) throw new HttpError(404, 'Not found')
   const col = await parentCollection(db, page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
   const props = slots.props ?? {}
@@ -167,8 +167,6 @@ export interface CmsPageOptions {
   html?: boolean
   /** Also return the parsed body (mdast with directive nodes, positions stripped). */
   ast?: boolean
-  /** Render a page the reader may not see (share links); what it links to still follows the reader. */
-  force?: boolean
   /** Put the target's icon before page mentions in `html` (public and shared pages; the CMS API never does). */
   mentionIcons?: boolean
   /** How the emoji among those icons, and on the page cards of a canvas, are drawn. */
@@ -236,7 +234,7 @@ function scoped(s: { id: string, css: string }, origin: string) {
 export async function cmsPage(db: DB, r: Reader, id: string, origin: string, opts: CmsPageOptions = {}) {
   const loaded = await loadPage(db, id)
   if (loaded.page.deletedAt || loaded.page.workspaceId !== r.workspaceId) throw new HttpError(404, 'Not found')
-  if (!opts.force && !(await permitted(db, r, [id])).has(id)) throw new HttpError(404, 'Not found')
+  if (!(await permitted(db, r, [id])).has(id)) throw new HttpError(404, 'Not found')
   const col = await parentCollection(db, loaded.page)
   const schema = col ? await getCollectionSchema(db, col.id) : null
   const props = loaded.slots.props ?? {}
@@ -448,7 +446,7 @@ export async function cmsPages(db: DB, r: Reader, paging: Paging) {
 
 /**
  * A page's children the reader may see, in sort order, one slice at a time. Whether they may see the page itself is
- * the caller's to check: a share link opens a page its reader has no access to.
+ * the caller's to check.
  */
 export async function cmsChildren(db: DB, r: Reader, id: string, paging: Paging) {
   const where = and(eq(t.page.parentId, id), isNull(t.page.deletedAt), accessWhere(r, VIEW, 'page', { childrenOf: id }))

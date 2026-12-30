@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { themePages } from './compose'
 import { LAYOUTS, layoutOf, slidesTree, themeOf } from '@/shared/slide-render'
-import { parseDeck } from '@/shared/slides'
+import { parseDeck, readersSource } from '@/shared/slides'
 import { compileCss } from '@/shared/css'
 import { includedIds } from '@/shared/include'
 import { extractRefs } from '@/shared/markdown'
@@ -41,17 +41,17 @@ export async function openPreview(db: DB, secret: string, ticket: string): Promi
   return { pageId: p.page, reader }
 }
 
-interface Part { id: string, title: string, model: ContentModel, isPublic: boolean, body: string, /** For a component: whether this source is approved, `old` when only an earlier one is. */ approved?: 'yes' | 'old' | 'no', /** For a component: brought from elsewhere and not let run yet. */ foreign?: boolean }
+export interface Part { id: string, title: string, model: ContentModel, isPublic: boolean, body: string, /** For a component: whether this source is approved, `old` when only an earlier one is. */ approved?: 'yes' | 'old' | 'no', /** For a component: brought from elsewhere and not let run yet. */ foreign?: boolean }
 /** Room for a page that includes as many as it may, and for what their components import. */
 const MAX_PARTS = 2 * MAX_PAGES
 
-/** The page and everything it is made of that `reader` may read: included pages, components and their imports. */
-async function partsOf(db: DB, reader: Reader, rootId: string): Promise<Part[]> {
+/** The page and everything it is made of that `reader` may read (or `can` allows): included pages, components and their imports. */
+export async function partsOf(db: DB, reader: Reader, rootId: string, can = (ids: string[]) => permitted(db, reader, ids)): Promise<Part[]> {
   const parts: Part[] = []
   const seen = new Set([rootId])
   let next = [rootId]
   while (next.length && parts.length < MAX_PARTS) {
-    const ok = await permitted(db, reader, next)
+    const ok = await can(next)
     const found: string[] = []
     for (const id of next.filter(id => ok.has(id)).slice(0, MAX_PARTS - parts.length)) {
       const { page, slots, shas } = await loadPage(db, id)
@@ -63,7 +63,8 @@ async function partsOf(db: DB, reader: Reader, rootId: string): Promise<Part[]> 
       // A canvas embedded in another page shows a warning only, so nothing it includes counts there.
       else if (model === 'slides' && id === rootId) {
         const deck = parseDeck(body), theme = themeOf(deck)
-        found.push(...includedIds(body), ...(theme ? [theme] : []), ...(await themePages(db, reader, deck)).map(p => p.id))
+        // Slides left out of the show need nothing.
+        found.push(...includedIds(readersSource(body)), ...(theme ? [theme] : []), ...(await themePages(db, reader, deck)).map(p => p.id))
       } else if (model === 'markdown' || (model === 'canvas' && id === rootId)) found.push(...includedIds(body))
     }
     next = [...new Set(found)].filter(id => !seen.has(id))
