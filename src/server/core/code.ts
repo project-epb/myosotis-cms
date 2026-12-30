@@ -1,7 +1,7 @@
 import { compileCss } from '@/shared/css'
 import { asc, eq } from 'drizzle-orm'
 import type { DB } from '../db'
-import { bumpEpoch } from '../cache'
+import { bumpSharedEpoch } from '../cache'
 import * as t from '../db/schema'
 import { permitted, type Reader } from './access'
 import { readSetting, writeSetting } from './instance'
@@ -45,7 +45,7 @@ export async function setTsxMode(db: DB, mode: string | null) {
   if (mode !== null && !isMode(mode)) throw new HttpError(400, 'TSX_MODE 只能是 off、review 或 dangerously-full-access')
   await writeSetting(db, 'tsxMode', mode)
   // Cached answers say what may run.
-  await bumpEpoch(db)
+  await bumpSharedEpoch(db)
 }
 
 /** The first account runs the instance. scripts/reset-admin.ts takes over the same one: keep its order in step. */

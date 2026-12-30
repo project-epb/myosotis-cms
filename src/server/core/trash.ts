@@ -105,7 +105,7 @@ export async function purgePage(db: DB, id: string, by: By) {
   const { root, ids } = await trashRoot(db, id)
   await purgeRows(db, ids)
   await logAction(db, 'purge', root, by, { pages: ids.length })
-  await bumpEpoch(db)
+  await bumpEpoch(db, root.workspaceId)
   // It left its parent's children when it was deleted.
   notifyChange({ type: 'tree', pageId: id, move: {} })
   return { purged: ids }
@@ -126,7 +126,7 @@ export async function discardIfBlank(db: DB, id: string): Promise<boolean> {
   if (!closed) return false
   await purgeRows(db, [id])
   await db.delete(t.log).where(and(eq(t.log.workspaceId, page.workspaceId), gte(t.log.at, page.createdAt), eq(t.log.pageId, id)))
-  await bumpEpoch(db)
+  await bumpEpoch(db, page.workspaceId)
   notifyChange({ type: 'tree', pageId: id, move: { from: page.parentId }, below: 0, seen })
   return true
 }

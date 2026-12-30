@@ -575,7 +575,7 @@ export async function materialize(db: DB, pageId: string): Promise<{ node: TreeN
   ]
   if (writes.length) await db.batch(writes as [typeof writes[number], ...typeof writes])
   const cascaded = accessChanged && await propagateAccess(db, pageId, { memberAccess, isPublic })
-  await bumpEpoch(db)
+  await bumpEpoch(db, page.workspaceId)
   // page_fts is a virtual table outside the drizzle schema; raw statements cannot join db.batch.
   // By rowid only: `where page_id = ?` scans every row of the index (see page.ftsRowid). An FTS5 write
   // rewrites the document's trigram postings, so an unchanged document is left alone.
@@ -745,7 +745,7 @@ export async function deletePage(db: DB, id: string, by: By) {
   // Trashed pages give their addresses back; restoring re-claims whichever are still free.
   for (const c of chunk(doomed, 1)) await db.delete(t.pageSlug).where(inArray(t.pageSlug.pageId, c))
   await logAction(db, 'delete', self, by, { pages: doomed.length })
-  await bumpEpoch(db)
+  await bumpEpoch(db, self.workspaceId)
   notifyChange({ type: 'tree', pageId: id, move: { from: self.parentId }, below: doomed.length - 1, seen: await seenBy(db, self, true) })
   return doomed
 }
@@ -812,7 +812,7 @@ export async function movePage(db: DB, id: string, to: MoveTo, by: By) {
   await db.update(t.page).set(set).where(eq(t.page.id, id))
   // Sibling order shows on the public site, so even a pure reorder is a content change. After the write: an answer
   // built in between would be kept, old order and all, under the new epoch.
-  await bumpEpoch(db)
+  await bumpEpoch(db, self.workspaceId)
   const move = { from: self.parentId, to: to.parentId }
   if (self.parentId === to.parentId && workspaceId === self.workspaceId) notifyChange({ type: 'tree', pageId: id, parentId: to.parentId, move, sortKey: set.sortKey })
   if (workspaceId !== self.workspaceId) {
@@ -820,6 +820,8 @@ export async function movePage(db: DB, id: string, to: MoveTo, by: By) {
     // brings its files.
     for (const c of chunk(subtree, 1)) await db.update(t.page).set({ workspaceId }).where(inArray(t.page.id, c))
     await shareFiles(db, subtree, workspaceId)
+    // The one it left shows it no more; materialize below sees to the one it came to.
+    await bumpEpoch(db, self.workspaceId)
     await reconcileSlugs(db, subtree, by.userId, '移到其他工作区')
     await logAction(db, 'move', self, by, { workspace: 'out' })
     await logAction(db, 'move', { ...self, workspaceId }, by, { workspace: 'in' })

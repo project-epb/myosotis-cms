@@ -4,7 +4,7 @@ import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
 import { CURRENT_USE, HttpError, pictureChanged, reconsiderLead } from './pages'
 import { imageSize } from './imagesize'
-import { bumpEpoch } from '../cache'
+import { bumpEpoch, bumpEpochOfFile, bumpSharedEpoch } from '../cache'
 import { stripExif } from '@/shared/strip-exif'
 import { LARGE_PICTURE, THUMB_WIDTHS, isFace, thumbShrinks } from '@/shared/model'
 import { keepPreviews, posterKey, posterType, previewKeys, replaceThumbs, thumbKey, type Poster, type Previews } from './previews'
@@ -353,7 +353,7 @@ export async function noteFace(db: DB, workspaceId: string, id: string, face: un
   // Without a face everything looks as it did.
   if (noted.length && face.length) {
     await reconsiderLead(db, noted[0])
-    await bumpEpoch(db)
+    await bumpEpochOfFile(db, id)
   }
   return { noted: noted.length > 0 }
 }
@@ -365,7 +365,7 @@ export async function setFace(db: DB, workspaceId: string, id: string, userId: s
   if (!row.mime.startsWith('image/')) throw new HttpError(400, '只有图片可以框选人脸')
   await db.update(t.file).set({ face }).where(eq(t.file.id, id))
   await pictureChanged(db, id)
-  await bumpEpoch(db)
+  await bumpEpochOfFile(db, id)
   return { noted: true }
 }
 
@@ -384,7 +384,7 @@ export async function notePoster(db: DB, bucket: R2Bucket, workspaceId: string, 
     .where(and(eq(t.file.id, id), isNull(t.file.poster))).returning({ id: t.file.id })
   if (noted.length && poster) {
     await pictureChanged(db, id)
-    await bumpEpoch(db)
+    await bumpEpochOfFile(db, id)
   }
   return { noted: noted.length > 0 }
 }
@@ -402,7 +402,7 @@ export async function renameFile(db: DB, workspaceId: string, id: string, name: 
   const clean = name.trim().replace(/[\\/]/g, '_').slice(0, 200)
   if (!clean) throw new HttpError(400, '文件名不能为空')
   await db.update(t.file).set({ name: clean }).where(eq(t.file.id, id))
-  await bumpEpoch(db)
+  await bumpEpochOfFile(db, id)
   return { id, name: clean }
 }
 
@@ -416,7 +416,7 @@ export async function deleteFile(db: DB, bucket: R2Bucket, workspaceId: string, 
   if (icon) throw new HttpError(409, '它是这个工作区的图标，请先在设置里换掉图标，再删除')
   if (usage.pages.length && !force) throw new HttpError(409, '文件仍被页面使用', { pages: usage.pages })
   await release(db, bucket, usage.file, workspaceId)
-  await bumpEpoch(db)
+  await bumpEpoch(db, workspaceId)
   return { deleted: id, brokenPages: usage.pages }
 }
 
@@ -432,6 +432,6 @@ export async function backfillImageSizes(db: DB, bucket: R2Bucket, limit: number
     await db.update(t.file).set({ width: dims?.width ?? 0, height: dims?.height ?? 0 }).where(eq(t.file.id, r.id))
     if (dims) updated++
   }
-  if (updated) await bumpEpoch(db)
+  if (updated) await bumpSharedEpoch(db)
   return { processed: rows.length, updated }
 }
