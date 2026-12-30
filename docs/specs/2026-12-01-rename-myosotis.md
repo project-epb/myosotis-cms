@@ -13,7 +13,7 @@
    Rejected：Universe CMS — 与 epb-universe 撞名且太泛；Myosotis Wiki — 缩写 MW 与 MediaWiki 冲突。
 2. 定位用英文：一句话描述 **A self-hosted, Notion-like knowledge base that doubles as your website and headless CMS.**，用作 GitHub 仓库描述和 README 标题下的副标题。三个卖点 **AI-native · Markdown-first · Fully versioned** 放在 README 标题下的横幅里，并作为 GitHub topics（`ai-native`、`markdown`、`versioning`）。Fully versioned 的说明里写 MediaWiki 那一面：每次保存都是版本、链接按 id 不怕改名、反向链接。「Notion」只作描述，不进名字和 logo。
    Why：一句话说清是什么，卖点单独成行，短而不挤；用 versioned 而非 version control，避免被理解成 Git。
-3. 许可文件：`TRADEMARKS.md` 保护的名称改为 Myosotis（含 myosotis-cms 写法）；署名改为「Powered by Myosotis」，设置页同步。
+3. 许可文件：`TRADEMARK.md` 保护的名称改为 Myosotis（含 myosotis-cms 写法）；署名改为「Powered by Myosotis」，设置页同步。
 4. 标识分两类。外人或 agent 不看文档就会直接碰到的，用 **myo-cms**，让人一眼看出是个 CMS：MCP 服务名 `myo-cms`（设置页生成的 MCP 配置里也是，agent 看到的工具名是 `mcp__myo-cms__*`），新 token 前缀 `myocms_`（不带连字符，双击能整段选中），下载外部文件时的 User-Agent `myo-cms`，脚本环境变量 `MYO_CMS_*`。只在产品内部、有文档说明的地方用 **myo**：CMS HTML 里的页面链接 `myo:page/<id>`，MCP 资源 `myo://docs/syntax`，文档示例代码块语言标记 `myo`，样式类名 `prose-myo`。旧 token（`sili_` 开头）照常可用：token 按哈希查找，前缀只是外观。
    Why：产品出名之前，单独出现的「myo」看不出是什么；唯一的 CMS 消费者 epb-universe 只读 AST，不解析 `sili:page/`，改动不影响它。
 5. 浏览器里已存的数据不改键名：IndexedDB 库 `sili`（未发出的草稿）和 localStorage 键 `sili.*` 保持原名。

@@ -2,7 +2,7 @@
 
 The forget-me-not (*Myosotis*) and its lettering. All lettering is outlined, so no font is needed.
 
-© dragon-fish, not under the MIT License. You may use any of them, unmodified, in a "Powered by Myosotis" line, show them when you link to, write about or teach Myosotis, and keep them on an instance of your own. They may not brand a fork, another product or a public service, or suggest that something is official. [TRADEMARKS.md](../../TRADEMARKS.md) has the details.
+© dragon-fish, not under the MIT License. You may use any of them, unmodified, in a "Powered by Myosotis" line, show them when you link to, write about or teach Myosotis, and keep them on an instance of your own. They may not brand a fork, another product or a public service, or suggest that something is official. [TRADEMARK.md](../../TRADEMARK.md) has the details.
 
 | | File | Use |
 |---|---|---|

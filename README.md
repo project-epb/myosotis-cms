@@ -90,16 +90,15 @@ Having grown out of one novel series, it has clear leanings: it is strong at lin
 
 We are considering a hosted version. If you would use one, tell us in [Discussions](https://github.com/project-epb/myosotis-cms/discussions): what you would use it for, and what a fair price would be. This is a voluntary interest survey, nothing more.
 
-## License
+## License and a gentlemen's agreement
 
-[MIT](LICENSE). And a word from the author:
+The code is open source under the [MIT License](LICENSE): use it, change it, distribute it, build a business on it. For the name and the official logo, see [TRADEMARK.md](TRADEMARK.md).
 
-> Use it however you like, or take it and change it. But I hope you'll keep the "Powered by Myosotis" line of your own accord, and please don't pass yourself off as official. I'd like to believe you'll come to me to pay or to talk business. Just don't run off with it, mess it up, give no thanks and drag my name through the mud as well.
->
-> I'm a bit of an oddball, so some harmless easter egg may well turn up in the admin.
+Beyond the legal terms, the author has a small **gentlemen's agreement** to ask of you:
 
-To pay or talk business: <xiaoyujundesu@outlook.com>.
+1. **Please keep the badge.** MIT won't stop you from deleting it, but as an independent developer I hope you'll choose to keep `Powered by Myosotis` in the footer of public and share pages and on the About page of the admin. As long as you haven't reworked the thing heavily or posed as official, the safe harbor in [TRADEMARK.md](TRADEMARK.md) already covers you, so just leave it there.
+2. **Don't pose as official, and own your changes.** Change whatever you like. But if you've reworked it heavily, give it your own name and icon and say it is "based on Myosotis". Don't let the official logo vouch for your version, and don't let my name take the blame when it breaks.
+3. **Come and talk money.** I'd like to believe that if this project really helped you or your team, you'll want to buy me a coffee, sponsor it, or talk to me about business, custom work or a white-label blessing (<xiaoyujundesu@outlook.com>).
+4. **About easter eggs.** I'm a bit of an oddball and may well hide a harmless one in the admin: purely local, no outside connections, never touching your public pages or your data. If I do, it will come with a switch to turn it off for serious deployments.
 
-The name and [logo](docs/brand/README.md) are not under MIT. You're welcome to show them in the "Powered by" line; that permission can be withdrawn from anyone who misuses them ([TRADEMARKS.md](TRADEMARKS.md)).
-
-Nor are the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.
+The MIT License does not cover the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.
