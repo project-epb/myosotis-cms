@@ -94,6 +94,8 @@ We are considering a hosted version. If you would use one, tell us in [Discussio
 
 The [MIT License with one attribution condition](LICENSE): use it, change it, host it and sell it, open or closed, as long as "Powered by Myosotis" stays in the footer of public and share pages and on the About page of the admin. This includes instances you host for yourself. Removing the line takes a [paid agreement](COMMERCIAL-LICENSING.md).
 
+We can't promise that a future version won't also require you to keep a mascot in some corner of the admin. (Versions already released keep the terms they came with, mascot-free.)
+
 You may say that your work is built on Myosotis and show the [logo](docs/brand/README.md) in that line, but not suggest that it is official or endorsed by the project. Give a fork its own name and logo ([TRADEMARKS.md](TRADEMARKS.md)).
 
 The licence does not cover the characters and artwork in the screenshots (`docs/images/`): all rights in them are reserved by dragon-fish.
