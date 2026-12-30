@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import { canvasRefs, canvasTarget, parseCanvas } from '@/shared/canvas'
 import { INCLUDE_HEAD_RE } from '@/shared/include'
 import { extractRefs } from '@/shared/markdown'
@@ -69,6 +69,11 @@ async function shownOn(db: DB, by: Reader, at: string): Promise<Shown> {
 
 const personIn = async (db: DB, workspaceId: string, userId: string) => personReader(workspaceId, userId, await memberRole(db, workspaceId, userId))
 
+/** Links that have not expired. */
+export const liveShare = () => or(isNull(t.shareLink.expiresAt), gt(t.shareLink.expiresAt, Date.now()))
+/** Expired links work no more already; this lets go of them. */
+export const sweepShares = (db: DB) => db.delete(t.shareLink).where(lte(t.shareLink.expiresAt, Date.now()))
+
 /** A share link as opened at one page. */
 export interface OpenShare {
   reader: Reader
@@ -82,12 +87,12 @@ export interface OpenShare {
 }
 
 /**
- * The link `token`, its holder looking at page `at` (default: the shared one). Null for a link that is not there or
- * whose page is gone; when it does not open `at`, that page shows nothing of its own.
+ * The link `token`, its holder looking at page `at` (default: the shared one). Null for a link that is not there,
+ * has expired or whose page is gone; when it does not open `at`, that page shows nothing of its own.
  */
 export async function openShare(db: DB, token: string, at?: string): Promise<OpenShare | null> {
   const [link] = await db.select({ root: t.shareLink.pageId, contents: t.shareLink.contents, subpages: t.shareLink.subpages, grantedBy: t.shareLink.grantedBy, workspaceId: t.page.workspaceId })
-    .from(t.shareLink).innerJoin(t.page, eq(t.page.id, t.shareLink.pageId)).where(and(eq(t.shareLink.token, token), isNull(t.page.deletedAt)))
+    .from(t.shareLink).innerJoin(t.page, eq(t.page.id, t.shareLink.pageId)).where(and(eq(t.shareLink.token, token), liveShare(), isNull(t.page.deletedAt)))
   if (!link) return null
   const { root, workspaceId } = link
   const by = link.grantedBy ? await personIn(db, workspaceId, link.grantedBy) : null

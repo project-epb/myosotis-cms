@@ -4,7 +4,7 @@ import { api } from '../../api'
 import { Button, Modal, Spinner, cx, formatTime, useOnce } from '../primitives'
 
 interface Reach { contents: boolean, subpages: boolean }
-interface ShareLink extends Reach { token: string, createdAt: number }
+interface ShareLink extends Reach { token: string, createdAt: number, expiresAt: number | null }
 interface Scope { contents: { id: string, title: string, as: 'page' | 'card' | 'rows' | 'all' }[], subpages: number, closed: number }
 const AS = { page: '', card: '卡片', rows: '视图里的条目', all: '组件可读取全部条目' }
 
@@ -15,11 +15,23 @@ function ReachSwitches({ value, collection, disabled, onChange }: { value: Reach
   return <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">{box('contents', '包含页面里显示的内容')}{box('subpages', collection ? '可以打开每个条目' : '包含子页面')}</div>
 }
 
+/** When a link stops working. `at`: when it does now, for one that exists; undefined for one about to be made. */
+function ExpirySelect({ at, days, disabled, onChange }: { at?: number | null, days?: number | null, disabled?: boolean, onChange: (days: number | null) => void }) {
+  return (
+    <select aria-label="有效期" disabled={disabled} value={at ? 'at' : days ?? 'never'} onChange={e => onChange(e.target.value === 'never' ? null : Number(e.target.value))} className="h-6 rounded border border-line bg-surface px-1 text-xs outline-none">
+      {at && <option value="at" disabled>{formatTime(at)} 失效</option>}
+      <option value="never">永久有效</option>
+      {[1, 7, 30].map(d => <option key={d} value={d}>{d} 天后失效</option>)}
+    </select>
+  )
+}
+
 /** Unlisted read links: anyone with the link can read this page, and what its switches add, whatever their visibility. */
 export function ShareDialog({ open, pageId, collection, onClose }: { open: boolean, pageId: string, collection: boolean, onClose: () => void }) {
   const [links, setLinks] = useState<ShareLink[] | null>(null)
   const [scope, setScope] = useState<Scope | null>(null)
   const [reach, setReach] = useState<Reach>({ contents: true, subpages: true })
+  const [days, setDays] = useState<number | null>(null)
   // The page's address on the public site, when it is published. Only the server knows it: the home page has none of its own.
   const [site, setSite] = useState<string | null>(null)
   const [copied, setCopied] = useState('')
@@ -31,7 +43,7 @@ export function ShareDialog({ open, pageId, collection, onClose }: { open: boole
   const copyText = (key: string, text: string) => { void navigator.clipboard.writeText(text); setCopied(key) }
   const copy = (token: string) => copyText(token, url(token))
   const [create, creating] = useOnce(async () => {
-    const { token } = await api<{ token: string }>(`/api/pages/${pageId}/shares`, { body: reach })
+    const { token } = await api<{ token: string }>(`/api/pages/${pageId}/shares`, { body: { ...reach, days } })
     await load()
     copy(token)
   })
@@ -39,9 +51,9 @@ export function ShareDialog({ open, pageId, collection, onClose }: { open: boole
     setBusy(token)
     try { await api(`/api/shares/${token}`, { method: 'DELETE' }); await load() } finally { setBusy(null) }
   }
-  const change = async (token: string, { contents, subpages }: Reach) => {
+  const change = async (token: string, { contents, subpages }: Reach, days?: number | null) => {
     setBusy(token)
-    try { await api(`/api/shares/${token}`, { method: 'PATCH', body: { contents, subpages } }); await load() } finally { setBusy(null) }
+    try { await api(`/api/shares/${token}`, { method: 'PATCH', body: { contents, subpages, days } }); await load() } finally { setBusy(null) }
   }
   return (
     <Modal open={open} onClose={onClose} title="分享链接">
@@ -57,7 +69,10 @@ export function ShareDialog({ open, pageId, collection, onClose }: { open: boole
           </div>
         )}
         <p className="text-[13px] text-muted">拿到链接的人可以阅读这个页面（不含编辑），与页面是否公开无关。撤销后链接立刻失效。</p>
-        <ReachSwitches value={reach} collection={collection} onChange={setReach} />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+          <ReachSwitches value={reach} collection={collection} onChange={setReach} />
+          <ExpirySelect days={days} onChange={setDays} />
+        </div>
         {scope && (
           <div className="text-xs text-muted space-y-1.5">
             {reach.contents && scope.contents.length > 0 && (
@@ -83,7 +98,10 @@ export function ShareDialog({ open, pageId, collection, onClose }: { open: boole
               <Button size="sm" onClick={() => copy(l.token)}>{copied === l.token ? '已复制' : <Copy size={13} />}</Button>
               <Button size="sm" variant="danger" disabled={busy === l.token} onClick={() => void revoke(l.token)} title="撤销">{busy === l.token ? <Spinner /> : '撤销'}</Button>
               </div>
-              <ReachSwitches value={l} collection={collection} disabled={busy === l.token} onChange={v => void change(l.token, v)} />
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                <ReachSwitches value={l} collection={collection} disabled={busy === l.token} onChange={v => void change(l.token, v)} />
+                <ExpirySelect at={l.expiresAt} disabled={busy === l.token} onChange={d => void change(l.token, l, d)} />
+              </div>
             </li>
           ))}
         </ul>

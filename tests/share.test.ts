@@ -1,12 +1,13 @@
 import { Database } from 'bun:sqlite'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
-import { beforeEach, expect, mock, test } from 'bun:test'
+import { afterEach, beforeEach, expect, mock, setSystemTime, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import type { DB } from '../src/server/db'
 import * as t from '../src/server/db/schema'
+import { cached } from '../src/server/cache'
 import { cmsCollection } from '../src/server/core/cms'
 import { HttpError, createPage } from '../src/server/core/pages'
-import { openShare, shareScope } from '../src/server/core/share'
+import { openShare, shareScope, sweepShares } from '../src/server/core/share'
 import { personReader } from '../src/server/core/access'
 import { SYS, type CollectionSchema, type Props, type ViewDef } from '../src/shared/model'
 
@@ -23,6 +24,8 @@ beforeEach(async () => {
   sqlite.exec(`insert into workspace (id, name, created_at) values ('W', 'w', 0);
     insert into workspace_member (workspace_id, user_id, role, created_at) values ('W', 'ME', 'owner', 0), ('W', 'OTHER', 'member', 0)`)
 })
+
+afterEach(() => { setSystemTime() })
 
 const add = async (title: string, o: { parent?: string, body?: string, props?: Props, kind?: 'page' | 'collection', by?: string, schema?: CollectionSchema, views?: ViewDef[] } = {}) => {
   const { parent, body, by, kind, ...rest } = o
@@ -115,4 +118,23 @@ test('a public page outside the link is sent to the site, any other is not there
   expect((await open(token, pub)).to).toContain('/s/W')
   expect(await open(token, root)).toMatchObject({ status: 302, to: `https://cms.test/share/${token}` })
   expect((await open(token, priv)).status).toBe(404)
+})
+
+test('an expired link is gone, its cached page too', async () => {
+  const token = await link(await add('root', { body: 'ROOT BODY' }))
+  const g = globalThis as unknown as { caches?: unknown }, before = g.caches, store = new Map<string, Response>()
+  g.caches = { default: { match: async (r: Request) => store.get(r.url)?.clone(), put: async (r: Request, res: Response) => { store.set(r.url, res) } } }
+  try {
+    const now = Date.now()
+    await db.update(t.shareLink).set({ expiresAt: now + 1000 })
+    const ask = () => cached(db, 'https://cms.test', { share: token }, ['share', token], () => renderSharedPage(db, assets, new URL(`https://cms.test/share/${token}`), token, undefined)).then(r => r.status, e => e.status as number)
+    expect(await ask()).toBe(200)
+    expect(store.size).toBe(1)
+    await sweepShares(db)
+    expect(await ask()).toBe(200)
+    setSystemTime(now + 1000)
+    expect(await ask()).toBe(404)
+    await sweepShares(db)
+    expect(await db.select().from(t.shareLink)).toEqual([])
+  } finally { g.caches = before }
 })

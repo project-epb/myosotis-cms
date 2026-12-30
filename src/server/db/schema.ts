@@ -375,6 +375,8 @@ export const shareLink = sqliteTable('share_link', {
   subpages: integer({ mode: 'boolean' }).notNull().default(false),
   /** Whose access `contents` and `subpages` go by: who last set them. Null on links older than both. */
   grantedBy: text('granted_by'),
+  /** When it stops working (ms); null: never. Every read of a link checks it (liveShare in core/share.ts). */
+  expiresAt: integer('expires_at'),
 }, t => [index('share_link_page_idx').on(t.pageId)])
 
 // ---- content (MediaWiki MCR style) ----

@@ -1,0 +1,1 @@
+ALTER TABLE `share_link` ADD `expires_at` integer;
