@@ -121,8 +121,8 @@ interface Inner {
 }
 const innerOf = (view: EditorView) => (view as unknown as { viewState: Inner }).viewState
 
-/** How far from the bars what sticks does so, in lines of the text. */
-const EDGE = 1.5
+/** How far from the bars what sticks does so, in pixels. */
+const EDGE = 24
 /** Up to so many lines the editor draws all of them. */
 const ALL = 2000
 
@@ -182,7 +182,6 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
   let holding = false, waiting = false, aiming = 0
 
   const by = (dy: number) => { if (Math.abs(dy) >= 0.5) (dock().box ?? window).scrollBy({ top: dy, behavior: 'instant' }) }
-  const edgeNow = () => EDGE * parseFloat(getComputedStyle(panes().view?.contentDOM ?? panes().l).lineHeight)
   const scrolled = () => { const { box } = dock(); return box ? box.scrollTop : window.scrollY }
   /** The line at the top of what is in sight and the cursor's, with where they are, before the editor changes. */
   interface Mark { pos: number, y: number, sticks: boolean }
@@ -194,7 +193,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     const { top, bottom } = dock()
     const at = (pos: number, sticks: boolean): Mark => ({ pos, sticks, y: seenAt(view, pos, sticks) })
     const caret = at(head, true)
-    const first = innerOf(view).lineBlockAtHeight(top + edgeNow() - view.documentTop)
+    const first = innerOf(view).lineBlockAtHeight(top + EDGE - view.documentTop)
     return { top: at(Math.min(first.from, size), false), caret: caret.y > top - 10 && caret.y < bottom ? caret : null, scroll: scrolled() }
   }
   const send = (view: EditorView, gaps: Gap[]) => {
@@ -209,7 +208,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
 
   /** Both sides of the blocks as they would be without any space, and how much each lacks. */
   const plan = (view: EditorView) => {
-    const { l } = panes(), { top, bottom, from: base } = dock(), edge = edgeNow(), had = gapsOf(view)
+    const { l } = panes(), { top, bottom, from: base } = dock(), had = gapsOf(view)
     const zero = view.documentTop - l.getBoundingClientRect().top
     let i = 0, before = 0
     const own = (pos: number, side: 'top' | 'bottom') => {
@@ -237,7 +236,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
       const size = was !== undefined && Math.abs(was - Math.abs(d)) < 0.5 ? was : Math.abs(d)
       over -= Math.sign(d) * size
       // Higher than what is in sight, it sticks once its end is.
-      const sticks = Math.round(Math.min(top + edge, bottom - edge - height) - base)
+      const sticks = Math.round(Math.min(top + EDGE, bottom - EDGE - height) - base)
       drawn[side].push({ top: (side === 'left' ? y : b.top) + sum[side], height: height + size, size })
       sum[side] += size
       if (side === 'left') left.push({ from: b.from, to: b.to, size, top: sticks, held: 0 })
@@ -289,7 +288,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     if (!on || !view) return
     if (holding) { waiting = true; return }
     if (drawing !== view) { undraw(); known(view); undraw = keepDrawn(view, () => { if (!busy && !holding) marks ??= mark(view) }); drawing = view; preview = true }
-    const { top, bottom } = dock(), edge = edgeNow()
+    const { top, bottom } = dock()
     // In the editor something may have changed already; `marks` is from before that.
     const { top: first, caret, scroll } = marks ?? mark(view), line = typed && caret && view.state.doc.lineAt(caret.pos).from === caret.pos ? caret : first
     typed = false; marks = null
@@ -298,7 +297,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     r.style.minHeight = `${r.offsetHeight}px`
     if (preview || !blocks) {
       r.dataset.plain = ''; rows = []
-      blocks = blocksOf(r, bottom - top - 2 * edge)
+      blocks = blocksOf(r, bottom - top - 2 * EDGE)
       if (since) for (const b of blocks) follow(b, since)
       end = (r.querySelector('.prose-myo') ?? r).getBoundingClientRect().bottom - r.getBoundingClientRect().top
       delete r.dataset.plain
@@ -375,16 +374,16 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     spot() {
       const { view } = panes(), { top } = dock()
       if (!view || view.documentTop >= top - 1) return null
-      const edge = edgeNow(), block = view.lineBlockAtHeight(top + edge - view.documentTop)
-      const box = boxesOf(view).find(b => b.off > 0.5 && b.from < top + edge && b.to > top + edge)
+      const block = view.lineBlockAtHeight(top + EDGE - view.documentTop)
+      const box = boxesOf(view).find(b => b.off > 0.5 && b.from < top + EDGE && b.to > top + EDGE)
       return box ? { from: view.posAtDOM(box.el), y: box.y - top } : { from: block.from, y: view.documentTop + block.top - top }
     },
-    show(el) { aim(() => el.getBoundingClientRect().top - dock().top - edgeNow()) },
+    show(el) { aim(() => el.getBoundingClientRect().top - dock().top - EDGE) },
     goTo(el, y) {
       const { view } = panes(), at = sourceOf(panes(), el, y)
       if (!view || !at) return
       const { top } = dock()
-      view.dispatch({ selection: { anchor: Math.max(at.row.from, at.from) }, effects: EditorView.scrollIntoView(at.row.from, { y: 'nearest', yMargin: top + edgeNow() }) })
+      view.dispatch({ selection: { anchor: Math.max(at.row.from, at.from) }, effects: EditorView.scrollIntoView(at.row.from, { y: 'nearest', yMargin: top + EDGE }) })
       view.focus()
     },
     rendered(next) { md = next; since = null; if (on) space(panes().r, md); settle(true) },
