@@ -342,10 +342,10 @@ function buildDecorations(state: EditorState, typed: (from: number, to: number) 
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n)
     const end = ends.get(line.from)
-    if (end) held--
-    if (held) inline.add(line.from, line.from, Decoration.line({ class: 'cm-include-content' }))
     const gallery = opens.get(line.from)
     if (gallery !== undefined) held++
+    if (held) inline.add(line.from, line.from, Decoration.line({ class: 'cm-include-content' }))
+    if (end) held--
     if (DIRECTIVE_LINE_RE.test(line.text)) inline.add(line.from, line.from, Decoration.line({ class: 'cm-directive-line' }))
     if (end) inline.add(end.from, end.to, Decoration.replace({ widget: end.widget }))
     if (gallery) { inline.add(gallery.head.from, gallery.head.to, Decoration.replace({ widget: new GalleryWidget(gallery.settings) })); continue }
