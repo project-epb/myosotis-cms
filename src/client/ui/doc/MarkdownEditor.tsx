@@ -344,7 +344,8 @@ function buildDecorations(state: EditorState, typed: (from: number, to: number) 
     const end = ends.get(line.from)
     const gallery = opens.get(line.from)
     if (gallery !== undefined) held++
-    if (held) inline.add(line.from, line.from, Decoration.line({ class: 'cm-include-content' }))
+    // One inside another only goes on with the bracket.
+    if (held) inline.add(line.from, line.from, Decoration.line({ class: `cm-include-content${held > 1 ? '' : gallery !== undefined ? ' cm-include-first' : end ? ' cm-include-last' : ''}` }))
     if (end) held--
     if (DIRECTIVE_LINE_RE.test(line.text)) inline.add(line.from, line.from, Decoration.line({ class: 'cm-directive-line' }))
     if (end) inline.add(end.from, end.to, Decoration.replace({ widget: end.widget }))
