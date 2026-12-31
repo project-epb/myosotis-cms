@@ -121,7 +121,7 @@ interface Inner {
 }
 const innerOf = (view: EditorView) => (view as unknown as { viewState: Inner }).viewState
 
-/** How far from the bars what sticks does so, in pixels. */
+/** How far below the bars the line is that is kept or jumped to, in pixels. What sticks does so right at them. */
 const EDGE = 24
 /** Up to so many lines the editor draws all of them. */
 const ALL = 2000
@@ -236,7 +236,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
       const size = was !== undefined && Math.abs(was - Math.abs(d)) < 0.5 ? was : Math.abs(d)
       over -= Math.sign(d) * size
       // Higher than what is in sight, it sticks once its end is.
-      const sticks = Math.round(Math.min(top + EDGE, bottom - EDGE - height) - base)
+      const sticks = Math.round(Math.min(top, bottom - height) - base)
       drawn[side].push({ top: (side === 'left' ? y : b.top) + sum[side], height: height + size, size })
       sum[side] += size
       if (side === 'left') left.push({ from: b.from, to: b.to, size, top: sticks, held: 0 })
@@ -297,7 +297,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     r.style.minHeight = `${r.offsetHeight}px`
     if (preview || !blocks) {
       r.dataset.plain = ''; rows = []
-      blocks = blocksOf(r, bottom - top - 2 * EDGE)
+      blocks = blocksOf(r, bottom - top)
       if (since) for (const b of blocks) follow(b, since)
       end = (r.querySelector('.prose-myo') ?? r).getBoundingClientRect().bottom - r.getBoundingClientRect().top
       delete r.dataset.plain
