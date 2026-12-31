@@ -2,7 +2,7 @@ import { fileUrl, isImageRef, modelSuffix } from '@/shared/model'
 import { parseDeck } from '@/shared/slides'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type TransactionSpec } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
+import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as placeholderExt, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -22,6 +22,8 @@ import type { GallerySettings, ImageSettings } from '@/shared/gallery'
 import { includeContainers, includePlace, openContainers, rewriteInclude, roomFor, type IncludeForm, type IncludePlace, type Range } from '@/shared/include-form'
 
 export interface MarkdownEditorHandle {
+  /** The editor itself, to measure and scroll. */
+  view: () => EditorView | null
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
   insert: (text: string, replaceBefore?: number) => void
   /** Insert `::include{#ref}` on its own line; the result opens its panel as a clicked chip would. */
@@ -619,12 +621,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   slides?: boolean
   /** The line the cursor is on, from 0. */
   onCursor?: (line: number) => void
-}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, source, scaled, autoFocus, onCursor, slides }, ref) {
+  onUpdate?: (u: ViewUpdate) => void
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, source, scaled, autoFocus, onCursor, onUpdate, slides }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
-  const cb = useRef({ onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor })
-  cb.current = { onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor }
+  const cb = useRef({ onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor, onUpdate })
+  cb.current = { onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor, onUpdate }
   // The last clicked chip; its range is mapped through every change so a menu action edits the right text.
   const clicked = useRef<{ range: { from: number, to: number } } | null>(null)
   const pages = useTreeVersion()
@@ -681,6 +684,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       uploads,
       EditorView.updateListener.of(u => {
         if (u.selectionSet || u.docChanged) cb.current.onCursor?.(u.state.doc.lineAt(u.state.selection.main.head).number - 1)
+        cb.current.onUpdate?.(u)
         const m = clicked.current
         if (!m || !u.docChanged) return
         m.range = { from: u.changes.mapPos(m.range.from, 1), to: u.changes.mapPos(m.range.to, -1) }
@@ -792,6 +796,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   useEffect(() => { view.current?.dispatch({ effects: refreshTitles.of(null) }) }, [pages])
 
   useImperativeHandle(ref, () => ({
+    view: () => view.current,
     replaceEach(map) {
       const v = view.current
       if (!v || !map.size) return

@@ -94,7 +94,7 @@ function useExpanded(md: string, pageId: string | undefined, pages: number, prop
 }
 
 /** Rendered body. Mentions resolve against the page cache, so renames show up immediately. */
-export function Markdown({ md, className, toc, pageId, properties, live }: { md: string, className?: string, toc?: boolean, pageId?: string, /** The page's own, for `:prop`; the same object until they change. */ properties?: PageProperties, /** The room `md` comes from, to show what agents change in it. */ live?: LiveBody }) {
+export function Markdown({ md, className, toc, pageId, properties, live, onJump }: { /** Goes to a heading picked in the contents, where the body scrolls in a box of its own. */ onJump?: (el: HTMLElement) => void, md: string, className?: string, toc?: boolean, pageId?: string, /** The page's own, for `:prop`; the same object until they change. */ properties?: PageProperties, /** The room `md` comes from, to show what agents change in it. */ live?: LiveBody }) {
   const mentioned = useMemo(() => [...mentionedIds(md), ...(properties && composes(md) ? propertyPageIds(properties) : [])], [md, properties])
   useNodes(mentioned)
   const pages = useTreeVersion()
@@ -162,7 +162,7 @@ export function Markdown({ md, className, toc, pageId, properties, live }: { md:
       <div ref={ref} data-myo-css={styles.size ? [...styles.keys()].join(' ') : undefined} onClick={onClick} onKeyDown={onKeyDown} className={`prose prose-myo admin-prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
       {mounts.map((m, i) => createPortal(<EmbeddedView viewId={m.viewId} />, m.el, `${m.viewId}-${i}`))}
       {pageId && <ChangeMarks root={ref} html={html} live={live} />}
-      {toc && <Toc root={ref} html={html} />}
+      {toc && <Toc root={ref} html={html} onJump={onJump} />}
       <ImageViewer view={view} pageId={pageId} onClose={() => setView(null)} onMove={index => setView(v => v && { ...v, index })}
         returnTo={full => ref.current && bodyImages(ref.current).find(img => viewerImage(img).full === full)} />
     </>

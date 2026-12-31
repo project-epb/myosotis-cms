@@ -18,7 +18,7 @@ const ACTIVE_OFFSET = 72
  * heading, click to jump), a button with the list on narrow ones. Shown for two or more headings written at levels 1–3
  * (class md-h<n>; their tags may be one level down, see shared/markdown).
  */
-export function Toc({ root, html }: { root: React.RefObject<HTMLElement | null>, html: string }) {
+export function Toc({ root, html, onJump }: { root: React.RefObject<HTMLElement | null>, html: string, onJump?: (el: HTMLElement) => void }) {
   const [headings, setHeadings] = useState<Heading[]>([])
   const [active, setActive] = useState(-1)
   // The rail sits at the window's right edge, where the peek panel goes: none inside it, none beside it.
@@ -37,19 +37,21 @@ export function Toc({ root, html }: { root: React.RefObject<HTMLElement | null>,
     let frame = 0
     const update = () => {
       frame = 0
+      const pane = root.current?.closest('[data-scroll-pane]'), line = pane ? pane.getBoundingClientRect().top + 24 : ACTIVE_OFFSET
       let i = -1
-      for (const [n, h] of headings.entries()) { if (h.el.getBoundingClientRect().top <= ACTIVE_OFFSET) i = n; else break }
+      for (const [n, h] of headings.entries()) { if (h.el.getBoundingClientRect().top <= line) i = n; else break }
       setActive(i < 0 ? 0 : i)
     }
     const queue = () => { if (!frame) frame = requestAnimationFrame(update) }
     update()
-    window.addEventListener('scroll', queue, { passive: true })
+    // Captured: side by side, the preview scrolls in its own box.
+    window.addEventListener('scroll', queue, { passive: true, capture: true })
     window.addEventListener('resize', queue)
-    return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', queue); window.removeEventListener('resize', queue) }
-  }, [headings])
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', queue, { capture: true }); window.removeEventListener('resize', queue) }
+  }, [headings, root])
 
   if (headings.length < 2 || hidden) return null
-  const jump = (i: number) => headings[i]?.el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const jump = (i: number) => { const el = headings[i]?.el; if (el) { if (onJump) onJump(el); else el.scrollIntoView({ behavior: 'smooth', block: 'start' }) } }
   return createPortal(
     <>
       <Rail headings={headings} active={active} jump={jump} />
