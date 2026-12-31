@@ -17,6 +17,7 @@ import { enhanceCodeBlocks, redrawCodeBlock } from './codeblocks'
 import { patchBody } from './patch'
 import { Toc } from './doc/Toc'
 import { usePageLink } from './peek'
+import { DiagramViewer, bodyDiagrams, diagramAt, type DiagramView } from './DiagramViewer'
 import { ImageViewer, bodyImages, viewerImage, type ImageView } from './ImageViewer'
 import { ChangeMarks, type LiveBody } from './ChangeMarks'
 import { IncludedStyles } from './UserStyles'
@@ -109,6 +110,7 @@ export function Markdown({ md, className, toc, pageId, properties, live, onShown
   const mounted = useRef(false)
   const [mounts, setMounts] = useState<{ el: Element, viewId: string, key: number }[]>([]), embedded = useRef(0)
   const [view, setView] = useState<ImageView | null>(null)
+  const [diagram, setDiagram] = useState<DiagramView | null>(null)
   const sizesVersion = useImageSizes(useMemo(() => sizedIds(md), [md]))
   const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true, emojiStyle = useEmojiStyle()
 
@@ -120,10 +122,10 @@ export function Markdown({ md, className, toc, pageId, properties, live, onShown
   useLayoutEffect(() => {
     const root = ref.current
     if (!root) return
-    const { stay, rows } = patchBody(root, html, redrawCodeBlock)
+    const { stay, rows } = patchBody(root, html, (was, pre) => redrawCodeBlock(was, pre, !!pageId))
     const embeds = [...root.querySelectorAll('.view-embed')]
     setMounts(old => old.length === embeds.length && old.every((m, i) => m.el === embeds[i]) ? old : embeds.map(el => ({ el, viewId: el.getAttribute('data-view-id') ?? '', key: old.find(m => m.el === el)?.key ?? ++embedded.current })))
-    enhanceCodeBlocks(root)
+    enhanceCodeBlocks(root, !!pageId)
     enhanceTabs(root)
     enhanceGalleries(root)
     for (const { el, left } of rows) el.scrollLeft = left
@@ -153,6 +155,12 @@ export function Markdown({ md, className, toc, pageId, properties, live, onShown
     return () => { if (root && mounted.current) void loadRuntime().then(r => r.unmountAll(root)) }
   }, [])
 
+  const enlarge = (target: EventTarget) => openImage(target) || openDiagram(target as Element)
+  const openDiagram = (target: Element) => {
+    const found = pageId ? diagramAt(ref.current!, target) : null
+    if (found) setDiagram(found)
+    return !!found
+  }
   const openImage = (target: EventTarget) => {
     const images = bodyImages(ref.current!), index = images.indexOf(target as HTMLImageElement)
     if (index < 0) return false
@@ -160,10 +168,11 @@ export function Markdown({ md, className, toc, pageId, properties, live, onShown
     return true
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if ((e.key === 'Enter' || e.key === ' ') && openImage(e.target)) e.preventDefault()
+    if ((e.key === 'Enter' || e.key === ' ') && enlarge(e.target)) e.preventDefault()
   }
   const onClick = (e: React.MouseEvent) => {
-    if (!openImage(e.target)) followLink(e)
+    if (enlarge(e.target)) e.preventDefault()
+    else followLink(e)
   }
 
   return (
@@ -173,6 +182,8 @@ export function Markdown({ md, className, toc, pageId, properties, live, onShown
       {mounts.map(m => createPortal(<EmbeddedView viewId={m.viewId} />, m.el, m.key))}
       {pageId && <ChangeMarks root={ref} html={html} live={live} />}
       {toc && <Toc root={ref} html={html} onJump={onJump} />}
+      <DiagramViewer view={diagram} onClose={() => setDiagram(null)} returnTo={index => ref.current ? bodyDiagrams(ref.current)[index] : undefined}
+        onLink={e => { followLink(e); if (!/^(https?:|#)/.test((e.target as Element).closest('a')?.getAttribute('href') ?? '')) setDiagram(null) }} />
       <ImageViewer view={view} pageId={pageId} onClose={() => setView(null)} onMove={index => setView(v => v && { ...v, index })}
         returnTo={full => ref.current && bodyImages(ref.current).find(img => viewerImage(img).full === full)} />
     </>

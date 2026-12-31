@@ -10,10 +10,11 @@ let pele: Promise<typeof import('pele/lazy')> | null = null
 /** Not a mark in the HTML: a component copies the content passed to it, and the copy of a block still being drawn would carry the mark. */
 const done = new WeakSet<Element>()
 
-export function enhanceCodeBlocks(root: Element) {
+/** `enlarge`: clicking a diagram there opens it over the window (DiagramViewer.tsx). */
+export function enhanceCodeBlocks(root: Element, enlarge = false) {
   for (const code of findIn(root, 'pre > code')) {
     const pre = code.parentElement!
-    if (!done.has(pre)) void enhance(pre, pre)
+    if (!done.has(pre)) void enhance(pre, pre, enlarge)
   }
 }
 
@@ -21,18 +22,18 @@ export function enhanceCodeBlocks(root: Element) {
 const awaited = new WeakMap<Element, HTMLElement>()
 
 /** `pre` comes in place of `was` once it is drawn, for what is written in to change without a flicker. A diagram stays until there is another: half written it is none. */
-export function redrawCodeBlock(was: HTMLElement, pre: HTMLElement) {
+export function redrawCodeBlock(was: HTMLElement, pre: HTMLElement, enlarge = false) {
   keepPlace(pre, was)
   showFor(pre, was)
-  void enhance(was, pre)
+  void enhance(was, pre, enlarge)
 }
 
-async function enhance(was: HTMLElement, pre: HTMLElement) {
+async function enhance(was: HTMLElement, pre: HTMLElement, enlarge: boolean) {
   done.add(pre)
   awaited.set(was, pre)
   const code = pre.querySelector('code')!, lang = /language-([\w+#-]+)/.exec(code.className)?.[1]?.toLowerCase() ?? '', source = code.textContent ?? ''
   let by: HTMLElement | null = null, error: unknown
-  try { by = lang === 'mermaid' ? await diagram(source, code.dataset.title) : lang ? await highlight(source, lang, code.dataset.title) : null } catch (e) { error = e }
+  try { by = lang === 'mermaid' ? await diagram(source, code.dataset.title, enlarge && !was.closest('[data-myo-component]')) : lang ? await highlight(source, lang, code.dataset.title) : null } catch (e) { error = e }
   // Written in again since.
   if (awaited.get(was) !== pre) return
   if (error) {
@@ -60,7 +61,7 @@ function keepPlace(from: HTMLElement, by: HTMLElement) {
   for (const k of ['myoAt', 'myoFrom']) { const v = at?.dataset[k]; if (v) to.dataset[k] = v }
 }
 
-async function diagram(source: string, title?: string) {
+async function diagram(source: string, title: string | undefined, enlarge: boolean) {
   pele ??= import('pele/lazy')
   const load = await pele.catch(() => null)
   if (!load) return null // The code block stays.
@@ -69,9 +70,13 @@ async function diagram(source: string, title?: string) {
   const canvas = document.createElement('div')
   box.appendChild(canvas)
   if (title) { const cap = document.createElement('figcaption'); cap.textContent = title; box.appendChild(cap) }
-  // It does not throw, but writes in the box what is wrong.
-  const { error } = await load.mountAsync(canvas, source)
+  // It does not throw, but writes in the box what is wrong. Its own zooming would take the clicks and the wheel in the page.
+  const { error } = await load.mountAsync(canvas, source, enlarge ? { zoom: false } : {})
   if (error) throw error
+  if (enlarge) {
+    box.tabIndex = 0
+    box.setAttribute('aria-label', `${title || '流程图'}，按回车放大`)
+  }
   return box
 }
 

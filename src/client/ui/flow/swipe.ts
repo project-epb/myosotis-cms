@@ -17,3 +17,31 @@ export function isSwipe(e: Turn, ratio: number): boolean {
   const halves = (e.deltaY || e.deltaX) * ratio * 2
   return Math.abs(halves - Math.round(halves)) < 1e-4
 }
+
+export const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent)
+/** Events closer together than this are one movement, the glide after a swipe included. */
+const PAUSE = 300
+/** A slow turn of a wheel on a Mac reports about 4 pixels, too little to zoom by. */
+const LEAST = 50
+
+/**
+ * What a turn of the wheel asks for: to zoom by a factor, or to move, as the reader set. Unless they chose, a mouse wheel
+ * zooms and two fingers on a Mac's trackpad move. A pinch arrives as a wheel with Ctrl held.
+ */
+export function wheelReader() {
+  let last = -Infinity, swipe = false
+  return (e: WheelEvent, mode: string): { factor: number } | { dx: number, dy: number } => {
+    const line = e.deltaMode === 1 ? 20 : 1, dx = e.deltaX * line, dy = e.deltaY * line
+    // The few pixels of a pinch count for more; the notch of a wheel turned with Ctrl held must not jump.
+    if (e.ctrlKey) return { factor: 2 ** (-0.02 * Math.min(Math.max(dy, -25), 25)) }
+    if (e.timeStamp - last > PAUSE) swipe = MAC && isSwipe(e, devicePixelRatio)
+    last = e.timeStamp
+    if (!e.metaKey && (mode === 'move' || (mode === 'auto' && swipe))) {
+      // On a Mac the system itself turns the wheel sideways while Shift is held.
+      const side = e.shiftKey && !dx
+      return { dx: side ? -dy : -dx, dy: side ? 0 : -dy }
+    }
+    const d = dy || dx
+    return { factor: 2 ** (-0.002 * (MAC && !swipe ? Math.sign(d) * Math.max(Math.abs(d), LEAST) : d)) }
+  }
+}
