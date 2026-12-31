@@ -1,6 +1,6 @@
-import { RangeSet, StateEffect, StateField, type ChangeDesc, type EditorState, type Range } from '@codemirror/state'
+import { EditorSelection, RangeSet, StateEffect, StateField, type ChangeDesc, type EditorState, type Range } from '@codemirror/state'
 import { BlockWrapper, Decoration, EditorView, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
-import { blocksOf, clamp, edgeOf, EVEN, lineAt, sourceOf, space, type Block, type Driver, type Panes, type Place } from './split-blocks'
+import { blocksOf, EVEN, lineAt, sourceOf, space, type Block, type Driver, type Panes, type Place } from './split-blocks'
 import type { Side } from './split-walk'
 
 /**
@@ -27,6 +27,8 @@ class Blank extends WidgetType {
   toDOM() { const el = document.createElement('div'); el.className = 'cm-split-blank'; el.ariaHidden = 'true'; this.updateDOM(el); return el }
   updateDOM(el: HTMLElement) { el.style.height = `${this.height}px`; return true }
   get estimatedHeight() { return this.height }
+  /** Left to the browser, a press here drags: it scrolls, and puts the cursor in some line nearby. */
+  ignoreEvent() { return false }
 }
 
 const setGaps = StateEffect.define<Gap[]>()
@@ -47,7 +49,7 @@ function build(state: EditorState, all: Gap[]): Gaps {
     const sticks = first.from - 1 > end && last.length > 0, held = sticks ? g.held : 0
     if (sticks) {
       deco.push(Decoration.widget({ widget: new Blank(held), block: true, side: 1001 }).range(first.from - 1))
-      wraps.push(BlockWrapper.create({ tagName: 'div', rank: 1 }).range(first.from - 1, last.to))
+      wraps.push(BlockWrapper.create({ tagName: 'div', rank: 1, attributes: { class: 'cm-split-box' } }).range(first.from - 1, last.to))
       wraps.push(BlockWrapper.create({ tagName: 'div', rank: 0, attributes: { class: 'cm-split-stick', style: `top: ${g.top}px` } }).range(first.from, last.from))
     }
     deco.push(Decoration.widget({ widget: new Blank(g.size - held), block: true, side: 1000 }).range(last.to))
@@ -57,7 +59,44 @@ function build(state: EditorState, all: Gap[]): Gaps {
   return { gaps, deco: Decoration.set(deco, true), wraps: BlockWrapper.set(wraps, true) }
 }
 
-const field = StateField.define<Gaps>({
+const gapsOf = (view: EditorView): Gap[] => view.state.field(field, false)?.gaps ?? []
+
+/** The boxes that stick, with the space above, whose lower end is where the box would be otherwise. */
+const boxesOf = (view: EditorView) => [...view.contentDOM.querySelectorAll<HTMLElement>('.cm-split-stick')].map(el => {
+  const { top: y, bottom } = el.getBoundingClientRect(), around = el.parentElement!.getBoundingClientRect()
+  return { el, y, bottom, off: y - el.previousElementSibling!.getBoundingClientRect().bottom, from: el.previousElementSibling!.getBoundingClientRect().top, to: around.bottom }
+})
+/** Where a line is on the screen. The editor's own table of heights is a guess again for lines that something was just marked in. */
+function seenAt(view: EditorView, pos: number, sticks = false) {
+  const { node } = view.domAtPos(pos), row = (node instanceof Element ? node : node.parentElement)?.closest('.cm-line')
+  if (!row) return view.documentTop + lineAt(view, pos).top
+  const box = sticks ? null : row.closest('.cm-split-stick')
+  return row.getBoundingClientRect().top - (box ? box.getBoundingClientRect().top - box.previousElementSibling!.getBoundingClientRect().bottom : 0)
+}
+/** Above the block, where that sticks, the space stands for its very start; below, for its end. Null outside of any. */
+function edgeAt(view: EditorView, e: MouseEvent) {
+  const box = boxesOf(view).find(b => e.clientY >= b.from && e.clientY < b.to && (e.clientY < b.y || e.clientY >= b.bottom))
+  const pos = box ? view.posAtDOM(box.el) : null, blank = !box && e.target instanceof Element && e.target.closest('.cm-split-blank')
+  if (box && e.clientY < box.y) return view.state.doc.lineAt(pos!).from
+  if (blank) return view.state.doc.lineAt(view.posAtDOM(blank)).to
+  const g = box && gapsOf(view).find(g => view.state.doc.lineAt(g.from).from <= pos! && pos! <= g.to)
+  return g ? view.state.doc.lineAt(g.to).to : null
+}
+/** A press in the space, and dragging on from there. */
+const pressed = EditorView.mouseSelectionStyle.of((view, event) => {
+  const at = event.button === 0 ? edgeAt(view, event) : null
+  if (at === null) return null
+  let anchor = at, { selection } = view.state
+  return {
+    get(e, extend) {
+      const head = edgeAt(view, e) ?? view.posAtCoords({ x: e.clientX, y: e.clientY }, false)
+      return EditorSelection.single(extend ? selection.main.anchor : anchor, head)
+    },
+    update(u) { if (u.docChanged) { anchor = u.changes.mapPos(anchor); selection = selection.map(u.changes) } },
+  }
+})
+
+const field: StateField<Gaps> = StateField.define<Gaps>({
   create: () => NONE,
   update(value, tr) {
     let { gaps } = value
@@ -65,9 +104,8 @@ const field = StateField.define<Gaps>({
     for (const e of tr.effects) if (e.is(setGaps)) gaps = e.value
     return gaps === value.gaps ? value : build(tr.state, gaps)
   },
-  provide: f => [EditorView.decorations.from(f, v => v.deco), EditorView.blockWrappers.from(f, v => v.wraps)],
+  provide: f => [EditorView.decorations.from(f, v => v.deco), EditorView.blockWrappers.from(f, v => v.wraps), pressed],
 })
-const gapsOf = (view: EditorView) => view.state.field(field, false)?.gaps ?? []
 
 /** Parts of the editor's view state that are not public (@codemirror/view 6.44). */
 interface Inner {
@@ -76,11 +114,15 @@ interface Inner {
   visibleBottom: number
   scrollAnchorHeight: number
   lineBlockAt(pos: number): { top: number, bottom: number }
+  lineBlockAtHeight(height: number): { from: number, top: number }
+  scrollAnchorAt?(offset: number): { from: number, top: number }
   getViewport?(bias: number, target: unknown): { from: number, to: number }
   viewportIsAppropriate?(viewport: { from: number, to: number }, bias?: number): boolean
 }
 const innerOf = (view: EditorView) => (view as unknown as { viewState: Inner }).viewState
 
+/** How far from the bars what sticks does so, in lines of the text. */
+const EDGE = 1.5
 /** Up to so many lines the editor draws all of them. */
 const ALL = 2000
 
@@ -90,10 +132,10 @@ const ALL = 2000
  * Then what sticks, which has long left there, is drawn all the same; and what is drawn begins and ends outside of these
  * blocks, for `build` needs all of a block's parts to be there.
  */
-function keepDrawn(view: EditorView) {
+function keepDrawn(view: EditorView, changing: () => void) {
   type Span = { from: number, to: number }
-  const inner = innerOf(view), { getViewport, viewportIsAppropriate } = inner
-  if (!getViewport || !viewportIsAppropriate) return () => {}
+  const inner = innerOf(view), { getViewport, viewportIsAppropriate, scrollAnchorAt } = inner
+  if (!getViewport || !viewportIsAppropriate || !scrollAnchorAt) return () => {}
   const whole = (v: Span): Span => {
     let { from, to } = v
     const { doc } = inner.state
@@ -111,7 +153,14 @@ function keepDrawn(view: EditorView) {
     return n === v ? v : new (v.constructor as new (from: number, to: number) => Span)(n.from, n.to)
   }
   inner.viewportIsAppropriate = (v, bias) => whole(v) === v && (inner.state.doc.lines <= ALL || viewportIsAppropriate.call(inner, v, bias))
-  return () => { inner.getViewport = getViewport; inner.viewportIsAppropriate = viewportIsAppropriate }
+  // Asked for before each update of what is drawn, for the editor to scroll by what its heights change by. With all lines
+  // drawn those of the page are the truth, and `settle` does it; the editor's guesses would move the page at every click.
+  inner.scrollAnchorAt = offset => {
+    if (inner.state.doc.lines > ALL) return scrollAnchorAt.call(inner, offset)
+    changing()
+    return { from: 0, top: 0 }
+  }
+  return () => Object.assign(inner, { getViewport, viewportIsAppropriate, scrollAnchorAt })
 }
 
 /** A block of the preview with space after it, and where it sticks. */
@@ -127,11 +176,27 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
   let offs: (() => void)[] = []
   let drawing: EditorView | null = null, undraw = () => {}
   /** This is our own doing. */
-  let busy = false, queued = false, rounds = 0, typed: number | null = null
+  let busy = false, queued = false, rounds = 0
+  /** The cursor's line was written in, or the editor scrolls to something by itself. */
+  let typed = false, shown = false
   let holding = false, waiting = false, aiming = 0
 
   const by = (dy: number) => { if (Math.abs(dy) >= 0.5) (dock().box ?? window).scrollBy({ top: dy, behavior: 'instant' }) }
-  const topOf = (view: EditorView, pos: number) => view.documentTop + lineAt(view, pos).top
+  const edgeNow = () => EDGE * parseFloat(getComputedStyle(panes().view?.contentDOM ?? panes().l).lineHeight)
+  const scrolled = () => { const { box } = dock(); return box ? box.scrollTop : window.scrollY }
+  /** The line at the top of what is in sight and the cursor's, with where they are, before the editor changes. */
+  interface Mark { pos: number, y: number, sticks: boolean }
+  /** Where the cursor's line begins, and how long the text is, as of the last update: while the next is made the state is the new one already, and the lines are not. */
+  let head = 0, size = 0
+  const known = (view: EditorView) => { head = view.state.doc.lineAt(view.state.selection.main.head).from; size = view.state.doc.length }
+  let marks: { top: Mark, caret: Mark | null, scroll: number } | null = null
+  const mark = (view: EditorView) => {
+    const { top, bottom } = dock()
+    const at = (pos: number, sticks: boolean): Mark => ({ pos, sticks, y: seenAt(view, pos, sticks) })
+    const caret = at(head, true)
+    const first = innerOf(view).lineBlockAtHeight(top + edgeNow() - view.documentTop)
+    return { top: at(Math.min(first.from, size), false), caret: caret.y > top - 10 && caret.y < bottom ? caret : null, scroll: scrolled() }
+  }
   const send = (view: EditorView, gaps: Gap[]) => {
     busy = true
     view.dispatch({ effects: view.state.field(field, false) ? setGaps.of(gaps) : [StateEffect.appendConfig.of(field)] })
@@ -144,7 +209,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
 
   /** Both sides of the blocks as they would be without any space, and how much each lacks. */
   const plan = (view: EditorView) => {
-    const { l } = panes(), { top, bottom, from: base } = dock(), edge = edgeOf(panes()), had = gapsOf(view)
+    const { l } = panes(), { top, bottom, from: base } = dock(), edge = edgeNow(), had = gapsOf(view)
     const zero = view.documentTop - l.getBoundingClientRect().top
     let i = 0, before = 0
     const own = (pos: number, side: 'top' | 'bottom') => {
@@ -223,14 +288,12 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     const { r, view } = panes()
     if (!on || !view) return
     if (holding) { waiting = true; return }
-    if (drawing !== view) { undraw(); undraw = keepDrawn(view); drawing = view; preview = true }
-    const { top, bottom } = dock(), edge = edgeOf(panes())
-    const caret = typed !== null && view.coordsAtPos(Math.min(typed, view.state.doc.length))
-    // The line being written stays where it is seen, for it may be in a block that sticks.
-    const line = caret && caret.bottom > top && caret.top < bottom ? Math.min(typed!, view.state.doc.length) : null
-    const pos = view.lineBlockAtHeight(top + edge - view.documentTop).from, where = () => line === null ? topOf(view, pos) : view.coordsAtPos(line)?.top ?? topOf(view, line)
-    typed = null
-    const was = where()
+    if (drawing !== view) { undraw(); known(view); undraw = keepDrawn(view, () => { if (!busy && !holding) marks ??= mark(view) }); drawing = view; preview = true }
+    const { top, bottom } = dock(), edge = edgeNow()
+    // In the editor something may have changed already; `marks` is from before that.
+    const { top: first, caret, scroll } = marks ?? mark(view), line = typed && caret && view.state.doc.lineAt(caret.pos).from === caret.pos ? caret : first
+    typed = false; marks = null
+    view.lineBlockAtHeight(0) // Has it measure what it is still to.
     // Without the space the page may be too short for where it is scrolled to.
     r.style.minHeight = `${r.offsetHeight}px`
     if (preview || !blocks) {
@@ -245,7 +308,8 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     if (left.length !== had.length || left.some((g, i) => (['from', 'to', 'size', 'top', 'held'] as const).some(k => g[k] !== had[i][k]))) send(view, left)
     draw('left', drawn.left); draw('right', drawn.right)
     r.style.minHeight = ''
-    by(where() - was)
+    if (!shown) by(seenAt(view, Math.min(line.pos, view.state.doc.length), line.sticks) + scrolled() - line.y - scroll)
+    shown = false
   }
   const queue = () => {
     if (queued) return
@@ -257,11 +321,6 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     if (rounds === 1) requestAnimationFrame(() => { rounds = 0 })
   }
 
-  /** The blocks of the source that stick, and how far from where the editor has them. */
-  const stuck = (view: EditorView) => [...view.contentDOM.querySelectorAll<HTMLElement>('.cm-split-stick')].flatMap(el => {
-    const pos = view.posAtDOM(el), y = el.getBoundingClientRect().top, n = y - topOf(view, pos)
-    return n > 0.5 ? [{ pos, y, n }] : []
-  })
   /**
    * The editor finds what is under the pointer, or above the cursor, by the heights it knows, and a block that sticks is not
    * where those say. While it looks, the space above the block has it there: nothing moves on the screen.
@@ -269,7 +328,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
   const hold = () => {
     const { view } = panes()
     if (!view || view.composing || holding) return false
-    const all = stuck(view)
+    const all = boxesOf(view).filter(b => b.off > 0.5).map(b => ({ pos: view.posAtDOM(b.el), n: b.off }))
     if (!all.length) return false
     send(view, gapsOf(view).map(g => { const s = all.find(s => s.pos >= view.state.doc.lineAt(g.from).from && s.pos <= g.to); return s ? { ...g, held: Math.min(s.n, g.size) } : g }))
     return holding = true
@@ -301,7 +360,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
       listen(l, 'keydown', e => { if (/^(Arrow(Up|Down)|Page(Up|Down))$/.test((e as KeyboardEvent).key) && hold()) release() })
       listen(l, 'drop', () => { if (hold()) release() })
       settle(true)
-      if (at) aim(() => { const { view } = panes(); return view ? topOf(view, at.from) - dock().top - at.y : 0 })
+      if (at) aim(() => { const { view } = panes(); return view ? view.documentTop + lineAt(view, at.from).top - dock().top - at.y : 0 })
     },
     stop() {
       const { r, view } = panes()
@@ -316,28 +375,32 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     spot() {
       const { view } = panes(), { top } = dock()
       if (!view || view.documentTop >= top - 1) return null
-      const edge = edgeOf(panes()), block = view.lineBlockAtHeight(top + edge - view.documentTop)
-      const held = gapsOf(view).find(g => block.from >= view.state.doc.lineAt(g.from).from && block.from <= g.to), s = held && stuck(view).find(s => s.pos >= held.from && s.pos <= held.to)
-      return s ? { from: s.pos, y: s.y - top } : { from: block.from, y: view.documentTop + block.top - top }
+      const edge = edgeNow(), block = view.lineBlockAtHeight(top + edge - view.documentTop)
+      const box = boxesOf(view).find(b => b.off > 0.5 && b.from < top + edge && b.to > top + edge)
+      return box ? { from: view.posAtDOM(box.el), y: box.y - top } : { from: block.from, y: view.documentTop + block.top - top }
     },
-    show(el) { aim(() => el.getBoundingClientRect().top - dock().top - edgeOf(panes())) },
+    show(el) { aim(() => el.getBoundingClientRect().top - dock().top - edgeNow()) },
     goTo(el, y) {
       const { view } = panes(), at = sourceOf(panes(), el, y)
       if (!view || !at) return
       const { top } = dock()
-      view.dispatch({ selection: { anchor: Math.max(at.row.from, at.from) }, effects: EditorView.scrollIntoView(at.row.from, { y: 'nearest', yMargin: top + edgeOf(panes()) }) })
+      view.dispatch({ selection: { anchor: Math.max(at.row.from, at.from) }, effects: EditorView.scrollIntoView(at.row.from, { y: 'nearest', yMargin: top + edgeNow() }) })
       view.focus()
     },
     rendered(next) { md = next; since = null; if (on) space(panes().r, md); settle(true) },
     resized() { if (on) space(panes().r, md); settle(true) },
     updated(u: ViewUpdate) {
+      known(u.view)
       if (!on || busy) return
       if (u.docChanged) {
         since = since ? since.composeDesc(u.changes.desc) : u.changes.desc
         for (const b of blocks ?? []) follow(b, u.changes.desc)
-        if (u.selectionSet) typed = u.changes.mapPos(u.startState.selection.main.head, -1)
+        if (u.selectionSet) typed = true
+        if (marks) for (const m of [marks.top, marks.caret]) if (m) m.pos = u.changes.mapPos(Math.min(m.pos, u.changes.length), -1)
       }
+      if (u.transactions.some(t => t.scrollIntoView)) shown = !marks?.caret
       if (u.docChanged || u.geometryChanged) queue()
+      else if (!queued) marks = null
     },
   }
 }

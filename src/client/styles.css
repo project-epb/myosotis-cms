@@ -77,6 +77,8 @@ body {
 /* As wide as the ground of a block's lines, which goes past the text. */
 .cm-split-stick { position: sticky; z-index: 0; margin-inline: -0.5rem; padding-inline: 0.5rem; background: var(--myo-paper); }
 .cm-split-blank { user-select: none; }
+.cm-split-box { padding-inline: 0.5rem; }
+.cm-split-box, .cm-split-blank { margin-inline: -0.5rem; cursor: text; }
 [data-blanks] { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 [data-blank] { position: absolute; left: 0; right: 1.5rem; border-radius: 4px; background: repeating-linear-gradient(-45deg, transparent 0 7px, color-mix(in srgb, var(--myo-ink) 7%, transparent) 7px 8px); }
 [data-split] > :last-of-type > [data-blanks] > [data-blank] { left: 2rem; right: 9px; }

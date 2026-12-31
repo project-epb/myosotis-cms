@@ -126,7 +126,7 @@ export function SplitView({ ref, bar, editor, md, start, way, left, right }: {
     observe()
     const mo = new MutationObserver(all => { if (all.every(m => (m.target as Element).matches('[data-blanks]'))) return; observe(); driver.resized() })
     mo.observe(r, { childList: true, subtree: true })
-    return () => { from.current ??= null; driver.stop(); offs.forEach(f => f()); ro.disconnect(); mo.disconnect() }
+    return () => { driver.stop(); offs.forEach(f => f()); ro.disconnect(); mo.disconnect() }
   }, [driver, ready]) // eslint-disable-line react-hooks/exhaustive-deps -- where to start is read once
 
   useImperativeHandle(ref, () => ({
