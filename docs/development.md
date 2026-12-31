@@ -57,9 +57,11 @@ the code is left out of every build. To see the login page again, turn it off.
   Restart the dev server after editing any of these. Page composition (`::include`,
   `:param`, `:prop`, `::slot`) lives in `src/shared/include.ts`; which TSX may run, in
   `src/server/core/code.ts`.
-- **Patched packages**: `patches/` holds changes to packages, applied by `bun install`. `@codemirror/view` loses the line
-  break when one types at the end of a line with a block widget after it (still in 6.44.5), and with it the split view would
-  join lines. Its version is pinned for the patch to apply: when updating it, make the patch again or see that it is fixed.
+- **Patched packages**: `patches/` holds changes to packages, applied by `bun install`. `@codemirror/view` 6.44.5 loses the
+  line break when one types at the end of a line with a block widget after it, and with it the split view would join lines.
+  Upstream has fixed that since (codemirror/dev#1827), but the fix alone adds a line break when a block wrapper starts with
+  such a widget, as the split view's do. The patch covers both. The version is pinned for it to apply: before updating, see
+  that typing at the end of a line right above a stuck block leaves the lines as they are.
 - **Icon picker**: what it offers is made when Vite starts. The icons are listed in `src/client/ui/icons/list.ts`
   under Phosphor's names; the emoji go from `emojibase-data` into `public/myo-emoji/` (ignored), and so do the drawings of
   each emoji style. After updating a package with drawings or `emojibase-data`, run `bun scripts/emoji-drawn.ts`: it
