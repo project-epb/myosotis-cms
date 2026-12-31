@@ -27,6 +27,18 @@ export const WHEEL_MODE_LABEL: Record<WheelMode, string> = { auto: '自动识别
 const WHEEL_KEY = 'canvas-wheel'
 const savedWheel = localStorage.getItem(WHEEL_KEY)
 let wheel: WheelMode = savedWheel === 'zoom' || savedWheel === 'move' ? savedWheel : 'auto'
+/** How the source and the preview scroll beside each other (SplitView). On this device only: what feels right depends on the mouse. */
+export type SplitWay = 'rod' | 'cut' | 'line' | 'share' | 'free'
+export const SPLIT_WAYS: Record<SplitWay, { name: string, about: string }> = {
+  rod: { name: '连杆', about: '两边一起走；遇到高矮悬殊的图或表，矮的一边停下，等高的一边走完' },
+  cut: { name: '剪开', about: '矮的一边补上空白，两边一样高，像同一页纸一起滚' },
+  line: { name: '对齐线', about: '正在读的那一段总停在差不多的高度，两边快慢会不一样' },
+  share: { name: '按比例', about: '一边读到一半，另一边也到一半；图多的文章会错开' },
+  free: { name: '各滚各的', about: '互不影响，可以两边看不同的地方' },
+}
+const SPLIT_KEY = 'split-way'
+const savedSplit = localStorage.getItem(SPLIT_KEY)
+let split: SplitWay = savedSplit && savedSplit in SPLIT_WAYS ? savedSplit as SplitWay : 'rod'
 const listeners = new Set<() => void>()
 
 function applyFont() {
@@ -68,6 +80,12 @@ export function setWheelMode(mode: WheelMode) {
   listeners.forEach(l => l())
 }
 
+export function setSplitWay(way: SplitWay) {
+  split = way
+  localStorage.setItem(SPLIT_KEY, way)
+  listeners.forEach(l => l())
+}
+
 /** Follows the workspace switcher (see Layout). */
 export function setWorkspaceFont(font: BodyFont) {
   if (font === workspaceFont) return
@@ -82,3 +100,4 @@ export const usePrefs = () => useSyncExternalStore(subscribe, () => prefs)
 export const useCustomFont = () => useSyncExternalStore(subscribe, () => customFont)
 export const useWheelMode = () => useSyncExternalStore(subscribe, () => wheel)
 export const useBodySource = () => useSyncExternalStore(subscribe, () => source)
+export const useSplitWay = () => useSyncExternalStore(subscribe, () => split)

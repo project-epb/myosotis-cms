@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorView } from '@codemirror/view'
 import { useNavigate, useSearchParams } from 'react-router'
-import { CircleHelp, ImageDown, Presentation, X } from 'lucide-react'
+import { Check, ChevronDown, CircleHelp, ImageDown, Presentation, X } from 'lucide-react'
 import { api, uploadFiles, type FailedUpload, type FileRow, type UploadProgress } from '../../api'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
 import { fileRef } from '@/shared/file-ref'
 import { FilePicker, fileMarkdown } from '../FileBrowser'
 import { ViewPicker } from '../collection/ViewPicker'
-import { Button, Modal, cx, useMediaQuery } from '../primitives'
+import { Button, Modal, Popover, cx, useMediaQuery } from '../primitives'
 import { MarkdownEditor, type GalleryClick, type ImageClick, type IncludeClick, type MarkdownEditorHandle, type MentionClick, type SlashCommand } from './MarkdownEditor'
 import type { IncludeParts } from '@/shared/include'
 import type { IncludeForm } from '@/shared/include-form'
@@ -24,7 +24,7 @@ import { SyntaxHelp } from './SyntaxHelp'
 import { useInPeek, usePageLink } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
 import { useMe } from '../../me'
-import { useBodySource } from '../../prefs'
+import { SPLIT_WAYS, setSplitWay, useBodySource, useSplitWay, type SplitWay } from '../../prefs'
 import { refuseEdit, useReadOnly } from '../../readOnly'
 import type { PageProperties } from '@/shared/page-properties'
 import { level } from '@/shared/model'
@@ -115,7 +115,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const [uploading, setUploading] = useState<UploadProgress | null>(null)
   const [notUploaded, setNotUploaded] = useState<FailedUpload[]>([])
   const editor = useRef<MarkdownEditorHandle>(null)
-  const source = useBodySource()
+  const source = useBodySource(), way = useSplitWay()
   // Side-by-side needs width; on narrow screens split falls back to plain writing.
   const narrow = useMediaQuery('(max-width: 1023px)')
   const [filePicker, setFilePicker] = useState(false)
@@ -269,6 +269,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
             </button>
           ))}
         </div>
+        {paned && <SplitWays way={way} />}
         {slides && value.trim() && <ShowButtons onShow={showHere} />}
         {slidesLike && onAsSlides && <span className="inline-flex items-center gap-1 text-xs">这看起来是幻灯片 <Button size="sm" onClick={onAsSlides} className="text-accent"><Presentation size={14} /> 作为幻灯片</Button></span>}
         {uploading && <span className="text-xs">正在上传{uploading.of > 1 ? ` ${uploading.at} / ${uploading.of}` : '…'}</span>}
@@ -314,7 +315,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         </div>
       )}
       {paned && (
-        <SplitView ref={split} bar={bar} editor={editor} md={value} start={place.current} left={textarea}
+        <SplitView ref={split} bar={bar} editor={editor} md={value} start={place.current} way={way} left={textarea}
           right={<Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} onJump={el => split.current?.show(el)} />} />
       )}
 
@@ -382,6 +383,26 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       />
       <ViewPicker open={viewPicker} onClose={() => setViewPicker(false)} onPick={viewId => { setViewPicker(false); insert(`\n::view{#${viewId}}\n`) }} />
     </div>
+  )
+}
+
+/** How the two sides scroll, to be changed while reading. */
+function SplitWays({ way }: { way: SplitWay }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="inline-flex">
+      <Button size="sm" aria-haspopup="menu" aria-expanded={open} title="两边怎么一起滚" onClick={() => setOpen(true)}>滚动：{SPLIT_WAYS[way].name} <ChevronDown size={13} /></Button>
+      <Popover open={open} onClose={() => setOpen(false)} className="w-80">
+        <div role="menu" aria-label="两边怎么一起滚">
+          {(Object.keys(SPLIT_WAYS) as SplitWay[]).map(w => (
+            <button key={w} type="button" role="menuitemradio" aria-checked={w === way} onClick={() => { setSplitWay(w); setOpen(false) }} className="w-full flex items-start gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-left">
+              <Check size={14} className={cx('mt-0.5 shrink-0 text-accent', w !== way && 'invisible')} />
+              <span><span className="block text-sm">{SPLIT_WAYS[w].name}</span><span className="block text-xs text-muted">{SPLIT_WAYS[w].about}</span></span>
+            </button>
+          ))}
+        </div>
+      </Popover>
+    </span>
   )
 }
 

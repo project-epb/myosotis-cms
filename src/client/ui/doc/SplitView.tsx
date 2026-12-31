@@ -1,8 +1,12 @@
-import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { lazy, Suspense, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import type { ChangeDesc } from '@codemirror/state'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { cx } from '../primitives'
+import type { SplitWay } from '../../prefs'
 import type { MarkdownEditorHandle } from './MarkdownEditor'
+import { blocksOf, clamp, edgeOf, EVEN, lineAt, maxScroll, scrollBox, scrollsInside, sourceOf, space, spotOf, textTop, type Block, type Driver, type Panes, type Place } from './split-blocks'
+import { makeCut } from './split-cut'
+import { makeLoose } from './split-loose'
 import type { Look } from './SplitDebug'
 import { other, SIDES, START, walk, type Side, type State, type Uneven, type World } from './split-walk'
 
@@ -11,94 +15,12 @@ const Debug = import.meta.env.DEV && new URLSearchParams(location.search).get('d
 
 /** What takes clicks of its own in a body being read. */
 export const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input, select, textarea, label, audio, video'
-/** How far from the top, and from the bottom, what waits for the other side does so, in lines of the text. */
-const EDGE = 2.3
-/** Blocks whose two sides differ by no more than this do not wait; what is left over goes into the next wait. */
-const EVEN = 8
 /** A wheel that turns by notches goes at least this far at a time, a trackpad starts with less. */
 const NOTCH = 40
 /** How fast both panes make up a notch: the time after which about a third is left. */
 const EASE_MS = 35
 /** Without the wheel for this long, the next turn is another one. */
 const TURN_MS = 200
-/** A block of the source and where it is in the preview, from the top of what the pane scrolls. */
-interface Block { from: number, to: number, top: number, bottom: number }
-
-/** Somewhere in the source, and how far below the top of a pane it is shown. */
-interface Place { from: number, y: number }
-
-const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
-const maxScroll = (el: Element) => el.scrollHeight - el.clientHeight
-
-/** What scrolls around `el`: the centre or side peek, or null for the window. */
-function scrollBox(el: Element): HTMLElement | null {
-  let box = el.parentElement
-  while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
-  return box && box !== document.body && box !== document.documentElement ? box : null
-}
-
-/** What a block's place is marked on, or the box around it: of plain code it is the `code` in the `pre`. */
-const boxOf = (el: Element) => el.parentElement!.tagName === 'PRE' ? el.parentElement! : el
-const placeOf = (el: Element) => el.getAttribute('data-myo-at')!.split('-').map(Number)
-
-/** The rendered blocks (`data-myo-at`, shared/markdown.ts) by what they are in, in the order they are shown. */
-function nested(pane: HTMLElement) {
-  const kids = new Map<Element, Element[]>()
-  for (const el of pane.querySelectorAll('[data-myo-at]')) {
-    if (!el.getClientRects().length) continue
-    const up = el.parentElement!.closest('[data-myo-at]'), parent = up && pane.contains(up) ? up : pane
-    kids.set(parent, [...kids.get(parent) ?? [], el])
-  }
-  return kids
-}
-
-/** As many blank lines above each block as its source has (styles.css), for both sides to be equally high. */
-function space(pane: HTMLElement, md: string) {
-  for (const els of nested(pane).values()) els.forEach((el, i) => {
-    const before = els[i - 1] && placeOf(els[i - 1])[1], from = placeOf(el)[0]
-    // Out of order: in columns, or from a template.
-    const n = before === undefined ? 0 : before > from ? 1 : md.slice(before, from).split('\n').slice(1, -1).filter(l => !/[^\s>]/.test(l)).length
-      // A table's rows are a line each and its header one and a half: half a line is left of the one between them.
-      + (els[i - 1]?.matches('table, .table-wrap') ? 0.5 : 0)
-    const box = boxOf(el) as HTMLElement
-    if (box.style.getPropertyValue('--blank') !== String(n)) box.style.setProperty('--blank', String(n))
-  })
-}
-
-/**
- * The blocks in source order, each as small as it can be while they still follow each other downwards. Tabs, columns
- * and the like count as one, to be seen whole while they wait, unless they are higher than `tall`.
- */
-function blocksOf(pane: HTMLElement, tall: number): Block[] {
-  const zero = pane.getBoundingClientRect().top - pane.scrollTop, kids = nested(pane)
-  const read = (el: Element): Block => {
-    const [from, to] = placeOf(el), r = boxOf(el).getBoundingClientRect()
-    return { from, to, top: r.top - zero, bottom: r.bottom - zero }
-  }
-  const out: Block[] = []
-  const visit = (parent: Element) => {
-    for (const el of kids.get(parent) ?? []) {
-      const own = read(el), inner = (kids.get(el) ?? []).map(read)
-      if (inner.length && (own.bottom - own.top > tall || el.matches('ul, ol, li, blockquote')) && inner.every((b, i) => !i || b.top >= inner[i - 1].bottom - 1)) {
-        out.push({ ...own, bottom: inner[0].top })
-        visit(el)
-      } else out.push(own)
-    }
-  }
-  visit(pane)
-  out.sort((a, b) => a.from - b.from)
-  // Floats and negative margins: a map between the sides needs both to go down only.
-  let y = 0
-  for (const b of out) { b.top = Math.max(b.top, y); b.bottom = Math.max(b.bottom, b.top); y = b.bottom }
-  return out
-}
-
-/** Whether something in the pane scrolls by itself that way under the pointer. */
-function scrollsInside(target: Element, pane: Element, dy: number) {
-  for (let el: Element | null = target; el && el !== pane; el = el.parentElement)
-    if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY) && (dy < 0 ? el.scrollTop > 0 : el.scrollTop < maxScroll(el) - 1)) return true
-  return false
-}
 
 export interface SplitHandle {
   /** The place in the source at the top of the panes, null at the very top. */
@@ -110,13 +32,11 @@ export interface SplitHandle {
 }
 
 /**
- * The editor and the preview side by side, filling what the page leaves under its bars; each scrolls by itself.
- *
- * Only scrolling one takes the other along, by the rule of `walk`: exactly as far, or one of them stays while the shorter
- * side of a block waits for the longer. Nothing else does, not the cursor, nor writing, nor pictures that load: then each
- * keeps what it shows where it is, even if that leaves them apart.
+ * The editor and the preview side by side, and how they scroll (`way`, prefs.ts). Cut open they are as high as what is in
+ * them and the page scrolls (split-cut.ts). Otherwise they fill what the page leaves under its bars and each scrolls by
+ * itself; what one does to the other is up to the driver: `makeSync` here, or split-loose.ts.
  */
-export function SplitView({ ref, bar, editor, md, start, left, right }: {
+export function SplitView({ ref, bar, editor, md, start, way, left, right }: {
   ref: Ref<SplitHandle>
   /** The sticky toolbar above. */
   bar: RefObject<HTMLElement | null>
@@ -125,12 +45,14 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
   md: string
   /** The place in the source to open at. */
   start: number | null
+  way: SplitWay
   left: ReactNode
   right: ReactNode
 }) {
   const area = useRef<HTMLDivElement>(null), L = useRef<HTMLDivElement>(null), R = useRef<HTMLDivElement>(null)
   const ticks = { left: useRef<SVGPathElement>(null), right: useRef<SVGPathElement>(null) }
   const [height, setHeight] = useState<number>()
+  const cut = way === 'cut'
   /** Scrolls the page around the panes, first to where they are right under the bar, or past their end; returns what is left. */
   const page = (dy: number, past: boolean) => {
     const { box, off } = dock()
@@ -138,19 +60,27 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
     if (n) (box ?? window).scrollBy({ top: n, behavior: 'instant' })
     return dy - n
   }
-  const [sync] = useState(() => makeSync(() => ({ l: L.current!, r: R.current!, view: editor.current?.view() ?? null }), start, page, found => {
-    for (const side of SIDES) ticks[side].current?.setAttribute('d', found.flatMap(u => [u.head[side], u.tail[side]]).map(y => `M0 ${Math.round(y) + 0.5}h12`).join(''))
-  }))
-
   const dock = () => {
     const box = scrollBox(area.current!), b = bar.current!
-    const top = box ? box.getBoundingClientRect().top : 0, view = box ? box.clientHeight : window.innerHeight
-    const line = top + parseFloat(getComputedStyle(b).top) + b.offsetHeight
-    return { box, view: top + view - line, /** How far the page is from having the panes right under the bar. */ off: area.current!.getBoundingClientRect().top - line }
+    const from = box ? box.getBoundingClientRect().top : 0, bottom = from + (box ? box.clientHeight : window.innerHeight)
+    const top = from + parseFloat(getComputedStyle(b).top) + b.offsetHeight
+    return { box, from, /** What is left for the panes. */ top, bottom, /** How far the page is from having the panes right under the bar. */ off: area.current!.getBoundingClientRect().top - top }
   }
+  const driver = useMemo<Driver>(() => {
+    const panes = () => ({ l: L.current!, r: R.current!, view: editor.current?.view() ?? null })
+    if (way === 'cut') return makeCut(panes, dock)
+    if (way !== 'rod') return makeLoose(panes, way)
+    return makeSync(panes, page, found => {
+      for (const side of SIDES) ticks[side].current?.setAttribute('d', found.flatMap(u => [u.head[side], u.tail[side]]).map(y => `M0 ${Math.round(y) + 0.5}h12`).join(''))
+    })
+  }, [way]) // eslint-disable-line react-hooks/exhaustive-deps -- refs
+
+  // Another way opens where the last one was. Read while rendering: what was on screen is still there.
+  const last = useRef(driver), from = useRef<Place | null | undefined>(undefined)
+  if (last.current !== driver) { from.current = last.current.spot(); last.current = driver }
 
   useLayoutEffect(() => {
-    const fit = () => setHeight(Math.max(240, Math.floor(dock().view)))
+    const fit = () => { const { top, bottom } = dock(); setHeight(Math.max(240, Math.floor(bottom - top))) }
     fit()
     const ro = new ResizeObserver(fit)
     ro.observe(bar.current!)
@@ -160,80 +90,84 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
     return () => { ro.disconnect(); window.removeEventListener('resize', fit) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- refs
 
-  // Opened from further down the page, which was longer then.
-  const opened = useRef(false)
-  useLayoutEffect(() => {
-    if (!height || opened.current) return
-    opened.current = true
-    const { box, off } = dock()
-    if (start !== null || off < 0) (box ?? window).scrollBy({ top: off, behavior: 'instant' })
-    sync.open()
-  }, [height]) // eslint-disable-line react-hooks/exhaustive-deps -- once
+  // Effects of the children come first: the preview shows `md` by now.
+  useLayoutEffect(() => { driver.rendered(md) }, [md, driver])
 
-  useEffect(() => {
-    const l = L.current!, r = R.current!
-    const offs: (() => void)[] = []
+  const ready = height !== undefined
+  useLayoutEffect(() => {
+    if (!ready) return
+    const l = L.current!, r = R.current!, { box, off } = dock(), offs: (() => void)[] = []
+    const at = from.current === undefined ? start === null ? null : { from: start, y: edgeOf({ l, r, view: editor.current?.view() ?? null }) } : from.current
+    // Opened from further down the page, which was longer then.
+    if (!cut && (at || off < 0)) (box ?? window).scrollBy({ top: off, behavior: 'instant' })
+    driver.open(at)
+
     const on = (el: HTMLElement, type: string, fn: (e: Event) => void, options: AddEventListenerOptions = { passive: true }) => {
       el.addEventListener(type, fn, options)
       offs.push(() => el.removeEventListener(type, fn, options))
     }
-    for (const [side, el] of [['left', l], ['right', r]] as const) {
-      // All of it is taken, from the first event on: once the browser has begun to scroll it cannot be held back.
+    if (!cut) for (const [side, el] of [['left', l], ['right', r]] as const) {
       on(el, 'wheel', e => {
         const w = e as WheelEvent
         if (w.ctrlKey || w.shiftKey || !w.cancelable || Math.abs(w.deltaX) > Math.abs(w.deltaY)) return
         const dy = w.deltaY * (w.deltaMode === 1 ? 16 : w.deltaMode === 2 ? el.clientHeight : 1)
         if (dy && scrollsInside(w.target as Element, el, dy)) return
-        w.preventDefault()
-        if (dy) sync.wheel(side, dy)
+        // All of it is taken, from the first event on: once the browser has begun to scroll it cannot be held back.
+        if (driver.wheel) { w.preventDefault(); if (dy) driver.wheel(side, dy) }
+        else if (page(dy, false) !== dy) w.preventDefault()
       }, { passive: false })
-      on(el, 'scroll', () => sync.scrolled(side))
+      on(el, 'scroll', () => driver.scrolled?.(side))
     }
-    const ro = new ResizeObserver(sync.resized)
-    for (const el of [l, r, ...r.children]) ro.observe(el)
-    const mo = new MutationObserver(sync.resized)
+    const ro = new ResizeObserver(driver.resized), seen = new Set<Element>()
+    // Each block too: where there is space after one it may grow without anything around it doing so.
+    const observe = () => { for (const el of [l, r, bar.current!, ...r.children, ...r.querySelectorAll('.prose-myo > *')]) if (!seen.has(el)) { seen.add(el); ro.observe(el) } }
+    observe()
+    const mo = new MutationObserver(all => { if (all.every(m => (m.target as Element).matches('[data-blanks]'))) return; observe(); driver.resized() })
     mo.observe(r, { childList: true, subtree: true })
-    return () => { sync.stop(); offs.forEach(f => f()); ro.disconnect(); mo.disconnect() }
-  }, [sync]) // eslint-disable-line react-hooks/exhaustive-deps -- refs
-
-  // Effects of the children come first: the preview shows `md` by now.
-  useLayoutEffect(() => { sync.rendered(md) }, [md, sync])
+    return () => { from.current ??= null; driver.stop(); offs.forEach(f => f()); ro.disconnect(); mo.disconnect() }
+  }, [driver, ready]) // eslint-disable-line react-hooks/exhaustive-deps -- where to start is read once
 
   useImperativeHandle(ref, () => ({
-    place: sync.place,
-    onUpdate: sync.updated,
+    place: () => driver.spot()?.from ?? null,
+    onUpdate: driver.updated,
     show: el => {
       const { box, off } = dock()
-      if (Math.abs(off) >= 1) (box ?? window).scrollBy({ top: off, behavior: 'instant' })
-      sync.show(el)
+      if (!cut && Math.abs(off) >= 1) (box ?? window).scrollBy({ top: off, behavior: 'instant' })
+      driver.show(el)
     },
-  }), [sync]) // eslint-disable-line react-hooks/exhaustive-deps -- refs
+  }), [driver, cut]) // eslint-disable-line react-hooks/exhaustive-deps -- refs
 
   // A short line on either side of the divider where an uneven block starts and ends: level while both go, apart while one waits.
   // Part of what scrolls, and one path, so that neither scrolling nor a new block has anything to do here.
-  const tick = (side: Side) => (
+  const tick = (side: Side) => way === 'rod' && (
     <svg aria-hidden width="12" height="1" className={cx('absolute top-0 overflow-visible pointer-events-none text-ink opacity-35', side === 'left' ? 'right-0.5' : 'left-1')}>
       <path ref={ticks[side]} stroke="currentColor" fill="none" />
     </svg>
   )
+  const blanks = cut && <div data-blanks aria-hidden />
   // The text is equally wide in both, to the border's pixel: a paragraph is to have as many lines on either side.
-  const pane = 'relative min-w-0 overflow-y-auto scroll-thin pt-3 pb-16 [overflow-anchor:none]'
+  const pane = cx('relative min-w-0 pt-3 pb-16', cut ? 'isolate' : 'overflow-y-auto scroll-thin [overflow-anchor:none]')
   return (
-    <div ref={area} data-split className="grid grid-cols-2 grid-rows-[100%]" style={{ height: height ?? '70dvh' }}>
-      <div ref={L} className={cx(pane, 'border-r border-line pr-8 pl-2 -ml-2 [&_.cm-content]:pb-0!')}>{left}{tick('left')}</div>
-      <div ref={R} className={cx(pane, '-mr-2 pl-8 pr-[9px] [&_.prose-myo>:first-child]:mt-0! [&_.prose-myo>:last-child]:mb-0!')} data-scroll-pane
+    <div ref={area} data-split={way} className={cx('grid grid-cols-2', cut ? '[overflow-anchor:none]' : 'grid-rows-[100%]')} style={cut ? undefined : { height: height ?? '70dvh' }}>
+      <div ref={L} className={cx(pane, 'border-r border-line pr-8 pl-2 -ml-2 [&_.cm-content]:pb-0!')}>{left}{tick('left')}{blanks}</div>
+      <div ref={R} className={cx(pane, '-mr-2 pl-8 pr-[9px] [&_.prose-myo>:first-child]:mt-0! [&_.prose-myo>:last-child]:mb-0!')} data-scroll-pane={cut ? undefined : ''}
         onClick={e => {
           const el = e.target as Element
           // Portaled layers bubble here too; a selection being made is not a click.
           if (e.defaultPrevented || !R.current!.contains(el) || el.closest(CLICKABLE + ', [role=button]') || !getSelection()?.isCollapsed) return
-          sync.goTo(el, e.clientY)
-        }}>{right}{tick('right')}</div>
-      {import.meta.env.DEV && Debug && sync.look && <Suspense fallback={null}><Debug look={sync.look} /></Suspense>}
+          driver.goTo(el, e.clientY)
+        }}>{right}{tick('right')}{blanks}</div>
+      {import.meta.env.DEV && Debug && <Suspense fallback={null}><Debug key={way} way={way} look={driver.look} /></Suspense>}
     </div>
   )
 }
 
-function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorView | null }, start: number | null, page: (dy: number, past: boolean) => number, mark: (found: Uneven[]) => void) {
+/**
+ * 「连杆」. Only scrolling one takes the other along, by the rule of `walk`: exactly as far, or one of them stays while the
+ * shorter side of a block waits for the longer. Nothing else does, not the cursor, nor writing, nor pictures that load: then
+ * each keeps what it shows where it is, even if that leaves them apart.
+ */
+function makeSync(panes: () => Panes, page: (dy: number, past: boolean) => number, mark: (found: Uneven[]) => void): Driver {
   let md = '', blocks: Block[] | null = null, world: World | null = null
   /** The changes the preview does not show yet. */
   let since: ChangeDesc | null = null
@@ -250,7 +184,8 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
   let owed = 0, late = { left: 0, right: 0 }, coarse = false, past = false, turned = -Infinity, ticked = 0
   /** The person did something in the editor: it may have scrolled for that. */
   let acted = false
-  let opening: number | null | undefined = start
+  /** Where to be until the person does something; heights are still settling. */
+  let opening: Place | null | undefined = null
   /** The side sent far away, until the editor has measured the lines there: the other one's place was a guess. */
   let aimed: Side | null = null
   let frame = 0, ticking = 0
@@ -258,7 +193,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
   let how = ''
 
   const pane = (side: Side) => side === 'left' ? panes().l : panes().r
-  const edge = () => EDGE * parseFloat(getComputedStyle(panes().view?.contentDOM ?? panes().l).lineHeight)
+  const edge = () => edgeOf(panes())
   const getBlocks = () => {
     if (blocks) return blocks
     const { r } = panes()
@@ -266,11 +201,9 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
     if (since) for (const b of blocks) { b.from = since.mapPos(Math.min(b.from, since.length), 1); b.to = since.mapPos(Math.min(b.to, since.length), -1) }
     return blocks
   }
-  const textTop = (view: EditorView) => { const { l } = panes(); return view.documentTop - l.getBoundingClientRect().top + l.scrollTop }
-  const lineAt = (view: EditorView, pos: number) => view.lineBlockAt(clamp(pos, 0, view.state.doc.length))
   const getWorld = (view: EditorView) => {
     if (world) return world
-    const { l, r } = panes(), zero = textTop(view), found: Uneven[] = []
+    const { l, r } = panes(), zero = textTop(panes()), found: Uneven[] = []
     let prev = { from: -1, left: 0, right: 0, endL: 0, endR: 0 }
     const upTo = (left: number, right: number) => {
       const d = right - prev.right - left + prev.left
@@ -301,7 +234,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
     // As it is shown: the editor's own table of heights can be a pixel or two off.
     const { l } = panes(), pos = Math.min(from, view.state.doc.length), { node } = view.domAtPos(pos)
     const row = (node instanceof Element ? node : node.parentElement)?.closest('.cm-line')
-    return row && view.posAtDOM(row) === pos ? row.getBoundingClientRect().top - l.getBoundingClientRect().top + l.scrollTop : textTop(view) + lineAt(view, pos).top
+    return row && view.posAtDOM(row) === pos ? row.getBoundingClientRect().top - l.getBoundingClientRect().top + l.scrollTop : textTop(panes()) + lineAt(view, pos).top
   }
 
   /** To whole pixels of the screen, or the two would round each their own way. */
@@ -318,7 +251,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
     const { l, r } = panes(), { at } = state, place = (side: Side, from: number): Place => ({ from, y: (topOf(view, side, from) ?? 0) - at[side] })
     const shown = ({ y }: Place) => y >= -1 && y < l.clientHeight
     // The first that starts in sight; what is cut off at the top may grow upwards.
-    const top = view.lineBlockAtHeight(at.left - textTop(view)), cut = place('left', top.from)
+    const top = view.lineBlockAtHeight(at.left - textTop(panes())), cut = place('left', top.from)
     const next = !shown(cut) && top.to < view.state.doc.length ? place('left', top.to + 1) : cut
     seen.left = [shown(next) ? next : cut]
     const own = place('left', lineAt(view, view.state.selection.main.head).from)
@@ -388,7 +321,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
     if (!view) return
     world = null
     getWorld(view)
-    if (opening !== undefined) return match(view, 'left', opening === null ? 0 : clamp(textTop(view) + lineAt(view, opening).top - edge(), 0, Math.max(0, maxScroll(l))))
+    if (opening !== undefined) return match(view, 'left', opening === null ? 0 : clamp(textTop(panes()) + lineAt(view, opening.from).top - opening.y, 0, Math.max(0, maxScroll(l))))
     // The editor scrolled for what was done in it: that counts as scrolling, once the rest is in place.
     const gone = acted ? l.scrollTop - state.at.left : 0
     acted = false
@@ -402,20 +335,17 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
   const later = (fn: () => void) => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { frame = 0; fn() }) }
 
   return {
-    edge,
     look: import.meta.env.DEV ? (): Look | null => { const { l, r, view } = panes(); return view && { l, r, view, world, blocks, state, late, owed, last, how } } : undefined,
     stop() { cancelAnimationFrame(frame); cancelAnimationFrame(ticking); frame = ticking = 0 },
-    open() {
+    open(at) {
+      opening = at
       again()
       // Once more when the editor has measured the lines it shows.
       later(() => later(() => { again(); opening = undefined }))
     },
-    place: () => {
-      const { l, view } = panes()
-      return view && l.scrollTop > 0 ? view.lineBlockAtHeight(l.scrollTop + edge() - textTop(view)).from : null
-    },
+    spot: () => spotOf(panes()),
     /** Goes to an element of the preview, and to its source. */
-    show(el: HTMLElement) {
+    show(el) {
       const { r, view } = panes()
       if (!view) return
       if (import.meta.env.DEV) how = '目录'
@@ -462,7 +392,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
         for (const s of seen.right) s.from = to(s.from, 1)
         caret = null
         for (const b of blocks ?? []) { b.from = to(b.from, 1); b.to = to(b.to, -1) }
-        if (opening) opening = to(opening, -1)
+        if (opening) opening.from = to(opening.from, -1)
         if (from > 0 && from < Infinity) from = to(from, 1)
       }
       if (u.docChanged || u.geometryChanged) world = null
@@ -471,21 +401,16 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
       if (opening === undefined) later(measure)
     },
     /** The source of what was pressed comes beside it, with the cursor in sight. */
-    goTo(el: Element, y: number) {
+    goTo(el, y) {
       const { l, r, view } = panes()
       if (!view) return
-      const hit = el.closest('[data-myo-at]')
-      if (!hit || !r.contains(hit)) return
-      const [from, to] = placeOf(hit), box = boxOf(hit).getBoundingClientRect()
-      const end = clamp(to, 0, view.state.doc.length), down = clamp((y - box.top) / box.height, 0, 1)
-      let row = view.state.doc.lineAt(Math.min(from, end))
-      const rows = view.state.doc.lineAt(end).number - row.number
-      // Of a block of several lines, the one as far down it.
-      if (rows > 0) row = view.state.doc.line(row.number + Math.min(rows, Math.floor(down * (rows + 1))))
+      const at = sourceOf(panes(), el, y)
+      if (!at) return
+      const { from, end, down, row } = at
       view.dispatch({ selection: { anchor: Math.max(row.from, from) } })
       view.focus()
       const place = () => {
-        const zero = textTop(view), top = zero + lineAt(view, from).top, bottom = zero + lineAt(view, end).bottom
+        const zero = textTop(panes()), top = zero + lineAt(view, from).top, bottom = zero + lineAt(view, end).bottom
         const { blocks } = getWorld(view), i = blocks.findIndex(u => u.from >= from)
         put({ ...state, i: i < 0 ? blocks.length : i, torn: blocks[i]?.from === from, hand: false })
         write(Math.min(top + down * (bottom - top) - (y - l.getBoundingClientRect().top), zero + view.lineBlockAt(row.from).top - edge()), state.at.right)

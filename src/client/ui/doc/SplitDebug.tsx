@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { EditorView } from '@codemirror/view'
 import { other, SIDES, type Side, type State, type Uneven, type World } from './split-walk'
+import { SPLIT_WAYS, type SplitWay } from '../../prefs'
+import { maxScroll, scrollBox } from './split-blocks'
 import viewSource from './SplitView.tsx?raw'
 import walkSource from './split-walk.ts?raw'
 
@@ -76,7 +78,38 @@ async function blob(text: string) {
 const n1 = (n: number) => String(Math.round(n * 10) / 10)
 const both = (at: Record<Side, number>) => `{ left: ${n1(at.left)}, right: ${n1(at.right)} }`
 
-export default function SplitDebug({ look }: { look: () => Look | null }) {
+const over = { position: 'fixed', pointerEvents: 'none', zIndex: 40 } as const
+const board = { ...over, margin: 0, padding: '6px 8px', borderRadius: 4, background: 'rgba(0,0,0,.82)', color: '#e5e5e5', font: '10.5px/1.45 ui-monospace, Menlo, Consolas, monospace' } as const
+
+export default function SplitDebug({ way, look }: { way: SplitWay, look?: () => Look | null }) {
+  return look ? <Rod look={look} /> : <Plain way={way} />
+}
+
+/** The way it scrolls and how far, and how high each blank space is, which has it written on. */
+function Plain({ way }: { way: SplitWay }) {
+  const text = useRef<HTMLPreElement>(null)
+  useEffect(() => {
+    let frame = 0
+    const draw = () => {
+      frame = requestAnimationFrame(draw)
+      const area = document.querySelector<HTMLElement>('[data-split]'), [l, r] = area?.children ?? []
+      if (!area || !l || !r || !text.current) return
+      const box = scrollBox(area) ?? document.scrollingElement!, count = (el: Element) => { const all = [...el.querySelectorAll<HTMLElement>('[data-blank]')].map(b => Number(b.dataset.blank)); return `${all.length} 段共 ${all.reduce((a, b) => a + b, 0)}` }
+      const next = way === 'cut'
+        ? `${SPLIT_WAYS[way].name}  页面 scrollTop ${n1(box.scrollTop)} / ${n1(maxScroll(box))}\n栏高 左 ${n1(l.getBoundingClientRect().height)} 右 ${n1(r.getBoundingClientRect().height)}\n空白 左 ${count(l)} 右 ${count(r)}`
+        : `${SPLIT_WAYS[way].name}\nscrollTop 左 ${n1(l.scrollTop)} / ${n1(maxScroll(l))} 右 ${n1(r.scrollTop)} / ${n1(maxScroll(r))}`
+      if (text.current.textContent !== next) text.current.textContent = next
+    }
+    frame = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(frame)
+  }, [way])
+  return createPortal(<>
+    {way === 'cut' && <style>{`[data-blank]::after { content: '补 ' attr(data-blank); position: absolute; right: 8px; bottom: 2px; font: 11px ui-monospace, monospace; color: rgb(249,115,22); }`}</style>}
+    <pre ref={text} aria-hidden style={{ ...board, right: 12, bottom: 8 }} />
+  </>, document.body)
+}
+
+function Rod({ look }: { look: () => Look | null }) {
   const canvas = useRef<HTMLCanvasElement>(null), text = useRef<HTMLPreElement>(null)
   useEffect(() => {
     let frame = 0, world: World | null = null, pairs: Pair[] = [], was: Record<Side, number> | null = null, moved = { left: 0, right: 0 }, code = '…'
@@ -151,9 +184,8 @@ export default function SplitDebug({ look }: { look: () => Look | null }) {
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
   }, [look])
-  const over = { position: 'fixed', pointerEvents: 'none', zIndex: 40 } as const
   return createPortal(<>
     <canvas ref={canvas} aria-hidden style={over} />
-    <pre ref={text} aria-hidden style={{ ...over, margin: 0, padding: '6px 8px', borderRadius: 4, background: 'rgba(0,0,0,.82)', color: '#e5e5e5', font: '10.5px/1.45 ui-monospace, Menlo, Consolas, monospace' }} />
+    <pre ref={text} aria-hidden style={board} />
   </>, document.body)
 }
