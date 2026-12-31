@@ -2,6 +2,7 @@
 import { syntaxTree } from '@codemirror/language'
 import { Prec, RangeSetBuilder, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import type { SyntaxNode } from '@lezer/common'
 import { tags, type Tag } from '@lezer/highlight'
 import { codeStyle } from './codeStyle'
 import { INLINE } from './markdownProblems'
@@ -45,6 +46,9 @@ export function directiveParts(line: string): { from: number, to: number, part: 
 const FENCE_RE = /^[\s>]*:{3,}\s*$/
 const marks = Object.fromEntries(Object.entries(PARTS).map(([part, tag]) => [part, Decoration.mark({ class: codeStyle.style([tag]) ?? '' })])) as Record<Part, Decoration>
 
+/** A code block holds the tree of its own language. */
+const inCode = (at: SyntaxNode) => { for (let n: SyntaxNode | null = at; n; n = n.parent) if (/Code/.test(n.name)) return true; return false }
+
 function decorations(view: EditorView): DecorationSet {
   const set = new RangeSetBuilder<Decoration>(), { doc } = view.state, tree = syntaxTree(view.state)
   let done = -1
@@ -55,7 +59,7 @@ function decorations(view: EditorView): DecorationSet {
     done = line.from
     const end = FENCE_RE.test(line.text)
     const parts = end ? [{ from: line.text.search(/:/), to: line.text.trimEnd().length, part: 'name' as const }] : directiveParts(line.text)
-    for (const p of parts) if (!/Code/.test(tree.resolveInner(line.from + p.from, 1).name)) set.add(line.from + p.from, line.from + p.to, marks[p.part])
+    for (const p of parts) if (!inCode(tree.resolveInner(line.from + p.from, 1))) set.add(line.from + p.from, line.from + p.to, marks[p.part])
   }
   return set.finish()
 }

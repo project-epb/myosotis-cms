@@ -6,6 +6,7 @@ import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as pl
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
+import { languages } from '@codemirror/language-data'
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { tags } from '@lezer/highlight'
 import * as Y from 'yjs'
@@ -15,6 +16,7 @@ import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import type { UploadProgress } from '../../api'
 import { emojiIconUrl, nodeOf, requestNodes, titleOf, useTreeVersion } from '../../store'
 import { pagesTitled } from '../PagePicker'
+import { codeStyle } from './codeStyle'
 import { directiveColors } from './directiveColors'
 import { directiveTint } from './directiveTint'
 import { problemMarks } from './markdownProblems'
@@ -663,6 +665,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
         { key: 'Delete', run: erase(false) }, { mac: 'Ctrl-d', run: erase(false) },
       ]),
       syntaxHighlighting(highlight),
+      syntaxHighlighting(codeStyle),
       decorationField,
       directiveTint,
       directiveColors,
@@ -676,7 +679,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       look.current.part.of(look.current.of(!!source)),
       keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
       EditorState.readOnly.of(!!readOnly),
-      markdown({ base: markdownLanguage, extensions: slides ? { remove: ['SetextHeading'] } : [] }),
+      markdown({ base: markdownLanguage, /* Each loads when a code block names it. */ codeLanguages: languages, extensions: slides ? { remove: ['SetextHeading'] } : [] }),
       slides ? slideSettings : [],
       readOnly ? [] : problemMarks(!!slides),
       autocompletion({ override: [mentionCompletions, slashCompletions(() => cb.current.slash ?? [])], icons: false }),
