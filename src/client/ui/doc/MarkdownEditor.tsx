@@ -15,6 +15,7 @@ import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import type { UploadProgress } from '../../api'
 import { emojiIconUrl, nodeOf, requestNodes, titleOf, useTreeVersion } from '../../store'
 import { pagesTitled } from '../PagePicker'
+import { directiveTint } from './directiveTint'
 import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
 import { FILE_IMAGE_RE, MODE_NAMES, asGallery, emptyGallery, galleries, galleryRange, imageAt, placeFiles, rewriteGalleryHead, rewriteImage, unwrapGallery, type Gallery, type WrittenImage } from '@/shared/gallery-edit'
@@ -663,6 +664,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       ]),
       syntaxHighlighting(highlight),
       decorationField,
+      directiveTint,
       EditorView.focusChangeEffect.of((_, focusing) => focusing ? null : settle.of(null)),
       includeEnds,
     ]

@@ -160,6 +160,20 @@ body {
 @keyframes cm-upload { to { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .cm-upload-bar > div { animation: none; } }
 .cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; color: var(--myo-muted); }
+/* The ground under a `:::` block (ui/doc/directiveTint.ts). It hangs out to both sides without taking room: the text must
+   not wrap or move because of it. */
+.cm-block-1, .cm-block-1 + .cm-image-preview { --block: 1; }
+.cm-block-2, .cm-block-2 + .cm-image-preview { --block: 2; }
+.cm-block-3, .cm-block-3 + .cm-image-preview { --block: 3; }
+.cm-block-4, .cm-block-4 + .cm-image-preview { --block: 4; }
+.cm-block, .cm-block + .cm-image-preview { position: relative; }
+.cm-block::before, .cm-block + .cm-image-preview::before {
+  content: ""; position: absolute; inset: 0 -0.5rem; z-index: -1; pointer-events: none;
+  background: var(--myo-accent); opacity: calc(var(--block) * 0.035);
+}
+.cm-block.cm-block-fence::before { opacity: calc(var(--block) * 0.035 + 0.035); }
+.cm-block-open::before { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.cm-block-close::before { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
 
 .scroll-thin { scrollbar-width: thin; scrollbar-color: var(--myo-line-strong) transparent; }
 
