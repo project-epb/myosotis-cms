@@ -314,8 +314,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         </div>
       )}
       {paned && (
-        <SplitView ref={split} bar={bar} editor={editor} md={value} start={place.current} way={way} left={textarea}
-          right={<Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} onJump={el => split.current?.show(el)} />} />
+        <SplitView ref={split} bar={bar} editor={editor} start={place.current} way={way} left={textarea}
+          right={shown => <Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} onShown={shown} onJump={el => split.current?.show(el)} />} />
       )}
 
       <PagePicker

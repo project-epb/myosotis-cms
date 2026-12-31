@@ -10,6 +10,7 @@ import { enhanceGalleries, enhanceTabs, watchBodies } from '@/shared/widgets'
 interface Runtime {
   mountAll(container: Element): void
   unmountAll(container: Element): void
+  stay(el: Element, content: string): void
   refresh(ids: string[] | null, onRemount?: (el: Element, changed: string[]) => void): void
   preview(el: HTMLElement, source: string, id: string): Promise<() => void>
 }

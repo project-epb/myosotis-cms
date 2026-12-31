@@ -2,6 +2,7 @@
 // shiki. Both load lazily, so pages without code pay nothing. On any failure the plain block stays.
 
 import { findIn } from '@/shared/widgets'
+import { showFor } from './patch'
 
 let shiki: Promise<typeof import('shiki')> | null = null
 let pele: Promise<typeof import('pele/lazy')> | null = null
@@ -12,49 +13,69 @@ const done = new WeakSet<Element>()
 export function enhanceCodeBlocks(root: Element) {
   for (const code of findIn(root, 'pre > code')) {
     const pre = code.parentElement!
-    if (done.has(pre)) continue
-    done.add(pre)
-    const lang = /language-([\w+#-]+)/.exec(code.className)?.[1]?.toLowerCase() ?? ''
-    const source = code.textContent ?? ''
-    const title = code.dataset.title
-    if (lang === 'mermaid') void diagram(pre, source, title)
-    else if (lang) void highlight(pre, source, lang, title)
+    if (!done.has(pre)) void enhance(pre, pre)
   }
 }
 
+/** The block each piece of the page is to give way to. */
+const awaited = new WeakMap<Element, HTMLElement>()
+
+/** `pre` comes in place of `was` once it is drawn, for what is written in to change without a flicker. A diagram stays until there is another: half written it is none. */
+export function redrawCodeBlock(was: HTMLElement, pre: HTMLElement) {
+  keepPlace(pre, was)
+  showFor(pre, was)
+  void enhance(was, pre)
+}
+
+async function enhance(was: HTMLElement, pre: HTMLElement) {
+  done.add(pre)
+  awaited.set(was, pre)
+  const code = pre.querySelector('code')!, lang = /language-([\w+#-]+)/.exec(code.className)?.[1]?.toLowerCase() ?? '', source = code.textContent ?? ''
+  let by: HTMLElement | null = null, error: unknown
+  try { by = lang === 'mermaid' ? await diagram(source, code.dataset.title) : lang ? await highlight(source, lang, code.dataset.title) : null } catch (e) { error = e }
+  // Written in again since.
+  if (awaited.get(was) !== pre) return
+  if (error) {
+    if (was.matches('figure.diagram')) return
+    // Unsupported or invalid: the source with a quiet note.
+    pre.dataset.error = error instanceof Error ? error.message : String(error)
+    pre.classList.add('diagram-error')
+  }
+  if (by) keepPlace(was === pre ? pre : was, by)
+  const to = by ?? pre
+  if (to === was) return
+  if (was.style.getPropertyValue('--blank')) to.style.setProperty('--blank', was.style.getPropertyValue('--blank'))
+  was.replaceWith(to)
+  showFor(pre, by)
+}
+
 /** Where the block comes from (shared/markdown.ts, trackNode), kept on what replaces it. */
-function keepPlace(pre: HTMLElement, by: HTMLElement) {
-  const code = pre.querySelector<HTMLElement>('code')
-  for (const k of ['myoAt', 'myoFrom']) { const v = code?.dataset[k]; if (v) by.dataset[k] = v }
+function keepPlace(from: HTMLElement, by: HTMLElement) {
+  const at = from.matches('[data-myo-at]') ? from : from.querySelector<HTMLElement>('code')
+  const to = by.matches('pre:not(.shiki)') ? by.querySelector<HTMLElement>('code')! : by
+  for (const k of ['myoAt', 'myoFrom']) { const v = at?.dataset[k]; if (v) to.dataset[k] = v }
 }
 
-async function diagram(pre: HTMLElement, source: string, title?: string) {
-  try {
-    pele ??= import('pele/lazy')
-    const { mountAsync } = await pele
-    const box = document.createElement('figure')
-    box.className = 'diagram'
-    const canvas = document.createElement('div')
-    box.appendChild(canvas)
-    if (title) { const cap = document.createElement('figcaption'); cap.textContent = title; box.appendChild(cap) }
-    keepPlace(pre, box)
-    pre.replaceWith(box)
-    try {
-      await mountAsync(canvas, source)
-    } catch (e) {
-      // Unsupported or invalid diagram: put the source back with a quiet note.
-      box.replaceWith(pre)
-      pre.dataset.error = e instanceof Error ? e.message : String(e)
-      pre.classList.add('diagram-error')
-    }
-  } catch { /* pele failed to load; the code block stays */ }
+async function diagram(source: string, title?: string) {
+  pele ??= import('pele/lazy')
+  const load = await pele.catch(() => null)
+  if (!load) return null // The code block stays.
+  const box = document.createElement('figure')
+  box.className = 'diagram'
+  const canvas = document.createElement('div')
+  box.appendChild(canvas)
+  if (title) { const cap = document.createElement('figcaption'); cap.textContent = title; box.appendChild(cap) }
+  // It does not throw, but writes in the box what is wrong.
+  const { error } = await load.mountAsync(canvas, source)
+  if (error) throw error
+  return box
 }
 
-async function highlight(pre: HTMLElement, source: string, lang: string, title?: string) {
+async function highlight(source: string, lang: string, title?: string) {
   try {
     shiki ??= import('shiki')
     const { codeToHtml, bundledLanguages } = await shiki
-    if (!(lang in bundledLanguages)) return
+    if (!(lang in bundledLanguages)) return null
     const html = await codeToHtml(source, {
       lang,
       // Both themes are emitted as CSS variables; styles.css switches them with the colour scheme.
@@ -64,9 +85,7 @@ async function highlight(pre: HTMLElement, source: string, lang: string, title?:
     const tpl = document.createElement('template')
     tpl.innerHTML = html
     const out = tpl.content.firstElementChild as HTMLElement | null
-    if (!out) return
-    if (title) out.dataset.title = title
-    keepPlace(pre, out)
-    pre.replaceWith(out)
-  } catch { /* unknown language or load failure: keep the plain block */ }
+    if (out && title) out.dataset.title = title
+    return out && document.adoptNode(out)
+  } catch { return null /* unknown language or load failure: keep the plain block */ }
 }

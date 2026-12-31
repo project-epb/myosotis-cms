@@ -6,7 +6,7 @@ import { changedBy, onComponentRemounted, type Who } from '../changes'
 import { cx } from './primitives'
 
 // Marks over a rendered body for what others just changed (spec: 2026-12-24-change-marks). Drawn on top, so the
-// body's own elements, which are replaced as one block of HTML, stay as they are.
+// body's own elements, which rendering replaces (patch.ts), stay as they are.
 
 const FRAME_MS = 4000
 const FADE_MS = 400

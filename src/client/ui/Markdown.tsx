@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import type { EmojiStyle } from '@/shared/emoji-style'
@@ -13,7 +13,8 @@ import { enhanceGalleries, enhanceTabs } from '@/shared/widgets'
 import { imageSize, onImageSizes, requestImageSizes } from '../imageSizes'
 import { nodeOf, useCurrentWorkspace, useEmojiStyle, useNodes, useTreeVersion } from '../store'
 import { EmbeddedView } from './collection/EmbeddedView'
-import { enhanceCodeBlocks } from './codeblocks'
+import { enhanceCodeBlocks, redrawCodeBlock } from './codeblocks'
+import { patchBody } from './patch'
 import { Toc } from './doc/Toc'
 import { usePageLink } from './peek'
 import { ImageViewer, bodyImages, viewerImage, type ImageView } from './ImageViewer'
@@ -73,12 +74,15 @@ export function useLinkClick() {
 
 const NO_STYLES = new Map<string, string>()
 
+/** `md` is what it was made from, which may be behind what is written by now. */
+interface Expanded { md: string, source: string | Node, styles: Map<string, string> }
+
 /**
  * The body with its includes expanded (shared/include.ts), for page `pageId`. Until the first expansion
  * arrives, and while a newer one is on its way, the last result stands in so the preview does not flicker.
  */
-function useExpanded(md: string, pageId: string | undefined, pages: number, properties: PageProperties | undefined): { source: string | Node, styles: Map<string, string> } {
-  const [done, setDone] = useState<{ source: Node, styles: Map<string, string> } | null>(null)
+function useExpanded(md: string, pageId: string | undefined, pages: number, properties: PageProperties | undefined): Expanded {
+  const [done, setDone] = useState<Expanded | null>(null)
   const active = !!pageId && composes(md)
   useEffect(() => {
     if (!active) return
@@ -86,24 +90,24 @@ function useExpanded(md: string, pageId: string | undefined, pages: number, prop
     const timer = setTimeout(() => {
       const styles = new Map<string, string>()
       void expandTree(parseMd(md), { root: pageId!, placeholders: true, load: adminIncludeLoader, styles, track: true, properties })
-        .then(source => { if (live) setDone({ source, styles }) })
+        .then(source => { if (live) setDone({ md, source, styles }) })
     }, 120)
     return () => { live = false; clearTimeout(timer) }
   }, [md, pageId, active, pages, properties])
-  return active && done ? done : { source: md, styles: NO_STYLES }
+  return active && done ? done : { md, source: md, styles: NO_STYLES }
 }
 
 /** Rendered body. Mentions resolve against the page cache, so renames show up immediately. */
-export function Markdown({ md, className, toc, pageId, properties, live, onJump }: { /** Goes to a heading picked in the contents, where the body scrolls in a box of its own. */ onJump?: (el: HTMLElement) => void, md: string, className?: string, toc?: boolean, pageId?: string, /** The page's own, for `:prop`; the same object until they change. */ properties?: PageProperties, /** The room `md` comes from, to show what agents change in it. */ live?: LiveBody }) {
+export function Markdown({ md, className, toc, pageId, properties, live, onShown, onJump }: { /** The body is drawn, from this source; keep it the same function. */ onShown?: (md: string) => void, /** Goes to a heading picked in the contents, where the body scrolls in a box of its own. */ onJump?: (el: HTMLElement) => void, md: string, className?: string, toc?: boolean, pageId?: string, /** The page's own, for `:prop`; the same object until they change. */ properties?: PageProperties, /** The room `md` comes from, to show what agents change in it. */ live?: LiveBody }) {
   const mentioned = useMemo(() => [...mentionedIds(md), ...(properties && composes(md) ? propertyPageIds(properties) : [])], [md, properties])
   useNodes(mentioned)
   const pages = useTreeVersion()
-  const { source, styles } = useExpanded(md, pageId, pages, properties)
+  const { md: from, source, styles } = useExpanded(md, pageId, pages, properties)
   const followLink = useLinkClick()
   const ref = useRef<HTMLDivElement>(null)
   /** Components have been mounted in it. */
   const mounted = useRef(false)
-  const [mounts, setMounts] = useState<{ el: Element, viewId: string }[]>([])
+  const [mounts, setMounts] = useState<{ el: Element, viewId: string, key: number }[]>([]), embedded = useRef(0)
   const [view, setView] = useState<ImageView | null>(null)
   const sizesVersion = useImageSizes(useMemo(() => sizedIds(md), [md]))
   const mentionIcons = useCurrentWorkspace()?.mentionIcons ?? true, emojiStyle = useEmojiStyle()
@@ -112,13 +116,17 @@ export function Markdown({ md, className, toc, pageId, properties, live, onJump 
     return renderHtml(source, bodyResolver(mentionIcons, emojiStyle, !!pageId))
   }, [source, pages, sizesVersion, mentionIcons, emojiStyle, pageId])
 
-  useEffect(() => {
+  // Before it is painted, and before what goes by its heights (SplitView) measures it.
+  useLayoutEffect(() => {
     const root = ref.current
     if (!root) return
-    setMounts([...root.querySelectorAll('.view-embed')].map(el => ({ el, viewId: el.getAttribute('data-view-id') ?? '' })))
+    const { stay, rows } = patchBody(root, html, redrawCodeBlock)
+    const embeds = [...root.querySelectorAll('.view-embed')]
+    setMounts(old => old.length === embeds.length && old.every((m, i) => m.el === embeds[i]) ? old : embeds.map(el => ({ el, viewId: el.getAttribute('data-view-id') ?? '', key: old.find(m => m.el === el)?.key ?? ++embedded.current })))
     enhanceCodeBlocks(root)
     enhanceTabs(root)
     enhanceGalleries(root)
+    for (const { el, left } of rows) el.scrollLeft = left
     // Not in canvas notes (no pageId): pictures do not open there (canvas.css).
     if (pageId) for (const img of bodyImages(root)) {
       if (img.closest('[data-myo-component]')) continue
@@ -132,12 +140,14 @@ export function Markdown({ md, className, toc, pageId, properties, live, onJump 
     mounted.current = true
     let live = true
     void loadRuntime().then(r => {
+      for (const { el, content } of stay) r.stay(el, content)
       if (!live) return
       setComponentPage(pageId ?? '')
       r.mountAll(root)
     })
     return () => { live = false }
   }, [html, pageId])
+  useLayoutEffect(() => { onShown?.(from) }, [from, html, onShown])
   useEffect(() => {
     const root = ref.current
     return () => { if (root && mounted.current) void loadRuntime().then(r => r.unmountAll(root)) }
@@ -159,8 +169,8 @@ export function Markdown({ md, className, toc, pageId, properties, live, onJump 
   return (
     <>
       {styles.size > 0 && <IncludedStyles styles={styles} />}
-      <div ref={ref} data-myo-css={styles.size ? [...styles.keys()].join(' ') : undefined} onClick={onClick} onKeyDown={onKeyDown} className={`prose prose-myo admin-prose ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: html }} />
-      {mounts.map((m, i) => createPortal(<EmbeddedView viewId={m.viewId} />, m.el, `${m.viewId}-${i}`))}
+      <div ref={ref} data-myo-css={styles.size ? [...styles.keys()].join(' ') : undefined} onClick={onClick} onKeyDown={onKeyDown} className={`prose prose-myo admin-prose ${className ?? ''}`} />
+      {mounts.map(m => createPortal(<EmbeddedView viewId={m.viewId} />, m.el, m.key))}
       {pageId && <ChangeMarks root={ref} html={html} live={live} />}
       {toc && <Toc root={ref} html={html} onJump={onJump} />}
       <ImageViewer view={view} pageId={pageId} onClose={() => setView(null)} onMove={index => setView(v => v && { ...v, index })}

@@ -1,10 +1,9 @@
-import { lazy, Suspense, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
-import type { ChangeDesc } from '@codemirror/state'
+import { lazy, Suspense, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { cx } from '../primitives'
 import type { SplitWay } from '../../prefs'
 import type { MarkdownEditorHandle } from './MarkdownEditor'
-import { blocksOf, clamp, edgeOf, EVEN, lineAt, maxScroll, scrollBox, scrollsInside, sourceOf, space, spotOf, textTop, type Block, type Driver, type Panes, type Place } from './split-blocks'
+import { blocksOf, clamp, edgeOf, EVEN, lineAt, makeLag, maxScroll, scrollBox, scrollsInside, sourceOf, space, spotOf, textTop, type Block, type Driver, type Panes, type Place } from './split-blocks'
 import { makeCut } from './split-cut'
 import { makeLoose } from './split-loose'
 import type { Look } from './SplitDebug'
@@ -36,18 +35,17 @@ export interface SplitHandle {
  * them and the page scrolls (split-cut.ts). Otherwise they fill what the page leaves under its bars and each scrolls by
  * itself; what one does to the other is up to the driver: `makeSync` here, or split-loose.ts.
  */
-export function SplitView({ ref, bar, editor, md, start, way, left, right }: {
+export function SplitView({ ref, bar, editor, start, way, left, right }: {
   ref: Ref<SplitHandle>
   /** The sticky toolbar above. */
   bar: RefObject<HTMLElement | null>
   editor: RefObject<MarkdownEditorHandle | null>
-  /** The source `right` shows. */
-  md: string
   /** The place in the source to open at. */
   start: number | null
   way: SplitWay
   left: ReactNode
-  right: ReactNode
+  /** Calls `shown` with the source it was drawn from, each time that is another or was drawn anew. */
+  right: (shown: (md: string) => void) => ReactNode
 }) {
   const area = useRef<HTMLDivElement>(null), L = useRef<HTMLDivElement>(null), R = useRef<HTMLDivElement>(null)
   const ticks = { left: useRef<SVGPathElement>(null), right: useRef<SVGPathElement>(null) }
@@ -92,8 +90,9 @@ export function SplitView({ ref, bar, editor, md, start, way, left, right }: {
     return () => { ro.disconnect(); window.removeEventListener('resize', fit) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- refs
 
-  // Effects of the children come first: the preview shows `md` by now.
-  useLayoutEffect(() => { driver.rendered(md) }, [md, driver])
+  // Not simply the text of now: with embedded pages the preview follows later. Its first effect runs before the pane's ref is set.
+  const drawn = useRef(''), shown = useCallback((md: string) => { drawn.current = md; if (R.current) last.current.rendered(md) }, [])
+  useLayoutEffect(() => { driver.rendered(drawn.current) }, [driver])
 
   const ready = height !== undefined
   useLayoutEffect(() => {
@@ -158,7 +157,7 @@ export function SplitView({ ref, bar, editor, md, start, way, left, right }: {
           // Portaled layers bubble here too; a selection being made is not a click.
           if (e.defaultPrevented || !R.current!.contains(el) || el.closest(CLICKABLE + ', [role=button]') || !getSelection()?.isCollapsed) return
           driver.goTo(el, e.clientY)
-        }}>{right}{tick('right')}{blanks}</div>
+        }}>{right(shown)}{tick('right')}{blanks}</div>
       {import.meta.env.DEV && Debug && <Suspense fallback={null}><Debug key={way} way={way} look={driver.look} /></Suspense>}
     </div>
   )
@@ -171,8 +170,7 @@ export function SplitView({ ref, bar, editor, md, start, way, left, right }: {
  */
 function makeSync(panes: () => Panes, page: (dy: number, past: boolean) => number, mark: (found: Uneven[]) => void): Driver {
   let md = '', blocks: Block[] | null = null, world: World | null = null
-  /** The changes the preview does not show yet. */
-  let since: ChangeDesc | null = null
+  const lag = makeLag()
   /** Where the two sides were left; a scroll event that finds them there is the answer to our own. */
   let state: State = START
   /** The uneven block `state.i` is, for when they are found anew. */
@@ -200,7 +198,7 @@ function makeSync(panes: () => Panes, page: (dy: number, past: boolean) => numbe
     if (blocks) return blocks
     const { r } = panes()
     blocks = blocksOf(r, r.clientHeight - 2 * edge())
-    if (since) for (const b of blocks) { b.from = since.mapPos(Math.min(b.from, since.length), 1); b.to = since.mapPos(Math.min(b.to, since.length), -1) }
+    for (const b of blocks) lag.follow(b)
     return blocks
   }
   const getWorld = (view: EditorView) => {
@@ -391,12 +389,12 @@ function makeSync(panes: () => Panes, page: (dy: number, past: boolean) => numbe
       if (Math.abs(dy) >= 1) drive(view, side, dy, true)
     },
     resized() { space(panes().r, md); again() },
-    rendered(next: string) { md = next; since = null; space(panes().r, md); again() },
+    rendered(next: string) { md = next; lag.shown(md, panes().view); space(panes().r, md); again() },
     updated(u: ViewUpdate) {
       const own = u.selectionSet || u.transactions.some(t => t.scrollIntoView)
       if (u.docChanged) {
         const to = (n: number, side: number) => u.changes.mapPos(Math.min(n, u.changes.length), side)
-        since = since ? since.composeDesc(u.changes.desc) : u.changes.desc
+        lag.edited(u)
         // Writing keeps the line written in; someone else's keeps what is at the top.
         if (own && caret && !acted) seen.left = [caret]
         for (const s of seen.left) s.from = to(s.from, own ? -1 : 1)

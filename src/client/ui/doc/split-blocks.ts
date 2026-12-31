@@ -1,7 +1,28 @@
+import type { ChangeDesc, Text } from '@codemirror/state'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import type { Look } from './SplitDebug'
 
 /** What the ways to scroll the split view (SplitView) have in common: pairing the source's blocks with the preview's. */
+
+/** What was written that the preview does not show yet. With embedded pages it is some edits behind. */
+export function makeLag() {
+  let edits: { before: Text, by: ChangeDesc }[] = []
+  return {
+    edited(u: ViewUpdate) { edits.push({ before: u.startState.doc, by: u.changes.desc }) },
+    /** The preview shows `md` now. */
+    shown(md: string, view: EditorView | null) {
+      const is = (doc: Text) => doc.length === md.length && doc.toString() === md
+      const i = !view || is(view.state.doc) ? -1 : edits.findLastIndex(e => is(e.before))
+      edits = i < 0 ? [] : edits.slice(i)
+    },
+    /** From where it is in what the preview shows to where that is in the source by now. */
+    follow(b: { from: number, to: number }) { for (const { by } of edits) follow(b, by) },
+  }
+}
+export function follow(b: { from: number, to: number }, by: ChangeDesc) {
+  b.from = by.mapPos(Math.min(b.from, by.length), 1)
+  b.to = by.mapPos(Math.min(b.to, by.length), -1)
+}
 
 /** How far from the top, and from the bottom, what waits for the other side does so, in lines of the text. */
 const EDGE = 2.3

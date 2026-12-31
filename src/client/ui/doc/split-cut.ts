@@ -1,6 +1,6 @@
-import { EditorSelection, RangeSet, StateEffect, StateField, type ChangeDesc, type EditorState, type Range } from '@codemirror/state'
+import { EditorSelection, RangeSet, StateEffect, StateField, type EditorState, type Range } from '@codemirror/state'
 import { BlockWrapper, Decoration, EditorView, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
-import { blocksOf, EVEN, lineAt, sourceOf, space, type Block, type Driver, type Panes, type Place } from './split-blocks'
+import { blocksOf, EVEN, follow, lineAt, makeLag, sourceOf, space, type Block, type Driver, type Panes, type Place } from './split-blocks'
 import type { Side } from './split-walk'
 
 /**
@@ -171,13 +171,12 @@ interface Drawn { top: number, height: number, size: number }
 /** `dock`: what scrolls, and what of the window is left below the bars. */
 export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | null, top: number, bottom: number, from: number }): Driver {
   let on = false, md = '', blocks: Block[] | null = null, end = 0, rows: Row[] = []
-  /** The changes the preview does not show yet. */
-  let since: ChangeDesc | null = null
+  const lag = makeLag()
   let offs: (() => void)[] = []
   let drawing: EditorView | null = null, undraw = () => {}
   /** This is our own doing. */
   let busy = false, queued = false, rounds = 0
-  /** The cursor's line was written in, or the editor scrolls to something by itself. */
+  /** The last thing done in the editor was to write in the cursor's line, or it scrolls to something by itself. */
   let typed = false, shown = false
   let holding = false, waiting = false, aiming = 0
 
@@ -204,7 +203,6 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     innerOf(view).scrollAnchorHeight = -1
     busy = false
   }
-  const follow = (b: Block, by: ChangeDesc) => { b.from = by.mapPos(Math.min(b.from, by.length), 1); b.to = by.mapPos(Math.min(b.to, by.length), -1) }
 
   /** Both sides of the blocks as they would be without any space, and how much each lacks. */
   const plan = (view: EditorView) => {
@@ -262,9 +260,9 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
         const { moveBefore } = at as unknown as { moveBefore?: (el: Element, before: null) => void }
         if (moveBefore) moveBefore.call(at, el, null)
         else at.appendChild(el)
-        el.style.setProperty('--own', getComputedStyle(el).backgroundColor)
         box = at
       }
+      if (!loose && !el.style.getPropertyValue('--own')) el.style.setProperty('--own', getComputedStyle(el).backgroundColor)
       kept.add(box)
       box.dataset.space = ''
       box.style.setProperty('--space', `${size}px`); box.style.setProperty('--stick', `${top}px`)
@@ -292,14 +290,14 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     r.style.setProperty('--landing', `${top - from + EDGE}px`)
     // In the editor something may have changed already; `marks` is from before that.
     const { top: first, caret, scroll } = marks ?? mark(view), line = typed && caret && view.state.doc.lineAt(caret.pos).from === caret.pos ? caret : first
-    typed = false; marks = null
+    marks = null
     view.lineBlockAtHeight(0) // Has it measure what it is still to.
     // Without the space the page may be too short for where it is scrolled to.
     r.style.minHeight = `${r.offsetHeight}px`
     if (preview || !blocks) {
       r.dataset.plain = ''; rows = []
       blocks = blocksOf(r, bottom - top)
-      if (since) for (const b of blocks) follow(b, since)
+      for (const b of blocks) lag.follow(b)
       end = (r.querySelector('.prose-myo') ?? r).getBoundingClientRect().bottom - r.getBoundingClientRect().top
       delete r.dataset.plain
     }
@@ -388,17 +386,18 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
       view.dispatch({ selection: { anchor: Math.max(at.row.from, at.from) }, effects: EditorView.scrollIntoView(at.row.from, { y: 'nearest', yMargin: top + EDGE }) })
       view.focus()
     },
-    rendered(next) { md = next; since = null; if (on) space(panes().r, md); settle(true) },
+    rendered(next) { md = next; lag.shown(md, panes().view); if (on) space(panes().r, md); settle(true) },
     resized() { if (on) space(panes().r, md); settle(true) },
     updated(u: ViewUpdate) {
       known(u.view)
       if (!on || busy) return
       if (u.docChanged) {
-        since = since ? since.composeDesc(u.changes.desc) : u.changes.desc
+        lag.edited(u)
         for (const b of blocks ?? []) follow(b, u.changes.desc)
+        // The preview comes after, and its pictures later still: until then that line is the one to stay.
         if (u.selectionSet) typed = true
         if (marks) for (const m of [marks.top, marks.caret]) if (m) m.pos = u.changes.mapPos(Math.min(m.pos, u.changes.length), -1)
-      }
+      } else if (u.selectionSet) typed = false
       if (u.transactions.some(t => t.scrollIntoView)) shown = !marks?.caret
       if (u.docChanged || u.geometryChanged) queue()
       else if (!queued) marks = null
