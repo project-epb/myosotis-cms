@@ -12,6 +12,7 @@ import { parseCanvas, toCanvasFile } from '@/shared/canvas'
 import { botNameOf } from '@/shared/log'
 import type { Draft } from '../PageRoute'
 import type { PageRoom } from '../../room'
+import { loginPath } from '../../signInPath'
 import { useMe } from '../../me'
 import { dropLeftover, useLeftovers } from '../../leftover'
 import { useReadOnly } from '../../readOnly'
@@ -67,7 +68,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
       </div>
       <div className="ml-auto flex items-center gap-1">
         <StatusDot draft={draft} room={room} rows={rows} />
-        {unsent && mark === 'sign-in' && <Link to="/login" className="inline-flex items-center h-7 px-2 rounded-md text-[13px] text-accent hover:bg-sunken shrink-0">重新登录</Link>}
+        {unsent && mark === 'sign-in' && <Link to={loginPath()} className="inline-flex items-center h-7 px-2 rounded-md text-[13px] text-accent hover:bg-sunken shrink-0">重新登录</Link>}
         <Button size="sm" variant="ghost" onClick={() => { if (unsent) sendNewPages(); else void draft.save() }} disabled={draft.status === 'saving' || mark === 'local'} title="立即保存 (⌘S)" className="max-sm:hidden">保存</Button>
         {!unsent && <>
         <Link to={`/p/${page.id}/history`} className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[13px] text-ink-soft hover:bg-sunken" title="历史"><History size={14} /><span className="hidden sm:inline">历史</span></Link>

@@ -4,7 +4,8 @@ import { Fingerprint } from 'lucide-react'
 import { documentTitle } from '@/shared/page-meta'
 import { iconUrl, loadInstance, useInstance } from '../instance'
 import { useBrowserTab } from './browserTab'
-import { authClient, backTo, devSignIn, inOAuthFlow } from '../auth'
+import { authClient, devSignIn, inOAuthFlow } from '../auth'
+import { backTo } from '../signInPath'
 import { clearCopies } from '../localCopy'
 import { Button } from './primitives'
 import { useReadOnly } from '../readOnly'
@@ -89,7 +90,7 @@ export function LoginPage() {
 
   const github = async () => {
     setError('')
-    // The callback continues an OAuth authorization by itself; outside one it lands on the app.
+    // The callback continues an OAuth authorization by itself; outside one it lands on `to`.
     const r = await authClient.signIn.social({ provider: 'github', callbackURL: to, errorCallbackURL: to === '/' ? '/login' : `/login?to=${encodeURIComponent(to)}` })
     if (r.error) setError(r.error.message || 'GitHub 登录失败')
   }
