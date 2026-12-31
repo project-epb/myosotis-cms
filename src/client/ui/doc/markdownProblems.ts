@@ -58,7 +58,7 @@ export function markdownProblems(md: string): Problem[] {
       const line = placeOf(inside).start.line, inner = inside.name as string
       failed.push(start.line)
       if (PARENT[inner] === name) add(start.line, `嵌套时外层指令的冒号数量必须多于内层，应为 ${':'.repeat(OPENING_RE.exec(text(line))![2].length + 1)}${name}`)
-      else add(start.line, `${name} 缺少结束标记 ${':'.repeat(colons)}，第 ${line} 行的 ${inner} 会成为它的子级`
+      else add(start.line, `${name} 缺少结束标记 ${':'.repeat(colons)}，第 ${line} 行的 ${inner} 会成为其子级`
         + (PARENT[name] && PARENT[inner] ? '' : `；如需嵌套，外层应为 ${':'.repeat(OPENING_RE.exec(text(line))![2].length + 1)}${name}`))
     } else if (!fence || end.line === start.line || fence[1].length < colons) {
       add(start.line, `${name} 缺少结束标记 ${':'.repeat(colons)}`)

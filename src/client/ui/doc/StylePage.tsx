@@ -39,7 +39,7 @@ export function StyleWorkbench({ draft, room }: { draft: Draft, room: PageRoom |
         <span className="text-muted">{!enabled ? '此实例关闭了样式页，写了也不会生效' : global ? '这是工作区的全局 CSS，保存后全站生效' : '只作用于引入它的正文'}</span>
         <HelpButton model="css" />
       </div>
-      {problem && <p role="alert" className="text-[13px] text-danger">第 {problem.line} 行：{problem.error}。改好之前，整份样式都不会加载。</p>}
+      {problem && <p role="alert" className="text-[13px] text-danger">第 {problem.line} 行：{problem.error}。修复前，整份样式不会加载。</p>}
       {room?.ready ? <Source room={room} pageId={id} language="css" /> : <pre className="min-h-[24rem] bg-sunken rounded-lg p-3 text-[13px] font-mono whitespace-pre-wrap">{source}</pre>}
     </div>
   )
