@@ -177,6 +177,8 @@ body {
 .cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; font-variant-ligatures: none; color: var(--myo-muted); }
 /* The ground under a `:::` block (ui/doc/directiveTint.ts). It hangs out to both sides without taking room: the text must
    not wrap or move because of it. */
+/* Drawn outside the text, which stays where it is. */
+.cm-directive-pair { background: color-mix(in srgb, var(--myo-ink) 16%, transparent); border-radius: 3px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--myo-ink) 16%, transparent); }
 /* As high as a line of text. */
 .cm-code-line { font-family: var(--font-mono); font-size: 0.88em; line-height: calc(1.9em / 0.88); }
 .cm-code-line span { font-size: inherit; }

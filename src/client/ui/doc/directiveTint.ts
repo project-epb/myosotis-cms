@@ -1,14 +1,14 @@
 // A faint ground under every `:::` block, from its opening line to its closing one, darker with each block inside.
 // Reads lines rather than parsing: it runs on every keystroke, and a wrong guess only costs a colour.
 import { RangeSetBuilder, type Extension, type Text } from '@codemirror/state'
-import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view'
+import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 
 const LEAD = String.raw`^\s*(?:(?:>|[-*+]|\d+[.)])\s+)*`
 const OPEN_RE = new RegExp(`${LEAD}(:{3,})[a-zA-Z]`), CLOSE_RE = /^[\s>]*(:{3,})\s*$/
 const CODE_RE = new RegExp(`${LEAD}(\`{3,}|~{3,})(.*)$`)
 const DEEPEST = 4
 
-interface BlockLine { depth: number, fence?: 'open' | 'close', /** Inside a code block. */ code?: true }
+interface BlockLine { depth: number, fence?: 'open' | 'close', /** The line of the other end, from 0. */ pair?: number, /** Inside a code block. */ code?: true }
 
 /** For each line, how many blocks hold it, and whether it opens or closes one. A block that nothing closes does not count. */
 export function blockLines(lines: Iterable<string>): BlockLine[] {
@@ -29,17 +29,17 @@ export function blockLines(lines: Iterable<string>): BlockLine[] {
     const { at } = open[i]
     open.length = i
     for (let k = at; k <= n; k++) out[k].depth++
-    out[at].fence = 'open'
-    out[n].fence = 'close'
+    Object.assign(out[at], { fence: 'open', pair: n })
+    Object.assign(out[n], { fence: 'close', pair: at })
   }
   return out
 }
 
 const codeLine = Decoration.line({ class: 'cm-code-line' })
 
-const decorations = (doc: Text): DecorationSet => {
+const decorations = (doc: Text, lines: BlockLine[]): DecorationSet => {
   const set = new RangeSetBuilder<Decoration>()
-  blockLines(doc.iterLines()).forEach(({ depth, fence, code }, i) => {
+  lines.forEach(({ depth, fence, code }, i) => {
     if (!depth && !code) return
     const { from } = doc.line(i + 1)
     // By line: once a block is read in its own language, no mark says it is code.
@@ -52,8 +52,32 @@ const decorations = (doc: Text): DecorationSet => {
   return set.finish()
 }
 
-export const directiveTint: Extension = ViewPlugin.fromClass(class {
+const paired = Decoration.mark({ class: 'cm-directive-pair' })
+/** Both ends of a block while the cursor is on the line of either, as editors do with a tag and its end. */
+function pairOf({ state, hasFocus }: EditorView, lines: BlockLine[]): DecorationSet {
+  const at = state.doc.lineAt(state.selection.main.head).number - 1, other = lines[at]?.pair
+  if (!hasFocus || other === undefined) return Decoration.none
+  return Decoration.set([at, other].sort((a, b) => a - b).map(n => {
+    const line = state.doc.line(n + 1), m = /:{3,}[\w-]*/.exec(line.text)!
+    return paired.range(line.from + m.index, line.from + m.index + m[0].length)
+  }))
+}
+
+const plugin = ViewPlugin.fromClass(class {
+  lines: BlockLine[]
   decorations: DecorationSet
-  constructor(view: EditorView) { this.decorations = decorations(view.state.doc) }
-  update(u: ViewUpdate) { if (u.docChanged) this.decorations = decorations(u.state.doc) }
-}, { decorations: v => v.decorations })
+  pair: DecorationSet
+  constructor(view: EditorView) {
+    this.lines = blockLines(view.state.doc.iterLines())
+    this.decorations = decorations(view.state.doc, this.lines)
+    this.pair = pairOf(view, this.lines)
+  }
+  update(u: ViewUpdate) {
+    if (u.docChanged) {
+      this.lines = blockLines(u.state.doc.iterLines())
+      this.decorations = decorations(u.state.doc, this.lines)
+    }
+    if (u.docChanged || u.selectionSet || u.focusChanged) this.pair = pairOf(u.view, this.lines)
+  }
+}, { decorations: v => v.decorations, provide: p => EditorView.decorations.of(view => view.plugin(p)?.pair ?? Decoration.none) })
+export const directiveTint: Extension = plugin
