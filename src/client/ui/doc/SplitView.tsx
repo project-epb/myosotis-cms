@@ -139,7 +139,9 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
     return dy - n
   }
   const [sync] = useState(() => makeSync(() => ({ l: L.current!, r: R.current!, view: editor.current?.view() ?? null }), start, page, found => {
-    for (const side of SIDES) ticks[side].current?.setAttribute('d', found.flatMap(u => [u.head[side], u.tail[side]]).map(y => `M0 ${Math.round(y) + 0.5}h12`).join(''))
+    for (const side of SIDES) ticks[side].current?.setAttribute('d', found.flatMap(u => [u.head[side], u.tail[side]]).map(y => `M0 ${y + 0.5}h12`).join(''))
+    // As far from the divider as the left one, which its pane's scrollbar and border keep away from it.
+    ticks.right.current!.ownerSVGElement!.style.left = `${L.current!.offsetWidth - L.current!.clientWidth + 1}px`
   }))
 
   const dock = () => {
@@ -212,7 +214,7 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
   // A short line on either side of the divider where an uneven block starts and ends: level while both go, apart while one waits.
   // Part of what scrolls, and one path, so that neither scrolling nor a new block has anything to do here.
   const tick = (side: Side) => (
-    <svg aria-hidden width="12" height="1" className={cx('absolute top-0 overflow-visible pointer-events-none text-ink opacity-35', side === 'left' ? 'right-0.5' : 'left-1')}>
+    <svg aria-hidden width="12" height="1" className={cx('absolute top-0 overflow-visible pointer-events-none text-ink opacity-35', side === 'left' && 'right-0.5')}>
       <path ref={ticks[side]} stroke="currentColor" fill="none" />
     </svg>
   )
@@ -270,6 +272,8 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
   const lineAt = (view: EditorView, pos: number) => view.lineBlockAt(clamp(pos, 0, view.state.doc.length))
   const getWorld = (view: EditorView) => {
     if (world) return world
+    // Whole pixels of the screen, as the sides are scrolled by: what is level is then so to the pixel.
+    const px = window.devicePixelRatio || 1, whole = (n: number) => Math.round(n * px) / px
     const { l, r } = panes(), zero = textTop(view), found: Uneven[] = []
     let prev = { from: -1, left: 0, right: 0, endL: 0, endR: 0 }
     const upTo = (left: number, right: number) => {
@@ -277,12 +281,19 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
       if (Math.abs(d) > EVEN) found.push({ from: prev.from, head: { left: prev.left, right: prev.right }, tail: { left, right }, short: d > 0 ? 'left' : 'right', bottom: d > 0 ? Math.min(left, prev.endL) : Math.min(right, prev.endR) })
     }
     for (const b of getBlocks()) {
-      const left = zero + lineAt(view, b.from).top
-      if (left < prev.left || b.top < prev.right) continue
-      upTo(left, b.top)
-      prev = { from: b.from, left, right: b.top, endL: zero + lineAt(view, b.to).bottom, endR: b.bottom }
+      const left = whole(zero + lineAt(view, b.from).top), right = whole(b.top)
+      if (left < prev.left || right < prev.right) continue
+      upTo(left, right)
+      prev = { from: b.from, left, right, endL: zero + lineAt(view, b.to).bottom, endR: b.bottom }
     }
     upTo(l.scrollHeight, r.scrollHeight)
+    // Even blocks can be a pixel or two off: the next head counts as level with the tail before it all the same.
+    let level = { left: 0, right: 0 }
+    for (const u of found) {
+      const off = u.head.right - level.right - u.head.left + level.left
+      if (Math.abs(off) <= EVEN) u.head = { left: u.head.left, right: u.head.right - off }
+      level = u.tail
+    }
     mark(found)
     world = { blocks: found, max: { left: Math.max(0, maxScroll(l)), right: Math.max(0, maxScroll(r)) }, height: l.clientHeight, edge: edge() }
     // Heights may have changed: where the sides are now, in the new ones.
