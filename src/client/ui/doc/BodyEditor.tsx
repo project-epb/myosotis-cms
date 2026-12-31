@@ -263,13 +263,12 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       <div ref={bar} className={cx(!paned && 'mb-3', '-ml-2 text-muted', mode !== 'read' && 'sticky top-12 z-10 py-1 bg-paper border-b border-line/60')}>
       <div className="flex flex-wrap items-center gap-1">
         <div className="inline-flex rounded-md bg-sunken p-0.5 mr-2">
-          {(narrow ? ['read', 'write'] as BodyMode[] : ['read', 'write', 'split'] as BodyMode[]).map(m => (
-            <button key={m} onClick={() => setMode(m)} className={cx('h-6 px-2.5 rounded text-xs', mode === m ? 'bg-surface text-ink shadow-sm' : 'hover:text-ink')}>
+          {(narrow ? ['read', 'write'] as BodyMode[] : ['read', 'write', 'split'] as BodyMode[]).map(m => m === 'split' && paned ? <SplitWays key={m} way={way} className={MODE_ON} /> : (
+            <button key={m} onClick={() => setMode(m)} className={cx('h-6 px-2.5 rounded text-xs', mode === m ? MODE_ON : 'hover:text-ink')}>
               {{ read: '阅读', write: '写作', split: '对照' }[m]}
             </button>
           ))}
         </div>
-        {paned && <SplitWays way={way} />}
         {slides && value.trim() && <ShowButtons onShow={showHere} />}
         {slidesLike && onAsSlides && <span className="inline-flex items-center gap-1 text-xs">这看起来是幻灯片 <Button size="sm" onClick={onAsSlides} className="text-accent"><Presentation size={14} /> 作为幻灯片</Button></span>}
         {uploading && <span className="text-xs">正在上传{uploading.of > 1 ? ` ${uploading.at} / ${uploading.of}` : '…'}</span>}
@@ -386,12 +385,17 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   )
 }
 
-/** How the two sides scroll, to be changed while reading. */
-function SplitWays({ way }: { way: SplitWay }) {
+/** The mode in use, in the row of modes. */
+const MODE_ON = 'bg-surface text-ink shadow-sm'
+
+/** 「对照」 while it is in use: pressed again it offers how the two sides scroll. Last in the row, so its arrow moves nothing. */
+function SplitWays({ way, className }: { way: SplitWay, className: string }) {
   const [open, setOpen] = useState(false)
   return (
     <span className="inline-flex">
-      <Button size="sm" aria-haspopup="menu" aria-expanded={open} title="两边怎么一起滚" onClick={() => setOpen(true)}>滚动：{SPLIT_WAYS[way].name} <ChevronDown size={13} /></Button>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} title={`两边怎么一起滚：${SPLIT_WAYS[way].name}`} onClick={() => setOpen(true)} className={cx('inline-flex items-center gap-0.5 h-6 pl-2.5 pr-1.5 rounded text-xs', className)}>
+        对照<ChevronDown size={12} className="text-muted" />
+      </button>
       <Popover open={open} onClose={() => setOpen(false)} className="w-80">
         <div role="menu" aria-label="两边怎么一起滚">
           {(Object.keys(SPLIT_WAYS) as SplitWay[]).map(w => (

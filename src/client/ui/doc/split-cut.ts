@@ -185,10 +185,10 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
   const room = (all: Row[]) => {
     const { r } = panes(), kept = new Set<Element>()
     for (const { b, size, top } of all) {
-      // What has to be right in its parent has the space below it and does not stick.
-      const loose = b.el.matches('li, tr, td, th')
+      // Only what is in nothing else: tabs and the like look for their parts right in them. The rest has the space below it and does not stick.
+      const loose = !!b.el.parentElement!.closest('[data-myo-at]')
       let el = b.el
-      if (!loose) while (!el.matches('.prose-myo > *') && !el.parentElement!.matches('[data-room]') && el.parentElement!.childElementCount === 1) el = el.parentElement!
+      if (!loose) while (!el.matches('.prose-myo > *, [data-room] > *')) el = el.parentElement!
       let box = loose ? el : el.parentElement!
       if (!loose && !box.matches('[data-room]')) {
         const at = document.createElement('div')
@@ -226,9 +226,11 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     if (drawing !== view) { undraw(); undraw = keepDrawn(view); drawing = view; preview = true }
     const { top, bottom } = dock(), edge = edgeOf(panes())
     const caret = typed !== null && view.coordsAtPos(Math.min(typed, view.state.doc.length))
-    const pos = caret && caret.bottom > top && caret.top < bottom ? Math.min(typed!, view.state.doc.length) : view.lineBlockAtHeight(top + edge - view.documentTop).from
+    // The line being written stays where it is seen, for it may be in a block that sticks.
+    const line = caret && caret.bottom > top && caret.top < bottom ? Math.min(typed!, view.state.doc.length) : null
+    const pos = view.lineBlockAtHeight(top + edge - view.documentTop).from, where = () => line === null ? topOf(view, pos) : view.coordsAtPos(line)?.top ?? topOf(view, line)
     typed = null
-    const was = topOf(view, pos)
+    const was = where()
     // Without the space the page may be too short for where it is scrolled to.
     r.style.minHeight = `${r.offsetHeight}px`
     if (preview || !blocks) {
@@ -243,7 +245,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     if (left.length !== had.length || left.some((g, i) => (['from', 'to', 'size', 'top', 'held'] as const).some(k => g[k] !== had[i][k]))) send(view, left)
     draw('left', drawn.left); draw('right', drawn.right)
     r.style.minHeight = ''
-    by(topOf(view, pos) - was)
+    by(where() - was)
   }
   const queue = () => {
     if (queued) return
