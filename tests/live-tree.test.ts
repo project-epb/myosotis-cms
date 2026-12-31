@@ -13,15 +13,18 @@ import { withLive } from '../src/server/live/notify'
 import type { LiveMessage } from '../src/client/live'
 import type { WorkspaceInfo } from '../src/client/store'
 import { SYS, type CollectionSchema, type MemberRole, type Props, type ViewDef } from '../src/shared/model'
+import { stubGlobals } from './globals'
 
 // What a tab holds (the sidebar's lists, embedded views, page cards), kept up by messages alone, against what the server
 // would answer. The server code is the real one, on an in-memory database; its messages go straight to the client.
 
 // The store is made for a browser: what it pulls in listens on the window from the start.
 const kept = new Map<string, string>()
-Object.assign(globalThis, {
+stubGlobals({
   window: globalThis, addEventListener: () => {}, document: { addEventListener: () => {}, documentElement: { style: { setProperty: () => {}, removeProperty: () => {} } } },
   localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) },
+  // Every test sets its own.
+  fetch: globalThis.fetch,
 })
 const store = await import('../src/client/store'), { hear, onLive } = await import('../src/client/live')
 onLive(store.applyLive)

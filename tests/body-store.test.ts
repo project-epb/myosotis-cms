@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test'
 import * as Y from 'yjs'
 import { BodyStore, noteCleared } from '../src/client/bodyStore'
+import { stubGlobals } from './globals'
 
 // As much of IndexedDB as the store uses. `down`: nothing opens. `drop()`: the browser closed every connection, without a word.
 const dbs = new Map<string, Uint8Array[]>()
@@ -29,7 +30,7 @@ function transaction(name: string, db: unknown) {
   })
   return tx
 }
-Object.assign(globalThis, {
+stubGlobals({
   indexedDB: {
     open(name: string) {
       const req: any = {}
@@ -57,7 +58,7 @@ Object.assign(globalThis, {
   },
 })
 const local = new Map<string, string>()
-Object.assign(globalThis, { localStorage: { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => { local.set(k, v) } } })
+stubGlobals({ localStorage: { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => { local.set(k, v) } } })
 beforeEach(() => { dbs.clear(); local.clear(); drop(); down = false })
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))

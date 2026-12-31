@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import type { NewPage } from '../src/client/newPageRules'
 import type { CollectionSchema } from '../src/shared/model'
+import { stubGlobals } from './globals'
 
 // The modules are made for a browser: what they pull in listens on the window from the start.
-Object.assign(globalThis, {
+stubGlobals({
   window: globalThis, addEventListener: () => {}, document: { addEventListener: () => {}, documentElement: { style: { setProperty: () => {}, removeProperty: () => {} } } },
   localStorage: { getItem: () => null, setItem: () => {} },
 })
