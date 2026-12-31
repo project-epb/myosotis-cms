@@ -22,7 +22,8 @@ import { useMe } from '../../me'
 import { nodeOf, requestNodes, useNode, useTreeVersion } from '../../store'
 import { HelpButton } from './SyntaxHelp'
 import { NodeIcon, ModelSuffix } from './PageMedia'
-import { relabelOwn } from './MarkdownEditor'
+import { relabelOwn, tooltipsBelow } from './MarkdownEditor'
+import { scrollBox, stuckTo } from './split-blocks'
 import { codeStyle } from './codeStyle'
 import { pageImportAt, typeHints, typesChanged } from './typeHints'
 
@@ -99,6 +100,10 @@ export function Source({ room, pageId, language = 'tsx' }: { room: PageRoom, pag
         lineNumbers(), bracketMatching(), closeBrackets(),
         syntaxHighlighting(codeStyle),
         EditorView.lineWrapping,
+        tooltipsBelow(() => {
+          const bar = (scrollBox(host.current!) ?? document).querySelector<HTMLElement>('[data-page-bar]')
+          return bar ? stuckTo(bar) : 0
+        }),
         EditorView.editable.of(room.canWrite),
         EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', 'aria-label': { tsx: 'TSX 源码', css: 'CSS 源码', canvas: '白板源码' }[language] }),
         EditorView.theme({

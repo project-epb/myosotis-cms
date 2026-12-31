@@ -600,6 +600,9 @@ const slideSettings: Extension = [
   EditorView.theme({ '.cm-slide-settings, .cm-slide-settings *': { fontFamily: 'var(--font-mono)', fontSize: '13px', fontWeight: '400', color: 'var(--myo-muted)' } }),
 ]
 
+/** Tooltips go under their line where there is no room between it and `top`: the bars are over the editor. */
+export const tooltipsBelow = (top: () => number) => tooltips({ tooltipSpace: () => ({ top: top(), left: 0, right: document.documentElement.clientWidth, bottom: document.documentElement.clientHeight }) })
+
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   text: Y.Text
   awareness: Awareness
@@ -626,12 +629,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   /** The line the cursor is on, from 0. */
   onCursor?: (line: number) => void
   onUpdate?: (u: ViewUpdate) => void
-}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, source, scaled, autoFocus, onCursor, onUpdate, slides }, ref) {
+  /** Down to where, in the window, bars cover the text. Tooltips stay below it. */
+  covered?: () => number
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, source, scaled, autoFocus, onCursor, onUpdate, covered, slides }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
-  const cb = useRef({ onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor, onUpdate })
-  cb.current = { onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor, onUpdate }
+  const cb = useRef({ onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor, onUpdate, covered })
+  cb.current = { onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor, onUpdate, covered }
   // The last clicked chip; its range is mapped through every change so a menu action edits the right text.
   const clicked = useRef<{ range: { from: number, to: number } } | null>(null)
   const pages = useTreeVersion()
@@ -689,6 +694,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
       placeholderExt(placeholder ?? ''),
       scaled ? tooltips({ position: 'fixed', parent: document.body }) : [],
+      covered ? tooltipsBelow(() => cb.current.covered!()) : [],
       theme,
       uploads,
       EditorView.updateListener.of(u => {

@@ -76,6 +76,11 @@ export function scrollBox(el: Element): HTMLElement | null {
   return box && box !== document.body && box !== document.documentElement ? box : null
 }
 
+/** Down to where, in the window, `bar` covers what scrolls under it once it is stuck. */
+export function stuckTo(bar: HTMLElement) {
+  return (scrollBox(bar)?.getBoundingClientRect().top ?? 0) + parseFloat(getComputedStyle(bar).top) + bar.offsetHeight
+}
+
 /** What a block's place is marked on, or the box around it: of plain code it is the `code` in the `pre`. */
 export const boxOf = (el: Element) => el.parentElement!.tagName === 'PRE' ? el.parentElement! : el
 export const placeOf = (el: Element) => el.getAttribute('data-myo-at')!.split('-').map(Number)
