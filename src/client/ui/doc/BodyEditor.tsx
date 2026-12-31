@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { EditorView } from '@codemirror/view'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Check, ChevronDown, CircleHelp, ImageDown, Presentation, X } from 'lucide-react'
@@ -21,6 +21,7 @@ import { createPageOptimistic, useUnsent } from '../../newPages'
 import { useNode, wsApi } from '../../store'
 import { CLICKABLE, SplitView, type SplitHandle } from './SplitView'
 import { SyntaxHelp } from './SyntaxHelp'
+import { usePaced } from './paced'
 import { useInPeek, usePageLink } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
 import { useMe } from '../../me'
@@ -94,6 +95,9 @@ export function PageBody({ draft, room, emptyHint, slides }: { draft: Draft, roo
   const properties = useOwnProperties(draft)
   return <BodyEditor slides={slides} onAsSlides={data.page.kind === 'page' && data.access >= level('edit') ? () => toggleSlides(draft) : undefined} properties={properties} room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
 }
+
+/** The body beside its source. */
+const Preview = ({ md, ...rest }: ComponentProps<typeof Markdown>) => <Markdown {...rest} md={usePaced(md)} />
 
 /**
  * Body with read / write / split modes, live from the page's room. Writing uses the CodeMirror editor: `[[`
@@ -315,7 +319,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       )}
       {paned && (
         <SplitView ref={split} bar={bar} editor={editor} start={place.current} way={way} left={textarea}
-          right={shown => <Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} onShown={shown} onJump={el => split.current?.show(el)} />} />
+          right={shown => <Preview md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} onShown={shown} onJump={el => split.current?.show(el)} />} />
       )}
 
       <PagePicker
