@@ -44,7 +44,7 @@ async function highlight(code: HTMLElement) {
   const lang = /language-([\w+#-]+)/.exec(code.className)?.[1]
   if (!lang || !(lang in bundledLanguages)) return
   const holder = document.createElement('template')
-  holder.innerHTML = await codeToHtml(code.textContent ?? '', { lang, themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false })
+  holder.innerHTML = await codeToHtml(code.textContent ?? '', { lang, themes: { light: 'one-light', dark: 'one-dark-pro' }, defaultColor: false })
   const out = holder.content.firstElementChild as HTMLElement
   if (code.dataset.title) out.dataset.title = code.dataset.title
   code.parentElement!.replaceWith(out)

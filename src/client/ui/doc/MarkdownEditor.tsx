@@ -15,6 +15,7 @@ import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import type { UploadProgress } from '../../api'
 import { emojiIconUrl, nodeOf, requestNodes, titleOf, useTreeVersion } from '../../store'
 import { pagesTitled } from '../PagePicker'
+import { directiveColors } from './directiveColors'
 import { directiveTint } from './directiveTint'
 import { problemMarks } from './markdownProblems'
 import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
@@ -664,6 +665,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       syntaxHighlighting(highlight),
       decorationField,
       directiveTint,
+      directiveColors,
       EditorView.focusChangeEffect.of((_, focusing) => focusing ? null : settle.of(null)),
       includeEnds,
     ]

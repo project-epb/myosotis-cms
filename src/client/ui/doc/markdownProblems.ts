@@ -11,7 +11,7 @@ export interface Problem { from: number, to: number, message: string }
 
 const BLOCKS = new Set(['callout', 'toggle', 'gallery', 'columns', 'column', 'tabs', 'tab', 'table', 'div', 'click', 'clicks', 'include', 'slot', 'component',
   'view', 'bookmark', 'video', 'audio', 'embed', 'clear', 'toc', 'notion'])
-const INLINE = new Set(['span', 'page', 'include', 'param', 'prop', 'emoji'])
+export const INLINE = new Set(['span', 'page', 'include', 'param', 'prop', 'emoji'])
 /** Blocks that are only ever written right inside a certain other one. */
 const PARENT: Record<string, string> = { tab: 'tabs', column: 'columns' }
 

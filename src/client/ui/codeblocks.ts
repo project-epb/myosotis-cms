@@ -58,7 +58,7 @@ async function highlight(pre: HTMLElement, source: string, lang: string, title?:
     const html = await codeToHtml(source, {
       lang,
       // Both themes are emitted as CSS variables; styles.css switches them with the colour scheme.
-      themes: { light: 'github-light', dark: 'github-dark' },
+      themes: { light: 'one-light', dark: 'one-dark-pro' },
       defaultColor: false,
     })
     const tpl = document.createElement('template')
