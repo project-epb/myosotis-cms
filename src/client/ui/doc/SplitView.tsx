@@ -129,6 +129,7 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
   right: ReactNode
 }) {
   const area = useRef<HTMLDivElement>(null), L = useRef<HTMLDivElement>(null), R = useRef<HTMLDivElement>(null)
+  const ticks = { left: useRef<SVGPathElement>(null), right: useRef<SVGPathElement>(null) }
   const [height, setHeight] = useState<number>()
   /** Scrolls the page around the panes, first to where they are right under the bar, or past their end; returns what is left. */
   const page = (dy: number, past: boolean) => {
@@ -137,7 +138,9 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
     if (n) (box ?? window).scrollBy({ top: n, behavior: 'instant' })
     return dy - n
   }
-  const [sync] = useState(() => makeSync(() => ({ l: L.current!, r: R.current!, view: editor.current?.view() ?? null }), start, page))
+  const [sync] = useState(() => makeSync(() => ({ l: L.current!, r: R.current!, view: editor.current?.view() ?? null }), start, page, found => {
+    for (const side of SIDES) ticks[side].current?.setAttribute('d', found.flatMap(u => [u.head[side], u.tail[side]]).map(y => `M0 ${Math.round(y) + 0.5}h12`).join(''))
+  }))
 
   const dock = () => {
     const box = scrollBox(area.current!), b = bar.current!
@@ -206,24 +209,31 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
     },
   }), [sync]) // eslint-disable-line react-hooks/exhaustive-deps -- refs
 
+  // A short line on either side of the divider where an uneven block starts and ends: level while both go, apart while one waits.
+  // Part of what scrolls, and one path, so that neither scrolling nor a new block has anything to do here.
+  const tick = (side: Side) => (
+    <svg aria-hidden width="12" height="1" className={cx('absolute top-0 overflow-visible pointer-events-none text-ink opacity-35', side === 'left' ? 'right-0.5' : 'left-1')}>
+      <path ref={ticks[side]} stroke="currentColor" fill="none" />
+    </svg>
+  )
   // The text is equally wide in both, to the border's pixel: a paragraph is to have as many lines on either side.
   const pane = 'relative min-w-0 overflow-y-auto scroll-thin pt-3 pb-16 [overflow-anchor:none]'
   return (
     <div ref={area} data-split className="grid grid-cols-2 grid-rows-[100%]" style={{ height: height ?? '70dvh' }}>
-      <div ref={L} className={cx(pane, 'border-r border-line pr-8 pl-2 -ml-2 [&_.cm-content]:pb-0!')}>{left}</div>
+      <div ref={L} className={cx(pane, 'border-r border-line pr-8 pl-2 -ml-2 [&_.cm-content]:pb-0!')}>{left}{tick('left')}</div>
       <div ref={R} className={cx(pane, '-mr-2 pl-8 pr-[9px] [&_.prose-myo>:first-child]:mt-0! [&_.prose-myo>:last-child]:mb-0!')} data-scroll-pane
         onClick={e => {
           const el = e.target as Element
           // Portaled layers bubble here too; a selection being made is not a click.
           if (e.defaultPrevented || !R.current!.contains(el) || el.closest(CLICKABLE + ', [role=button]') || !getSelection()?.isCollapsed) return
           sync.goTo(el, e.clientY)
-        }}>{right}</div>
+        }}>{right}{tick('right')}</div>
       {import.meta.env.DEV && Debug && sync.look && <Suspense fallback={null}><Debug look={sync.look} /></Suspense>}
     </div>
   )
 }
 
-function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorView | null }, start: number | null, page: (dy: number, past: boolean) => number) {
+function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorView | null }, start: number | null, page: (dy: number, past: boolean) => number, mark: (found: Uneven[]) => void) {
   let md = '', blocks: Block[] | null = null, world: World | null = null
   /** The changes the preview does not show yet. */
   let since: ChangeDesc | null = null
@@ -273,6 +283,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
       prev = { from: b.from, left, right: b.top, endL: zero + lineAt(view, b.to).bottom, endR: b.bottom }
     }
     upTo(l.scrollHeight, r.scrollHeight)
+    mark(found)
     world = { blocks: found, max: { left: Math.max(0, maxScroll(l)), right: Math.max(0, maxScroll(r)) }, height: l.clientHeight, edge: edge() }
     // Heights may have changed: where the sides are now, in the new ones.
     const at = { ...state.at }
