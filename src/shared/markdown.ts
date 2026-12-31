@@ -213,7 +213,7 @@ export function directiveAttrsText(attrs: Record<string, string>) {
 /** Classes an author wrote on a directive (`{.card .wide}`), for style pages to select. */
 const ownClasses = (node: Node) => String(((node.attributes ?? {}) as Record<string, string>).class ?? '').split(/\s+/).filter(Boolean)
 
-const BLOCKS = new Set(['paragraph', 'heading', 'blockquote', 'list', 'listItem', 'code', 'table', 'tableRow', 'containerDirective', 'leafDirective'])
+const BLOCKS = new Set(['paragraph', 'heading', 'blockquote', 'list', 'listItem', 'code', 'table', 'tableRow', 'containerDirective', 'leafDirective', 'thematicBreak'])
 
 /** Puts a block's place in the source, and the template instances a node came from (shared/include.ts), on its element. */
 function trackNode(node: Node) {

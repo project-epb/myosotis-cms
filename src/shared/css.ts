@@ -30,8 +30,8 @@ const DROPPED = new Set(['import', 'charset', 'namespace'])
 const POSITIONS = /^(static|relative|absolute|sticky|-webkit-sticky|initial|inherit|unset|revert|revert-layer)$/i
 
 const PROBLEM: Record<string, string> = {
-  'Unclosed block': '有一个 { 没有闭合', 'Unexpected }': '多了一个 }', 'Unclosed comment': '注释没有闭合', 'Unclosed string': '引号没有闭合',
-  'Unknown word': '看不懂这里的写法', 'Unclosed bracket': '括号没有闭合', 'Double colon': '多了一个冒号', 'At-rule without name': '@ 后面缺少名称',
+  'Unclosed block': '缺少末尾 }', 'Unexpected }': '多余的 }', 'Unclosed comment': '注释缺少结束标记 */', 'Unclosed string': '字符串缺少末尾引号',
+  'Unknown word': '无法解析的语法', 'Unclosed bracket': '缺少末尾括号', 'Double colon': '多余的冒号', 'At-rule without name': '@ 规则缺少名称',
 }
 
 /**
@@ -60,20 +60,20 @@ function unclosed(css: string): { error: string, line: number } | null {
       const word = css.slice(i, name.lastIndex)
       i = name.lastIndex
       if (css[i] !== '(') continue
-      if (word.includes('\\')) return at(i, '函数名里不能有反斜杠')
+      if (word.includes('\\')) return at(i, '函数名中不允许使用反斜杠')
       // url( without quotes is one token up to its ), brackets and all.
       if (word.toLowerCase() !== 'url' || /^\(\s*["']/.test(css.slice(i, i + 200))) continue
       const url = /\(\s*(?:[^\s"'()\\]|\\[^\n\r\f])*\s*\)/y
       url.lastIndex = i
-      if (!url.test(css)) return at(i, 'url( ) 里的地址要用引号包起来')
+      if (!url.test(css)) return at(i, 'url() 中的地址必须使用引号')
       i = url.lastIndex
     } else {
       if (c === '{' || c === '(' || c === '[') open.push({ close: { '{': '}', '(': ')', '[': ']' }[c], i })
-      else if ((c === '}' || c === ')' || c === ']') && open.pop()?.close !== c) return at(i, `多了一个 ${c}`)
+      else if ((c === '}' || c === ')' || c === ']') && open.pop()?.close !== c) return at(i, `多余的 ${c}`)
       i++
     }
   }
-  return open.length ? at(open[open.length - 1].i, `有一个 ${css[open[open.length - 1].i]} 没有闭合`) : null
+  return open.length ? at(open[open.length - 1].i, `缺少末尾 ${open[open.length - 1].close}`) : null
 }
 
 /** `url(upload:<id>.woff2)`, in quotes or not, or a string, which is passed over: what it says is text. */

@@ -1,18 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Info, RefreshCw, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Info, RefreshCw } from 'lucide-react'
 import { api, type FileRow } from '../api'
 import { faceSet, imageMissing, imageSize } from '../imageSizes'
 import { useReadOnly } from '../readOnly'
 import { useCurrentWorkspace, wsApi } from '../store'
 import { redoThumbs } from '../thumbs'
+import { Enlarged, EnlargedBar, TOOL, ZoomLevel, useEnlarged } from './Enlarged'
 import { FaceFrame } from './FaceFrame'
 import { formatSize } from './FileBrowser'
 import { usePageLink } from './peek'
 import { UPLOAD, fileIdInUrl, fileRef } from '@/shared/file-ref'
 import { THUMB_WIDTHS, thumbShrinks, type Face } from '@/shared/model'
-import { Button, IconButton, Spinner, cx, formatTime, usePresence } from './primitives'
+import { Button, IconButton, Spinner, cx, formatTime } from './primitives'
+import { useZoom } from './zoom'
 
 /** `thumb` is what the page already shows; `id` is set for stored files, not for external pictures. */
 export interface ViewerImage { thumb: string, full: string, alt: string, id?: string }
@@ -51,12 +52,7 @@ interface ViewerProps {
 
 /** Pictures full screen, with what is known about them in the corner (spec: 2026-12-26-image-viewer). */
 export function ImageViewer({ view, ...props }: ViewerProps & { view: ImageView | null }) {
-  const { shown, closing } = usePresence(!!view)
-  // The last view, shown while it fades out.
-  const last = useRef(view)
-  if (view) last.current = view
-  if (!shown || !last.current) return null
-  return createPortal(<Viewer {...last.current} {...props} closing={closing} />, document.body)
+  return useEnlarged(view, (view, closing) => <Viewer {...view} {...props} closing={closing} />)
 }
 
 function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onLeave }: ViewerProps & ImageView & { closing: boolean }) {
@@ -129,24 +125,38 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
   const startFraming = () => {
     setRefused('')
     setFraming(noted?.face ?? [])
+    zoom.home()
     // The button pressed goes with the panel.
     root.current?.focus({ preventScroll: true })
   }
   const stopFraming = () => { if (!saving) { setFraming(null); setRefused(''); root.current?.focus({ preventScroll: true }) } }
 
   const scroller = useRef<HTMLDivElement>(null)
-  const onKey = useRef((_: KeyboardEvent) => {})
-  onKey.current = e => {
-    // Nothing under the viewer may react: the dialog it was opened from also closes on Escape.
-    e.stopPropagation()
-    if (e.key === 'Escape') (framing ? stopFraming : onClose)()
-    if (e.key === 'Tab') {
-      const stops = [...root.current!.querySelectorAll<HTMLElement>('a[href], button, input')], at = stops.indexOf(document.activeElement as HTMLElement)
-      e.preventDefault()
-      stops[e.shiftKey ? (at <= 0 ? stops.length : at) - 1 : (at + 1) % stops.length]?.focus()
-    }
+  const stage = useRef<HTMLDivElement>(null)
+  const zoom = useZoom(stage, {
+    target: () => scroller.current?.querySelector<HTMLElement>('[data-picture]') ?? null,
+    draw: (el, { k, x, y }) => {
+      const box = scroller.current!, away = k !== 1 || !!x || !!y
+      // Without its scrollbar the picture would have more room and change its size.
+      box.style.paddingRight = away ? `${box.offsetWidth - box.clientWidth}px` : ''
+      box.style.overflow = away ? 'hidden' : ''
+      el.style.transform = away ? `translate(${x}px, ${y}px) scale(${k})` : ''
+    },
+    home: () => ({ k: 1, x: 0, y: 0 }),
+    // Until a pixel of it covers four, or so that a small one can be looked into.
+    range: () => ({ min: 1, max: Math.max(4, actual() * 4) }),
+    scrolls: () => !!scroller.current && scroller.current.scrollHeight > scroller.current.clientHeight + 1,
+    settles: true,
+    off: !!framing,
+  })
+  /** How many times larger the picture's own pixels are than it is shown at first. */
+  const actual = () => (size?.width ?? 0) / (scroller.current?.querySelector<HTMLElement>('[data-picture]')?.offsetWidth || Infinity)
+  useEffect(() => zoom.home(), [index, image.full])
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && framing) { stopFraming(); return true }
     // With a modifier the arrows are the browser's (back and forward).
-    if (e.altKey || e.metaKey || e.ctrlKey || (e.shiftKey && e.key !== ' ')) return
+    if (e.altKey || e.metaKey || e.ctrlKey || (e.shiftKey && !' +'.includes(e.key))) return
     if (e.key === 'ArrowLeft') move(-1)
     if (e.key === 'ArrowRight') move(1)
     // By hand: the browser scrolls what has the focus, which is the dialog or one of its buttons, never the picture.
@@ -156,22 +166,10 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
     const by = { ArrowUp: -60, ArrowDown: 60, PageUp: -page, PageDown: page, ' ': e.shiftKey ? -page : page, Home: -box.scrollHeight, End: box.scrollHeight }[e.key]
     if (by === undefined) return
     e.preventDefault()
-    box.scrollBy({ top: by })
+    if (zoom.zoomed === null) box.scrollBy({ top: by })
+    else zoom.move(0, -by)
   }
-  const back = useRef(returnTo)
-  back.current = returnTo
   const opened = useRef(image.full)
-  useLayoutEffect(() => {
-    if (closing) return
-    const from = document.activeElement as HTMLElement | null
-    root.current?.focus({ preventScroll: true })
-    const key = (e: KeyboardEvent) => onKey.current(e)
-    window.addEventListener('keydown', key, true)
-    return () => {
-      window.removeEventListener('keydown', key, true)
-      ;(from?.isConnected ? from : back.current?.(opened.current))?.focus({ preventScroll: true })
-    }
-  }, [closing])
 
   const touch = useRef<{ x: number, y: number, across?: boolean } | null>(null)
   const onTouchStart = (e: React.TouchEvent) => {
@@ -193,6 +191,14 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1)
   }
 
+  const presses = useRef(0)
+  const onDoubleClick = (e: React.MouseEvent) => {
+    // Both presses in here: the first of a double click in the body only opened it.
+    if (presses.current < 2 || framing || !(e.target as Element).closest('[data-picture]')) return
+    if (zoom.zoomed !== null) zoom.home(true)
+    else zoom.to(actual() > 1.2 ? actual() : 2, e, true)
+  }
+
   const mark = (on: boolean) => {
     setMarking(on)
     // On a phone the panel lies over the part of the picture where the face usually is.
@@ -202,19 +208,11 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
     void navigator.clipboard.writeText(`![${(image.alt || file?.name || '').replace(/[[\]]/g, '')}](${!id ? image.full : noted ? fileRef({ ...noted, id }) : `${UPLOAD}${id}`})`)
     setCopied(image.full)
   }
-  // React events bubble from a portal to what rendered it: a double click would switch the body to editing.
-  const stop = (e: React.SyntheticEvent) => e.stopPropagation()
-  const tool = 'size-9 shrink-0 text-white/80! hover:bg-white/15! hover:text-white!'
-
   return (
-    <div ref={root} data-layer data-image-viewer role="dialog" aria-modal="true" aria-label="查看图片" tabIndex={-1}
-      // Always on black, so its colours are the dark ones whatever the theme.
-      style={{ colorScheme: 'dark' }}
-      className={cx('fixed inset-0 z-[70] flex flex-col bg-black text-white font-sans outline-none pt-[env(safe-area-inset-top)]',
-        !framing && 'cursor-zoom-out', closing ? 'pointer-events-none motion-safe:animate-fade-out' : 'motion-safe:animate-fade-in')}
-      onPointerDown={stop} onMouseDown={stop} onDoubleClick={stop} onContextMenu={stop}
+    <Enlarged ref={root} label="查看图片" dark closing={closing} onClose={onClose} onKey={onKey} zoom={framing ? undefined : zoom}
+      returnTo={() => returnTo?.(opened.current)} className={cx(!framing && 'cursor-zoom-out')}
       // detail > 1: the second click of a double click on the picture in the body.
-      onClick={e => { stop(e); if (!framing && e.detail < 2 && !(e.target as Element).closest('[data-keep]')) onClose() }}>
+      onClick={e => { if (!framing && e.detail < 2 && !(e.target as Element).closest('[data-keep]')) onClose() }}>
       {framing && file && (
         <div className="relative z-10 h-13 shrink-0 flex items-center gap-2 px-4 max-sm:px-3">
           <p role={refused ? 'alert' : undefined} className={cx('flex-1 min-w-0 text-sm max-sm:text-xs line-clamp-2', refused ? 'text-[#ff9b8f]' : 'text-white/80')}>
@@ -224,7 +222,11 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
           <Button size="sm" variant="solid" disabled={saving || !framing.length} onClick={() => void saveFace(file, framing)}>{saving && <Spinner />} 保存</Button>
         </div>
       )}
-      <div className={cx('relative z-10 h-13 shrink-0 flex items-center gap-3 pl-4 pr-2 max-sm:gap-2 max-sm:pl-3 max-sm:pr-1', framing && 'hidden')}>
+      <EnlargedBar hidden={!!framing} onClose={onClose} tools={<>
+        {zoom.zoomed !== null && <ZoomLevel level={zoom.zoomed / (actual() || 1)} onHome={() => zoom.home(true)} />}
+        <IconButton aria-label="图片信息" title="图片信息" aria-expanded={open} onClick={() => setOpen(o => !o)} className={cx(TOOL, open && 'bg-white/15')}><Info size={18} /></IconButton>
+        <a href={image.full} target="_blank" rel="noopener noreferrer" aria-label="打开原图" title="打开原图" className={cx('inline-flex items-center justify-center rounded transition-colors', TOOL)}><ExternalLink size={18} /></a>
+      </>}>
         <div className="flex-1 min-w-0 flex">
           <div data-keep className="min-w-0 flex items-baseline gap-x-3 cursor-auto select-text max-sm:flex-col max-sm:gap-0">
             {name && <span title={name} className="max-w-full truncate text-sm">{name}</span>}
@@ -232,12 +234,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
           </div>
         </div>
         {many && <span aria-live="polite" className="shrink-0 text-[13px] text-white/80 tabular-nums">{index + 1} / {images.length}</span>}
-        <div data-keep className="flex items-center gap-0.5 cursor-auto">
-          <IconButton aria-label="图片信息" title="图片信息" aria-expanded={open} onClick={() => setOpen(o => !o)} className={cx(tool, open && 'bg-white/15')}><Info size={18} /></IconButton>
-          <a href={image.full} target="_blank" rel="noopener noreferrer" aria-label="打开原图" title="打开原图" className={cx('inline-flex items-center justify-center rounded transition-colors', tool)}><ExternalLink size={18} /></a>
-          <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className={tool}><X size={20} /></IconButton>
-        </div>
-      </div>
+      </EnlargedBar>
 
       {open && !framing && (
         <div data-keep role="group" aria-label="图片信息"
@@ -297,7 +294,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
         </div>
       )}
 
-      <div className="relative flex-1 min-h-0" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={() => { touch.current = null }}>
+      <div ref={stage} className={cx('relative flex-1 min-h-0 overflow-hidden', zoom.zoomed !== null && 'cursor-grab data-grip:cursor-grabbing [&_img]:cursor-[inherit]')} onMouseDown={() => { presses.current++ }} onDoubleClick={onDoubleClick} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={() => { touch.current = null }}>
         {/* The key starts every picture at its top. Its size is what the picture's cqw and cqh are measured against.
             No overscroll-contain: after a pinch it would keep one finger from moving the enlarged view. */}
         <div key={`${index} ${image.full}`} ref={scroller} className="absolute inset-0 flex overflow-x-hidden overflow-y-auto scroll-thin [container-type:size]">
@@ -306,7 +303,7 @@ function Viewer({ images, index, closing, onMove, onClose, pageId, returnTo, onL
         {many && !framing && <Turn side="left" disabled={!index} onClick={() => move(-1)} />}
         {many && !framing && <Turn side="right" disabled={index === images.length - 1} onClick={() => move(1)} />}
       </div>
-    </div>
+    </Enlarged>
   )
 }
 
@@ -374,7 +371,7 @@ function Picture({ image, size, vector, mark, frame, onFrame, onMeasure }: { ima
     <>
       {!drawn && <span className="absolute inset-0 m-auto size-fit"><Spinner /></span>}
       {/* decoding: an asynchronous decode would show the checkerboard for a moment when the original takes over. */}
-      <div className="relative shrink-0 m-auto" style={box}>
+      <div data-picture className="relative shrink-0 m-auto origin-top-left" style={box}>
         {/* Before its shape is known the box takes the picture's, which then cannot be a share of the box. */}
         <img data-keep src={src} alt={image.alt} decoding="sync" draggable={false}
           style={known?.width && known.height ? { width: '100%', height: '100%' } : { maxWidth: '100cqw', maxHeight: '100cqh' }}

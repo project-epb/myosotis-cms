@@ -1,6 +1,7 @@
 import type { CollectionSchema, Face, Props, SlotRole, SlotsPayload, ViewDef } from '@/shared/model'
 import { wsApi, type ListAnswer } from './store'
 import { noticeResponse } from './build'
+import { loginPath } from './signInPath'
 import { noteRefused } from './readOnly'
 import { noteUpload } from './faces'
 import { editUnsent } from './draft'
@@ -42,8 +43,7 @@ export async function api<T = any>(path: string, init: { method?: string, body?:
   noticeResponse(res)
   const data: any = await res.json().catch(() => null)
   if (res.status === 401 && !init.quiet && !path.startsWith('/api/auth')) {
-    // A visitor of a public page who wants to copy it comes back to that after signing in.
-    if (location.pathname !== '/login') location.href = location.pathname.startsWith('/copy/') ? `/login?to=${encodeURIComponent(location.pathname)}` : '/login'
+    if (location.pathname !== '/login') location.href = loginPath()
   }
   if (isReadOnly(res.status, data) && !init.quiet) noteRefused()
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `HTTP ${res.status}`, data)

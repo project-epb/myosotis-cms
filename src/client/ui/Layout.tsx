@@ -152,7 +152,8 @@ export function Layout() {
     <ReadOnlyBanner />
     <WorkspaceStyle />
     {/* The window scrolls the page, not an inner box: browsers restore it and iOS returns to the top on a status bar tap. */}
-    <div className="flex min-h-[calc(100%-var(--myo-top,0px))]">
+    {/* --nav-width is the room the docked sidebar takes from the page: 0 while it is folded or floats over it (see PeekPanel). */}
+    <div className="flex min-h-[calc(100%-var(--myo-top,0px))]" style={{ '--nav-width': `${mobile || folded ? 0 : width}px` } as React.CSSProperties}>
       {!mobile && folded && !peek && <div className="fixed inset-y-0 left-0 w-3 z-40" onMouseEnter={peekIn} />}
       {mobile && drawer && <div className="fixed inset-0 z-40 bg-black/25 touch-none motion-safe:animate-fade-in" onClick={() => setDrawer(false)} />}
       {/* Desktop: the aside is always fixed and only slides (transform), both ways. This spacer is what the page
@@ -168,14 +169,13 @@ export function Layout() {
             ? cx('inset-y-0 z-50 w-[82vw] max-w-80 bg-paper shadow-2xl transition-transform duration-200', !drawer && '-translate-x-full')
             : cx('transition-[translate,top,bottom,border-radius,box-shadow,background-color] duration-200 ease-out',
               folded
-                ? cx('top-[calc(0.5rem+var(--myo-top,0px))] bottom-2 z-50 rounded-r-lg border-y bg-paper', peek ? 'shadow-2xl' : '-translate-x-[calc(100%+1px)]')
+                ? cx('top-[calc(0.25rem+var(--myo-top,0px))] bottom-1 z-50 rounded-r-lg border-y bg-paper', peek ? 'shadow-2xl' : '-translate-x-[calc(100%+1px)]')
                 : 'top-(--myo-top,0px) bottom-0 z-40 bg-sunken/60'))}>
-        <div className="h-12 flex items-center gap-1 px-3 shrink-0">
+        {/* Folded, the button below stays where it is and lies over this row's left end; the height lines the two up. */}
+        <div className={cx('flex items-center gap-1 pr-3 shrink-0', !mobile && folded ? 'h-[38px] pl-11' : 'h-12 pl-3')}>
           <WorkspaceSwitcher />
           <IconButton title="搜索 (⌘K)" onClick={() => setSearch(true)}><Search size={15} /></IconButton>
-          {peeking
-            ? <IconButton title="固定侧边栏 (⌘\)" onClick={show}><PanelLeftOpen size={15} /></IconButton>
-            : <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>}
+          {(mobile || !folded) && <IconButton title="收起侧边栏 (⌘\)" onClick={hide}><PanelLeftClose size={15} /></IconButton>}
         </div>
         <nav className="group/tree flex-1 overflow-y-auto overscroll-contain scroll-thin px-2 pb-4 flex flex-col">
           {inSettings ? <SettingsNav /> : (
@@ -209,13 +209,17 @@ export function Layout() {
             className={cx('absolute inset-y-0 right-0 w-1.5 cursor-col-resize hover:bg-accent/30', resizing && 'bg-accent/40')} />
         )}
       </aside>
-      <main className="flex-1 min-w-0 overflow-x-clip relative">
-        {hidden && !peeking && (
-          // Hovering the button slides the sidebar out too, as the window's edge does; a click docks it.
-          <IconButton className="fixed top-[calc(0.5rem+var(--myo-top,0px))] left-2.5 z-30 size-8 bg-surface/80 backdrop-blur" title="展开侧边栏 (⌘\)" onClick={show} onMouseEnter={mobile ? undefined : peekIn}>
-            {mobile ? <Menu size={17} /> : <PanelLeftOpen size={15} />}
-          </IconButton>
-        )}
+      {hidden && (
+        // Hovering the button slides the sidebar out under it, as the window's edge does; a click docks it. The same
+        // element serves both states, so it never moves from under the pointer.
+        <IconButton title={peeking ? '固定侧边栏 (⌘\\)' : '展开侧边栏 (⌘\\)'} onClick={show}
+          onMouseEnter={mobile ? undefined : peekIn} onMouseLeave={mobile ? undefined : peekOut}
+          className={cx('fixed top-[calc(0.5rem+var(--myo-top,0px))] left-2.5 size-8', mobile ? 'z-30' : 'z-50', !peeking && 'bg-surface/80 backdrop-blur')}>
+          {mobile ? <Menu size={17} /> : <PanelLeftOpen size={15} />}
+        </IconButton>
+      )}
+      {/* --nav-room is where a page's top bar starts: past the button while that is there. */}
+      <main className="flex-1 min-w-0 overflow-x-clip relative" style={{ '--nav-room': mobile || folded ? '3rem' : '1rem' } as React.CSSProperties}>
         <Outlet />
       </main>
       <PeekPanel />

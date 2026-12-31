@@ -22,9 +22,10 @@
     "@codemirror/lang-javascript": "6.2.5",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
+    "@codemirror/language-data": "^6.5.2",
     "@codemirror/lint": "^6.9.8",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.2",
+    "@codemirror/view": "6.44.5",
     "@dagrejs/dagre": "^3.1.5",
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.8.2",
@@ -95,5 +96,8 @@
         "description": "Signs login sessions. Use a random string of at least 32 characters, e.g. the output of `openssl rand -hex 32`. Do not change it later: everyone would be signed out."
       }
     }
+  },
+  "patchedDependencies": {
+    "@codemirror/view@6.44.5": "patches/@codemirror%2Fview@6.44.5.patch"
   }
 }

@@ -55,6 +55,35 @@ body {
 .prose-myo :where(blockquote) { font-style: normal; }
 .prose-myo :where(blockquote p::before, blockquote p::after) { content: none; }
 .prose-myo :where(code)::before, .prose-myo :where(code)::after { content: none; }
+/* Beside its source (SplitView) every plain block is as high as that is in the editor (MarkdownEditor's theme): a line of
+   text for each line, blank ones (--blank, set there), fences and rules included. The two then go together evenly. */
+[data-split] .prose-myo { --line: calc(1.0625rem * 1.9); }
+[data-split] .prose-myo > [data-myo-at], [data-split] [data-room] > [data-myo-at], [data-split] .prose-myo :is(p, ul, ol, li, blockquote, hr, .md-h1, .md-h2, .md-h3, .md-h4, .md-h5, .md-h6, table)[data-myo-at], [data-split] .prose-myo pre:is([data-myo-at], :has(> code[data-myo-at])) { margin-block: calc(var(--blank, 1) * var(--line)) 0; }
+[data-split] .prose-myo :is(.md-h1, .md-h2, .md-h3, .md-h4, .md-h5, .md-h6)[data-myo-at] { line-height: 1.9; letter-spacing: normal; }
+[data-split] .prose-myo .md-h2[data-myo-at] { font-size: 1.35em; }
+[data-split] .prose-myo .md-h3[data-myo-at] { font-size: 1.15em; }
+[data-split] .prose-myo blockquote[data-myo-at] { padding-block: 0; }
+[data-split] .prose-myo hr[data-myo-at] { height: var(--line); border: 0; background: linear-gradient(var(--myo-line), var(--myo-line)) center / 100% 1px no-repeat; }
+[data-split] .prose-myo pre:is([data-myo-at], :has(> code[data-myo-at])) { padding-block: calc(var(--line) - 1px); line-height: var(--line); }
+[data-split] .prose-myo pre > code { display: block; }
+[data-split] .prose-myo table[data-myo-at] :is(th, td) { padding-block: 0; line-height: calc(var(--line) - 1px); }
+[data-split] .prose-myo table[data-myo-at] th { line-height: calc(1.5 * var(--line) - 1px); }
+[data-split] .prose-myo pre[data-title]::before { height: var(--line); margin: calc(-1 * var(--line)) 0 0; }
+/* Cut open (split-cut.ts): space after the shorter side of a block, which sticks within the two. Without it while it is measured. */
+/* A picture not there yet: without any height the space above and below its paragraph would become one. */
+[data-split='cut'] .prose-myo p[data-myo-at] { min-height: var(--line); }
+[data-split='cut'] [data-space]::after { content: ''; display: block; height: var(--space); }
+[data-split='cut'] [data-room][data-space] > * { position: sticky; top: var(--stick); z-index: 0; background: linear-gradient(var(--own), var(--own)), var(--myo-paper); }
+[data-split='cut'] [data-plain] [data-space]::after { display: none; }
+[data-split='cut'] [data-plain] [data-room] > * { position: relative; top: 0; }
+/* As wide as the ground of a block's lines, which goes past the text. */
+.cm-split-stick { position: sticky; z-index: 0; margin-inline: -0.5rem; padding-inline: 0.5rem; background: var(--myo-paper); }
+.cm-split-blank { user-select: none; }
+.cm-split-box { padding-inline: 0.5rem; }
+.cm-split-box, .cm-split-blank { margin-inline: -0.5rem; cursor: text; }
+[data-blanks] { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+[data-blank] { position: absolute; left: 0; right: 1.5rem; border-radius: 4px; background: repeating-linear-gradient(-45deg, transparent 0 7px, color-mix(in srgb, var(--myo-ink) 7%, transparent) 7px 8px); }
+[data-split] > :last-of-type > [data-blanks] > [data-blank] { left: 2rem; right: 9px; }
 /* GFM footnotes (shared/markdown renders them); the label heading is for screen readers only. */
 .prose-myo :where(section.footnotes) { margin-top: 2.5em; padding-top: 0.75em; border-top: 1px solid var(--myo-line); font-size: 0.875em; color: var(--myo-ink-soft); }
 .prose-myo :where(section.footnotes > h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -64,7 +93,9 @@ body {
 .prose-myo :where([data-footnote-ref])::before { content: '['; }
 .prose-myo :where([data-footnote-ref])::after { content: ']'; }
 .prose-myo :where([data-footnote-backref]) { text-decoration: none; margin-left: 0.25em; }
-:where(.prose-myo [id^='user-content-fn']) { scroll-margin-top: 5rem; }
+/* Where a jump to something in the body ends, below the bars; what scrolls says so if it is not the page under its header. Toc.tsx reads it. */
+:where(.prose-myo) :where([id], .md-h1, .md-h2, .md-h3, .md-h4, .md-h5, .md-h6) { scroll-margin-top: var(--landing, calc(var(--myo-top, 0px) + 4.5rem)); }
+[data-scroll-pane] .prose-myo { --landing: calc(2.3 * var(--line)); }
 .prose-myo :where(code) { background: var(--myo-sunken); padding: 0.1em 0.35em; border-radius: 4px; font-weight: 400; font-size: 0.88em; }
 .prose-myo :where(pre) { background: var(--myo-sunken); color: var(--myo-ink); border: 1px solid var(--myo-line); }
 .prose-myo :where(pre code) { background: transparent; padding: 0; }
@@ -102,11 +133,30 @@ body {
   font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted);
   background: var(--myo-sunken); border: 1px dashed var(--myo-line-strong); border-radius: 4px; padding: 0 0.35em;
 }
+/* To-dos: the box takes the place of the bullet, its left edge that of the text above, and the words begin where
+   those of other items do. In a numbered list it follows the number. */
+.prose-myo li.task-list-item { position: relative; padding-left: 1.65em; }
+.prose-myo ul > li.task-list-item { list-style: none; margin-left: -1.625em; padding-left: 2em; }
+.prose-myo li.task-list-item input[type="checkbox"] { position: absolute; left: 0; margin: calc((1lh - 1em) / 2 + 0.06em) 0 0; }
 .prose-myo .myo-component { margin: 1.2em 0; }
 .prose-myo .view-embed { font-family: var(--font-sans); margin: 1.5em 0; }
 }
 
+/* The box of a to-do, read or written. */
+.prose-myo li.task-list-item input[type="checkbox"], .task-box {
+  appearance: none; box-sizing: border-box; display: inline-block; width: 1em; height: 1em;
+  border: 1.5px solid var(--myo-muted); border-radius: 0.25em; background: none;
+}
+.prose-myo li.task-list-item input[type="checkbox"]:checked, .task-box[aria-checked="true"] { border-color: var(--myo-accent); background: var(--myo-accent); }
+.prose-myo li.task-list-item input[type="checkbox"]:checked::after, .task-box[aria-checked="true"]::after {
+  content: ""; display: block; width: 100%; height: 100%; background: var(--myo-paper);
+  clip-path: polygon(17% 52%, 28% 41%, 43% 56%, 73% 24%, 84% 35%, 43% 78%);
+}
+
 /* Writing surface (CodeMirror) */
+.cm-task { display: inline-block; width: 1.65em; }
+.task-box { position: relative; vertical-align: -0.18em; cursor: pointer; }
+.task-box:hover { border-color: var(--myo-accent); }
 .cm-mention {
   color: var(--myo-accent);
   background: var(--myo-accent-soft);
@@ -128,7 +178,6 @@ body {
 .cm-include-suffix { white-space: nowrap; flex: none; margin-left: -0.3em; color: color-mix(in srgb, var(--myo-muted) 70%, transparent); }
 .cm-include-props { color: var(--myo-muted); font-family: var(--font-mono); font-size: 0.88em; margin-left: 0.3em; }
 .cm-include-end { color: var(--myo-muted); font-size: 0.8em; }
-.cm-line.cm-include-content { border-left: 2px solid var(--myo-line); padding-left: 0.75em; }
 .cm-include-red { color: var(--myo-danger); background: color-mix(in srgb, var(--myo-danger) 10%, transparent); }
 .cm-image-preview { padding: 0.3rem 0 0.6rem; }
 .cm-image-preview img { max-height: 16rem; max-width: 100%; border-radius: 6px; border: 1px solid var(--myo-line); }
@@ -145,7 +194,27 @@ body {
 .cm-upload-bar > div { height: 100%; min-width: 6%; border-radius: inherit; background: var(--myo-accent); transition: width 0.2s; animation: cm-upload 1.2s ease-in-out infinite alternate; }
 @keyframes cm-upload { to { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .cm-upload-bar > div { animation: none; } }
-.cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; color: var(--myo-muted); }
+/* The mono font joins exactly three colons into one narrower, centred sign, which starts further right than the text around it. */
+.cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; font-variant-ligatures: none; color: var(--myo-muted); }
+/* The ground under a `:::` block (ui/doc/directiveTint.ts). It hangs out to both sides without taking room: the text must
+   not wrap or move because of it. */
+/* Drawn outside the text, which stays where it is. */
+.cm-directive-pair { background: color-mix(in srgb, var(--myo-ink) 16%, transparent); border-radius: 3px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--myo-ink) 16%, transparent); }
+/* As high as a line of text. */
+.cm-code-line { font-family: var(--font-mono); font-size: 0.88em; line-height: calc(1.9em / 0.88); }
+.cm-code-line span { font-size: inherit; }
+.cm-block-1, .cm-block-1 + .cm-image-preview { --block: 1; }
+.cm-block-2, .cm-block-2 + .cm-image-preview { --block: 2; }
+.cm-block-3, .cm-block-3 + .cm-image-preview { --block: 3; }
+.cm-block-4, .cm-block-4 + .cm-image-preview { --block: 4; }
+.cm-block, .cm-block + .cm-image-preview { position: relative; }
+.cm-block::before, .cm-block + .cm-image-preview::before {
+  content: ""; position: absolute; inset: 0 -0.5rem; z-index: -1; pointer-events: none;
+  background: var(--myo-accent); opacity: calc(var(--block) * 0.035);
+}
+.cm-block.cm-block-fence::before { opacity: calc(var(--block) * 0.035 + 0.035); }
+.cm-block-open::before { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.cm-block-close::before { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
 
 .scroll-thin { scrollbar-width: thin; scrollbar-color: var(--myo-line-strong) transparent; }
 
@@ -269,20 +338,37 @@ body {
 .prose-myo img[data-full] { cursor: zoom-in; }
 .prose-myo a img[data-full] { cursor: pointer; }
 .prose-myo.admin-prose img:is([src^="http"], [src^="data:"]):not(.emoji, .mention-icon, .callout-icon-img, a *, [data-myo-component] *, .view-embed *) { cursor: zoom-in; }
-/* The image viewer (ui/ImageViewer.tsx). The lock is a rule, not an inline style: closing the viewer together with the
+/* Pictures and diagrams over the window (ui/Enlarged.tsx). The lock is a rule, not an inline style: closing the viewer together with the
    dialog under it would put back the inline style that dialog had set, and the page could never scroll again. */
-body:has([data-image-viewer]) { overflow: hidden; }
+body:has([data-enlarged]) { overflow: hidden; }
 /* Mid greys: both dark and white drawings on transparency show against them. */
 .image-checker { background: repeating-conic-gradient(#d2d2d2 0 25%, #c6c6c6 0 50%) 50% / 16px 16px; }
 .prose-myo img.emoji { display: inline; height: 1.25em; width: auto; margin: 0 0.05em; vertical-align: -0.25em; border: 0; border-radius: 0; }
 .prose-myo .unsupported-inline { color: var(--myo-muted); border-bottom: 1px dashed var(--myo-line-strong); cursor: help; }
 
+/* What the editors colour source with: One Light and One Dark Pro, value for value, as code blocks have from shiki
+   (codeblocks.ts, site/page.ts). Change all of them together. */
+:root {
+  --code-text: light-dark(#383a42, #abb2bf);
+  --code-comment: light-dark(#a0a1a7, #7f848e);
+  --code-keyword: light-dark(#a626a4, #c678dd);
+  --code-string: light-dark(#50a14f, #98c379);
+  --code-number: light-dark(#986801, #d19a66);
+  --code-function: light-dark(#4078f2, #61afef);
+  --code-variable: light-dark(#383a42, #e06c75);
+  --code-type: light-dark(#c18401, #e5c07b);
+  --code-tag: light-dark(#e45649, #e06c75);
+  --code-attribute: light-dark(#986801, #d19a66);
+  --code-operator: light-dark(#0184bc, #56b6c2);
+}
 /* shiki: both themes arrive as CSS variables; pick by colour scheme */
 .prose-myo pre.shiki { background: light-dark(var(--shiki-light-bg), var(--shiki-dark-bg)); color: light-dark(var(--shiki-light), var(--shiki-dark)); }
 .prose-myo pre.shiki span { color: light-dark(var(--shiki-light), var(--shiki-dark)); }
 .prose-myo pre[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); margin-bottom: 0.6em; }
 /* pele diagrams follow the paper palette */
-.prose-myo figure.diagram { margin: 1.5em 0; overflow-x: auto; --pele-bg: transparent; --pele-fg: var(--myo-ink); --pele-muted: var(--myo-muted); --pele-line: var(--myo-ink-soft); --pele-surface: var(--myo-surface); --pele-surface-alt: var(--myo-sunken); --pele-border: var(--myo-line-strong); --pele-accent: var(--myo-accent); --pele-font: var(--font-sans); }
+.prose-myo figure.diagram { margin: 1.5em 0; overflow-x: auto; }
+.prose-myo figure.diagram[tabindex] :is(svg, svg *):not(a, a *) { cursor: zoom-in; }
+.prose-myo figure.diagram, .diagram-sheet { --pele-bg: transparent; --pele-fg: var(--myo-ink); --pele-muted: var(--myo-muted); --pele-line: var(--myo-ink-soft); --pele-surface: var(--myo-surface); --pele-surface-alt: var(--myo-sunken); --pele-border: var(--myo-line-strong); --pele-accent: var(--myo-accent); --pele-font: var(--font-sans); }
 .prose-myo figure.diagram figcaption { text-align: center; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); }
 .prose-myo pre.diagram-error::after { content: "流程图无法渲染：" attr(data-error); display: block; margin-top: 0.6em; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-danger); white-space: normal; }
 .prose-myo img.callout-icon-img { width: 1.4em; height: 1.4em; object-fit: contain; margin: 0.65em 0 0; border: 0; border-radius: 0; }

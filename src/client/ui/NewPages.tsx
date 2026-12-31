@@ -7,6 +7,7 @@ import { discardUnsent, markOf, newPage, newPages, placeUnsent, useMark, useNewP
 import { isUnsent, lostProperties, unsentBelow, type NewPage } from '../newPageRules'
 import { cachedPage, fetchPage, staleAll } from '../pageCache'
 import { bodyTypedHere } from '../room'
+import { loginPath } from '../signInPath'
 import { childrenOf, currentWorkspace, deletedHere, moveHere, nodeOf, useCurrentWorkspace, useTreeVersion } from '../store'
 import { NodeIcon, ModelSuffix } from './doc/PageMedia'
 import { PagePicker } from './PagePicker'
@@ -117,7 +118,7 @@ export function NotYetOpen({ id }: { id: string }) {
       {mark !== 'local' && (
         <div className="max-w-3xl mx-auto px-5 sm:px-10 pt-12 sm:pt-24 flex items-start gap-2 text-ink-soft">
           <span className="mt-1 shrink-0">{markIcon(mark, 16)}</span>
-          <p>这个页面还没有提交到服务器，提交之后才能打开。{mark === 'sign-in' ? <>登录已过期，请<Link to="/login" className="text-accent hover:underline">重新登录</Link>。</> : '联网后会自动重试。'}</p>
+          <p>这个页面还没有提交到服务器，提交之后才能打开。{mark === 'sign-in' ? <>登录已过期，请<Link to={loginPath()} className="text-accent hover:underline">重新登录</Link>。</> : '联网后会自动重试。'}</p>
         </div>
       )}
     </>

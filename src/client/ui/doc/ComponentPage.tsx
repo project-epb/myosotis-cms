@@ -4,8 +4,7 @@ import { useNavigate } from 'react-router'
 import { EditorState } from '@codemirror/state'
 import { drawSelection, EditorView, hoverTooltip, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { tags } from '@lezer/highlight'
+import { bracketMatching, syntaxHighlighting } from '@codemirror/language'
 import { javascript } from '@codemirror/lang-javascript'
 import { css } from '@codemirror/lang-css'
 import { autocompletion, closeBrackets } from '@codemirror/autocomplete'
@@ -24,6 +23,7 @@ import { nodeOf, requestNodes, useNode, useTreeVersion } from '../../store'
 import { HelpButton } from './SyntaxHelp'
 import { NodeIcon, ModelSuffix } from './PageMedia'
 import { relabelOwn } from './MarkdownEditor'
+import { codeStyle } from './codeStyle'
 import { pageImportAt, typeHints, typesChanged } from './typeHints'
 
 /** server/core/code.ts CodeStatus, plus whether the reader may approve. */
@@ -35,19 +35,6 @@ export interface CodeStatus {
   /** Came from another workspace or a zip, and nobody has let it run yet. */
   foreign?: boolean
 }
-
-// Mid-tone colours that read on both the light and the dark theme.
-const TSX_HIGHLIGHT = HighlightStyle.define([
-  { tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword, tags.operatorKeyword], color: '#a05ad0' },
-  { tag: [tags.string, tags.special(tags.string)], color: '#3f9a5d' },
-  { tag: tags.comment, color: '#8b8b8b', fontStyle: 'italic' },
-  { tag: [tags.number, tags.bool, tags.null], color: '#d0782c' },
-  { tag: [tags.function(tags.variableName), tags.definition(tags.variableName)], color: '#3d85d8' },
-  { tag: [tags.typeName, tags.className], color: '#2a9d99' },
-  { tag: [tags.tagName, tags.angleBracket], color: '#d14b6b' },
-  { tag: tags.propertyName, color: '#3d85d8' },
-  { tag: tags.attributeName, color: '#c08a2e' },
-])
 
 /** The page behind a `myo:page/<id>` import, shown on hover like an editor's go-to-definition card. */
 function ImportCard({ id, onOpen }: { id: string, onOpen: (id: string) => void }) {
@@ -110,12 +97,12 @@ export function Source({ room, pageId, language = 'tsx' }: { room: PageRoom, pag
         EditorState.allowMultipleSelections.of(true), drawSelection(),
         EditorView.clickAddsSelectionRange.of(e => e.altKey), rectangularSelection({ eventFilter: e => e.button === 1 }),
         lineNumbers(), bracketMatching(), closeBrackets(),
-        syntaxHighlighting(TSX_HIGHLIGHT),
+        syntaxHighlighting(codeStyle),
         EditorView.lineWrapping,
         EditorView.editable.of(room.canWrite),
         EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', 'aria-label': { tsx: 'TSX 源码', css: 'CSS 源码', canvas: '白板源码' }[language] }),
         EditorView.theme({
-          '&': { minHeight: '24rem', fontSize: '13.5px', background: 'var(--myo-sunken)', borderRadius: '8px' },
+          '&': { minHeight: '24rem', fontSize: '13.5px', color: 'var(--code-text)', background: 'var(--myo-sunken)', borderRadius: '8px' },
           '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
           '.cm-gutters': { border: 'none', background: 'transparent', color: 'var(--myo-muted)' },
           '.cm-content': { padding: '12px 4px' },

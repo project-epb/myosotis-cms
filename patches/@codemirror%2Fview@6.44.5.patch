@@ -1,0 +1,51 @@
+diff --git a/node_modules/@codemirror/view/.bun-tag-156eeb02194aa29d b/.bun-tag-156eeb02194aa29d
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 11e0e52065b0808e74c9a0c81fd781fe8b8dcff2..2470a0cbf23663c9ad8ab03bcc23f4e186038abb 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -4183,6 +4183,9 @@ class DOMReader {
+                         else
+                             this.append(i.value);
+                     }
++                    // A line's break is kept by the block widget after it.
++                    if (tile.breakAfter)
++                        this.lineBreak();
+                 }
+                 else if (isText(cur)) {
+                     this.readTextNode(cur);
+@@ -4192,7 +4195,8 @@ class DOMReader {
+                         this.lineBreak();
+                 }
+                 else if (isElt(cur)) {
+-                    if ((tile ? tile.isBlock() : isBlockElement(cur)) && !this.afterBreak)
++                    // Not at the start of a block wrapper: the widget it starts with may bring the break.
++                    if ((tile ? tile.isLine() : isBlockElement(cur)) && !this.afterBreak)
+                         this.lineBreak();
+                     let child = cur.firstChild;
+                     if (child) {
+diff --git a/dist/index.js b/dist/index.js
+index 8c6b13d6abeed56d3ce0e350211decc150ff167d..dcf46a454a97b25d397e8a22ebe7a8464cf52636 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -4179,6 +4179,9 @@ class DOMReader {
+                         else
+                             this.append(i.value);
+                     }
++                    // A line's break is kept by the block widget after it.
++                    if (tile.breakAfter)
++                        this.lineBreak();
+                 }
+                 else if (isText(cur)) {
+                     this.readTextNode(cur);
+@@ -4188,7 +4191,8 @@ class DOMReader {
+                         this.lineBreak();
+                 }
+                 else if (isElt(cur)) {
+-                    if ((tile ? tile.isBlock() : isBlockElement(cur)) && !this.afterBreak)
++                    // Not at the start of a block wrapper: the widget it starts with may bring the break.
++                    if ((tile ? tile.isLine() : isBlockElement(cur)) && !this.afterBreak)
+                         this.lineBreak();
+                     let child = cur.firstChild;
+                     if (child) {

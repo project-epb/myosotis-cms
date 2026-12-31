@@ -432,13 +432,20 @@ function moveOver(old: Element, el: HTMLElement) {
     const v = now[i].getAttribute(a)
     if (v !== null) x.setAttribute(a, v)
   }))
+  el.dispatchEvent(new CustomEvent('myo-moved', { detail: old }))
   el.replaceWith(old)
+}
+
+/** The content passed to `el`, which the host left in the page, is the same but was written elsewhere now. */
+export function stay(el: Element, content: string) {
+  const m = mounts.get(el)
+  if (m) m.children = content
 }
 
 /**
  * Mounts every component container in `container` not nested in another one still to be mounted. When the host has
- * replaced its HTML, a component that is there again unchanged moves over with its state, and the others go: a host
- * calls this after each replacement, and unmountAll() only when it is done.
+ * replaced some of its HTML, a component that is there again unchanged moves over with its state, and the others go: a
+ * host calls this after each replacement, and unmountAll() only when it is done.
  */
 export function mountAll(container: Element) {
   if (safeMode()) return

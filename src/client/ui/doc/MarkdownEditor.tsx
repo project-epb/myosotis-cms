@@ -2,10 +2,11 @@ import { fileUrl, isImageRef, modelSuffix } from '@/shared/model'
 import { parseDeck } from '@/shared/slides'
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type TransactionSpec } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as placeholderExt, type DecorationSet } from '@codemirror/view'
+import { Decoration, EditorView, WidgetType, keymap, tooltips, placeholder as placeholderExt, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
+import { languages } from '@codemirror/language-data'
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { tags } from '@lezer/highlight'
 import * as Y from 'yjs'
@@ -15,6 +16,11 @@ import { ySyncAnnotation, yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import type { UploadProgress } from '../../api'
 import { emojiIconUrl, nodeOf, requestNodes, titleOf, useTreeVersion } from '../../store'
 import { pagesTitled } from '../PagePicker'
+import { codeStyle } from './codeStyle'
+import { directiveColors } from './directiveColors'
+import { directiveTint } from './directiveTint'
+import { problemMarks } from './markdownProblems'
+import { taskBoxes } from './taskBoxes'
 import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
 import { FILE_IMAGE_RE, MODE_NAMES, asGallery, emptyGallery, galleries, galleryRange, imageAt, placeFiles, rewriteGalleryHead, rewriteImage, unwrapGallery, type Gallery, type WrittenImage } from '@/shared/gallery-edit'
@@ -22,6 +28,8 @@ import type { GallerySettings, ImageSettings } from '@/shared/gallery'
 import { includeContainers, includePlace, openContainers, rewriteInclude, roomFor, type IncludeForm, type IncludePlace, type Range } from '@/shared/include-form'
 
 export interface MarkdownEditorHandle {
+  /** The editor itself, to measure and scroll. */
+  view: () => EditorView | null
   /** Replace the selection (plus `replaceBefore` chars before it) with text and focus the editor. */
   insert: (text: string, replaceBefore?: number) => void
   /** Insert `::include{#ref}` on its own line; the result opens its panel as a clicked chip would. */
@@ -320,11 +328,10 @@ function buildDecorations(state: EditorState, typed: (from: number, to: number) 
   const typing = new Set<number>()
   const isTyped = ({ from, to }: Range) => typed(from, to) && !!typing.add(from)
   const text = state.doc.toString()
-  // The includes around content and the galleries, by the lines they open and close on, and how many hold the line being read.
+  // The includes around content and the galleries, by the lines they open and close on.
   const ends = new Map<number, Range & { widget: WidgetType }>(), opens = new Map<number, Gallery | null>(), plain = new Set<number>()
   // One without an end holds everything after it. Its pictures are small already, or the text would jump when the end is typed.
   const pictures: Range[] = []
-  let held = 0
   for (const { close, to, ...c } of openContainers(text)) {
     if (c.name === 'gallery') pictures.push({ from: c.open.from, to })
     const gallery = close && asGallery(text, { ...c, close })
@@ -339,10 +346,7 @@ function buildDecorations(state: EditorState, typed: (from: number, to: number) 
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n)
     const end = ends.get(line.from)
-    if (end) held--
-    if (held) inline.add(line.from, line.from, Decoration.line({ class: 'cm-include-content' }))
     const gallery = opens.get(line.from)
-    if (gallery !== undefined) held++
     if (DIRECTIVE_LINE_RE.test(line.text)) inline.add(line.from, line.from, Decoration.line({ class: 'cm-directive-line' }))
     if (end) inline.add(end.from, end.to, Decoration.replace({ widget: end.widget }))
     if (gallery) { inline.add(gallery.head.from, gallery.head.to, Decoration.replace({ widget: new GalleryWidget(gallery.settings) })); continue }
@@ -548,6 +552,8 @@ const theme = EditorView.theme({
   '.cm-placeholder': { color: 'color-mix(in srgb, var(--myo-muted) 60%, transparent)' },
   '.cm-tooltip': { border: '1px solid var(--myo-line)', background: 'var(--myo-surface)', borderRadius: '8px', boxShadow: '0 8px 24px rgb(0 0 0 / 0.08)', overflow: 'hidden' },
   '.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-sans)', fontSize: '14px', maxHeight: '18em' },
+  '.cm-diagnostic': { padding: '6px 10px', borderLeft: '3px solid orange', fontFamily: 'var(--font-sans)', fontSize: '13px', lineHeight: '1.6', width: 'max-content', maxWidth: 'min(32rem, 100vw - 2rem)' },
+  '.cm-diagnostic code': { fontFamily: 'var(--font-mono)', fontSize: '0.92em', fontVariantLigatures: 'none', padding: '1px 5px', borderRadius: '4px', background: 'color-mix(in srgb, var(--myo-ink) 10%, transparent)' },
   '.cm-tooltip-autocomplete > ul > li': { padding: '4px 10px' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--myo-accent-soft)', color: 'var(--myo-ink)' },
   '.cm-mention': { cursor: 'pointer' },
@@ -619,12 +625,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   slides?: boolean
   /** The line the cursor is on, from 0. */
   onCursor?: (line: number) => void
-}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, source, scaled, autoFocus, onCursor, slides }, ref) {
+  onUpdate?: (u: ViewUpdate) => void
+}>(function MarkdownEditor({ text, awareness, userId, readOnly, onFiles, onMention, onInclude, onGallery, onImage, placeholder, slash, source, scaled, autoFocus, onCursor, onUpdate, slides }, ref) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Callbacks change every render; the editor is built once and reads them through refs.
-  const cb = useRef({ onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor })
-  cb.current = { onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor }
+  const cb = useRef({ onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor, onUpdate })
+  cb.current = { onFiles, onMention, onInclude, onGallery, onImage, slash, onCursor, onUpdate }
   // The last clicked chip; its range is mapped through every change so a menu action edits the right text.
   const clicked = useRef<{ range: { from: number, to: number } } | null>(null)
   const pages = useTreeVersion()
@@ -659,7 +666,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
         { key: 'Delete', run: erase(false) }, { mac: 'Ctrl-d', run: erase(false) },
       ]),
       syntaxHighlighting(highlight),
+      syntaxHighlighting(codeStyle),
       decorationField,
+      directiveTint,
+      directiveColors,
+      taskBoxes(() => undoManager.stopCapturing()),
       EditorView.focusChangeEffect.of((_, focusing) => focusing ? null : settle.of(null)),
       includeEnds,
     ]
@@ -670,8 +681,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       look.current.part.of(look.current.of(!!source)),
       keymap.of([...yUndoManagerKeymap, ...defaultKeymap, indentWithTab]),
       EditorState.readOnly.of(!!readOnly),
-      markdown({ base: markdownLanguage, extensions: slides ? { remove: ['SetextHeading'] } : [] }),
+      markdown({ base: markdownLanguage, /* Each loads when a code block names it. */ codeLanguages: languages, extensions: slides ? { remove: ['SetextHeading'] } : [] }),
       slides ? slideSettings : [],
+      readOnly ? [] : problemMarks(!!slides),
       autocompletion({ override: [mentionCompletions, slashCompletions(() => cb.current.slash ?? [])], icons: false }),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
@@ -681,6 +693,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       uploads,
       EditorView.updateListener.of(u => {
         if (u.selectionSet || u.docChanged) cb.current.onCursor?.(u.state.doc.lineAt(u.state.selection.main.head).number - 1)
+        cb.current.onUpdate?.(u)
         const m = clicked.current
         if (!m || !u.docChanged) return
         m.range = { from: u.changes.mapPos(m.range.from, 1), to: u.changes.mapPos(m.range.to, -1) }
@@ -792,6 +805,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
   useEffect(() => { view.current?.dispatch({ effects: refreshTitles.of(null) }) }, [pages])
 
   useImperativeHandle(ref, () => ({
+    view: () => view.current,
     replaceEach(map) {
       const v = view.current
       if (!v || !map.size) return

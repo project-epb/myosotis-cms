@@ -64,12 +64,15 @@ export function DocPage({ draft }: { draft: Draft }) {
       <TopBar draft={draft} room={room} />
       <ConflictBanner draft={draft} />
       <PageCover draft={draft} />
-      <article className={`${tsx || model === 'slides' ? 'max-w-6xl' : 'max-w-3xl'} mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32`}>
-        {head}
+      {/* Side by side takes the whole width; what is above and below the body keeps the column it always has. */}
+      <article className={`${tsx || model === 'slides' ? 'max-w-6xl [--column:67rem]' : 'max-w-3xl [--column:43rem]'} has-[[data-split]]:max-w-none mx-auto px-5 sm:px-10 pt-6 sm:pt-12 pb-32`}>
+        <div className="mx-auto max-w-(--column)">{head}</div>
         {tsx ? <ComponentWorkbench draft={draft} room={room} /> : model === 'css' ? <StyleWorkbench draft={draft} room={room} /> : <PageBody draft={draft} room={room} slides={model === 'slides'} />}
         {model === 'slides' && <Showing draft={draft} body={room?.ready ? room.value : data.slots.main ?? ''} />}
-        {model === 'markdown' && <StartAs draft={draft} room={room} body={room?.ready ? room.value : data.slots.main ?? ''} />}
-        {foot}
+        <div className="mx-auto max-w-(--column)">
+          {model === 'markdown' && <StartAs draft={draft} room={room} body={room?.ready ? room.value : data.slots.main ?? ''} />}
+          {foot}
+        </div>
       </article>
     </div>
   )

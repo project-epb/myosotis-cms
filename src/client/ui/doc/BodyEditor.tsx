@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { EditorView } from '@codemirror/view'
 import { useNavigate, useSearchParams } from 'react-router'
-import { CircleHelp, ImageDown, Presentation, X } from 'lucide-react'
+import { Check, ChevronDown, CircleHelp, ImageDown, Presentation, X } from 'lucide-react'
 import { api, uploadFiles, type FailedUpload, type FileRow, type UploadProgress } from '../../api'
 import { Markdown } from '../Markdown'
 import { PagePicker } from '../PagePicker'
 import { fileRef } from '@/shared/file-ref'
 import { FilePicker, fileMarkdown } from '../FileBrowser'
 import { ViewPicker } from '../collection/ViewPicker'
-import { Button, Modal, cx, useMediaQuery } from '../primitives'
+import { Button, Modal, Popover, cx, useMediaQuery } from '../primitives'
 import { MarkdownEditor, type GalleryClick, type ImageClick, type IncludeClick, type MarkdownEditorHandle, type MentionClick, type SlashCommand } from './MarkdownEditor'
 import type { IncludeParts } from '@/shared/include'
 import type { IncludeForm } from '@/shared/include-form'
@@ -18,11 +19,13 @@ import { GalleryPanel, ImagePanel } from './PicturePanels'
 import { BLOCKS, EditorToolbar } from './EditorToolbar'
 import { createPageOptimistic, useUnsent } from '../../newPages'
 import { useNode, wsApi } from '../../store'
+import { CLICKABLE, SplitView, type SplitHandle } from './SplitView'
 import { SyntaxHelp } from './SyntaxHelp'
+import { usePaced } from './paced'
 import { useInPeek, usePageLink } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
 import { useMe } from '../../me'
-import { useBodySource } from '../../prefs'
+import { SPLIT_WAYS, setEditLayout, useBodySource, useEditLayout, type EditLayout, type SplitWay } from '../../prefs'
 import { refuseEdit, useReadOnly } from '../../readOnly'
 import type { PageProperties } from '@/shared/page-properties'
 import { level } from '@/shared/model'
@@ -31,17 +34,17 @@ import { toggleSlides } from '../slides/asSlides'
 import { AllSlides, CurrentSlide, ShowButtons, useStartShow } from '../slides/SlidesPreview'
 import { isHidden, looksLikeSlides, parseDeck, slideAt } from '@/shared/slides'
 
-export type BodyMode = 'write' | 'read' | 'split'
+export type BodyMode = 'write' | 'read'
 
 // Body images not stored here: ![alt](http…) or ![alt](data:…), optionally <bracketed> or with a title.
 const EXTERNAL_IMAGE = /!\[[^\]]*\]\(\s*<?((?:https?:\/\/|data:)[^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g
 const externalImages = (md: string) => [...new Set([...md.matchAll(EXTERNAL_IMAGE)].map(m => m[1]))]
 
 const MODE_PARAM = 'mode'
-const isMode = (v: string | null): v is BodyMode => v === 'write' || v === 'read' || v === 'split'
+const isMode = (v: string | null): v is BodyMode => v === 'write' || v === 'read'
 
 /**
- * The page's body mode lives in `?mode=write|split` (reading is the bare URL), pushed on each switch so the back
+ * The page's body mode lives in `?mode=write` (reading is the bare URL), pushed on each switch so the back
  * button returns to the previous mode and a reload keeps editing. A page opening empty starts writing, recorded with
  * replace. A peek keeps its mode in state: the URL's `mode` belongs to the page underneath.
  */
@@ -93,8 +96,8 @@ export function PageBody({ draft, room, emptyHint, slides }: { draft: Draft, roo
   return <BodyEditor slides={slides} onAsSlides={data.page.kind === 'page' && data.access >= level('edit') ? () => toggleSlides(draft) : undefined} properties={properties} room={room} saved={data.slots.main ?? ''} userId={me?.id ?? ''} pageId={data.page.id} onSave={() => void draft.save()} emptyHint={emptyHint} />
 }
 
-/** What takes clicks of its own in a body being read: two quick ones there are not a double click to edit. */
-const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input, select, textarea, label, audio, video'
+/** The body beside its source. */
+const Preview = ({ md, ...rest }: ComponentProps<typeof Markdown>) => <Markdown {...rest} md={usePaced(md)} />
 
 /**
  * Body with read / write / split modes, live from the page's room. Writing uses the CodeMirror editor: `[[`
@@ -116,8 +119,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const [uploading, setUploading] = useState<UploadProgress | null>(null)
   const [notUploaded, setNotUploaded] = useState<FailedUpload[]>([])
   const editor = useRef<MarkdownEditorHandle>(null)
-  const source = useBodySource()
-  // Side-by-side needs width; on narrow screens split falls back to plain writing.
+  const source = useBodySource(), layout = useEditLayout()
+  // Side-by-side needs width; on narrow screens the editor is alone.
   const narrow = useMediaQuery('(max-width: 1023px)')
   const [filePicker, setFilePicker] = useState(false)
   const [mention, setMention] = useState<MentionClick | null>(null)
@@ -143,6 +146,35 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
     if (presenter) startShow(at, true)
     else show(at)
   }
+  const bar = useRef<HTMLDivElement>(null), reading = useRef<HTMLDivElement>(null), split = useRef<SplitHandle>(null)
+  const columns = mode === 'write' && !narrow && layout !== 'alone', paned = columns && !slides
+  // The panes scroll by themselves, so the page's own scroll does not carry the place across. Read while rendering:
+  // what was on screen is still there, however the mode was changed (a button, a key, going back).
+  const before = useRef(paned), place = useRef<number | null>(null)
+  if (before.current !== paned) {
+    before.current = paned
+    const line = bar.current?.getBoundingClientRect().bottom ?? 0, view = editor.current?.view()
+    if (!paned) place.current = split.current?.place() ?? null
+    else if (view) place.current = view.documentTop < line - 1 ? view.lineBlockAtHeight(line - view.documentTop).from : null
+    else if (reading.current) {
+      const top = Math.max(line, 60), at = [...reading.current.querySelectorAll('[data-myo-at]')]
+      const el = reading.current.getBoundingClientRect().top < top - 1 ? at.find(el => el.getBoundingClientRect().bottom > top) : undefined
+      place.current = el ? Number(el.getAttribute('data-myo-at')!.split('-')[0]) : null
+    } else place.current = null
+  }
+  useEffect(() => {
+    if (paned || place.current === null) return
+    // The next frame: the editor is made in an effect, which Strict Mode runs twice.
+    const frame = requestAnimationFrame(() => {
+      const at = place.current!, view = editor.current?.view()
+      place.current = null
+      if (view) return view.dispatch({ effects: EditorView.scrollIntoView(Math.min(at, view.state.doc.length), { y: 'start', yMargin: 56 + bar.current!.offsetHeight }) })
+      const el = [...reading.current?.querySelectorAll<HTMLElement>('[data-myo-at]') ?? []].find(el => Number(el.getAttribute('data-myo-at')!.split('-')[1]) > at)
+      if (el) (reading.current!.closest('.peek-panel') ?? window).scrollBy({ top: el.getBoundingClientRect().top - 72, behavior: 'instant' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [paned])
+
   const external = mode === 'read' ? [] : externalImages(value)
   const [importing, setImporting] = useState(false)
   const [creating, setCreating] = useState<null | ChildKind>(null)
@@ -225,19 +257,19 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   }, [pageId, pageKind, openPicker, insertBlock, slides])
 
   const textarea = room?.ready
-    ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite} source={source} slides={slides} onCursor={slides ? setLine : undefined}
+    ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite} source={source} slides={slides} onCursor={slides ? setLine : undefined} onUpdate={paned ? u => split.current?.onUpdate(u) : undefined}
         onFiles={files => void uploadAndInsert(files)} onMention={setMention} onInclude={setInclude} onGallery={setGallery} onImage={room.canWrite ? setImage : undefined} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
     : <div className="min-h-80 text-muted text-sm">正在连接…</div>
 
   return (
     <div>
       {/* No backdrop-filter here: it would become the containing block of the toolbar's fixed bottom-sheet popovers on phones. */}
-      <div className={cx('mb-3 -ml-2 text-muted', mode !== 'read' && 'sticky top-12 z-10 py-1 bg-paper border-b border-line/60')}>
+      <div ref={bar} className={cx(!paned && 'mb-3', '-mx-2 pr-2 text-muted', mode !== 'read' && 'sticky top-12 z-10 py-1 bg-paper border-b border-line/60')}>
       <div className="flex flex-wrap items-center gap-1">
         <div className="inline-flex rounded-md bg-sunken p-0.5 mr-2">
-          {(narrow ? ['read', 'write'] as BodyMode[] : ['read', 'write', 'split'] as BodyMode[]).map(m => (
-            <button key={m} onClick={() => setMode(m)} className={cx('h-6 px-2.5 rounded text-xs', mode === m ? 'bg-surface text-ink shadow-sm' : 'hover:text-ink')}>
-              {{ read: '阅读', write: '写作', split: '对照' }[m]}
+          {(['read', 'write'] as BodyMode[]).map(m => m === 'write' && mode === m && !narrow ? <Layouts key={m} layout={layout} slides={slides} className={MODE_ON} /> : (
+            <button key={m} onClick={() => setMode(m)} className={cx('h-6 px-2.5 rounded text-xs', mode === m ? MODE_ON : 'hover:text-ink')}>
+              {{ read: '阅读', write: '编辑' }[m]}
             </button>
           ))}
         </div>
@@ -276,14 +308,18 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
 
       {mode === 'read' && (value.trim()
         ? slides ? <AllSlides md={value} pageId={pageId!} properties={properties} onShow={show} />
-        : <div onDoubleClick={e => { if (!(e.target as Element).closest(CLICKABLE)) setMode('write') }}><Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} /></div>
+        : <div ref={reading} onDoubleClick={e => { if (!(e.target as Element).closest(CLICKABLE)) setMode('write') }}><Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} /></div>
         : <button onClick={() => setMode('write')} className="text-muted/70 font-body text-[1.0625rem]">空白页面，点击开始写作</button>)}
-      {(mode === 'write' || (mode === 'split' && narrow)) && textarea}
-      {mode === 'split' && !narrow && (
-        <div className="grid grid-cols-2 gap-8">
+      {mode === 'write' && !columns && textarea}
+      {columns && slides && (
+        <div data-split className="grid grid-cols-2 gap-8">
           <div className="border-r border-line pr-8">{textarea}</div>
-          <div>{slides ? <CurrentSlide md={value} pageId={pageId!} properties={properties} line={line} /> : <Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} />}</div>
+          <div><CurrentSlide md={value} pageId={pageId!} properties={properties} line={line} /></div>
         </div>
+      )}
+      {paned && (
+        <SplitView ref={split} bar={bar} editor={editor} start={place.current} way={layout} left={textarea}
+          right={shown => <Preview md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} onShown={shown} onJump={el => split.current?.show(el)} />} />
       )}
 
       <PagePicker
@@ -350,6 +386,38 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       />
       <ViewPicker open={viewPicker} onClose={() => setViewPicker(false)} onPick={viewId => { setViewPicker(false); insert(`\n::view{#${viewId}}\n`) }} />
     </div>
+  )
+}
+
+/** The mode in use, in the row of modes. */
+const MODE_ON = 'bg-surface text-ink shadow-sm'
+
+const ALONE = { name: '单栏源码', about: '不显示预览' }
+
+/** 「编辑」 while it is in use: pressed again it offers what is beside the source. Last in the row, so its arrow moves nothing. */
+function Layouts({ layout, slides, className }: { layout: EditLayout, /** Beside their source is one slide, which does not scroll. */ slides?: boolean, className: string }) {
+  const [open, setOpen] = useState(false)
+  const beside: SplitWay[] = slides ? [layout === 'alone' ? 'cut' : layout] : Object.keys(SPLIT_WAYS) as SplitWay[]
+  const about = (l: EditLayout) => l === 'alone' ? ALONE : slides ? { name: '带预览', about: '旁边显示正在写的这一页' } : SPLIT_WAYS[l]
+  return (
+    <span className="inline-flex">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} title={`布局：${about(layout).name}`} onClick={() => setOpen(true)} className={cx('inline-flex items-center gap-0.5 h-6 pl-2.5 pr-1.5 rounded text-xs', className)}>
+        编辑<ChevronDown size={12} className="text-muted" />
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} className="w-80">
+        <div role="menu" aria-label="编辑时的布局">
+          {[...beside, 'alone' as const].map(w => (
+            <Fragment key={w}>
+            {w === 'alone' && <div role="separator" className="my-1 border-t border-line" />}
+            <button type="button" role="menuitemradio" aria-checked={w === layout} onClick={() => { setEditLayout(w); setOpen(false) }} className="w-full flex items-start gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-left">
+              <Check size={14} className={cx('mt-0.5 shrink-0 text-accent', w !== layout && 'invisible')} />
+              <span><span className="block text-sm">{about(w).name}</span><span className="block text-xs text-muted">{about(w).about}</span></span>
+            </button>
+            </Fragment>
+          ))}
+        </div>
+      </Popover>
+    </span>
   )
 }
 

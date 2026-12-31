@@ -181,6 +181,59 @@ export function Popover({ open, onClose, children, className, align = 'left' }: 
 }
 
 /** `closeButton={false}`: the content places its own close button (the page picker puts it beside its input). */
+const TABBABLE = 'a[href], button, input, select, textarea, summary, iframe, audio[controls], video[controls], [contenteditable], [tabindex]'
+const tabbable = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>(TABBABLE)]
+  .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }))
+
+/** Dialogs holding the focus, in the order they opened: only the last one pulls it back. */
+const traps: HTMLElement[] = []
+
+/**
+ * The box of a dialog that covers the page. While `active`, Tab goes round inside it; the focus enters when it opens
+ * (an autoFocus field keeps it) and returns to where it was when it closes.
+ *
+ * What lies underneath is not made `inert`: callers put the cursor back in the editor in the same handler that closes
+ * the dialog, and focus() on an inert element does nothing. Layers opened from the dialog are portaled outside it, so
+ * the focus may also be in one of those.
+ */
+export function FocusTrap({ active, label, className, children }: { active: boolean, label?: string, className?: string, children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  // Read while rendering: by the time effects run, an autoFocus field in the dialog has the focus.
+  const opener = useRef<Element | null>(null), was = useRef(false)
+  if (active && !was.current) opener.current = document.activeElement
+  was.current = active
+  const enter = (end: boolean) => (tabbable(box.current!).at(end ? -1 : 0) ?? box.current!).focus()
+  useEffect(() => {
+    const el = box.current
+    if (!active || !el) return
+    traps.push(el)
+    if (!el.contains(document.activeElement)) el.focus({ preventScroll: true })
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.defaultPrevented || traps.at(-1) !== el) return
+      const at = document.activeElement, layer = at?.closest('[data-layer]')
+      if (el.contains(at) || (layer && el.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING)) return
+      e.preventDefault()
+      enter(e.shiftKey)
+    }
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('keydown', key)
+      traps.splice(traps.indexOf(el), 1)
+      const at = document.activeElement
+      // Elsewhere already: whoever closed the dialog has moved it.
+      if ((!at || at === document.body || el.contains(at)) && opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true })
+    }
+  }, [active])
+  return (
+    <>
+      {/* The browser's own Tab order runs into these at either end, which also holds for radio groups and iframes. */}
+      <span tabIndex={active ? 0 : -1} onFocus={() => enter(true)} />
+      <div ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className={cx('outline-none', className)}>{children}</div>
+      <span tabIndex={active ? 0 : -1} onFocus={() => enter(false)} />
+    </>
+  )
+}
+
 export function Modal({ open, onClose, children, title, wide, top, closeButton = true }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean, top?: boolean, closeButton?: boolean }) {
   // Closes on the backdrop's own click, not a document pointerdown: closing on pointerdown unmounts the
   // modal before the click fires, and that click lands on whatever lies underneath (another file card).
@@ -211,7 +264,7 @@ export function Modal({ open, onClose, children, title, wide, top, closeButton =
       {/* Centered with auto margins rather than justify-center, which would push a tall modal's top off-screen.
           `top` keeps a modal whose height changes as you type (the page picker) from jumping around. */}
       <div className={cx('w-full flex flex-col items-center pointer-events-none *:pointer-events-auto', top ? 'sm:mt-[12vh]' : 'my-auto')}>
-      <div className={cx('relative w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', closing ? 'motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
+      <FocusTrap active={open} label={title} className={cx('relative w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', closing ? 'motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
         {/* Every modal gets a visible close button: phones have little backdrop to tap and no Escape key. */}
         {title
           ? (
@@ -222,7 +275,7 @@ export function Modal({ open, onClose, children, title, wide, top, closeButton =
           )
           : closeButton && <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="absolute top-2 right-2 z-10 size-7 bg-surface/80 backdrop-blur"><X size={16} /></IconButton>}
         {content}
-      </div>
+      </FocusTrap>
       </div>
     </div>,
     document.body,
