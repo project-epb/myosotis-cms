@@ -195,6 +195,13 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     const first = innerOf(view).lineBlockAtHeight(top + EDGE - view.documentTop)
     return { top: at(Math.min(first.from, size), false), caret: caret.y > top - 10 && caret.y < bottom ? caret : null, scroll: scrolled() }
   }
+  /** The editor may also look and then change nothing: a frame later the page may be scrolled, and what sticks is elsewhere. */
+  const remember = () => {
+    const { view } = panes()
+    if (!view || busy || holding || marks) return
+    marks = mark(view)
+    requestAnimationFrame(() => { if (!queued) marks = null })
+  }
   const send = (view: EditorView, gaps: Gap[]) => {
     busy = true
     view.dispatch({ effects: view.state.field(field, false) ? setGaps.of(gaps) : [StateEffect.appendConfig.of(field)] })
@@ -285,7 +292,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     const { r, view } = panes()
     if (!on || !view) return
     if (holding) { waiting = true; return }
-    if (drawing !== view) { undraw(); known(view); undraw = keepDrawn(view, () => { if (!busy && !holding) marks ??= mark(view) }); drawing = view; preview = true }
+    if (drawing !== view) { undraw(); known(view); undraw = keepDrawn(view, remember); drawing = view; preview = true }
     const { top, bottom, from } = dock()
     r.style.setProperty('--landing', `${top - from + EDGE}px`)
     // In the editor something may have changed already; `marks` is from before that.
