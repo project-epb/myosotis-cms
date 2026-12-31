@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router'
 import { PageView } from './PageRoute'
 import { PEEK_PARAM, PEEK_QUERY, PeekContext, useEscape } from './peek'
-import { cx, useMediaQuery, usePresence } from './primitives'
+import { cx, FocusTrap, useMediaQuery, usePresence } from './primitives'
 import { usePrefs } from '../prefs'
 
 // The side peek's share of the room the docked sidebar leaves. It depends on the screen, so it lives in this browser only.
@@ -63,10 +63,10 @@ export function PeekPanel() {
       <div data-peek onClick={e => { if (e.target === e.currentTarget) close() }}
         className={cx('fixed inset-0 z-50 bg-black/20 dark:bg-black/50 flex justify-center items-start pt-[4vh]',
           centre.closing ? 'pointer-events-none motion-safe:animate-fade-out' : 'motion-safe:animate-fade-in')}>
-        <div className={cx('peek-panel w-[min(62rem,calc(100vw-4rem))] h-[92vh] rounded-xl border border-line bg-paper shadow-2xl overflow-y-auto overscroll-contain scroll-thin',
+        <FocusTrap active={!centre.closing} className={cx('peek-panel w-[min(62rem,calc(100vw-4rem))] h-[92vh] rounded-xl border border-line bg-paper shadow-2xl overflow-y-auto overscroll-contain scroll-thin',
           centre.closing ? 'motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in')}>
           <PageView key={last.current} id={last.current} />
-        </div>
+        </FocusTrap>
       </div>
     </PeekContext.Provider>,
     document.body,
