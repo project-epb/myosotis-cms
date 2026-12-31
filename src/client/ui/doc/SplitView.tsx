@@ -5,8 +5,14 @@ import type { MarkdownEditorHandle } from './MarkdownEditor'
 
 /** What takes clicks of its own in a body being read. */
 export const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input, select, textarea, label, audio, video'
-/** Room kept around the block being written when the preview moves to show it. */
+/** Room kept above what is scrolled to. */
 const MARGIN = 16
+/** The line across the panes the two sides are matched on, from their top: where people look. */
+const LINE = 0.4
+/** How far from the start and the end, in heights of a pane, that line slides to the edge so both sides get there together. */
+const NEAR_START = 1, NEAR_END = 1.2
+/** The preview's way to the block the cursor went to. */
+const MOVE_MS = 120
 /** Of the way the preview moves, how much may go into closing a gap that is ahead of it. Below 1: it never turns back. */
 const CLOSING = 0.6
 
@@ -28,18 +34,19 @@ function scrollBox(el: Element): HTMLElement | null {
  * The rendered blocks in source order (`data-myo-at`, shared/markdown.ts), each as small as it can be while they still
  * follow each other downwards: columns, tables' cells and the like count as one.
  */
-function blocksOf(pane: HTMLElement): Block[] {
+function blocksOf(pane: HTMLElement): { flow: Block[], /** Every block that is visible, outer ones before what is in them. */ all: Block[] } {
   const zero = pane.getBoundingClientRect().top - pane.scrollTop
-  const kids = new Map<Element, Element[]>()
-  for (const el of pane.querySelectorAll('[data-myo-at]')) {
-    if (!el.getClientRects().length) continue
-    const up = el.parentElement!.closest('[data-myo-at]')
-    const parent = up && pane.contains(up) ? up : pane
-    kids.set(parent, [...kids.get(parent) ?? [], el])
-  }
+  const kids = new Map<Element, Element[]>(), all: Block[] = []
   const read = (el: Element): Block => {
     const [from, to] = el.getAttribute('data-myo-at')!.split('-').map(Number), r = el.getBoundingClientRect()
     return { from, to, top: r.top - zero, bottom: r.bottom - zero }
+  }
+  for (const el of pane.querySelectorAll('[data-myo-at]')) {
+    if (!el.getClientRects().length) continue
+    all.push(read(el))
+    const up = el.parentElement!.closest('[data-myo-at]')
+    const parent = up && pane.contains(up) ? up : pane
+    kids.set(parent, [...kids.get(parent) ?? [], el])
   }
   const out: Block[] = []
   const visit = (parent: Element) => {
@@ -54,7 +61,7 @@ function blocksOf(pane: HTMLElement): Block[] {
   // Floats and negative margins: a map between the sides needs both to go down only.
   let y = 0
   for (const b of out) { b.top = Math.max(b.top, y); b.bottom = Math.max(b.bottom, b.top); y = b.bottom }
-  return out
+  return { flow: out, all }
 }
 
 /** Straight lines between the knots; both lists go down only. */
@@ -81,8 +88,10 @@ export interface SplitHandle {
  * other: scroll events of the side that follows are never answered, whoever caused them. Do not decide it by scroll
  * events or timers: the two then answer each other and shake.
  *
- * The sides are matched on one line across both, at the top of the panes when the leading side is at its start and at
- * the bottom when it is at its end, so both ends meet. A block on that line is on it on both sides.
+ * The sides are matched on one line across both (LINE): a block on it is on it on both sides. Close to the start and
+ * the end it slides to the top and the bottom, so both sides arrive together.
+ *
+ * Going to another block with the cursor brings that block beside it; writing leaves the preview where it is.
  */
 export function SplitView({ ref, bar, editor, md, start, left, right }: {
   ref: Ref<SplitHandle>
@@ -146,8 +155,13 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
           ;(box ?? window).scrollBy({ top: dy > 0 ? Math.min(dy, off) : Math.max(dy, off), behavior: 'instant' })
         } else sync.lead(side)
       }, { passive: false })
-      on(el, 'pointerdown', () => sync.lead(side))
+      on(el, 'pointerdown', () => { sync.lead(side); sync.press(true) })
       on(el, 'scroll', () => sync.scrolled(side))
+    }
+    for (const type of ['pointerup', 'pointercancel', 'blur']) {
+      const release = () => sync.press(false)
+      window.addEventListener(type, release)
+      offs.push(() => window.removeEventListener(type, release))
     }
     // Keys in the editor move its cursor, which leads by itself.
     on(r, 'keydown', () => sync.lead('right'))
@@ -155,7 +169,7 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
     for (const el of [l, r, ...r.children]) ro.observe(el)
     const mo = new MutationObserver(sync.resized)
     mo.observe(r, { childList: true, subtree: true })
-    return () => { offs.forEach(f => f()); ro.disconnect(); mo.disconnect() }
+    return () => { sync.stop(); offs.forEach(f => f()); ro.disconnect(); mo.disconnect() }
   }, [sync]) // eslint-disable-line react-hooks/exhaustive-deps -- refs
 
   // Effects of the children come first: the preview shows `md` by now.
@@ -188,6 +202,8 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
   )
 }
 
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+
 function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorView | null }, start: number | null) {
   let lead: Side = 'left'
   /** Following the scrolling of the leading side, or the cursor. */
@@ -203,12 +219,18 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
    * `held` is where that left the preview, which is no scrolling to go by.
    */
   let pin: { from: number, at: number } | null = null, held = -1
+  /** The cursor went somewhere without writing, and its block is still to be brought beside it. */
+  let went = false
+  /** A press is going on: a selection being dragged moves nothing until it is over. */
+  let pressed = false
+  /** The cursor was put there from the preview, which stays as it is. */
+  let quiet = false
   /** Where to be until the person does something; heights are still settling. */
   let opening: number | null | undefined = start
   /** The preview does not show the editor's text yet. */
   let stale = false
-  let blocks: Block[] | null = null, knots: { l: number[], r: number[] } | null = null
-  let frame = 0
+  let blocks: ReturnType<typeof blocksOf> | null = null, knots: { l: number[], r: number[] } | null = null
+  let frame = 0, moving = 0
 
   const getBlocks = () => blocks ??= blocksOf(panes().r)
   /** From the top of what the left pane scrolls to the top of the editor's text. */
@@ -217,7 +239,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
   const getKnots = (view: EditorView) => {
     if (knots) return knots
     const { l, r } = panes(), zero = textTop(view), ls = [0], rs = [0]
-    for (const b of getBlocks()) {
+    for (const b of getBlocks().flow) {
       const top = Math.max(zero + lineAt(view, b.from).top, ls.at(-1)!)
       ls.push(top, Math.max(zero + lineAt(view, b.to).bottom, top))
       rs.push(b.top, b.bottom)
@@ -226,11 +248,16 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
     return knots = { l: ls, r: rs }
   }
   const sides = () => { const { l, r } = panes(); return lead === 'left' ? { a: l, b: r } : { a: r, b: l } }
+  /** The line both sides are matched on, from the top of the panes. */
+  const lineOf = (a: HTMLElement) => {
+    const h = a.clientHeight, max = maxScroll(a), top = clamp(a.scrollTop, 0, max)
+    if (max <= 0) return 0
+    const fit = Math.min(1, max / (h * (NEAR_START + NEAR_END))), fromStart = top / (h * NEAR_START * fit), fromEnd = (max - top) / (h * NEAR_END * fit)
+    return h * (fromStart < 1 ? LINE * fromStart : fromEnd < 1 ? 1 - (1 - LINE) * fromEnd : LINE)
+  }
   /** Where the following side belongs. */
   const ideal = (view: EditorView) => {
-    const { a, b } = sides(), k = getKnots(view), max = maxScroll(a)
-    const line = max > 0 ? a.clientHeight * clamp(a.scrollTop / max, 0, 1) : 0
-    const y = a.scrollTop + line
+    const { a, b } = sides(), k = getKnots(view), line = lineOf(a), y = a.scrollTop + line
     return clamp((lead === 'left' ? interpolate(y, k.l, k.r) : interpolate(y, k.r, k.l)) - line, 0, Math.max(0, maxScroll(b)))
   }
   const put = (el: HTMLElement, top: number) => { const t = clamp(top, 0, Math.max(0, maxScroll(el))); if (Math.abs(el.scrollTop - t) >= 0.5) el.scrollTop = t }
@@ -246,26 +273,61 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
       if (!ahead) gap = Math.sign(gap) * Math.min(Math.abs(gap), 2 * (down ? maxScroll(a) - a.scrollTop : a.scrollTop))
     }
     jumped = Math.abs(a.scrollTop - lastScroll) > a.clientHeight / 2
+    // Where the line slides, a side with less to show would have to turn back: it waits instead.
+    const target = clamp(to + gap, 0, Math.max(0, maxScroll(b)))
+    if (a.scrollTop !== lastScroll && target > b.scrollTop !== down) gap = b.scrollTop - to
+    else put(b, target)
     last = to; lastScroll = a.scrollTop
-    put(b, to + gap)
   }
 
-  const pinned = () => pin && getBlocks().find(b => b.from === pin!.from)
-  /** Shows the block the cursor is in, beside it; nothing moves while it can be seen. */
+  const pinned = () => pin && getBlocks().all.findLast(b => b.from === pin!.from)
+  /** The cursor's block, how far down the left pane's text the cursor is, and the same spot in the preview. */
+  const spot = (view: EditorView) => {
+    const { l } = panes(), pos = view.state.selection.main.head, { all } = getBlocks()
+    const zero = textTop(view), caret = view.coordsAtPos(pos), line = lineAt(view, pos)
+    const y = caret ? (caret.top + caret.bottom) / 2 - l.getBoundingClientRect().top + l.scrollTop : zero + (line.top + line.bottom) / 2
+    const inside = all.findLast(b => b.from <= pos && pos <= b.to), block = inside ?? all.findLast(b => b.to < pos)
+    if (!block) return null
+    const k = getKnots(view)
+    if (!inside) return { block, y, at: interpolate(y, k.l, k.r) }
+    const top = zero + lineAt(view, block.from).top, bottom = zero + lineAt(view, block.to).bottom
+    return { block, y, at: block.top + clamp((y - top) / Math.max(1, bottom - top), 0, 1) * (block.bottom - block.top) }
+  }
+  const keep = (block: Block) => { pin = { from: block.from, at: block.top - panes().r.scrollTop } }
+  /** Keeps what is being written in sight, with as little movement as that takes. */
   const reveal = () => {
-    const { l, r, view } = panes()
-    if (!view) return
-    const pos = view.state.selection.main.head, all = getBlocks()
-    const block = all.findLast(b => b.from <= pos)
-    if (!block) { pin = null; return }
-    const caret = view.coordsAtPos(pos), y = caret ? caret.top - l.getBoundingClientRect().top + l.scrollTop : textTop(view) + lineAt(view, pos).top
-    const k = getKnots(view), at = interpolate(y, k.l, k.r)
-    const inside = pos <= block.to
-    // Too tall to fit, or a new line below the last block: the matching spot instead.
-    const whole = inside && block.bottom - block.top <= r.clientHeight - 2 * MARGIN
-    const top = whole ? block.top - MARGIN : at - 4 * MARGIN, bottom = whole ? block.bottom + MARGIN : at + 4 * MARGIN
-    if (top < r.scrollTop || bottom > r.scrollTop + r.clientHeight) put(r, clamp(at - (y - l.scrollTop), bottom - r.clientHeight, top))
-    pin = { from: block.from, at: block.top - r.scrollTop }
+    const { r, view } = panes()
+    if (!view || pressed || quiet || moving) return
+    const s = spot(view)
+    if (!s) { pin = null; return }
+    put(r, clamp(r.scrollTop, s.at + 2 * MARGIN - r.clientHeight, s.at - 2 * MARGIN))
+    keep(s.block)
+  }
+  const halt = () => { cancelAnimationFrame(moving); moving = 0 }
+  /** Brings the block the cursor went to beside it. */
+  const align = () => {
+    const { r, view } = panes()
+    if (!view || pressed || stale || !went) return
+    went = false
+    const s = spot(view)
+    // Within the block it was in, or on the empty line after it.
+    if (!s || pin?.from === s.block.from) return reveal()
+    halt()
+    const target = () => { const s = spot(view); return s ? clamp(s.at - (s.y - panes().l.scrollTop), 0, Math.max(0, maxScroll(r))) : r.scrollTop }
+    if (still.matches) { put(r, target()); return keep(s.block) }
+    const from = r.scrollTop
+    let began = 0
+    const step = (now: number) => {
+      began ||= now
+      const t = Math.min(1, (now - began) / MOVE_MS)
+      // Measured on the way: the editor may still be scrolling to the cursor.
+      put(r, from + (target() - from) * (1 - (1 - t) ** 3))
+      if (t < 1) { moving = requestAnimationFrame(step); return }
+      moving = 0
+      const end = spot(view)
+      if (end) keep(end.block)
+    }
+    moving = requestAnimationFrame(step)
   }
 
   const goToStart = (view: EditorView) => {
@@ -279,24 +341,22 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
     const { r, view } = panes()
     if (!view) return
     blocks = knots = null
-    if (stale) return
+    if (stale || moving) return
     if (opening !== undefined) return goToStart(view)
-    if (by === 'cursor') {
-      const b = pinned()
-      if (b && pin) put(r, b.top - pin.at)
-      return reveal()
-    }
-    const b = lead === 'right' && pinned()
-    if (b && pin) { put(r, b.top - pin.at); held = lastScroll = r.scrollTop }
+    const b = (by === 'cursor' || lead === 'right') && pinned()
+    if (b && pin) put(r, b.top - pin.at)
+    if (by === 'cursor') return went ? align() : reveal()
+    if (b) held = lastScroll = r.scrollTop
     last = ideal(view)
     put(sides().b, last + gap)
   }
   const pinTop = () => {
-    const { r } = panes(), b = getBlocks().find(b => b.bottom > r.scrollTop)
+    const { r } = panes(), b = getBlocks().flow.find(b => b.bottom > r.scrollTop)
     pin = b ? { from: b.from, at: b.top - r.scrollTop } : null
   }
 
   return {
+    stop() { halt(); cancelAnimationFrame(frame) },
     open: again,
     place: () => {
       const { l, view } = panes()
@@ -304,13 +364,19 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
     },
     lead(side: Side) {
       const { view } = panes()
+      halt()
       opening = undefined
       if (!view || (side === lead && by === 'scroll')) return
-      lead = side; by = 'scroll'; pin = null; knots = null
+      lead = side; by = 'scroll'; pin = null; knots = null; went = quiet = false
       const { a, b } = sides()
       last = ideal(view); lastScroll = a.scrollTop
       gap = b.scrollTop - last
       if (side === 'right') pinTop()
+    },
+    press(on: boolean) {
+      if (pressed === on) return
+      pressed = on
+      if (!on && by === 'cursor') align()
     },
     scrolled(side: Side) {
       if (side !== lead || opening !== undefined) return
@@ -333,7 +399,8 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
       }
       if (u.geometryChanged) knots = null
       if (u.selectionSet) {
-        lead = 'left'; by = 'cursor'; opening = undefined
+        lead = 'left'; by = 'cursor'; opening = undefined; quiet = false
+        if (!u.docChanged) went = true
       } else if (!u.geometryChanged || by === 'cursor') return
       // The editor may not be measured from within its own update.
       cancelAnimationFrame(frame)
@@ -341,8 +408,8 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
         const { view } = panes()
         if (!view) return
         knots = null
-        if (by === 'cursor') { if (!stale) reveal(); return }
         if (stale) return
+        if (by === 'cursor') return went ? align() : reveal()
         if (opening !== undefined) return goToStart(view)
         // After a long jump the editor only now knows where it landed.
         if (jumped) { last = ideal(view); put(sides().b, last + gap); return }
@@ -355,14 +422,20 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
       const hit = el.closest('[data-myo-at]')
       if (!hit || !r.contains(hit)) return
       const [from, to] = hit.getAttribute('data-myo-at')!.split('-').map(Number), box = hit.getBoundingClientRect()
-      const end = clamp(to, 0, view.state.doc.length)
+      const end = clamp(to, 0, view.state.doc.length), down = clamp((y - box.top) / box.height, 0, 1)
       let line = view.state.doc.lineAt(Math.min(from, end))
       const lines = view.state.doc.lineAt(end).number - line.number
       // Of a block of several lines, the one as far down it.
-      if (lines > 0) line = view.state.doc.line(line.number + clamp(Math.floor((y - box.top) / box.height * (lines + 1)), 0, lines))
+      if (lines > 0) line = view.state.doc.line(line.number + Math.min(lines, Math.floor(down * (lines + 1))))
       view.dispatch({ selection: { anchor: Math.max(line.from, from) } })
+      went = false; quiet = true
+      pin = { from, at: box.top - r.getBoundingClientRect().top }
       view.focus()
-      const place = () => put(l, textTop(view) + view.lineBlockAt(line.from).top - clamp(y - l.getBoundingClientRect().top - MARGIN, 0, l.clientHeight * 0.8))
+      // The source of what was pressed comes beside it, with the cursor in sight.
+      const place = () => {
+        const zero = textTop(view), top = zero + lineAt(view, from).top, bottom = zero + lineAt(view, end).bottom
+        put(l, Math.min(top + down * (bottom - top) - (y - l.getBoundingClientRect().top), zero + view.lineBlockAt(line.from).top - MARGIN))
+      }
       place()
       requestAnimationFrame(place)
     },
