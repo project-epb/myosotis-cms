@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { EditorView } from '@codemirror/view'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Check, ChevronDown, CircleHelp, ImageDown, Presentation, X } from 'lucide-react'
@@ -392,7 +392,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
 /** The mode in use, in the row of modes. */
 const MODE_ON = 'bg-surface text-ink shadow-sm'
 
-const ALONE = { name: '仅编辑', about: '不显示预览' }
+const ALONE = { name: '单栏源码', about: '不显示预览' }
 
 /** 「编辑」 while it is in use: pressed again it offers what is beside the source. Last in the row, so its arrow moves nothing. */
 function Layouts({ layout, slides, className }: { layout: EditLayout, /** Beside their source is one slide, which does not scroll. */ slides?: boolean, className: string }) {
@@ -407,10 +407,13 @@ function Layouts({ layout, slides, className }: { layout: EditLayout, /** Beside
       <Popover open={open} onClose={() => setOpen(false)} className="w-80">
         <div role="menu" aria-label="编辑时的布局">
           {[...beside, 'alone' as const].map(w => (
-            <button key={w} type="button" role="menuitemradio" aria-checked={w === layout} onClick={() => { setEditLayout(w); setOpen(false) }} className="w-full flex items-start gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-left">
+            <Fragment key={w}>
+            {w === 'alone' && <div role="separator" className="my-1 border-t border-line" />}
+            <button type="button" role="menuitemradio" aria-checked={w === layout} onClick={() => { setEditLayout(w); setOpen(false) }} className="w-full flex items-start gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-left">
               <Check size={14} className={cx('mt-0.5 shrink-0 text-accent', w !== layout && 'invisible')} />
               <span><span className="block text-sm">{about(w).name}</span><span className="block text-xs text-muted">{about(w).about}</span></span>
             </button>
+            </Fragment>
           ))}
         </div>
       </Popover>
