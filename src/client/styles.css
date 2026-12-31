@@ -72,10 +72,10 @@ body {
 /* Cut open (split-cut.ts): space after the shorter side of a block, which sticks within the two. Without it while it is measured. */
 [data-split='cut'] [data-room][data-space]::after { content: ''; display: block; height: var(--space); }
 [data-split='cut'] [data-room][data-space] > * { position: sticky; top: var(--stick); z-index: 0; background: linear-gradient(var(--own), var(--own)), var(--myo-paper); }
-[data-split='cut'] [data-space]:not([data-room]) { margin-bottom: var(--space); }
+[data-split='cut'] [data-space]:not([data-room]) { margin-bottom: var(--space) !important; }
 [data-split='cut'] [data-plain] [data-room]::after { display: none; }
 [data-split='cut'] [data-plain] [data-room] > * { position: relative; top: 0; }
-[data-split='cut'] [data-plain] [data-space]:not([data-room]) { margin-bottom: 0; }
+[data-split='cut'] [data-plain] [data-space]:not([data-room]) { margin-bottom: 0 !important; }
 /* As wide as the ground of a block's lines, which goes past the text. */
 .cm-split-stick { position: sticky; z-index: 0; margin-inline: -0.5rem; padding-inline: 0.5rem; background: var(--myo-paper); }
 .cm-split-blank { user-select: none; }
