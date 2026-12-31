@@ -312,8 +312,10 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
   /** `side` goes by `dy`, or, `free`, has gone; returns what is left at the end of both. */
   const drive = (view: EditorView, side: Side, dy: number, free: boolean) => {
     const all = getWorld(view), was = state.at[side]
-    // Coming to the shorter side of a block that is apart: that one alone.
-    if (side !== last) state = { ...state, hand: last !== null && state.torn && all.blocks[state.i]?.short === side }
+    // The wheel pushes both as one, whichever it is over. What the browser scrolls has moved by itself: coming to the shorter
+    // side of a block that is apart, that one goes alone, or the longer would have to rush after it.
+    if (!free) state = { ...state, hand: false }
+    else if (side !== last) state = { ...state, hand: last !== null && state.torn && all.blocks[state.i]?.short === side }
     last = side
     const { rest, late: more, ...next } = walk(all, state, side, dy, free)
     put(next)
