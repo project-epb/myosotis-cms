@@ -56,8 +56,8 @@ export function walk(world: World, state: State, side: Side, by: number, free = 
         if (!down) i++
       } else {
         const d = sign * apart(down ? 'tail' : 'head', 'right', 'left')
-        // Less than a pixel is what positions are rounded by.
-        if (Math.abs(d) >= 1 && !alone(d > 0 ? 'right' : 'left', Math.abs(d))) break
+        // Positions are whole pixels of the screen, a third or a quarter of ours on some; less is what adding them up leaves.
+        if (Math.abs(d) >= 0.1 && !alone(d > 0 ? 'right' : 'left', Math.abs(d))) break
         if (down) i++
       }
       torn = hand = false
