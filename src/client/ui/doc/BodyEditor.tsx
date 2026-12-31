@@ -20,6 +20,7 @@ import { BLOCKS, EditorToolbar } from './EditorToolbar'
 import { createPageOptimistic, useUnsent } from '../../newPages'
 import { useNode, wsApi } from '../../store'
 import { CLICKABLE, SplitView, type SplitHandle } from './SplitView'
+import { stuckTo } from './split-blocks'
 import { SyntaxHelp } from './SyntaxHelp'
 import { usePaced } from './paced'
 import { useInPeek, usePageLink } from '../peek'
@@ -257,7 +258,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   }, [pageId, pageKind, openPicker, insertBlock, slides])
 
   const textarea = room?.ready
-    ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite} source={source} slides={slides} onCursor={slides ? setLine : undefined} onUpdate={paned ? u => split.current?.onUpdate(u) : undefined}
+    ? <MarkdownEditor ref={editor} text={room.text} awareness={room.awareness} userId={userId} readOnly={!room.canWrite} source={source} slides={slides} covered={() => stuckTo(bar.current!)} onCursor={slides ? setLine : undefined} onUpdate={paned ? u => split.current?.onUpdate(u) : undefined}
         onFiles={files => void uploadAndInsert(files)} onMention={setMention} onInclude={setInclude} onGallery={setGallery} onImage={room.canWrite ? setImage : undefined} slash={slash} placeholder={emptyHint ?? '开始写作…  [[ 插入页面链接，/ 插入块，可直接粘贴图片'} />
     : <div className="min-h-80 text-muted text-sm">正在连接…</div>
 

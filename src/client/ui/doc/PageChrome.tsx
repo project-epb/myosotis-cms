@@ -47,7 +47,7 @@ export function TopBar({ draft, room, rows }: { draft: Draft, room: PageRoom | n
   }
 
   return (
-    <div className={cx('sticky z-20 h-12', peek ? 'top-0' : 'top-(--myo-top,0px)', ' flex items-center gap-2 pr-2 sm:pr-4 bg-paper/85 backdrop-blur border-b border-transparent', peek ? 'pl-2 sm:pl-4' : 'pl-(--nav-room,3rem) transition-[padding] duration-200 ease-out')}>
+    <div data-page-bar className={cx('sticky z-20 h-12', peek ? 'top-0' : 'top-(--myo-top,0px)', ' flex items-center gap-2 pr-2 sm:pr-4 bg-paper/85 backdrop-blur border-b border-transparent', peek ? 'pl-2 sm:pl-4' : 'pl-(--nav-room,3rem) transition-[padding] duration-200 ease-out')}>
       {peek && (
         <div className="flex items-center gap-0.5 shrink-0 -ml-1">
           <Button size="sm" onClick={peek.close} title="关闭 (Esc)">{peek.mode === 'center' ? <X size={16} /> : <ChevronsRight size={16} />}</Button>
