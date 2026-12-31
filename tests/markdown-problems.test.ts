@@ -13,10 +13,10 @@ test('what is written right is left alone', () => {
 
 test('an opening missing a bracket is marked, and its end is not', () => {
   expect(at('a\n\n:::callout{icon="x"\nb\n:::')).toEqual([3])
-  expect(says(':::callout{icon="x"\nb\n:::')).toContain('少了右边的 }')
-  expect(says(':::toggle[x\nb\n:::')).toContain('少了右边的 ]')
+  expect(says(':::callout{icon="x"\nb\n:::')).toContain('缺少末尾 }')
+  expect(says(':::toggle[x\nb\n:::')).toContain('缺少末尾 ]')
   expect(says(':::callout{icon="x}\nb\n:::')).toContain('引号')
-  expect(says('a :span[b]{.c-red c')).toContain('少了右边的 }')
+  expect(says('a :span[b]{.c-red c')).toContain('缺少末尾 }')
 })
 
 test('a block nothing closes is marked where it opens', () => {
