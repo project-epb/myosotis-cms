@@ -1,9 +1,13 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import type { ChangeDesc } from '@codemirror/state'
 import type { EditorView, ViewUpdate } from '@codemirror/view'
 import { cx } from '../primitives'
 import type { MarkdownEditorHandle } from './MarkdownEditor'
+import type { Look } from './SplitDebug'
 import { other, SIDES, START, walk, type Side, type State, type Uneven, type World } from './split-walk'
+
+/** Draws what the two sides go by, for `?debug=split` on the dev server; a build has nothing of it. */
+const Debug = import.meta.env.DEV && new URLSearchParams(location.search).get('debug') === 'split' ? lazy(() => import('./SplitDebug')) : null
 
 /** What takes clicks of its own in a body being read. */
 export const CLICKABLE = '[data-myo-component], .view-embed, a, button, summary, input, select, textarea, label, audio, video'
@@ -151,7 +155,7 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
     if (box) ro.observe(box)
     window.addEventListener('resize', fit)
     return () => { ro.disconnect(); window.removeEventListener('resize', fit) }
-  }, []) // eslint-disable-line react-sticks/exhaustive-deps -- refs
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- refs
 
   // Opened from further down the page, which was longer then.
   const opened = useRef(false)
@@ -161,7 +165,7 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
     const { box, off } = dock()
     if (start !== null || off < 0) (box ?? window).scrollBy({ top: off, behavior: 'instant' })
     sync.open()
-  }, [height]) // eslint-disable-line react-sticks/exhaustive-deps -- once
+  }, [height]) // eslint-disable-line react-hooks/exhaustive-deps -- once
 
   useEffect(() => {
     const l = L.current!, r = R.current!
@@ -187,7 +191,7 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
     const mo = new MutationObserver(sync.resized)
     mo.observe(r, { childList: true, subtree: true })
     return () => { sync.stop(); offs.forEach(f => f()); ro.disconnect(); mo.disconnect() }
-  }, [sync]) // eslint-disable-line react-sticks/exhaustive-deps -- refs
+  }, [sync]) // eslint-disable-line react-hooks/exhaustive-deps -- refs
 
   // Effects of the children come first: the preview shows `md` by now.
   useLayoutEffect(() => { sync.rendered(md) }, [md, sync])
@@ -200,7 +204,7 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
       if (Math.abs(off) >= 1) (box ?? window).scrollBy({ top: off, behavior: 'instant' })
       sync.show(el)
     },
-  }), [sync]) // eslint-disable-line react-sticks/exhaustive-deps -- refs
+  }), [sync]) // eslint-disable-line react-hooks/exhaustive-deps -- refs
 
   // The text is equally wide in both, to the border's pixel: a paragraph is to have as many lines on either side.
   const pane = 'relative min-w-0 overflow-y-auto scroll-thin pt-3 pb-16 [overflow-anchor:none]'
@@ -214,6 +218,7 @@ export function SplitView({ ref, bar, editor, md, start, left, right }: {
           if (e.defaultPrevented || !R.current!.contains(el) || el.closest(CLICKABLE + ', [role=button]') || !getSelection()?.isCollapsed) return
           sync.goTo(el, e.clientY)
         }}>{right}</div>
+      {import.meta.env.DEV && Debug && sync.look && <Suspense fallback={null}><Debug look={sync.look} /></Suspense>}
     </div>
   )
 }
@@ -239,6 +244,8 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
   /** The side sent far away, until the editor has measured the lines there: the other one's place was a guess. */
   let aimed: Side | null = null
   let frame = 0, ticking = 0
+  /** What made it scroll, for SplitDebug. */
+  let how = ''
 
   const pane = (side: Side) => side === 'left' ? panes().l : panes().r
   const edge = () => EDGE * parseFloat(getComputedStyle(panes().view?.contentDOM ?? panes().l).lineHeight)
@@ -374,6 +381,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
     // The editor scrolled for what was done in it: that counts as scrolling, once the rest is in place.
     const gone = acted ? l.scrollTop - state.at.left : 0
     acted = false
+    if (import.meta.env.DEV && Math.abs(gone) >= 1) how = '编辑器'
     if (Math.abs(gone) >= 1) return void drive(view, 'left', gone, true)
     if (aimed && !late.left && !late.right) { match(view, aimed, state.at[aimed]); aimed = null; return }
     write(state.at.left, state.at.right)
@@ -384,6 +392,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
 
   return {
     edge,
+    look: import.meta.env.DEV ? (): Look | null => { const { l, r, view } = panes(); return view && { l, r, view, world, blocks, state, late, owed, last, how } } : undefined,
     stop() { cancelAnimationFrame(frame); cancelAnimationFrame(ticking); frame = ticking = 0 },
     open() {
       again()
@@ -398,6 +407,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
     show(el: HTMLElement) {
       const { r, view } = panes()
       if (!view) return
+      if (import.meta.env.DEV) how = '目录'
       getWorld(view)
       const next = pathTo(view, 'right', clamp(el.getBoundingClientRect().top - r.getBoundingClientRect().top + r.scrollTop - edge(), 0, Math.max(0, maxScroll(r)))), { at } = state
       late = { left: next.at.left - at.left, right: next.at.right - at.right }
@@ -415,6 +425,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
         past = SIDES.every(s => dy > 0 ? state.at[s] >= maxScroll(pane(s)) - 1 : state.at[s] < 1)
       } else if (dy > 0 !== owed > 0) owed = 0
       turned = now; turning = side
+      if (import.meta.env.DEV) how = coarse ? '滚轮（一格格）' : '滚轮（连续）'
       last ??= side
       owed += dy
       tick()
@@ -424,6 +435,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
       if (!view || opening !== undefined) return
       getWorld(view)
       const dy = pane(side).scrollTop - state.at[side]
+      if (import.meta.env.DEV && Math.abs(dy) >= 1) how = acted ? '编辑器' : '浏览器（滚动条、键盘、触摸）'
       if (Math.abs(dy) >= 1) drive(view, side, dy, true)
     },
     resized() { space(panes().r, md); again() },
@@ -468,6 +480,7 @@ function makeSync(panes: () => { l: HTMLElement, r: HTMLElement, view: EditorVie
         write(Math.min(top + down * (bottom - top) - (y - l.getBoundingClientRect().top), zero + view.lineBlockAt(row.from).top - edge()), state.at.right)
         see(view)
       }
+      if (import.meta.env.DEV) how = '点预览'
       place()
       later(place)
     },
