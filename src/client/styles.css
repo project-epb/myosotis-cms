@@ -173,7 +173,8 @@ body {
 .cm-upload-bar > div { height: 100%; min-width: 6%; border-radius: inherit; background: var(--myo-accent); transition: width 0.2s; animation: cm-upload 1.2s ease-in-out infinite alternate; }
 @keyframes cm-upload { to { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .cm-upload-bar > div { animation: none; } }
-.cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; color: var(--myo-muted); }
+/* The mono font joins exactly three colons into one narrower, centred sign, which starts further right than the text around it. */
+.cm-directive-line { font-family: var(--font-mono); font-size: 0.85em; font-variant-ligatures: none; color: var(--myo-muted); }
 /* The ground under a `:::` block (ui/doc/directiveTint.ts). It hangs out to both sides without taking room: the text must
    not wrap or move because of it. */
 .cm-block-1, .cm-block-1 + .cm-image-preview { --block: 1; }
