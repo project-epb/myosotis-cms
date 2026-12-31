@@ -323,11 +323,10 @@ function buildDecorations(state: EditorState, typed: (from: number, to: number) 
   const typing = new Set<number>()
   const isTyped = ({ from, to }: Range) => typed(from, to) && !!typing.add(from)
   const text = state.doc.toString()
-  // The includes around content and the galleries, by the lines they open and close on, and how many hold the line being read.
+  // The includes around content and the galleries, by the lines they open and close on.
   const ends = new Map<number, Range & { widget: WidgetType }>(), opens = new Map<number, Gallery | null>(), plain = new Set<number>()
   // One without an end holds everything after it. Its pictures are small already, or the text would jump when the end is typed.
   const pictures: Range[] = []
-  let held = 0
   for (const { close, to, ...c } of openContainers(text)) {
     if (c.name === 'gallery') pictures.push({ from: c.open.from, to })
     const gallery = close && asGallery(text, { ...c, close })
@@ -343,10 +342,6 @@ function buildDecorations(state: EditorState, typed: (from: number, to: number) 
     const line = state.doc.line(n)
     const end = ends.get(line.from)
     const gallery = opens.get(line.from)
-    if (gallery !== undefined) held++
-    // One inside another only goes on with the bracket.
-    if (held) inline.add(line.from, line.from, Decoration.line({ class: `cm-include-content${held > 1 ? '' : gallery !== undefined ? ' cm-include-first' : end ? ' cm-include-last' : ''}` }))
-    if (end) held--
     if (DIRECTIVE_LINE_RE.test(line.text)) inline.add(line.from, line.from, Decoration.line({ class: 'cm-directive-line' }))
     if (end) inline.add(end.from, end.to, Decoration.replace({ widget: end.widget }))
     if (gallery) { inline.add(gallery.head.from, gallery.head.to, Decoration.replace({ widget: new GalleryWidget(gallery.settings) })); continue }

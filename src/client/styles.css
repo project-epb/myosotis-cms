@@ -70,6 +70,8 @@ body {
 [data-split] .prose-myo table[data-myo-at] th { line-height: calc(1.5 * var(--line) - 1px); }
 [data-split] .prose-myo pre[data-title]::before { height: var(--line); margin: calc(-1 * var(--line)) 0 0; }
 /* Cut open (split-cut.ts): space after the shorter side of a block, which sticks within the two. Without it while it is measured. */
+/* A picture not there yet: without any height the space above and below its paragraph would become one. */
+[data-split='cut'] .prose-myo p[data-myo-at] { min-height: var(--line); }
 [data-split='cut'] [data-space]::after { content: ''; display: block; height: var(--space); }
 [data-split='cut'] [data-room][data-space] > * { position: sticky; top: var(--stick); z-index: 0; background: linear-gradient(var(--own), var(--own)), var(--myo-paper); }
 [data-split='cut'] [data-plain] [data-space]::after { display: none; }
@@ -155,11 +157,6 @@ body {
 .cm-include-suffix { white-space: nowrap; flex: none; margin-left: -0.3em; color: color-mix(in srgb, var(--myo-muted) 70%, transparent); }
 .cm-include-props { color: var(--myo-muted); font-family: var(--font-mono); font-size: 0.88em; margin-left: 0.3em; }
 .cm-include-end { color: var(--myo-muted); font-size: 0.8em; }
-/* A bracket outside of the text, from the chip that opens it to the one that ends it; the chips and what is between stay in line with the rest. */
-.cm-include-content, .cm-include-content + .cm-image-preview { position: relative; }
-.cm-include-content::after, .cm-include-content + .cm-image-preview::after { content: ""; position: absolute; inset: 0 auto 0 -0.5rem; width: 0.5rem; border: 0 solid var(--myo-line-strong); border-left-width: 1px; pointer-events: none; }
-.cm-include-first::after { top: 50%; border-top-width: 1px; border-top-left-radius: 7px; }
-.cm-include-last::after { bottom: 50%; border-bottom-width: 1px; border-bottom-left-radius: 7px; }
 .cm-include-red { color: var(--myo-danger); background: color-mix(in srgb, var(--myo-danger) 10%, transparent); }
 .cm-image-preview { padding: 0.3rem 0 0.6rem; }
 .cm-image-preview img { max-height: 16rem; max-width: 100%; border-radius: 6px; border: 1px solid var(--myo-line); }
@@ -188,7 +185,6 @@ body {
   content: ""; position: absolute; inset: 0 -0.5rem; z-index: -1; pointer-events: none;
   background: var(--myo-accent); opacity: calc(var(--block) * 0.035);
 }
-.cm-block.cm-include-content::before { left: 0; }
 .cm-block.cm-block-fence::before { opacity: calc(var(--block) * 0.035 + 0.035); }
 .cm-block-open::before { border-top-left-radius: 6px; border-top-right-radius: 6px; }
 .cm-block-close::before { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
