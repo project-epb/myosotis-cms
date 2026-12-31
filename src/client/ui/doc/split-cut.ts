@@ -288,7 +288,8 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     if (!on || !view) return
     if (holding) { waiting = true; return }
     if (drawing !== view) { undraw(); known(view); undraw = keepDrawn(view, () => { if (!busy && !holding) marks ??= mark(view) }); drawing = view; preview = true }
-    const { top, bottom } = dock()
+    const { top, bottom, from } = dock()
+    r.style.setProperty('--landing', `${top - from + EDGE}px`)
     // In the editor something may have changed already; `marks` is from before that.
     const { top: first, caret, scroll } = marks ?? mark(view), line = typed && caret && view.state.doc.lineAt(caret.pos).from === caret.pos ? caret : first
     typed = false; marks = null
@@ -364,6 +365,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
     stop() {
       const { r, view } = panes()
       on = holding = waiting = false
+      r.style.removeProperty('--landing')
       cancelAnimationFrame(aiming)
       offs.forEach(f => f()); offs = []
       for (const el of r.querySelectorAll<HTMLElement>('[data-space]')) delete el.dataset.space
@@ -378,7 +380,7 @@ export function makeCut(panes: () => Panes, dock: () => { box: HTMLElement | nul
       const box = boxesOf(view).find(b => b.off > 0.5 && b.from < top + EDGE && b.to > top + EDGE)
       return box ? { from: view.posAtDOM(box.el), y: box.y - top } : { from: block.from, y: view.documentTop + block.top - top }
     },
-    show(el) { aim(() => el.getBoundingClientRect().top - dock().top - EDGE) },
+    show(el) { cancelAnimationFrame(aiming); el.scrollIntoView({ block: 'start', behavior: 'instant' }) },
     goTo(el, y) {
       const { view } = panes(), at = sourceOf(panes(), el, y)
       if (!view || !at) return

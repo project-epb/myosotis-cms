@@ -93,7 +93,9 @@ body {
 .prose-myo :where([data-footnote-ref])::before { content: '['; }
 .prose-myo :where([data-footnote-ref])::after { content: ']'; }
 .prose-myo :where([data-footnote-backref]) { text-decoration: none; margin-left: 0.25em; }
-:where(.prose-myo [id^='user-content-fn']) { scroll-margin-top: 5rem; }
+/* Where a jump to something in the body ends, below the bars; what scrolls says so if it is not the page under its header. Toc.tsx reads it. */
+:where(.prose-myo) :where([id], .md-h1, .md-h2, .md-h3, .md-h4, .md-h5, .md-h6) { scroll-margin-top: var(--landing, calc(var(--myo-top, 0px) + 4.5rem)); }
+[data-scroll-pane] .prose-myo { --landing: calc(2.3 * var(--line)); }
 .prose-myo :where(code) { background: var(--myo-sunken); padding: 0.1em 0.35em; border-radius: 4px; font-weight: 400; font-size: 0.88em; }
 .prose-myo :where(pre) { background: var(--myo-sunken); color: var(--myo-ink); border: 1px solid var(--myo-line); }
 .prose-myo :where(pre code) { background: transparent; padding: 0; }

@@ -135,8 +135,6 @@ export function SplitView({ ref, bar, editor, md, start, way, left, right }: {
     show: el => {
       const { box, off } = dock()
       if (!cut && Math.abs(off) >= 1) (box ?? window).scrollBy({ top: off, behavior: 'instant' })
-      // In a tab that is not the one shown: to the tabs.
-      while (!el.getClientRects().length && el.parentElement) el = el.parentElement
       driver.show(el)
     },
   }), [driver, cut]) // eslint-disable-line react-hooks/exhaustive-deps -- refs

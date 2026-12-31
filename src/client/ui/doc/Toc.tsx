@@ -10,8 +10,6 @@ interface Heading { el: HTMLElement, level: number, text: string }
 const PAD = 8
 const TICK = 10
 const REACH = 38
-// The heading counts as "current" once its top passes this far below the top of the window (under the sticky bar).
-const ACTIVE_OFFSET = 72
 
 /**
  * Table of contents for a rendered body: a rail of ticks at the right edge on wide screens (hover for the
@@ -37,9 +35,15 @@ export function Toc({ root, html, onJump }: { root: React.RefObject<HTMLElement 
     let frame = 0
     const update = () => {
       frame = 0
-      const pane = root.current?.closest('[data-scroll-pane]'), line = pane ? pane.getBoundingClientRect().top + 24 : ACTIVE_OFFSET
+      const pane = root.current?.closest('[data-scroll-pane]'), from = pane ? pane.getBoundingClientRect().top : 0
+      // Current once it is where a jump to it ends.
+      const line = from + parseFloat(getComputedStyle(headings[0].el).scrollMarginTop) + 2
       let i = -1
-      for (const [n, h] of headings.entries()) { if (h.el.getBoundingClientRect().top <= line) i = n; else break }
+      for (const [n, h] of headings.entries()) {
+        // In a tab that is not the one shown it is nowhere.
+        if (!h.el.getClientRects().length) continue
+        if (h.el.getBoundingClientRect().top <= line) i = n; else break
+      }
       setActive(i < 0 ? 0 : i)
     }
     const queue = () => { if (!frame) frame = requestAnimationFrame(update) }
@@ -51,7 +55,13 @@ export function Toc({ root, html, onJump }: { root: React.RefObject<HTMLElement 
   }, [headings, root])
 
   if (headings.length < 2 || hidden) return null
-  const jump = (i: number) => { const el = headings[i]?.el; if (el) { if (onJump) onJump(el); else el.scrollIntoView({ behavior: 'smooth', block: 'start' }) } }
+  const jump = (i: number) => {
+    let el = headings[i]?.el
+    if (!el) return
+    // In a tab that is not the one shown: to the tabs.
+    while (!el.getClientRects().length && el.parentElement) el = el.parentElement
+    if (onJump) onJump(el); else el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   return createPortal(
     <>
       <Rail headings={headings} active={active} jump={jump} />
