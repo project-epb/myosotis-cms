@@ -11,6 +11,7 @@ import { ViewPicker } from '../collection/ViewPicker'
 import { FilePicker } from '../FileBrowser'
 import { PagePicker } from '../PagePicker'
 import { SyntaxHelp } from '../doc/SyntaxHelp'
+import { useFullscreen } from '../Enlarged'
 import { ViewBar } from '../flow/ViewBar'
 import { useWheel } from '../flow/wheel'
 import { usePageLink } from '../peek'
@@ -302,6 +303,8 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
     if (latest.current.writing !== id && n && 'type' in n && n.type === 'text' && !n.text.trim()) edit({ remove: [id] }, `note:${id}`)
   } }), [edit])
 
+  const screen = useFullscreen()
+  useEffect(() => full ? screen.leave : undefined, [full])
   const onKey = (e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'target' | 'defaultPrevented' | 'preventDefault' | 'stopPropagation'>) => {
     // The focus stays on the button that opened the help, but the keys are for the help now.
     if (help) return
@@ -310,12 +313,14 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
     if (key === 'escape') {
       if (e.defaultPrevented) return
       const done = writing ? () => setWriting(null) : linking ? () => setLinking(null)
-        : cards.length || lines.length ? () => setPicked(NOTHING) : full ? () => setFull(false) : engaged ? () => { setEngaged(false); (document.activeElement as HTMLElement | null)?.blur() } : null
+        : cards.length || lines.length ? () => setPicked(NOTHING) : screen.on ? screen.leave : full ? () => setFull(false) : engaged ? () => { setEngaged(false); (document.activeElement as HTMLElement | null)?.blur() } : null
       // Taken here, so a side panel around the canvas stays open.
       if (done) { e.stopPropagation(); e.preventDefault(); done() }
       return
     }
-    if (isTyping(e.target) || !canWrite) return
+    if (isTyping(e.target)) return
+    if (key === 'f' && !mod && full && screen.can) { e.preventDefault(); screen.toggle(); return }
+    if (!canWrite) return
     const act = key === 'delete' || key === 'backspace' ? (cards.length || lines.length) && remove
       : mod && key === 'z' ? (e.shiftKey ? doc.redo : doc.undo) : mod && key === 'y' ? doc.redo : null
     if (act) { e.preventDefault(); act() }
@@ -414,7 +419,7 @@ export function Board({ doc, look, onLook, full, setFull, onSave }: { doc: Doc, 
         {error && <div role="alert" className="absolute z-10 top-3 inset-x-3 mx-auto w-fit rounded-lg border border-line bg-surface shadow-lg shadow-black/5 px-3 py-2 text-[13px] text-danger" onClick={() => setError('')}>{error}</div>}
         {canWrite && <AddBar coarse={coarse} onNote={() => addNote()} onPage={() => setPicking('page')} onView={() => setPicking('view')} onImage={() => setPicking('image')} onGroup={addGroup}
           undo={doc.canUndo ? doc.undo : undefined} redo={doc.canRedo ? doc.redo : undefined} />}
-        <ViewBar full={full} onFull={() => setFull(!full)} onFit={fit} onHelp={() => setHelp(true)}>{canWrite && <LookButton look={look} onLook={onLook} />}</ViewBar>
+        <ViewBar full={full} onFull={() => setFull(!full)} screen={full && screen.can ? screen : undefined} onFit={fit} onHelp={() => setHelp(true)}>{canWrite && <LookButton look={look} onLook={onLook} />}</ViewBar>
       </div>
       <SyntaxHelp model="canvas" open={help} onClose={() => setHelp(false)} />
       <PagePicker open={picking === 'page'} onClose={() => setPicking(null)} onPick={id => void addPage(id)} title="放一个页面" />

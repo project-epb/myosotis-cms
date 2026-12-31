@@ -269,9 +269,9 @@ body {
 .prose-myo img[data-full] { cursor: zoom-in; }
 .prose-myo a img[data-full] { cursor: pointer; }
 .prose-myo.admin-prose img:is([src^="http"], [src^="data:"]):not(.emoji, .mention-icon, .callout-icon-img, a *, [data-myo-component] *, .view-embed *) { cursor: zoom-in; }
-/* The image viewer (ui/ImageViewer.tsx). The lock is a rule, not an inline style: closing the viewer together with the
+/* Pictures and diagrams over the window (ui/Enlarged.tsx). The lock is a rule, not an inline style: closing the viewer together with the
    dialog under it would put back the inline style that dialog had set, and the page could never scroll again. */
-body:has([data-image-viewer]) { overflow: hidden; }
+body:has([data-enlarged]) { overflow: hidden; }
 /* Mid greys: both dark and white drawings on transparency show against them. */
 .image-checker { background: repeating-conic-gradient(#d2d2d2 0 25%, #c6c6c6 0 50%) 50% / 16px 16px; }
 .prose-myo img.emoji { display: inline; height: 1.25em; width: auto; margin: 0 0.05em; vertical-align: -0.25em; border: 0; border-radius: 0; }
@@ -282,7 +282,9 @@ body:has([data-image-viewer]) { overflow: hidden; }
 .prose-myo pre.shiki span { color: light-dark(var(--shiki-light), var(--shiki-dark)); }
 .prose-myo pre[data-title]::before { content: attr(data-title); display: block; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); margin-bottom: 0.6em; }
 /* pele diagrams follow the paper palette */
-.prose-myo figure.diagram { margin: 1.5em 0; overflow-x: auto; --pele-bg: transparent; --pele-fg: var(--myo-ink); --pele-muted: var(--myo-muted); --pele-line: var(--myo-ink-soft); --pele-surface: var(--myo-surface); --pele-surface-alt: var(--myo-sunken); --pele-border: var(--myo-line-strong); --pele-accent: var(--myo-accent); --pele-font: var(--font-sans); }
+.prose-myo figure.diagram { margin: 1.5em 0; overflow-x: auto; }
+.prose-myo figure.diagram[tabindex] :is(svg, svg *):not(a, a *) { cursor: zoom-in; }
+.prose-myo figure.diagram, .diagram-sheet { --pele-bg: transparent; --pele-fg: var(--myo-ink); --pele-muted: var(--myo-muted); --pele-line: var(--myo-ink-soft); --pele-surface: var(--myo-surface); --pele-surface-alt: var(--myo-sunken); --pele-border: var(--myo-line-strong); --pele-accent: var(--myo-accent); --pele-font: var(--font-sans); }
 .prose-myo figure.diagram figcaption { text-align: center; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted); }
 .prose-myo pre.diagram-error::after { content: "流程图无法渲染：" attr(data-error); display: block; margin-top: 0.6em; font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-danger); white-space: normal; }
 .prose-myo img.callout-icon-img { width: 1.4em; height: 1.4em; object-fit: contain; margin: 0.65em 0 0; border: 0; border-radius: 0; }

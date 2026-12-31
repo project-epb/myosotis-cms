@@ -9,7 +9,8 @@ let pele: Promise<typeof import('pele/lazy')> | null = null
 /** Not a mark in the HTML: a component copies the content passed to it, and the copy of a block still being drawn would carry the mark. */
 const done = new WeakSet<Element>()
 
-export function enhanceCodeBlocks(root: Element) {
+/** `enlarge`: clicking a diagram there opens it over the window (DiagramViewer.tsx). */
+export function enhanceCodeBlocks(root: Element, enlarge = false) {
   for (const code of findIn(root, 'pre > code')) {
     const pre = code.parentElement!
     if (done.has(pre)) continue
@@ -17,7 +18,7 @@ export function enhanceCodeBlocks(root: Element) {
     const lang = /language-([\w+#-]+)/.exec(code.className)?.[1]?.toLowerCase() ?? ''
     const source = code.textContent ?? ''
     const title = code.dataset.title
-    if (lang === 'mermaid') void diagram(pre, source, title)
+    if (lang === 'mermaid') void diagram(pre, source, title, enlarge && !pre.closest('[data-myo-component]'))
     else if (lang) void highlight(pre, source, lang, title)
   }
 }
@@ -28,7 +29,7 @@ function keepPlace(pre: HTMLElement, by: HTMLElement) {
   for (const k of ['myoAt', 'myoFrom']) { const v = code?.dataset[k]; if (v) by.dataset[k] = v }
 }
 
-async function diagram(pre: HTMLElement, source: string, title?: string) {
+async function diagram(pre: HTMLElement, source: string, title: string | undefined, enlarge: boolean) {
   try {
     pele ??= import('pele/lazy')
     const { mountAsync } = await pele
@@ -40,7 +41,12 @@ async function diagram(pre: HTMLElement, source: string, title?: string) {
     keepPlace(pre, box)
     pre.replaceWith(box)
     try {
-      await mountAsync(canvas, source)
+      // Its own zooming would take the clicks and the wheel in the page.
+      await mountAsync(canvas, source, enlarge ? { zoom: false } : {})
+      if (enlarge) {
+        box.tabIndex = 0
+        box.setAttribute('aria-label', `${title || '流程图'}，按回车放大`)
+      }
     } catch (e) {
       // Unsupported or invalid diagram: put the source back with a quiet note.
       box.replaceWith(pre)
