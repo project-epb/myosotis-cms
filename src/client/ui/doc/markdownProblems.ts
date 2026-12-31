@@ -6,6 +6,7 @@ import type { Extension } from '@codemirror/state'
 import { parseMd, type Node } from '@/shared/markdown'
 import { parseDeck } from '@/shared/slides'
 
+/** Says what readers will see, then why. Symbols are in backticks. */
 export interface Problem { from: number, to: number, message: string }
 
 const BLOCKS = new Set(['callout', 'toggle', 'gallery', 'columns', 'column', 'tabs', 'tab', 'table', 'div', 'click', 'clicks', 'include', 'slot', 'component',
@@ -31,10 +32,10 @@ function missing(rest: string): string {
     if (curly) { if (c === '}') curly-- } else if (c === '[') square++
     else if (c === ']') square--
     else if (c === '{') curly++
-    else if (c === '}') return '缺少开头 {'
-    if (square < 0) return '缺少开头 ['
+    else if (c === '}') return '漏写开头 `{`'
+    if (square < 0) return '漏写开头 `[`'
   }
-  return quote ? `缺少末尾引号 ${quote}` : curly ? '缺少末尾 }' : square ? '缺少末尾 ]' : '指令后存在多余内容'
+  return quote ? `漏写末尾引号 \`${quote}\`` : curly ? '漏写末尾 `}`' : square ? '漏写末尾 `]`' : '同一行不能再写其他内容'
 }
 
 export function markdownProblems(md: string): Problem[] {
@@ -57,23 +58,23 @@ export function markdownProblems(md: string): Problem[] {
     if (inside) {
       const line = placeOf(inside).start.line, inner = inside.name as string
       failed.push(start.line)
-      if (PARENT[inner] === name) add(start.line, `嵌套时外层指令的冒号数量必须多于内层，应为 ${':'.repeat(OPENING_RE.exec(text(line))![2].length + 1)}${name}`)
-      else add(start.line, `${name} 缺少结束标记 ${':'.repeat(colons)}，第 ${line} 行的 ${inner} 会成为其子级`
-        + (PARENT[name] && PARENT[inner] ? '' : `；如需嵌套，外层应为 ${':'.repeat(OPENING_RE.exec(text(line))![2].length + 1)}${name}`))
+      if (PARENT[inner] === name) add(start.line, `${name} 会提前结束：外层的冒号必须多于内层，应写为 \`${':'.repeat(OPENING_RE.exec(text(line))![2].length + 1)}${name}\``)
+      else add(start.line, `${name} 没有结束，第 ${line} 行的 ${inner} 将显示在其中：漏写末尾 \`${':'.repeat(colons)}\``
+        + (PARENT[name] && PARENT[inner] ? '' : `。如果需要嵌套，外层应写为 \`${':'.repeat(OPENING_RE.exec(text(line))![2].length + 1)}${name}\``))
     } else if (!fence || end.line === start.line || fence[1].length < colons) {
-      add(start.line, `${name} 缺少结束标记 ${':'.repeat(colons)}`)
+      add(start.line, `${name} 没有结束，后面的内容都将显示在其中：漏写末尾 \`${':'.repeat(colons)}\``)
     }
   }
 
   const visit = (n: Node) => {
     if (n.type === 'containerDirective' || n.type === 'leafDirective') {
       const { line } = placeOf(n).start, name = n.name as string
-      if (!BLOCKS.has(name)) add(line, `无法解析指令：${name}`)
+      if (!BLOCKS.has(name)) add(line, `没有名为 ${name} 的语法，请检查拼写`)
       if (n.type === 'containerDirective') container(n, OPENING_RE.exec(text(line))?.[2].length ?? 3)
     } else if (n.type === 'code') {
       const { start, end } = placeOf(n), mark = /(`{3,}|~{3,})/.exec(text(start.line))
       if (mark && !new RegExp(`^[\\s>]*\\${mark[1][0]}{${mark[1].length},}\\s*$`).test(end.line === start.line ? '' : text(end.line))) {
-        add(start.line, `代码块缺少结束标记 ${mark[1]}`)
+        add(start.line, `代码块没有结束，后面的内容都将显示为代码：漏写末尾 ${mark[1]}`)
       }
     } else if (n.type === 'paragraph') {
       const { start, end } = placeOf(n)
@@ -83,14 +84,14 @@ export function markdownProblems(md: string): Problem[] {
         // A label is a paragraph too, on the line of the block that has it.
         if (!opening || !BLOCKS.has(opening[3]) || placeOf(n).start.offset > starts[l - 1] + opening[1].length) continue
         if (opening[2].length > 2) failed.push(l)
-        add(l, missing(opening[4]))
+        add(l, `${opening[3]} 语法未能生效，将显示为纯文本：${missing(opening[4])}`)
       }
     }
     n.children?.forEach((c, i) => {
       if (c.type === 'textDirective' && INLINE.has(c.name as string)) {
         const at = placeOf(c), last = md[at.end.offset - 1], next = md[at.end.offset]
         const lost = n.children![i + 1]?.type === 'text' && last !== '}' && (next === '{' ? '}' : next === '[' && last !== ']' ? ']' : '')
-        if (lost) out.push({ from: at.start.offset, to: at.end.offset + 1, message: `缺少末尾 ${lost}` })
+        if (lost) out.push({ from: at.start.offset, to: at.end.offset + 1, message: `从 \`${next}\` 开始将显示为纯文本：漏写末尾 \`${lost}\`` })
       }
       visit(c)
     })
@@ -102,7 +103,7 @@ export function markdownProblems(md: string): Problem[] {
   for (const l of spare) {
     const i = waiting.findIndex(f => f < l)
     if (i >= 0) waiting.splice(i, 1)
-    else add(l, '无效的结束标记：没有匹配的开始标记')
+    else add(l, '多余的 `:::`，将显示为纯文本：前面没有需要结束的内容')
   }
   return out.sort((a, b) => a.from - b.from)
 }
@@ -117,5 +118,11 @@ export function slidesProblems(source: string): Problem[] {
   })
 }
 
+function said(message: string) {
+  const dom = document.createElement('span')
+  message.split(/`([^`]+)`/).forEach((part, i) => dom.appendChild(i % 2 ? Object.assign(document.createElement('code'), { textContent: part }) : document.createTextNode(part)))
+  return dom
+}
+
 export const problemMarks = (slides: boolean): Extension => linter(
-  view => (slides ? slidesProblems : markdownProblems)(view.state.doc.toString()).map(p => ({ ...p, severity: 'warning' })), { delay: 600 })
+  view => (slides ? slidesProblems : markdownProblems)(view.state.doc.toString()).map(p => ({ ...p, severity: 'warning', renderMessage: () => said(p.message) })), { delay: 600 })

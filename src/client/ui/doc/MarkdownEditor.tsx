@@ -549,6 +549,7 @@ const theme = EditorView.theme({
   '.cm-tooltip': { border: '1px solid var(--myo-line)', background: 'var(--myo-surface)', borderRadius: '8px', boxShadow: '0 8px 24px rgb(0 0 0 / 0.08)', overflow: 'hidden' },
   '.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-sans)', fontSize: '14px', maxHeight: '18em' },
   '.cm-diagnostic': { padding: '6px 10px', borderLeft: '3px solid orange', fontFamily: 'var(--font-sans)', fontSize: '13px', lineHeight: '1.6', width: 'max-content', maxWidth: 'min(32rem, 100vw - 2rem)' },
+  '.cm-diagnostic code': { fontFamily: 'var(--font-mono)', fontSize: '0.92em', fontVariantLigatures: 'none', padding: '1px 5px', borderRadius: '4px', background: 'color-mix(in srgb, var(--myo-ink) 10%, transparent)' },
   '.cm-tooltip-autocomplete > ul > li': { padding: '4px 10px' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--myo-accent-soft)', color: 'var(--myo-ink)' },
   '.cm-mention': { cursor: 'pointer' },
