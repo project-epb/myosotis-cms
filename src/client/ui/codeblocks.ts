@@ -41,7 +41,11 @@ async function enhance(was: HTMLElement, pre: HTMLElement) {
     pre.dataset.error = error instanceof Error ? error.message : String(error)
     pre.classList.add('diagram-error')
   }
-  if (by) keepPlace(was === pre ? pre : was, by)
+  if (by) {
+    // Coloured code is a `pre` as well: taken up again, it would be waited for in place of what is written next.
+    done.add(by)
+    keepPlace(was === pre ? pre : was, by)
+  }
   const to = by ?? pre
   if (to === was) return
   if (was.style.getPropertyValue('--blank')) to.style.setProperty('--blank', was.style.getPropertyValue('--blank'))
