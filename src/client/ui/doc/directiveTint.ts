@@ -53,14 +53,21 @@ const decorations = (doc: Text, lines: BlockLine[]): DecorationSet => {
 }
 
 const paired = Decoration.mark({ class: 'cm-directive-pair' })
-/** Both ends of a block while the cursor is on the line of either, as editors do with a tag and its end. */
+/** The lines the innermost block around a line opens and closes on, those lines being in it. All from 0. */
+export function blockAround(lines: BlockLine[], at: number): [number, number] | null {
+  if (!lines[at]?.depth) return null
+  if (lines[at].fence === 'close') return [lines[at].pair!, at]
+  for (let n = at; n >= 0; n--) if (lines[n].fence === 'open' && lines[n].pair! >= at) return [n, lines[n].pair!]
+  return null
+}
+
+/** Both ends of the block the cursor is in, as editors do with a tag and its end. */
 function pairOf({ state, hasFocus }: EditorView, lines: BlockLine[]): DecorationSet {
-  const at = state.doc.lineAt(state.selection.main.head).number - 1, other = lines[at]?.pair
-  if (!hasFocus || other === undefined) return Decoration.none
-  return Decoration.set([at, other].sort((a, b) => a - b).map(n => {
+  const ends = hasFocus && blockAround(lines, state.doc.lineAt(state.selection.main.head).number - 1)
+  return ends ? Decoration.set(ends.map(n => {
     const line = state.doc.line(n + 1), m = /:{3,}[\w-]*/.exec(line.text)!
     return paired.range(line.from + m.index, line.from + m.index + m[0].length)
-  }))
+  })) : Decoration.none
 }
 
 const plugin = ViewPlugin.fromClass(class {
