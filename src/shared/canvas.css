@@ -35,8 +35,6 @@
   .canvas-note-text > :is(p, ul, ol, blockquote, pre):last-child { margin-bottom: 0; }
   .canvas-note-text :is(h1, h2, h3, h4) { font-size: 1.1em; line-height: 1.45; margin: .7em 0 .3em; }
   .canvas-note-text > :is(h1, h2, h3, h4):first-child { margin-top: 0; }
-  .canvas-note-text ul:has(> li > input[type="checkbox"]) { list-style: none; padding-left: 0; }
-  .canvas-note-text li > input[type="checkbox"] { margin-right: .5em; }
 
   .canvas-group.canvas-card { --c: var(--myo-muted); border: 1.5px dashed color-mix(in srgb, var(--c) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--c) 7%, transparent); box-shadow: none; }
   .canvas-group-name { position: absolute; bottom: 100%; left: 2px; margin-bottom: 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; padding: 1px 9px; font-size: 15px; font-weight: 500; line-height: 24px; color: color-mix(in srgb, var(--c) 65%, var(--myo-ink)); background: color-mix(in srgb, var(--c) 16%, var(--myo-paper)); }

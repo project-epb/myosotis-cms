@@ -20,6 +20,7 @@ import { codeStyle } from './codeStyle'
 import { directiveColors } from './directiveColors'
 import { directiveTint } from './directiveTint'
 import { problemMarks } from './markdownProblems'
+import { taskBoxes } from './taskBoxes'
 import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
 import { FILE_IMAGE_RE, MODE_NAMES, asGallery, emptyGallery, galleries, galleryRange, imageAt, placeFiles, rewriteGalleryHead, rewriteImage, unwrapGallery, type Gallery, type WrittenImage } from '@/shared/gallery-edit'
@@ -669,6 +670,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       decorationField,
       directiveTint,
       directiveColors,
+      taskBoxes(() => undoManager.stopCapturing()),
       EditorView.focusChangeEffect.of((_, focusing) => focusing ? null : settle.of(null)),
       includeEnds,
     ]

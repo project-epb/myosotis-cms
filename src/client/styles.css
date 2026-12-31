@@ -131,11 +131,30 @@ body {
   font-family: var(--font-sans); font-size: 0.8em; color: var(--myo-muted);
   background: var(--myo-sunken); border: 1px dashed var(--myo-line-strong); border-radius: 4px; padding: 0 0.35em;
 }
+/* To-dos: the box takes the place of the bullet, its left edge that of the text above, and the words begin where
+   those of other items do. In a numbered list it follows the number. */
+.prose-myo li.task-list-item { position: relative; padding-left: 1.65em; }
+.prose-myo ul > li.task-list-item { list-style: none; margin-left: -1.625em; padding-left: 2em; }
+.prose-myo li.task-list-item input[type="checkbox"] { position: absolute; left: 0; margin: calc((1lh - 1em) / 2 + 0.06em) 0 0; }
 .prose-myo .myo-component { margin: 1.2em 0; }
 .prose-myo .view-embed { font-family: var(--font-sans); margin: 1.5em 0; }
 }
 
+/* The box of a to-do, read or written. */
+.prose-myo li.task-list-item input[type="checkbox"], .task-box {
+  appearance: none; box-sizing: border-box; display: inline-block; width: 1em; height: 1em;
+  border: 1.5px solid var(--myo-muted); border-radius: 0.25em; background: none;
+}
+.prose-myo li.task-list-item input[type="checkbox"]:checked, .task-box[aria-checked="true"] { border-color: var(--myo-accent); background: var(--myo-accent); }
+.prose-myo li.task-list-item input[type="checkbox"]:checked::after, .task-box[aria-checked="true"]::after {
+  content: ""; display: block; width: 100%; height: 100%; background: var(--myo-paper);
+  clip-path: polygon(17% 52%, 28% 41%, 43% 56%, 73% 24%, 84% 35%, 43% 78%);
+}
+
 /* Writing surface (CodeMirror) */
+.cm-task { display: inline-block; width: 1.65em; }
+.task-box { position: relative; vertical-align: -0.18em; cursor: pointer; }
+.task-box:hover { border-color: var(--myo-accent); }
 .cm-mention {
   color: var(--myo-accent);
   background: var(--myo-accent-soft);
