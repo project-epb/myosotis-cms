@@ -16,6 +16,7 @@ import type { UploadProgress } from '../../api'
 import { emojiIconUrl, nodeOf, requestNodes, titleOf, useTreeVersion } from '../../store'
 import { pagesTitled } from '../PagePicker'
 import { directiveTint } from './directiveTint'
+import { problemMarks } from './markdownProblems'
 import { MENTION_RE, UNKNOWN_PAGE, escapeLabel, unescapeLabel } from '@/shared/mentions'
 import { INCLUDE_HEAD_RE, formatInclude, parseInclude, type IncludeParts } from '@/shared/include'
 import { FILE_IMAGE_RE, MODE_NAMES, asGallery, emptyGallery, galleries, galleryRange, imageAt, placeFiles, rewriteGalleryHead, rewriteImage, unwrapGallery, type Gallery, type WrittenImage } from '@/shared/gallery-edit'
@@ -547,6 +548,7 @@ const theme = EditorView.theme({
   '.cm-placeholder': { color: 'color-mix(in srgb, var(--myo-muted) 60%, transparent)' },
   '.cm-tooltip': { border: '1px solid var(--myo-line)', background: 'var(--myo-surface)', borderRadius: '8px', boxShadow: '0 8px 24px rgb(0 0 0 / 0.08)', overflow: 'hidden' },
   '.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-sans)', fontSize: '14px', maxHeight: '18em' },
+  '.cm-diagnostic': { padding: '6px 10px', borderLeft: '3px solid orange', fontFamily: 'var(--font-sans)', fontSize: '13px', lineHeight: '1.6', width: 'max-content', maxWidth: 'min(32rem, 100vw - 2rem)' },
   '.cm-tooltip-autocomplete > ul > li': { padding: '4px 10px' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--myo-accent-soft)', color: 'var(--myo-ink)' },
   '.cm-mention': { cursor: 'pointer' },
@@ -673,6 +675,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, {
       EditorState.readOnly.of(!!readOnly),
       markdown({ base: markdownLanguage, extensions: slides ? { remove: ['SetextHeading'] } : [] }),
       slides ? slideSettings : [],
+      readOnly ? [] : problemMarks(!!slides),
       autocompletion({ override: [mentionCompletions, slashCompletions(() => cb.current.slash ?? [])], icons: false }),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off' }),
