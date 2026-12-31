@@ -261,8 +261,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
     <div>
       {/* No backdrop-filter here: it would become the containing block of the toolbar's fixed bottom-sheet popovers on phones. */}
       <div ref={bar} className={cx(!paned && 'mb-3', '-ml-2 text-muted', mode !== 'read' && 'sticky top-12 z-10 py-1 bg-paper border-b border-line/60')}>
-      {/* In the column the page has in every mode: side by side is wider, and the mode just pressed must stay under the pointer. */}
-      <div className="flex flex-wrap items-center gap-1 mx-auto max-w-[calc(var(--column)+0.5rem)]">
+      <div className="flex flex-wrap items-center gap-1">
         <div className="inline-flex rounded-md bg-sunken p-0.5 mr-2">
           {(narrow ? ['read', 'write'] as BodyMode[] : ['read', 'write', 'split'] as BodyMode[]).map(m => m === 'split' && paned ? <SplitWays key={m} way={way} className={MODE_ON} /> : (
             <button key={m} onClick={() => setMode(m)} className={cx('h-6 px-2.5 rounded text-xs', mode === m ? MODE_ON : 'hover:text-ink')}>
