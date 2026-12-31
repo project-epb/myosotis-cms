@@ -35,9 +35,11 @@ export const SPLIT_WAYS: Record<SplitWay, { name: string, about: string }> = {
   share: { name: '按比例', about: '一边读到一半，另一边也到一半；图多的文章会错开' },
   free: { name: '各滚各的', about: '互不影响，可以两边看不同的地方' },
 }
+/** What is beside the source while editing: the preview, going along in one of these ways, or nothing. */
+export type EditLayout = SplitWay | 'alone'
 const SPLIT_KEY = 'split-way'
 const savedSplit = localStorage.getItem(SPLIT_KEY)
-let split: SplitWay = savedSplit && savedSplit in SPLIT_WAYS ? savedSplit as SplitWay : 'cut'
+let split: EditLayout = savedSplit && (savedSplit in SPLIT_WAYS || savedSplit === 'alone') ? savedSplit as EditLayout : 'cut'
 const listeners = new Set<() => void>()
 
 function applyFont() {
@@ -79,7 +81,7 @@ export function setWheelMode(mode: WheelMode) {
   listeners.forEach(l => l())
 }
 
-export function setSplitWay(way: SplitWay) {
+export function setEditLayout(way: EditLayout) {
   split = way
   localStorage.setItem(SPLIT_KEY, way)
   listeners.forEach(l => l())
@@ -99,4 +101,4 @@ export const usePrefs = () => useSyncExternalStore(subscribe, () => prefs)
 export const useCustomFont = () => useSyncExternalStore(subscribe, () => customFont)
 export const useWheelMode = () => useSyncExternalStore(subscribe, () => wheel)
 export const useBodySource = () => useSyncExternalStore(subscribe, () => source)
-export const useSplitWay = () => useSyncExternalStore(subscribe, () => split)
+export const useEditLayout = () => useSyncExternalStore(subscribe, () => split)

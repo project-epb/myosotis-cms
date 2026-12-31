@@ -25,7 +25,7 @@ import { usePaced } from './paced'
 import { useInPeek, usePageLink } from '../peek'
 import { usePageRoom, type PageRoom } from '../../room'
 import { useMe } from '../../me'
-import { SPLIT_WAYS, setSplitWay, useBodySource, useSplitWay, type SplitWay } from '../../prefs'
+import { SPLIT_WAYS, setEditLayout, useBodySource, useEditLayout, type EditLayout, type SplitWay } from '../../prefs'
 import { refuseEdit, useReadOnly } from '../../readOnly'
 import type { PageProperties } from '@/shared/page-properties'
 import { level } from '@/shared/model'
@@ -34,17 +34,17 @@ import { toggleSlides } from '../slides/asSlides'
 import { AllSlides, CurrentSlide, ShowButtons, useStartShow } from '../slides/SlidesPreview'
 import { isHidden, looksLikeSlides, parseDeck, slideAt } from '@/shared/slides'
 
-export type BodyMode = 'write' | 'read' | 'split'
+export type BodyMode = 'write' | 'read'
 
 // Body images not stored here: ![alt](http…) or ![alt](data:…), optionally <bracketed> or with a title.
 const EXTERNAL_IMAGE = /!\[[^\]]*\]\(\s*<?((?:https?:\/\/|data:)[^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g
 const externalImages = (md: string) => [...new Set([...md.matchAll(EXTERNAL_IMAGE)].map(m => m[1]))]
 
 const MODE_PARAM = 'mode'
-const isMode = (v: string | null): v is BodyMode => v === 'write' || v === 'read' || v === 'split'
+const isMode = (v: string | null): v is BodyMode => v === 'write' || v === 'read'
 
 /**
- * The page's body mode lives in `?mode=write|split` (reading is the bare URL), pushed on each switch so the back
+ * The page's body mode lives in `?mode=write` (reading is the bare URL), pushed on each switch so the back
  * button returns to the previous mode and a reload keeps editing. A page opening empty starts writing, recorded with
  * replace. A peek keeps its mode in state: the URL's `mode` belongs to the page underneath.
  */
@@ -119,8 +119,8 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   const [uploading, setUploading] = useState<UploadProgress | null>(null)
   const [notUploaded, setNotUploaded] = useState<FailedUpload[]>([])
   const editor = useRef<MarkdownEditorHandle>(null)
-  const source = useBodySource(), way = useSplitWay()
-  // Side-by-side needs width; on narrow screens split falls back to plain writing.
+  const source = useBodySource(), layout = useEditLayout()
+  // Side-by-side needs width; on narrow screens the editor is alone.
   const narrow = useMediaQuery('(max-width: 1023px)')
   const [filePicker, setFilePicker] = useState(false)
   const [mention, setMention] = useState<MentionClick | null>(null)
@@ -147,7 +147,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
     else show(at)
   }
   const bar = useRef<HTMLDivElement>(null), reading = useRef<HTMLDivElement>(null), split = useRef<SplitHandle>(null)
-  const columns = mode === 'split' && !narrow, paned = columns && !slides
+  const columns = mode === 'write' && !narrow && layout !== 'alone', paned = columns && !slides
   // The panes scroll by themselves, so the page's own scroll does not carry the place across. Read while rendering:
   // what was on screen is still there, however the mode was changed (a button, a key, going back).
   const before = useRef(paned), place = useRef<number | null>(null)
@@ -267,9 +267,9 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
       <div ref={bar} className={cx(!paned && 'mb-3', '-mx-2 pr-2 text-muted', mode !== 'read' && 'sticky top-12 z-10 py-1 bg-paper border-b border-line/60')}>
       <div className="flex flex-wrap items-center gap-1">
         <div className="inline-flex rounded-md bg-sunken p-0.5 mr-2">
-          {(narrow ? ['read', 'write'] as BodyMode[] : ['read', 'write', 'split'] as BodyMode[]).map(m => m === 'split' && paned ? <SplitWays key={m} way={way} className={MODE_ON} /> : (
+          {(['read', 'write'] as BodyMode[]).map(m => m === 'write' && mode === m && !narrow ? <Layouts key={m} layout={layout} slides={slides} className={MODE_ON} /> : (
             <button key={m} onClick={() => setMode(m)} className={cx('h-6 px-2.5 rounded text-xs', mode === m ? MODE_ON : 'hover:text-ink')}>
-              {{ read: '阅读', write: '写作', split: '对照' }[m]}
+              {{ read: '阅读', write: '编辑' }[m]}
             </button>
           ))}
         </div>
@@ -310,7 +310,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         ? slides ? <AllSlides md={value} pageId={pageId!} properties={properties} onShow={show} />
         : <div ref={reading} onDoubleClick={e => { if (!(e.target as Element).closest(CLICKABLE)) setMode('write') }}><Markdown md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} /></div>
         : <button onClick={() => setMode('write')} className="text-muted/70 font-body text-[1.0625rem]">空白页面，点击开始写作</button>)}
-      {(mode === 'write' || (mode === 'split' && narrow)) && textarea}
+      {mode === 'write' && !columns && textarea}
       {columns && slides && (
         <div data-split className="grid grid-cols-2 gap-8">
           <div className="border-r border-line pr-8">{textarea}</div>
@@ -318,7 +318,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
         </div>
       )}
       {paned && (
-        <SplitView ref={split} bar={bar} editor={editor} start={place.current} way={way} left={textarea}
+        <SplitView ref={split} bar={bar} editor={editor} start={place.current} way={layout} left={textarea}
           right={shown => <Preview md={value} toc pageId={pageId} properties={properties} live={room?.ready ? room : undefined} onShown={shown} onJump={el => split.current?.show(el)} />} />
       )}
 
@@ -392,20 +392,24 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
 /** The mode in use, in the row of modes. */
 const MODE_ON = 'bg-surface text-ink shadow-sm'
 
-/** 「对照」 while it is in use: pressed again it offers how the two sides scroll. Last in the row, so its arrow moves nothing. */
-function SplitWays({ way, className }: { way: SplitWay, className: string }) {
+const ALONE = { name: '仅编辑', about: '不显示预览' }
+
+/** 「编辑」 while it is in use: pressed again it offers what is beside the source. Last in the row, so its arrow moves nothing. */
+function Layouts({ layout, slides, className }: { layout: EditLayout, /** Beside their source is one slide, which does not scroll. */ slides?: boolean, className: string }) {
   const [open, setOpen] = useState(false)
+  const beside: SplitWay[] = slides ? [layout === 'alone' ? 'cut' : layout] : Object.keys(SPLIT_WAYS) as SplitWay[]
+  const about = (l: EditLayout) => l === 'alone' ? ALONE : slides ? { name: '带预览', about: '旁边显示正在写的这一页' } : SPLIT_WAYS[l]
   return (
     <span className="inline-flex">
-      <button type="button" aria-haspopup="menu" aria-expanded={open} title={`两边怎么一起滚：${SPLIT_WAYS[way].name}`} onClick={() => setOpen(true)} className={cx('inline-flex items-center gap-0.5 h-6 pl-2.5 pr-1.5 rounded text-xs', className)}>
-        对照<ChevronDown size={12} className="text-muted" />
+      <button type="button" aria-haspopup="menu" aria-expanded={open} title={`布局：${about(layout).name}`} onClick={() => setOpen(true)} className={cx('inline-flex items-center gap-0.5 h-6 pl-2.5 pr-1.5 rounded text-xs', className)}>
+        编辑<ChevronDown size={12} className="text-muted" />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} className="w-80">
-        <div role="menu" aria-label="两边怎么一起滚">
-          {(Object.keys(SPLIT_WAYS) as SplitWay[]).map(w => (
-            <button key={w} type="button" role="menuitemradio" aria-checked={w === way} onClick={() => { setSplitWay(w); setOpen(false) }} className="w-full flex items-start gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-left">
-              <Check size={14} className={cx('mt-0.5 shrink-0 text-accent', w !== way && 'invisible')} />
-              <span><span className="block text-sm">{SPLIT_WAYS[w].name}</span><span className="block text-xs text-muted">{SPLIT_WAYS[w].about}</span></span>
+        <div role="menu" aria-label="编辑时的布局">
+          {[...beside, 'alone' as const].map(w => (
+            <button key={w} type="button" role="menuitemradio" aria-checked={w === layout} onClick={() => { setEditLayout(w); setOpen(false) }} className="w-full flex items-start gap-2 px-2.5 py-1.5 rounded hover:bg-sunken text-left">
+              <Check size={14} className={cx('mt-0.5 shrink-0 text-accent', w !== layout && 'invisible')} />
+              <span><span className="block text-sm">{about(w).name}</span><span className="block text-xs text-muted">{about(w).about}</span></span>
             </button>
           ))}
         </div>
