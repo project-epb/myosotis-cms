@@ -260,7 +260,7 @@ export function BodyEditor({ room, saved, userId, onSave, emptyHint, pageId, pro
   return (
     <div>
       {/* No backdrop-filter here: it would become the containing block of the toolbar's fixed bottom-sheet popovers on phones. */}
-      <div ref={bar} className={cx(!paned && 'mb-3', '-ml-2 text-muted', mode !== 'read' && 'sticky top-12 z-10 py-1 bg-paper border-b border-line/60')}>
+      <div ref={bar} className={cx(!paned && 'mb-3', '-mx-2 pr-2 text-muted', mode !== 'read' && 'sticky top-12 z-10 py-1 bg-paper border-b border-line/60')}>
       <div className="flex flex-wrap items-center gap-1">
         <div className="inline-flex rounded-md bg-sunken p-0.5 mr-2">
           {(narrow ? ['read', 'write'] as BodyMode[] : ['read', 'write', 'split'] as BodyMode[]).map(m => m === 'split' && paned ? <SplitWays key={m} way={way} className={MODE_ON} /> : (
