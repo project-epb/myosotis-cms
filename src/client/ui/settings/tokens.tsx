@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Copy, Trash2, Pencil, RefreshCw, Link2 } from 'lucide-react'
+import { Trash2, Pencil, RefreshCw, Link2 } from 'lucide-react'
 import { api } from '../../api'
 import { Button, Modal, cx, formatTime } from '../primitives'
 import { TOKEN_CAPS, TOKEN_CAP_LABEL, tokenCapSummary, type TokenCap, type TokenScopeLabel, type WorkspaceCaps } from '@/shared/model'
 import { useCurrentWorkspace, useNode, useWorkspaces, type WorkspaceInfo } from '../../store'
 import { PagePicker } from '../PagePicker'
+import { CopyButton } from '../ShareLinkCard'
 
 /** Scope: `pageId` (one subtree), else `workspaceIds`, else (both null) every workspace the person belongs to. */
 interface Scope { workspaceIds: string[] | null, /** Levels that differ from `cap`, by workspace. */ workspaceCaps: WorkspaceCaps | null, pageId: string | null }
@@ -12,6 +13,7 @@ interface Token extends Scope { id: string, name: string, cap: TokenCap, pageTit
 type TokenInput = Scope & { name: string, cap: TokenCap }
 
 const path = (p: string) => `/api/me${p}`
+export const CMS_DOCS = 'https://github.com/project-epb/myosotis-cms/blob/master/docs/api.md#cms'
 export const spaceNames = (ids: string[], all: WorkspaceInfo[]) => ids.map(id => all.find(w => w.id === id)?.name ?? '已退出的工作区')
 type Levels = Pick<Scope, 'workspaceIds' | 'workspaceCaps'> & { cap: TokenCap }
 /** The levels in use, highest first, each with its workspaces (null: the whole scope is at one level). */
@@ -155,9 +157,9 @@ function TokenUsage({ token, cap, scope }: { token: string, cap: TokenCap, scope
   const one = scope.workspaceIds?.length === 1 ? all.find(w => w.id === scope.workspaceIds![0]) : undefined
   const cms = scope.pageId ? `${location.origin}/api/cms/pages/${scope.pageId}` : one ? `${location.origin}/api/cms/spaces/${one.alias ?? one.id}/pages` : null
   return (
-    <div className="mt-2 space-y-2">
+    <div className="space-y-3">
       {cms && <div>
-        <div className="text-xs text-muted mb-1">网站读取内容（<a href="https://github.com/project-epb/myosotis-cms/blob/master/docs/api.md#cms" target="_blank" rel="noopener" className="text-accent hover:underline">CMS 接口说明</a>）：</div>
+        <div className="text-xs text-muted mb-1">网站读取内容（<a href={CMS_DOCS} target="_blank" rel="noopener" className="text-accent hover:underline">CMS 接口说明</a>）：</div>
         <code className="block font-mono text-xs break-all">{`curl ${cms} -H "Authorization: Bearer ${token}"`}</code>
       </div>}
       {levelsOf({ cap, ...scope })[0].cap !== 'public' && (
@@ -176,12 +178,27 @@ function TokenUsage({ token, cap, scope }: { token: string, cap: TokenCap, scope
   )
 }
 
+/** A key just made or rotated: the only time it is shown. */
+function NewKey({ token, cap, scope, onClose }: { token: string, cap: TokenCap, scope: Scope, onClose: () => void }) {
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-[13px] text-ink-soft">请先复制保存，关闭后无法再次查看。</p>
+      <div className="flex items-center gap-2 rounded-md bg-sunken px-3 py-2">
+        <code className="font-mono text-xs break-all flex-1">{token}</code>
+        <CopyButton autoFocus text={token} />
+      </div>
+      <TokenUsage token={token} cap={cap} scope={scope} />
+      <div className="flex justify-end"><Button variant="outline" onClick={onClose}>关闭</Button></div>
+    </div>
+  )
+}
+
 /** The signed-in person's tokens, on the account page. */
 export function Tokens() {
   const all = useWorkspaces()
   const [tokens, setTokens] = useState<Token[]>([])
   const [fresh, setFresh] = useState<{ token: string, name: string, cap: TokenCap, scope: Scope } | null>(null)
-  const [formKey, setFormKey] = useState(0)
+  const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
   const [rotating, setRotating] = useState<Token | null>(null)
   const [deleting, setDeleting] = useState<Token | null>(null)
@@ -192,27 +209,9 @@ export function Tokens() {
   return (
     <section>
       <p className="text-[13px] text-muted mb-4">
-        给网站、脚本和 AI 用。网站读 <code className="font-mono text-xs">/api/cms/*</code>，脚本和 AI 用 <code className="font-mono text-xs">/api/v1</code> 或 MCP（<code className="font-mono text-xs">/mcp</code>），修改会在历史里标出来源。
-        Token 代表你本人，权限不会超过你；可以覆盖你加入的所有工作区、其中几个，或者只连接一个页面，等于把这个页面及其子页面分享给它。密钥只在创建时显示一次。
+        给网站、脚本和 AI 用，修改会在历史里标出来源。Token 代表你本人，权限不会超过你；可以覆盖你加入的所有工作区、其中几个，或者只连接一个页面，等于把这个页面及其子页面分享给它。密钥只在创建或轮转时显示一次。
       </p>
-      <div className="rounded-lg border border-line p-3 mb-4">
-        <TokenForm key={formKey} init={{ name: '', cap: 'view', workspaceIds: null, workspaceCaps: null, pageId: null, pageTitle: null }} submitLabel="创建 Token" onSubmit={async v => {
-          const r = await api<{ token: string }>(path('/tokens'), { body: v })
-          setFresh({ token: r.token, name: v.name || '未命名', cap: v.cap, scope: scopeOf(v) })
-          setFormKey(k => k + 1)
-          void load()
-        }} />
-      </div>
-      {fresh && (
-        <div className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 mb-4 text-sm">
-          <div className="text-xs text-muted mb-1">「{fresh.name}」的密钥（关闭页面后无法再次查看）</div>
-          <div className="flex items-center gap-2">
-            <code className="font-mono text-xs break-all flex-1">{fresh.token}</code>
-            <Button size="sm" onClick={() => void navigator.clipboard.writeText(fresh.token)}><Copy size={13} /> 复制</Button>
-          </div>
-          <TokenUsage token={fresh.token} cap={fresh.cap} scope={fresh.scope} />
-        </div>
-      )}
+      <Button variant="solid" className="mb-4" onClick={() => setCreating(true)}>创建 Token</Button>
       <ul className="@container divide-y divide-line border-y border-line">
         {tokens.map(t => editing === t.id
           ? <TokenEditor key={t.id} token={t} onDone={() => { setEditing(null); void load() }} />
@@ -232,6 +231,19 @@ export function Tokens() {
           ))}
         {!tokens.length && <li className="py-2 text-sm text-muted">还没有 Token</li>}
       </ul>
+      {/* One modal for both steps. A request still running when the form is closed opens it again with the key. */}
+      <Modal open={creating || !!fresh} pinned={!!fresh} wide top title={fresh ? `${fresh.name} 的密钥` : '创建 Token'} onClose={() => { setCreating(false); setFresh(null) }}>
+        <div className="px-5 pt-1 pb-5">
+          {fresh
+            ? <NewKey {...fresh} onClose={() => setFresh(null)} />
+            : <TokenForm init={{ name: '', cap: 'view', workspaceIds: null, workspaceCaps: null, pageId: null, pageTitle: null }} submitLabel="创建 Token" onCancel={() => setCreating(false)} onSubmit={async v => {
+                const r = await api<{ token: string }>(path('/tokens'), { body: v })
+                setFresh({ token: r.token, name: v.name || '未命名', cap: v.cap, scope: scopeOf(v) })
+                setCreating(false)
+                void load()
+              }} />}
+        </div>
+      </Modal>
       <RotateToken token={rotating} onClose={() => setRotating(null)}
         onRotated={(t, key) => { setRotating(null); setFresh({ token: key, name: t.name || '未命名', cap: t.cap, scope: scopeOf(t) }) }} />
       <DeleteToken token={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); void load() }} />
@@ -264,7 +276,7 @@ function McpSnippet({ token }: { token: string }) {
       </div>
       <div className="flex items-start gap-2">
         <pre className="font-mono text-xs whitespace-pre-wrap break-all flex-1">{text}</pre>
-        <Button size="sm" onClick={() => void navigator.clipboard.writeText(text)}><Copy size={13} /></Button>
+        <CopyButton variant="ghost" text={text} />
       </div>
     </>
   )

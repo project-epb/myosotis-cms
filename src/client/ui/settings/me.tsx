@@ -9,6 +9,7 @@ import { reloadMe, type Me } from '../../me'
 import { clearBodyCopies } from '../../room'
 import { clearLeftovers } from '../../leftover'
 import { clearCopies } from '../../localCopy'
+import { Endpoints } from './endpoints'
 import { Tokens } from './tokens'
 import { SignInMethods } from './signin'
 import { Connections } from './connections'
@@ -66,6 +67,11 @@ export function Account({ me }: { me: Me }) {
       <AccountName me={me} />
       <PasswordForm />
       <SignInMethods />
+      <div>
+        <h2 className="text-[15px] font-medium mb-1">接入地址</h2>
+        <p className="text-[13px] text-muted mb-3">AI 客户端、脚本和网站用这些地址连接本站。</p>
+        <Endpoints />
+      </div>
       <div>
         <h2 className="text-[15px] font-medium mb-1">API Token</h2>
         <Tokens />
