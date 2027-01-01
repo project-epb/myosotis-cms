@@ -225,8 +225,9 @@ requests a minute per IP, apart from the CMS's own limit.
 ## HTTP operations and MCP
 
 `GET /api/v1` lists every operation with its JSON Schema, and
-`/api/v1/openapi.json` is the OpenAPI document. `/api/v1/docs` is a sandbox over it
-(Swagger UI): paste a token under **Authorize** and try operations in the browser. MCP exposes the same operations as
+`/api/v1/openapi.json` is the OpenAPI document. `/api/v1/docs` is a console over it
+(Swagger UI): paste a token under **Authorize** and run operations in the browser. They run against the real data of
+the instance; use a read-only token to look around safely. MCP exposes the same operations as
 tools: `search`, `list_children`, `read_page`, `preview_page`, `create_pages`, `update_pages`,
 `query_collection`, `create_collection`, `add_properties`, `update_property`,
 `remove_property`, `update_view`, `remove_view`, `move_pages`, `trash_pages`,

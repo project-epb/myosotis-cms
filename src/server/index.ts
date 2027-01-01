@@ -402,12 +402,16 @@ app.put('/api/uploads/:ticket', async c => {
 })
 app.get('/api/v1', c => c.json(v1Catalog(new URL(c.req.url).origin, c.env)))
 app.get('/api/v1/openapi.json', c => c.json(v1OpenApi(new URL(c.req.url).origin, c.env)))
-// An API sandbox over the OpenAPI document: Swagger UI from a CDN, nothing bundled. The token typed into
-// "Authorize" stays in this browser's localStorage.
+// An API console over the OpenAPI document: Swagger UI from a CDN, nothing bundled. The token typed into
+// "Authorize" stays in this browser's localStorage. Requests run against this instance's own data, so the page
+// says so in a bar that stays in view.
 app.get('/api/v1/docs', c => c.html(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Myosotis API</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"></head>
-<body><div id="ui"></div><script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<title>Myosotis API</title><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
+<style>body{margin:0}.live{position:sticky;top:0;z-index:10;padding:10px 20px;background:#fff4d6;border-bottom:1px solid #e8c878;color:#4a3500;font:14px/1.6 system-ui,sans-serif}.live p{max-width:1420px;margin:0 auto}</style></head>
+<body><div class="live" role="note"><p lang="zh-CN"><strong>这里操作的是真实数据。</strong>点 Execute 会立即执行，写入和删除都会生效。只想试试的话，请用只读的 Token。</p>
+<p><strong>This is live data.</strong> Execute runs the operation for real, writes and deletions included. To look around safely, use a read-only token.</p></div>
+<div id="ui"></div><script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
 <script>SwaggerUIBundle({ url: '/api/v1/openapi.json', dom_id: '#ui', persistAuthorization: true, tryItOutEnabled: true, deepLinking: true })</script>
 </body></html>`))
 app.post('/api/v1/:op', c => withOps(c, (req, ctx) => handleV1(req, ctx, c.req.param('op'))))
