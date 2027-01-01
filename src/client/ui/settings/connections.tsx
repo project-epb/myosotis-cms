@@ -29,20 +29,20 @@ export function Connections() {
   return (
     <section>
       <p className="text-[13px] text-muted mb-3">通过「用本站登录」或 MCP 授权的应用。修改权限立即生效；撤销后应用需要重新授权。</p>
-      <ul className="divide-y divide-line border-y border-line">
+      <ul className="@container divide-y divide-line border-y border-line">
         {list.map(c => (
           <li key={c.clientId} className="py-2 text-sm">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="flex flex-wrap @2xl:flex-nowrap items-center gap-x-3 gap-y-1">
               <span className="flex-1 min-w-24 truncate">{c.name}{c.host && <span className="text-xs text-muted"> · {c.host}</span>}</span>
               {c.grant
                 ? <>
                     <CapBadge of={c.grant} />
-                    <span className="text-[11px] text-muted truncate max-w-40" title={scopeText(c.grant, all)}>{scopeText(c.grant, all)}</span>
+                    <span className="min-w-0 text-[11px] text-muted truncate max-w-40" title={scopeText(c.grant, all)}>{scopeText(c.grant, all)}</span>
                   </>
-                : <span className="text-[11px] text-muted" title={c.scopes.map(s => SCOPE_TEXT[s] ?? s).join('、')}>仅登录</span>}
-              {c.consentedAt && <span className="text-xs text-muted tabular-nums">授权于 {formatTime(c.consentedAt)}</span>}
-              {c.grant && <span className="text-xs text-muted tabular-nums">{c.grant.lastUsedAt ? `最近使用 ${formatTime(c.grant.lastUsedAt)}` : '从未使用'}</span>}
-              <div className="flex items-center gap-1">
+                : <span className="shrink-0 text-[11px] text-muted" title={c.scopes.map(s => SCOPE_TEXT[s] ?? s).join('、')}>仅登录</span>}
+              {c.consentedAt && <span className="shrink-0 text-xs text-muted tabular-nums">授权于 {formatTime(c.consentedAt)}</span>}
+              {c.grant && <span className="shrink-0 text-xs text-muted tabular-nums">{c.grant.lastUsedAt ? `最近使用 ${formatTime(c.grant.lastUsedAt)}` : '从未使用'}</span>}
+              <div className="flex shrink-0 items-center gap-1">
                 {c.grant && <Button size="sm" title="修改权限" onClick={() => setEditing(editing === c.clientId ? null : c.clientId)}><Pencil size={13} /></Button>}
                 <Button size="sm" variant="danger" title="撤销授权" onClick={() => setRevoking(c)}><Unplug size={13} /></Button>
               </div>

@@ -29,7 +29,7 @@ function summaries(s: Scope & { cap: TokenCap, pageTitle: string | null }, all: 
 export function CapBadge({ of, title }: { of: Levels, title?: string }) {
   const [{ cap }, ...others] = levelsOf(of)
   if (others.length) return null
-  return <span className={cx('text-[11px] px-1.5 rounded', cap === 'public' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={title}>{TOKEN_CAP_LABEL[cap]}</span>
+  return <span className={cx('shrink-0 text-[11px] px-1.5 rounded', cap === 'public' ? 'bg-sunken text-muted' : 'bg-accent-soft text-accent')} title={title}>{TOKEN_CAP_LABEL[cap]}</span>
 }
 function scopeLabel(s: Scope & { pageTitle: string | null }, all: WorkspaceInfo[]): TokenScopeLabel {
   if (s.pageId) return { page: s.pageTitle || '未命名' }
@@ -213,17 +213,17 @@ export function Tokens() {
           <TokenUsage token={fresh.token} cap={fresh.cap} scope={fresh.scope} />
         </div>
       )}
-      <ul className="divide-y divide-line border-y border-line">
+      <ul className="@container divide-y divide-line border-y border-line">
         {tokens.map(t => editing === t.id
           ? <TokenEditor key={t.id} token={t} onDone={() => { setEditing(null); void load() }} />
           : (
-            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+            <li key={t.id} className="flex flex-wrap @2xl:flex-nowrap items-center gap-x-3 gap-y-1 py-2 text-sm">
               <span className="flex-1 min-w-24 truncate">{t.name}</span>
               <CapBadge of={t} title={summaries(t, all).join('\n')} />
-              <span className="text-[11px] text-muted truncate max-w-40" title={scopeText(t, all)}>{scopeText(t, all)}</span>
-              <span className="text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>
-              <span className="text-xs text-muted tabular-nums w-36 text-right">{t.lastUsedAt ? `最近使用 ${formatTime(t.lastUsedAt)}` : '从未使用'}</span>
-              <div className="flex items-center gap-1">
+              <span className="min-w-0 text-[11px] text-muted truncate max-w-40" title={scopeText(t, all)}>{scopeText(t, all)}</span>
+              <span className="shrink-0 text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>
+              <span className="shrink-0 text-xs text-muted tabular-nums w-36 text-right">{t.lastUsedAt ? `最近使用 ${formatTime(t.lastUsedAt)}` : '从未使用'}</span>
+              <div className="flex shrink-0 items-center gap-1">
                 <Button size="sm" title="编辑" onClick={() => setEditing(t.id)}><Pencil size={13} /></Button>
                 <Button size="sm" title="轮转密钥" onClick={() => setRotating(t)}><RefreshCw size={13} /></Button>
                 <Button size="sm" variant="danger" title="删除" onClick={() => setDeleting(t)}><Trash2 size={13} /></Button>
