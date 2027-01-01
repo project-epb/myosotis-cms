@@ -2,13 +2,13 @@ import { and, eq } from 'drizzle-orm'
 import type { DB } from './db'
 import * as t from './db/schema'
 import type { Actor } from './core/access'
-import type { TokenCap } from '@/shared/model'
+import type { TokenCap, WorkspaceCaps } from '@/shared/model'
 import { CONTENT_SCOPE } from './auth'
 
 // OAuth apps (spec: 2026-12-20-oauth-and-passkey). better-auth's provider keeps clients, consents and tokens; what an
 // app granted `content` may do lives in oauth_grant, shaped like an api_token and checked by the same rules.
 
-export interface GrantScope { cap: TokenCap, workspaceIds: string[] | null, pageId: string | null }
+export interface GrantScope { cap: TokenCap, workspaceIds: string[] | null, workspaceCaps: WorkspaceCaps | null, pageId: string | null }
 
 /**
  * An access token's actor: the person, inside the scope they granted this app. Null when there is no grant (never
@@ -23,7 +23,7 @@ export async function grantActor(db: DB, userId: string, clientId: string, issue
   if (!row || (issuedAt + 1) * 1000 < row.grant.createdAt) return null
   if (!ctx.readOnly) ctx.waitUntil(db.update(t.oauthGrant).set({ lastUsedAt: Date.now() }).where(and(eq(t.oauthGrant.userId, userId), eq(t.oauthGrant.clientId, clientId))))
   const g = row.grant
-  return { kind: 'token', userId, workspaceIds: g.pageId ? null : g.workspaceIds, cap: g.cap, pageId: g.pageId, name: row.name || clientId }
+  return { kind: 'token', userId, workspaceIds: g.pageId ? null : g.workspaceIds, cap: g.cap, workspaceCaps: g.workspaceCaps, pageId: g.pageId, name: row.name || clientId }
 }
 
 export async function saveGrant(db: DB, userId: string, clientId: string, scope: GrantScope) {
@@ -77,7 +77,7 @@ export async function listConnections(db: DB, userId: string) {
     host: hostOf(r.uri) ?? hostOf(jsonList(r.redirectUris)[0]),
     scopes: jsonList(r.scopes),
     consentedAt: r.consentedAt?.getTime() ?? null,
-    grant: r.grant ? { cap: r.grant.cap, workspaceIds: r.grant.workspaceIds, pageId: r.grant.pageId, pageTitle: r.pageTitle, lastUsedAt: r.grant.lastUsedAt } : null,
+    grant: r.grant ? { cap: r.grant.cap, workspaceIds: r.grant.workspaceIds, workspaceCaps: r.grant.workspaceCaps, pageId: r.grant.pageId, pageTitle: r.pageTitle, lastUsedAt: r.grant.lastUsedAt } : null,
   })).sort((a, b) => (b.consentedAt ?? 0) - (a.consentedAt ?? 0))
 }
 

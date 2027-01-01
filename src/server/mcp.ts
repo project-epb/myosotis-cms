@@ -23,7 +23,7 @@ import { lineDiff, listVersions, versionsById, type Version } from './core/histo
 import { ancestorChains } from './core/tree'
 import { botNameOf } from '@/shared/log'
 import { dropExt, fileIdOf, fileRef } from '@/shared/file-ref'
-import { ACCESS, ANY_OF_OPS, MAX_FILTER_VALUES, fileUrl, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, SYSTEM_FIELDS, SYS_IMAGES, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, normalizeSlug, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
+import { ACCESS, ANY_OF_OPS, MAX_FILTER_VALUES, fileUrl, listOf, COVER_FROM_BODY, COVER_FROM_PAGE, OPTION_COLORS, PROP_TYPE_LABEL, SYS, SYSTEM_FIELDS, SYS_IMAGES, TOKEN_CAPS, VIEW_NAME, VIEW_TYPES, ownAccess, ownPublic, setOwnAccess, normalizeSlug, slugsOf, type CollectionSchema, type FilterOp, type MemberRole, type PropType, type PropertyDef, type Props, type PropValue, type SelectOption, type ViewDef, type ViewFilter, type SlotsPayload, type ViewSort } from '@/shared/model'
 import { boardGroup } from '@/shared/board'
 import { columnsOf } from '@/shared/view'
 import { MAX_SIZE, listFiles, reuseFile, uploadFile } from './core/files'
@@ -48,7 +48,7 @@ import { fetchUrl, signUpload } from './core/ingest'
 const instructions = (origin: string) => `Myosotis (myo) is a self-hosted knowledge base and headless CMS, modelled on Notion (nested pages, databases) and MediaWiki (revision history, links by id, Bucket-style typed data). Writing happens in a markdown dialect.
 
 Concepts
-- Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. list_workspaces shows the ones it reaches. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
+- Workspace: a set of top-level pages and everything under them, with its own files and settings. Slugs are unique within a workspace. Your token acts for you within its scope: all your workspaces, some of them, or one page and its subtree. What it may do can differ by workspace: one may be yours to edit, another only to read. list_workspaces shows the ones it reaches, with your access in each. Operations on a page find its workspace from the page; the few that take no page (search, files, top-level pages, imports) take "workspace" (id or alias), required when your token reaches more than one.
 - Page: title, markdown body, optional icon, cover and one-line description, child pages. Every save is kept as a version; page_history reads them, and recent_changes tells who changed what lately.
 - Collection: a page whose children are its members (rows). It defines typed properties (text, number, checkbox, date, url, select, multi_select, files, relation) and views (${VIEW_TYPES.join(', ')}). Members carry property values; read and write them by property name. read_page on a collection shows its properties and views; create_collection, add_properties, update_property, remove_property, update_view and remove_view change them.
 - Relation: a property pointing at members of a collection. The reverse direction ("referenced by") is derived, never stored twice.
@@ -329,21 +329,23 @@ async function workspaceOut(ctx: Ctx, reader: Reader) {
   return { id: w.id, name: w.name, alias: w.alias }
 }
 const assertWrite = (ctx: Ctx, pageId: string) => assertLevel(ctx, pageId, EDIT, 'Changing this page')
+/** A token's level in the workspace it was resolved in, by name. */
+const capOf = (r: Reader) => r.publicOnly ? 'public' : TOKEN_CAPS[r.cap]
 /** New top-level pages: owners and members of the workspace, through a token that is not tied to one page. */
 function assertTopLevel(r: Reader) {
   if (r.scopePageId) throw new Forbidden('This token is connected to one page and cannot reach the top level.')
-  if (r.publicOnly || r.cap < EDIT || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Creating top-level pages needs an edit token of a workspace owner or member.')
+  if (r.publicOnly || r.cap < EDIT || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden(`Creating top-level pages needs an edit token of a workspace owner or member; yours has ${capOf(r)} access to this workspace.`)
 }
 // Files belong to the workspace; reading them is for its owners and members, adding them needs edit.
 function assertFiles(r: Reader, write: boolean) {
   if (r.publicOnly || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Files are for owners and members of the workspace.')
-  if (write && r.cap < EDIT) throw new Forbidden('Adding files needs an edit or full token.')
+  if (write && r.cap < EDIT) throw new Forbidden(`Adding files needs an edit or full token; yours has ${capOf(r)} access to this workspace.`)
 }
 
 /** Imports write anywhere in the workspace: a full token of an owner or member, not tied to one page. */
 function assertImport(r: Reader) {
   if (r.scopePageId) throw new Forbidden('This token is connected to one page; importing needs a token for the whole workspace.')
-  if (r.publicOnly || r.cap < FULL || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden('Importing needs a full token of a workspace owner or member.')
+  if (r.publicOnly || r.cap < FULL || (r.role !== 'owner' && r.role !== 'member')) throw new Forbidden(`Importing needs a full token of a workspace owner or member; yours has ${capOf(r)} access to this workspace.`)
 }
 
 // ---- references: what :page{#id} tokens point at, and what points here ----
@@ -1299,7 +1301,7 @@ function buildOps(ctx: Ctx): Op[] {
     if (parent_id) { noWorkspaceWithPage(workspace, 'parent_id'); await assertWrite(ctx, parent_id) }
     const reader = parent_id ? await pageReader(ctx, parent_id) : await spaceReader(ctx, workspace)
     if (!parent_id) assertTopLevel(reader)
-    if (reader.cap < FULL) throw new Forbidden('Creating collections needs a full token.')
+    if (reader.cap < FULL) throw new Forbidden(`Creating collections needs a full token; yours has ${capOf(reader)} access to this workspace.`)
     if (parent_id && (await loadPage(db, parent_id)).page.kind === 'collection') throw new ToolError('A collection cannot be a member of another collection.')
     const list = (properties ?? []) as PropertyIn[]
     const dup = list.find((p, i) => list.findIndex(q => q.name === p.name) !== i)
@@ -1576,11 +1578,13 @@ function buildOps(ctx: Ctx): Op[] {
 
   // ---- workspaces ----
   server.registerTool('list_workspaces', {
-    description: 'The workspaces this token reaches, with your role in each; emoji_style is how emoji used as icons are drawn there. Pass an id or alias as "workspace" to operations that take no page.',
+    description: 'The workspaces this token reaches, with your role in each; access is the most your token may do there (public: read public pages only; view; edit; full); emoji_style is how emoji used as icons are drawn there. Pass an id or alias as "workspace" to operations that take no page.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, () => run(async () => {
-    return { workspaces: (await reachable(ctx)).map(w => ({ id: w.id, name: w.name, icon: w.icon, alias: w.alias, emoji_style: w.emojiStyle, role: w.role })) }
+    const list = await reachable(ctx)
+    const readers = await Promise.all(list.map(w => readerIn(ctx, w.id)))
+    return { workspaces: list.map((w, i) => ({ id: w.id, name: w.name, icon: w.icon, alias: w.alias, emoji_style: w.emojiStyle, role: w.role, access: capOf(readers[i]) })) }
   }))
 
   server.registerTool('update_workspace', {
@@ -1594,7 +1598,7 @@ function buildOps(ctx: Ctx): Op[] {
   }, ({ workspace, name, icon, alias }) => run(async () => {
     const r = await spaceReader(ctx, workspace)
     if (r.scopePageId) throw new Forbidden('This token is connected to one page; changing the workspace needs a token for the whole workspace.')
-    if (r.cap < FULL || r.role !== 'owner') throw new Forbidden('Changing a workspace needs a full token of its owner.')
+    if (r.cap < FULL || r.role !== 'owner') throw new Forbidden(`Changing a workspace needs a full token of its owner; yours has ${capOf(r)} access to it.`)
     if (name === undefined && icon === undefined && alias === undefined) throw new ToolError('Nothing to change.')
     // Check the alias before writing anything, so a rejected one leaves the name and icon unchanged too.
     if (alias) await assertAliasFree(db, r.workspaceId, alias)

@@ -101,6 +101,8 @@ export function usePresence(open: boolean, children?: ReactNode) {
     setLeaving(false)
   }, [open, reduced])
   const closing = !open && (leaving || (wasOpen.current && !reduced))
+  // Not kept once gone: it may hold a secret that was shown once.
+  if (!open && !closing) last.current = undefined
   return { shown: open || closing, closing, content: open ? children : last.current }
 }
 
@@ -234,46 +236,59 @@ export function FocusTrap({ active, label, className, children }: { active: bool
   )
 }
 
-export function Modal({ open, onClose, children, title, wide, top, closeButton = true }: { open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean, top?: boolean, closeButton?: boolean }) {
+export function Modal({ open, onClose, children, title, wide, top, closeButton = true, pinned = false }: {
+  open: boolean, onClose: () => void, children: ReactNode, title?: string, wide?: boolean, top?: boolean, closeButton?: boolean
+  /** Shows what cannot be shown again: only a button among the children closes it, not Escape, the backdrop or the corner. */
+  pinned?: boolean
+}) {
   // Closes on the backdrop's own click, not a document pointerdown: closing on pointerdown unmounts the
   // modal before the click fires, and that click lands on whatever lies underneath (another file card).
   const downOnBackdrop = useRef(false)
+  const layer = useRef<HTMLDivElement>(null)
+  // Read through a ref, so that listeners stay in the order the modals opened. Escape closes the last one only: those
+  // below hear it first, while it is still there.
+  const dismiss = useRef(onClose)
+  dismiss.current = pinned ? () => {} : onClose
   useEffect(() => {
     if (!open) return
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && layer.current?.contains(traps.at(-1) ?? null)) dismiss.current() }
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('keydown', key); document.body.style.overflow = overflow }
-  }, [open, onClose])
+  }, [open])
   const { shown, closing, content } = usePresence(open, children)
+  // Frozen while closing, like the content.
+  const head = useRef({ title, pinned })
+  if (open) head.current = { title, pinned }
   if (!shown) return null
+  const { title: heading, pinned: held } = head.current
   // Portaled to body: a fixed element inside a backdrop-blur or transformed ancestor (the sticky page header)
   // is positioned and clipped by that ancestor instead of the viewport. Same z as popovers and cell editors, so
   // layers stack in the order they open (a page picker opened from a cell editor sits above it); data-layer
   // keeps presses in it from closing the layer that opened it.
   return createPortal(
-    <div data-layer
+    <div ref={layer} data-layer
       className={cx('fixed inset-0 z-[60] bg-black/20 dark:bg-black/50 overflow-y-auto overscroll-contain flex flex-col items-center px-4 py-6 max-sm:px-2 max-sm:py-2',
         // A closing modal lets clicks through to the page, so the next action does not wait for the animation.
         closing ? 'pointer-events-none motion-safe:animate-fade-out' : 'motion-safe:animate-fade-in')}
       data-closing={closing || undefined}
       onPointerDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
-      onClick={e => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false }}
+      onClick={e => { if (downOnBackdrop.current && e.target === e.currentTarget) dismiss.current(); downOnBackdrop.current = false }}
     >
       {/* Centered with auto margins rather than justify-center, which would push a tall modal's top off-screen.
           `top` keeps a modal whose height changes as you type (the page picker) from jumping around. */}
       <div className={cx('w-full flex flex-col items-center pointer-events-none *:pointer-events-auto', top ? 'sm:mt-[12vh]' : 'my-auto')}>
-      <FocusTrap active={open} label={title} className={cx('relative w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', closing ? 'motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
+      <FocusTrap active={open} label={heading} className={cx('relative w-full rounded-xl border border-line bg-surface shadow-2xl shadow-black/10', closing ? 'motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in', wide ? 'max-w-3xl' : 'max-w-lg')}>
         {/* Every modal gets a visible close button: phones have little backdrop to tap and no Escape key. */}
-        {title
+        {heading
           ? (
             <div className="flex items-center gap-2 pl-5 pr-3 pt-3 pb-1.5">
-              <div className="flex-1 min-w-0 text-[15px] font-medium truncate">{title}</div>
-              <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="size-7 shrink-0"><X size={16} /></IconButton>
+              <div className="flex-1 min-w-0 text-[15px] leading-7 font-medium truncate">{heading}</div>
+              {!held && <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="size-7 shrink-0"><X size={16} /></IconButton>}
             </div>
           )
-          : closeButton && <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="absolute top-2 right-2 z-10 size-7 bg-surface/80 backdrop-blur"><X size={16} /></IconButton>}
+          : closeButton && !held && <IconButton aria-label="关闭" title="关闭 (Esc)" onClick={onClose} className="absolute top-2 right-2 z-10 size-7 bg-surface/80 backdrop-blur"><X size={16} /></IconButton>}
         {content}
       </FocusTrap>
       </div>

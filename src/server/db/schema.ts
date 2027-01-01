@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 // Relative: drizzle-kit does not resolve the @/ alias.
 import { LOG_ACTIONS, type LogDetail } from '../../shared/log'
-import type { Face } from '../../shared/model'
+import type { Face, WorkspaceCaps } from '../../shared/model'
 
 const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
 
@@ -567,7 +567,9 @@ export const apiToken = sqliteTable('api_token', {
    * subtree (`pageId`, in whatever workspace that page is). Only workspaces the creator still belongs to count.
    */
   workspaceIds: text('workspace_ids', { mode: 'json' }).$type<string[]>(),
-  /** Upper bound of what it may do, see TOKEN_CAPS in shared/model. */
+  /** With `workspaceIds`: levels that differ from `cap`, by workspace. Null when all are the same. */
+  workspaceCaps: text('workspace_caps', { mode: 'json' }).$type<WorkspaceCaps>(),
+  /** Upper bound of what it may do, see TOKEN_CAPS in shared/model; where `workspaceCaps` names a workspace, that counts there instead. */
   cap: text({ enum: ['public', 'view', 'edit', 'full'] }).notNull(),
   pageId: text('page_id'),
   createdAt: integer('created_at').notNull(),
@@ -583,6 +585,7 @@ export const oauthGrant = sqliteTable('oauth_grant', {
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),
   clientId: text('client_id').notNull().references(() => oauthClient.clientId, { onDelete: 'cascade' }),
   workspaceIds: text('workspace_ids', { mode: 'json' }).$type<string[]>(),
+  workspaceCaps: text('workspace_caps', { mode: 'json' }).$type<WorkspaceCaps>(),
   cap: text({ enum: ['public', 'view', 'edit', 'full'] }).notNull(),
   pageId: text('page_id'),
   createdAt: integer('created_at').notNull(),

@@ -14,7 +14,7 @@ const AS = { page: '', card: '卡片', rows: '视图里的条目', all: '组件�
 
 const shareUrl = (token: string) => `${location.origin}/share/${token}`
 
-export function CopyButton({ text, label = '复制', copied: init = false }: { text: string, label?: string, copied?: boolean }) {
+export function CopyButton({ text, label = '复制', copied: init = false, variant = 'solid', autoFocus }: { text: string, label?: string, copied?: boolean, variant?: 'solid' | 'ghost', autoFocus?: boolean }) {
   const [copied, setCopied] = useState(init)
   useEffect(() => {
     if (!copied) return
@@ -22,7 +22,7 @@ export function CopyButton({ text, label = '复制', copied: init = false }: { t
     return () => clearTimeout(timer)
   }, [copied])
   return (
-    <Button size="sm" variant="solid" className="shrink-0" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>
+    <Button size="sm" variant={variant} autoFocus={autoFocus} className="shrink-0" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>
       {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? '已复制' : label}
     </Button>
   )

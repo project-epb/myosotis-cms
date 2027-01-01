@@ -60,8 +60,8 @@ export function ConsentPage() {
       {wantsContent
         ? (
           <div className="rounded-lg border border-line p-3">
-            <TokenForm app init={{ name: '', cap: 'view', workspaceIds: null, pageId: null, pageTitle: null }} submitLabel={busy ? '请稍候…' : '允许'}
-              onSubmit={v => answer(true, { cap: v.cap, workspaceIds: v.workspaceIds, pageId: v.pageId })} />
+            <TokenForm app init={{ name: '', cap: 'view', workspaceIds: null, workspaceCaps: null, pageId: null, pageTitle: null }} submitLabel={busy ? '请稍候…' : '允许'}
+              onSubmit={v => answer(true, { cap: v.cap, workspaceIds: v.workspaceIds, workspaceCaps: v.workspaceCaps, pageId: v.pageId })} />
             <Button className="mt-2" disabled={busy} onClick={() => void answer(false)}>拒绝</Button>
           </div>
         )
