@@ -24,8 +24,8 @@ const PURPOSE = 'myosotis preview ticket v1'
 type TokenActor = Extract<Actor, { kind: 'token' }>
 interface PreviewTicket { page: string, actor: Omit<TokenActor, 'kind' | 'name'>, exp: number }
 
-export async function signPreview(secret: string, page: string, { userId, workspaceIds, cap, pageId }: TokenActor) {
-  const payload: PreviewTicket = { page, actor: { userId, workspaceIds, cap, pageId }, exp: Date.now() + PREVIEW_TTL_MS }
+export async function signPreview(secret: string, page: string, { userId, workspaceIds, cap, workspaceCaps, pageId }: TokenActor) {
+  const payload: PreviewTicket = { page, actor: { userId, workspaceIds, cap, workspaceCaps, pageId }, exp: Date.now() + PREVIEW_TTL_MS }
   return { ticket: await signTicket(secret, PURPOSE, payload), exp: payload.exp }
 }
 

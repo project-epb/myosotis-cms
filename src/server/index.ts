@@ -19,7 +19,7 @@ import { COMPONENT_TEMPLATE } from '@/shared/component-template'
 import { CSS_TEMPLATE } from '@/shared/css-template'
 import type { EmojiStyle } from '@/shared/emoji-style'
 import { dropExt, fileRef } from '@/shared/file-ref'
-import { SYS, TOKEN_CAPS, contentModelOf, fileUrl, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
+import { SYS, TOKEN_CAPS, contentModelOf, fileUrl, isPageId, ownAccess, ownPublic, ownStyle, type BodyFont, type CollectionSchema, type MemberRole, type PropertyDef, type Props, type PropType, type SlotsPayload, type TokenCap, type WorkspaceCaps, type ViewDef, type ViewFilter, type ViewSort } from '@/shared/model'
 import { listShares, liveShare, openShare, shareScope, sharesOf, sweepShares } from './core/share'
 import { EDIT, FULL, VIEW, memberRole, pageLevel, pageReader, permitted, personReader, readerFor, workspaceOf, type Actor, type Reader } from './core/access'
 import {
@@ -274,7 +274,7 @@ async function findToken(db: DB, token: string, readOnly: boolean, ctx: { waitUn
 }
 
 const tokenActor = (row: typeof t.apiToken.$inferSelect) =>
-  ({ kind: 'token', userId: row.userId, workspaceIds: row.pageId ? null : row.workspaceIds, cap: row.cap, pageId: row.pageId, name: row.name }) satisfies Actor
+  ({ kind: 'token', userId: row.userId, workspaceIds: row.pageId ? null : row.workspaceIds, cap: row.cap, workspaceCaps: row.workspaceCaps, pageId: row.pageId, name: row.name }) satisfies Actor
 
 // ---- CMS (public, token) ----
 
@@ -957,11 +957,12 @@ function newToken() {
   crypto.getRandomValues(raw)
   return 'myocms_' + [...raw].map(b => b.toString(16).padStart(2, '0')).join('')
 }
-type TokenBody = { name?: string, cap?: TokenCap, workspaceIds?: string[] | null, pageId?: string | null }
+type TokenBody = { name?: string, cap?: TokenCap, workspaceIds?: string[] | null, workspaceCaps?: WorkspaceCaps | null, pageId?: string | null }
 /**
  * The fields the body gives, validated. Scope is replaced as a whole when either `workspaceIds` or `pageId` is
  * given: a page, else the listed workspaces, else every workspace. Only workspaces and pages of workspaces the
- * person belongs to are accepted.
+ * person belongs to are accepted. `workspaceCaps` comes with the `cap` and `workspaceIds` it refines; a body that
+ * gives either without it drops the ones there were, so lowering `cap` lowers every workspace.
  */
 async function tokenFields(db: DB, userId: string, body: TokenBody) {
   const out: Partial<typeof t.apiToken.$inferInsert> = {}
@@ -982,6 +983,16 @@ async function tokenFields(db: DB, userId: string, body: TokenBody) {
       Object.assign(out, { pageId: null, workspaceIds: ids })
     } else Object.assign(out, { pageId: null, workspaceIds: null })
   }
+  if (body.workspaceCaps) {
+    if (!out.cap || !out.workspaceIds) throw new HttpError(400, '按工作区设置级别时，要同时给出 cap 和 workspaceIds')
+    const caps = Object.entries(body.workspaceCaps)
+    for (const [id, cap] of caps) {
+      if (!out.workspaceIds.includes(id)) throw new HttpError(400, '只能给选中的工作区设置级别')
+      if (!(TOKEN_CAPS as readonly string[]).includes(cap)) throw new HttpError(400, '未知的 Token 级别')
+    }
+    const differ = caps.filter(([, cap]) => cap !== out.cap)
+    out.workspaceCaps = differ.length ? Object.fromEntries(differ) : null
+  } else if (out.cap || out.workspaceIds !== undefined) out.workspaceCaps = null
   return out
 }
 const mineWhere = (c: C, id?: string) => and(eq(t.apiToken.userId, c.var.userId), id ? eq(t.apiToken.id, id) : undefined)
@@ -992,7 +1003,7 @@ async function myToken(c: C) {
   return row.id
 }
 api.get('/me/tokens', async c => c.json(await c.var.db.select({
-  id: t.apiToken.id, name: t.apiToken.name, cap: t.apiToken.cap, workspaceIds: t.apiToken.workspaceIds, pageId: t.apiToken.pageId,
+  id: t.apiToken.id, name: t.apiToken.name, cap: t.apiToken.cap, workspaceIds: t.apiToken.workspaceIds, workspaceCaps: t.apiToken.workspaceCaps, pageId: t.apiToken.pageId,
   // The connected page may sit in another workspace than the one open in the admin, so its title comes along.
   pageTitle: t.page.title, createdAt: t.apiToken.createdAt, lastUsedAt: t.apiToken.lastUsedAt,
 }).from(t.apiToken).leftJoin(t.page, eq(t.page.id, t.apiToken.pageId)).where(mineWhere(c)).orderBy(desc(t.apiToken.createdAt))))
@@ -1042,7 +1053,7 @@ api.post('/oauth/consent', async c => {
     if ((query.get('scope') ?? '').split(' ').includes(CONTENT_SCOPE)) {
       const f = await tokenFields(c.var.db, c.var.userId, { ...body.grant, name: undefined })
       if (!f.cap) throw new HttpError(400, '请选择应用能做什么')
-      grant = { clientId, scope: { cap: f.cap, workspaceIds: f.workspaceIds ?? null, pageId: f.pageId ?? null } }
+      grant = { clientId, scope: { cap: f.cap, workspaceIds: f.workspaceIds ?? null, workspaceCaps: f.workspaceCaps ?? null, pageId: f.pageId ?? null } }
     }
   }
   const r = await auth.api.oauth2Consent({ body: { accept: body.accept, oauth_query: body.oauth_query }, headers: c.req.raw.headers })
@@ -1056,7 +1067,7 @@ api.patch('/me/connections/:clientId', async c => {
   const [g] = await c.var.db.select().from(t.oauthGrant).where(and(eq(t.oauthGrant.userId, c.var.userId), eq(t.oauthGrant.clientId, clientId)))
   if (!g) throw new HttpError(404, '这个应用没有访问内容的授权')
   const f = await tokenFields(c.var.db, c.var.userId, { ...await c.req.json<TokenBody>(), name: undefined })
-  await saveGrant(c.var.db, c.var.userId, clientId, { cap: f.cap ?? g.cap, workspaceIds: f.workspaceIds !== undefined ? f.workspaceIds : g.workspaceIds, pageId: f.pageId !== undefined ? f.pageId : g.pageId })
+  await saveGrant(c.var.db, c.var.userId, clientId, { cap: f.cap ?? g.cap, workspaceIds: f.workspaceIds !== undefined ? f.workspaceIds : g.workspaceIds, workspaceCaps: f.workspaceCaps !== undefined ? f.workspaceCaps : g.workspaceCaps, pageId: f.pageId !== undefined ? f.pageId : g.pageId })
   return c.json({ ok: true })
 })
 api.delete('/me/connections/:clientId', async c => {

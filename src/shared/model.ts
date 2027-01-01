@@ -177,6 +177,8 @@ export const childrenLabel = (n: number) => n < CHILDREN_CAP ? String(n) : `${CH
 /** What an API token may do at most, least first. `public` reads published pages only. */
 export const TOKEN_CAPS = ['public', 'view', 'edit', 'full'] as const
 export type TokenCap = typeof TOKEN_CAPS[number]
+/** Levels of a token by workspace id, where they differ from its general one. */
+export type WorkspaceCaps = Record<string, TokenCap>
 export const TOKEN_CAP_LABEL: Record<TokenCap, string> = { public: '公开读者', view: '只读', edit: '可编辑', full: '完全访问' }
 /** A token's scope as the admin shows it: a connected page's title, else workspace names, else every workspace (null). */
 export type TokenScopeLabel = { page: string } | { spaces: string[] | null }

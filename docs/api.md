@@ -37,7 +37,8 @@ also changes access, moves, trashes and edits collection properties.
 Everyone creates their own tokens under **Settings → Account**. A token acts for
 the person who made it, with a level and a scope: every workspace they belong to
 (one token, one MCP configuration for all of them), some of those workspaces, or
-one page and its subtree. Name, level and scope can be edited later without
+one page and its subtree. With listed workspaces, each can have a level of its own:
+edit one, only read another. Name, level and scope can be edited later without
 changing the secret; rotating replaces the secret and the old one stops working
 immediately:
 
@@ -249,7 +250,7 @@ across workspaces. Those without one (`search`, `search_files`, `create_uploads`
 the import operations) take an optional `workspace`, an id or alias. Without it a token uses
 the only workspace it reaches, and must name one when it reaches several (the
 error lists them); a workspace outside its scope is refused. `list_workspaces` shows the workspaces a token
-reaches with the owner's role in each; `update_workspace` changes a workspace's
+reaches with the owner's role and the token's level (`access`) in each; `update_workspace` changes a workspace's
 name, icon and alias, with a `full` token of its owner not connected to a page.
 
 `/api/v1` also has `import_check`, `import_pages` and `import_finish`, which run the

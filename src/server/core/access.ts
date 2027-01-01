@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { chunk, type DB } from '../db'
 import * as t from '../db/schema'
-import { LEGACY_VISIBILITY_KEY, SYS, TOKEN_CAPS, type MemberRole, type TokenCap } from '@/shared/model'
+import { LEGACY_VISIBILITY_KEY, SYS, TOKEN_CAPS, type MemberRole, type TokenCap, type WorkspaceCaps } from '@/shared/model'
 
 // Who may do what (spec: 2026-12-01-workspaces). A person's access to a page is the highest of:
 // - the page's member default access, if they are an owner or member of its workspace;
@@ -10,7 +10,7 @@ import { LEGACY_VISIBILITY_KEY, SYS, TOKEN_CAPS, type MemberRole, type TokenCap 
 // A token acts for its creator, inside its scope (every workspace, some workspaces, or one page's subtree) and
 // capped at its level. Connected to a page, it gets its creator's access inside that subtree (the creator shared
 // the subtree with it, as with a Notion integration); otherwise a token below `full` counts as an ordinary member
-// and a `full` token is its creator. A `public` token reads published pages only. Outside its scope a token
+// and a `full` token is its creator. Its level may differ by workspace. A `public` token reads published pages only. Outside its scope a token
 // reads like an anonymous visitor.
 // Levels are integers (none 0, view 1, edit 2, full 3) so reads filter in SQL.
 
@@ -20,7 +20,7 @@ export type Actor =
   | { kind: 'anon' }
   | { kind: 'user', userId: string }
   /** Scope: `pageId` (one subtree), else `workspaceIds`, else (both null) every workspace of its creator. */
-  | { kind: 'token', userId: string, workspaceIds: string[] | null, cap: TokenCap, pageId: string | null, name: string }
+  | { kind: 'token', userId: string, workspaceIds: string[] | null, cap: TokenCap, /** Levels that differ from `cap`, by workspace. */ workspaceCaps?: WorkspaceCaps | null, pageId: string | null, name: string }
 type TokenActor = Extract<Actor, { kind: 'token' }>
 
 /** An actor resolved against one workspace: everything a check needs, without further lookups. */
@@ -71,9 +71,10 @@ export async function readerFor(db: DB, actor: Actor, workspaceId: string): Prom
   if (actor.kind === 'token') {
     if (!await tokenCovers(db, actor, workspaceId)) return publicOnly
     const scoped = { ...publicOnly, scopePageId: actor.pageId }
-    if (actor.cap === 'public') return scoped
+    const cap = actor.workspaceCaps?.[workspaceId] ?? actor.cap
+    if (cap === 'public') return scoped
     const role = await memberRole(db, workspaceId, actor.userId)
-    return { ...scoped, userId: actor.userId, role, cap: TOKEN_CAPS.indexOf(actor.cap), personal: actor.cap === 'full' || !!actor.pageId, publicOnly: false }
+    return { ...scoped, userId: actor.userId, role, cap: TOKEN_CAPS.indexOf(cap), personal: cap === 'full' || !!actor.pageId, publicOnly: false }
   }
   return personReader(workspaceId, actor.userId, await memberRole(db, workspaceId, actor.userId))
 }
