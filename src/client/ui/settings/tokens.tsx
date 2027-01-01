@@ -218,7 +218,7 @@ export function Tokens() {
           ? <TokenEditor key={t.id} token={t} onDone={() => { setEditing(null); void load() }} />
           : (
             <li key={t.id} className="flex flex-wrap @2xl:flex-nowrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-              <span className="flex-1 min-w-24 truncate">{t.name}</span>
+              <span className="flex-1 min-w-24 truncate" title={t.name}>{t.name}</span>
               <CapBadge of={t} title={summaries(t, all).join('\n')} />
               <span className="min-w-0 text-[11px] text-muted truncate max-w-40" title={scopeText(t, all)}>{scopeText(t, all)}</span>
               <span className="shrink-0 text-xs text-muted tabular-nums">创建于 {formatTime(t.createdAt)}</span>

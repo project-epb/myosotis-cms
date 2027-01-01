@@ -33,7 +33,7 @@ export function Connections() {
         {list.map(c => (
           <li key={c.clientId} className="py-2 text-sm">
             <div className="flex flex-wrap @2xl:flex-nowrap items-center gap-x-3 gap-y-1">
-              <span className="flex-1 min-w-24 truncate">{c.name}{c.host && <span className="text-xs text-muted"> · {c.host}</span>}</span>
+              <span className="flex-1 min-w-24 truncate" title={c.name}>{c.name}{c.host && <span className="text-xs text-muted"> · {c.host}</span>}</span>
               {c.grant
                 ? <>
                     <CapBadge of={c.grant} />
